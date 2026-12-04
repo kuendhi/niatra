@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+a2wsgi
+sqlalchemy
+pymysql
+cryptography
+pydantic
+pydantic-settings
+python-dotenv
+argon2-cffi
+PyJWT
+pillow
+slowapi

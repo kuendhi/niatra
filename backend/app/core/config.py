@@ -1,0 +1,52 @@
+from functools import lru_cache
+from urllib.parse import quote_plus
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Konfigurasi aplikasi Niatra berbasis environment (.env)."""
+
+    APP_NAME: str = "Niatra"
+    APP_ENV: str = "local"
+    APP_URL: str = "https://nuhago.id/niatra"
+
+    DB_HOST: str = "127.0.0.1"
+    DB_PORT: int = 3306
+    DB_USER: str = "root"
+    DB_PASS: str = ""
+    DB_NAME: str = "niatra_db"
+
+    JWT_SECRET_KEY: str
+    CORS_ORIGINS: str = "https://nuhago.id,http://localhost:5173"
+    RATE_LIMIT_DEFAULT: str = "60/minute"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    @property
+    def sqlalchemy_database_url(self) -> str:
+        """Bangun DSN SQLAlchemy PyMySQL secara aman."""
+        user = quote_plus(self.DB_USER)
+        password = quote_plus(self.DB_PASS)
+        auth = f"{user}:{password}" if self.DB_PASS else user
+        return (
+            f"mysql+pymysql://{auth}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
+            "?charset=utf8mb4"
+        )
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """Daftar origin CORS eksplisit yang diizinkan."""
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.lower() == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
