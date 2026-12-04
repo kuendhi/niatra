@@ -8,6 +8,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
 from app.core.config import get_settings
+from app.middlewares.auth_guard import CSRFMiddleware
 
 settings = get_settings()
 
@@ -39,6 +40,7 @@ def configure_security(app: FastAPI) -> None:
     """Daftarkan rate limiter, security headers, dan CORS ketat."""
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_middleware(CSRFMiddleware)
     app.add_middleware(SlowAPIMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(

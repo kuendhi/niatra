@@ -1,0 +1,41 @@
+from datetime import datetime
+from sqlalchemy import Boolean, DateTime, Enum, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base, _utcnow, generate_uuid
+
+
+class Tenant(Base):
+    """Entitas Farm/Vendor SaaS Niatra beserta kontrol sewa dan privasi marketplace Lapis 1."""
+
+    __tablename__ = "tenants"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(
+        String(36), unique=True, nullable=False, default=generate_uuid, index=True
+    )
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
+    phone_wa: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    subscription_plan: Mapped[str] = mapped_column(String(50), nullable=False, default="BASIC")
+    subscription_status: Mapped[str] = mapped_column(
+        Enum("AKTIF", "EXPIRED", "SUSPENDED", name="subscription_status_enum"),
+        nullable=False,
+        default="AKTIF",
+    )
+    subscription_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    subscription_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    max_branches: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    is_public_marketplace: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../stores/authStore'
 
 interface HealthResponse {
   app: string
@@ -11,6 +13,7 @@ type ConnectionState = 'loading' | 'connected' | 'error'
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api'
 
 export function HomePage() {
+  const { user } = useAuth()
   const [state, setState] = useState<ConnectionState>('loading')
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [errorText, setErrorText] = useState<string>('')
@@ -43,6 +46,8 @@ export function HomePage() {
     void checkServer()
   }, [checkServer])
 
+  const destination = user ? (user.role === 'superadmin' ? '/superadmin' : '/app') : '/login'
+
   return (
     <main className="min-h-dvh bg-stone-50 px-4 py-6 sm:px-6">
       <div className="mx-auto flex w-full max-w-md flex-col gap-5">
@@ -57,6 +62,15 @@ export function HomePage() {
             Catat ikan koi, penjualan kolam, pakan, dan keuangan harian dengan mudah.
           </p>
         </header>
+
+        <section className="grid grid-cols-1 gap-3">
+          <Link
+            to={destination}
+            className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-teal-700 px-5 py-3 text-center text-lg font-bold text-white shadow-sm transition hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+          >
+            {user ? 'Buka Dashboard' : 'Masuk ke Aplikasi'}
+          </Link>
+        </section>
 
         <section
           aria-live="polite"
@@ -104,22 +118,9 @@ export function HomePage() {
           <button
             type="button"
             onClick={() => void checkServer()}
-            className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl bg-teal-700 px-5 py-3 text-base font-bold text-white transition active:scale-[0.99] hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl border border-stone-300 bg-white px-5 py-3 text-base font-bold text-stone-800 transition hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
           >
             Cek Koneksi Lagi
-          </button>
-        </section>
-
-        <section className="grid grid-cols-1 gap-3">
-          <button
-            type="button"
-            disabled
-            className="flex min-h-14 w-full items-center justify-between rounded-2xl border border-stone-300 bg-white px-5 py-3 text-left text-base font-semibold text-stone-500"
-          >
-            <span>Kasir &amp; Jual Koi (Segera Hadir)</span>
-            <span aria-hidden="true" className="text-sm font-normal">
-              TASK_02+
-            </span>
           </button>
         </section>
       </div>

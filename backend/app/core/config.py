@@ -17,8 +17,14 @@ class Settings(BaseSettings):
     DB_NAME: str = "niatra_db"
 
     JWT_SECRET_KEY: str
+    JWT_ACCESS_MINUTES: int = 15
+    JWT_REFRESH_DAYS: int = 7
     CORS_ORIGINS: str = "https://nuhago.id,http://localhost:5173"
     RATE_LIMIT_DEFAULT: str = "60/minute"
+    SUPERADMIN_IDENTIFIER: str | None = None
+    SUPERADMIN_PASSWORD: str | None = None
+    DEMO_OWNER_IDENTIFIER: str | None = None
+    DEMO_OWNER_PASSWORD: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

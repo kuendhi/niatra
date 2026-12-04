@@ -1,0 +1,119 @@
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.database import Base, SessionLocal, engine
+from app.models import Branch, PondWarehouse, Tenant, User
+from app.services.security_utils import hash_password, utcnow
+
+
+def run_migrations() -> None:
+    """Buat seluruh tabel yang belum ada pada MySQL/MariaDB."""
+    Base.metadata.create_all(bind=engine)
+
+
+def seed_initial_data(db: Session) -> None:
+    """Seeder idempoten untuk 1 Super Admin dan 1 Vendor Demo aktif 30 hari."""
+    settings = get_settings()
+
+    if settings.SUPERADMIN_IDENTIFIER and settings.SUPERADMIN_PASSWORD:
+        existing_sa = db.execute(
+            select(User).where(User.identifier == settings.SUPERADMIN_IDENTIFIER)
+        ).scalar_one_or_none()
+        if not existing_sa:
+            db.add(
+                User(
+                    tenant_id=None,
+                    branch_id=None,
+                    full_name="Super Admin Niatra",
+                    identifier=settings.SUPERADMIN_IDENTIFIER,
+                    password_hash=hash_password(settings.SUPERADMIN_PASSWORD),
+                    role="superadmin",
+                    is_active=True,
+                )
+            )
+            db.flush()
+
+    if settings.DEMO_OWNER_IDENTIFIER and settings.DEMO_OWNER_PASSWORD:
+        existing_demo = db.execute(
+            select(User).where(User.identifier == settings.DEMO_OWNER_IDENTIFIER)
+        ).scalar_one_or_none()
+        if not existing_demo:
+            now = utcnow()
+            demo_tenant = Tenant(
+                name="Farm Koi Demo Niatra",
+                slug="farm-koi-demo-niatra",
+                phone_wa="081234567890",
+                city="Blitar",
+                address="Jl. Kolam Koi No. 1, Blitar",
+                subscription_plan="BASIC",
+                subscription_status="AKTIF",
+                subscription_start_at=now,
+                subscription_expires_at=now + timedelta(days=30),
+                max_branches=2,
+                notes="Akun demo bawaan untuk pengujian lokal.",
+                is_public_marketplace=False,
+                is_active=True,
+            )
+            db.add(demo_tenant)
+            db.flush()
+
+            main_branch = Branch(
+                tenant_id=demo_tenant.public_id,
+                name="Cabang Utama Blitar",
+                address="Jl. Kolam Koi No. 1, Blitar",
+                phone="081234567890",
+                is_main=True,
+                is_active=True,
+            )
+            db.add(main_branch)
+            db.flush()
+
+            db.add(
+                User(
+                    tenant_id=demo_tenant.public_id,
+                    branch_id=main_branch.public_id,
+                    full_name="Pemilik Farm Demo",
+                    identifier=settings.DEMO_OWNER_IDENTIFIER,
+                    password_hash=hash_password(settings.DEMO_OWNER_PASSWORD),
+                    role="owner",
+                    is_active=True,
+                )
+            )
+            db.add(
+                PondWarehouse(
+                    tenant_id=demo_tenant.public_id,
+                    branch_id=main_branch.public_id,
+                    name="Kolam Pembesaran A1",
+                    type="KOLAM",
+                    capacity_info="10.000 Liter / 150 ekor",
+                    notes="Kolam koi utama.",
+                    status="AKTIF",
+                )
+            )
+            db.add(
+                PondWarehouse(
+                    tenant_id=demo_tenant.public_id,
+                    branch_id=main_branch.public_id,
+                    name="Gudang Pakan Utama",
+                    type="GUDANG",
+                    capacity_info="Kapasitas 2 Ton",
+                    notes="Gudang penyimpanan pelet dan obat ikan.",
+                    status="AKTIF",
+                )
+            )
+
+    db.commit()
+
+
+def init_db() -> None:
+    run_migrations()
+    with SessionLocal() as db:
+        seed_initial_data(db)
+
+
+if __name__ == "__main__":
+    init_db()
+    print("Migrasi dan seeder Niatra selesai.")
