@@ -3,6 +3,7 @@
 ## Status Task
 - **TASK_01:** SELESAI (Terkoneksi GitHub) — Setup Pondasi, Keamanan Dasar, XAMPP, & GitHub Auto-Deploy (`https://github.com/kuendhi/niatra.git`).
 - **TASK_02:** SELESAI — Auth Bank-Grade, Panel Super Admin (Vendor & Sewa), Multi-Tenant, Cabang, & Kolam/Gudang.
+- **TASK_02B:** SELESAI — Penyesuaian `sys.path` pada `backend/app/core/init_db.py` untuk eksekusi langsung di Shared Hosting & lokal.
 
 ## Tabel Database Aktif (`niatra_db`)
 - `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), dan saklar marketplace Lapis 1 (`is_public_marketplace`).
