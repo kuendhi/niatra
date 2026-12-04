@@ -7,6 +7,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Optional, Union
 
 from dotenv import load_dotenv
 from sqlalchemy import delete, select
@@ -29,7 +30,7 @@ class ApiClient:
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
-    def get_cookie(self, name: str) -> str | None:
+    def get_cookie(self, name: str) -> Optional[str]:
         for cookie in self.jar:
             if cookie.name == name:
                 return cookie.value
@@ -45,10 +46,10 @@ class ApiClient:
         self,
         method: str,
         path: str,
-        payload: dict | None = None,
+        payload: Optional[dict] = None,
         *,
         send_csrf: bool = True,
-    ) -> tuple[int, dict | list | None]:
+    ) -> tuple[int, Optional[Union[dict, list]]]:
         url = f"{self.base_url}{path}"
         headers = {"Accept": "application/json"}
         data = None

@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,7 +15,7 @@ from app.services.security_utils import ensure_utc
 router = APIRouter(prefix="/api/tenant", tags=["Tenant"])
 
 
-def _client_ip(request: Request) -> str | None:
+def _client_ip(request: Request) -> Optional[str]:
     forwarded = request.headers.get("X-Forwarded-For")
     if forwarded:
         return forwarded.split(",")[0].strip()[:45]

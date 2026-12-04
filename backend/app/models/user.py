@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,10 +15,10 @@ class User(Base):
     public_id: Mapped[str] = mapped_column(
         String(36), unique=True, nullable=False, default=generate_uuid, index=True
     )
-    tenant_id: Mapped[str | None] = mapped_column(
+    tenant_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("tenants.public_id", ondelete="CASCADE"), nullable=True, index=True
     )
-    branch_id: Mapped[str | None] = mapped_column(
+    branch_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("branches.public_id", ondelete="SET NULL"), nullable=True, index=True
     )
     full_name: Mapped[str] = mapped_column(String(150), nullable=False)
@@ -28,7 +29,7 @@ class User(Base):
         nullable=False,
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

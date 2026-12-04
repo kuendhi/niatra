@@ -1,3 +1,5 @@
+from typing import Optional
+
 from sqlalchemy import Enum, ForeignKey, ForeignKeyConstraint, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,8 +26,8 @@ class PondWarehouse(TenantMixin, Base):
         Enum("KOLAM", "GUDANG", name="pond_warehouse_type_enum"),
         nullable=False,
     )
-    capacity_info: Mapped[str | None] = mapped_column(String(150), nullable=True)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    capacity_info: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
         Enum("AKTIF", "PERBAIKAN", "NONAKTIF", name="pond_warehouse_status_enum"),
         nullable=False,

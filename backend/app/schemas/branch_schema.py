@@ -1,18 +1,19 @@
 from datetime import datetime
+from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class BranchCreateRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=150)
-    address: str | None = Field(default=None, max_length=500)
-    phone: str | None = Field(default=None, max_length=30)
+    address: Optional[str] = Field(default=None, max_length=500)
+    phone: Optional[str] = Field(default=None, max_length=30)
 
 
 class BranchUpdateRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=2, max_length=150)
-    address: str | None = Field(default=None, max_length=500)
-    phone: str | None = Field(default=None, max_length=30)
-    is_active: bool | None = None
+    name: Optional[str] = Field(default=None, min_length=2, max_length=150)
+    address: Optional[str] = Field(default=None, max_length=500)
+    phone: Optional[str] = Field(default=None, max_length=30)
+    is_active: Optional[bool] = None
 
 
 class BranchResponse(BaseModel):
@@ -20,8 +21,8 @@ class BranchResponse(BaseModel):
 
     public_id: str
     name: str
-    address: str | None
-    phone: str | None
+    address: Optional[str]
+    phone: Optional[str]
     is_main: bool
     is_active: bool
     created_at: datetime

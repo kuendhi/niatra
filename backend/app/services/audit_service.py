@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.models.audit_log import AuditLog
@@ -19,13 +19,13 @@ def log_audit(
     db: Session,
     *,
     user_id: int,
-    tenant_id: str | None,
+    tenant_id: Optional[str],
     action: str,
     entity_type: str,
-    entity_public_id: str | None = None,
-    before_data: dict[str, Any] | None = None,
-    after_data: dict[str, Any] | None = None,
-    ip_address: str | None = None,
+    entity_public_id: Optional[str] = None,
+    before_data: Optional[dict[str, Any]] = None,
+    after_data: Optional[dict[str, Any]] = None,
+    ip_address: Optional[str] = None,
 ) -> AuditLog:
     """Catat perubahan penting ke tabel audit_logs yang immutable."""
     entry = AuditLog(

@@ -2,7 +2,7 @@ import hashlib
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
 import jwt
 from argon2 import PasswordHasher
@@ -14,7 +14,7 @@ settings = get_settings()
 _password_hasher = PasswordHasher()
 
 
-def ensure_utc(dt: datetime | None) -> datetime | None:
+def ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
     """Normalisasi datetime dari MariaDB/MySQL menjadi aware UTC."""
     if dt is None:
         return None
@@ -53,8 +53,8 @@ def create_access_token(
     *,
     user_public_id: str,
     role: str,
-    tenant_id: str | None,
-    branch_id: str | None,
+    tenant_id: Optional[str],
+    branch_id: Optional[str],
 ) -> str:
     """Buat JWT Access Token berumur pendek (default 15 menit)."""
     now = utcnow()

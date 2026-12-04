@@ -1,13 +1,13 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
 class CreateVendorRequest(BaseModel):
     farm_name: str = Field(..., min_length=2, max_length=150)
-    city: str | None = Field(default=None, max_length=100)
-    phone_wa: str | None = Field(default=None, max_length=30)
-    address: str | None = Field(default=None, max_length=500)
+    city: Optional[str] = Field(default=None, max_length=100)
+    phone_wa: Optional[str] = Field(default=None, max_length=30)
+    address: Optional[str] = Field(default=None, max_length=500)
     main_branch_name: str = Field(default="Cabang Utama", min_length=2, max_length=150)
     owner_name: str = Field(..., min_length=2, max_length=150)
     owner_identifier: str = Field(..., min_length=3, max_length=150)
@@ -15,17 +15,17 @@ class CreateVendorRequest(BaseModel):
     subscription_plan: str = Field(default="BASIC", min_length=2, max_length=50)
     duration_days: int = Field(default=30, ge=1, le=3650)
     max_branches: int = Field(default=1, ge=1, le=100)
-    notes: str | None = Field(default=None, max_length=1000)
+    notes: Optional[str] = Field(default=None, max_length=1000)
 
 
 class UpdateVendorSubscriptionRequest(BaseModel):
-    subscription_plan: str | None = Field(default=None, min_length=2, max_length=50)
-    subscription_status: Literal["AKTIF", "EXPIRED", "SUSPENDED"] | None = None
-    subscription_expires_at: datetime | None = None
-    extend_days: int | None = Field(default=None, ge=1, le=3650)
-    max_branches: int | None = Field(default=None, ge=1, le=100)
-    is_active: bool | None = None
-    notes: str | None = Field(default=None, max_length=1000)
+    subscription_plan: Optional[str] = Field(default=None, min_length=2, max_length=50)
+    subscription_status: Optional[Literal["AKTIF", "EXPIRED", "SUSPENDED"]] = None
+    subscription_expires_at: Optional[datetime] = None
+    extend_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    max_branches: Optional[int] = Field(default=None, ge=1, le=100)
+    is_active: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
 
 
 class ResetOwnerPasswordRequest(BaseModel):
@@ -36,9 +36,9 @@ class SuperAdminTenantResponse(BaseModel):
     public_id: str
     name: str
     slug: str
-    phone_wa: str | None
-    city: str | None
-    address: str | None
+    phone_wa: Optional[str]
+    city: Optional[str]
+    address: Optional[str]
     subscription_plan: str
     subscription_status: Literal["AKTIF", "EXPIRED", "SUSPENDED"]
     subscription_start_at: datetime
@@ -48,7 +48,7 @@ class SuperAdminTenantResponse(BaseModel):
     branch_count: int
     is_public_marketplace: bool
     is_active: bool
-    notes: str | None
-    owner_name: str | None
-    owner_identifier: str | None
+    notes: Optional[str]
+    owner_name: Optional[str]
+    owner_identifier: Optional[str]
     created_at: datetime

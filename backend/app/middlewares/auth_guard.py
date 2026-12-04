@@ -1,6 +1,6 @@
 import hmac
 import math
-from typing import Callable
+from typing import Callable, Optional
 
 import jwt
 from fastapi import Depends, HTTPException, Request, Response, status
@@ -55,7 +55,7 @@ def set_auth_cookies(
     *,
     access_token: str,
     refresh_token: str,
-    csrf_token: str | None = None,
+    csrf_token: Optional[str] = None,
 ) -> str:
     """Pasang cookie sesi HttpOnly + CSRF cookie."""
     secure_flag = settings.is_production
@@ -108,7 +108,7 @@ def compute_days_remaining(expires_at) -> int:
     return math.ceil(delta_seconds / 86400)
 
 
-def assert_tenant_subscription_active(db: Session, tenant_id: str | None) -> Tenant:
+def assert_tenant_subscription_active(db: Session, tenant_id: Optional[str]) -> Tenant:
     """Kunci otomatis jika masa sewa tenant habis, EXPIRED, atau SUSPENDED."""
     if not tenant_id:
         raise HTTPException(

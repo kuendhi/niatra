@@ -1,4 +1,5 @@
 from datetime import timedelta
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select, update
@@ -22,7 +23,7 @@ from app.services.security_utils import ensure_utc, hash_password, slugify_name,
 router = APIRouter(prefix="/api/superadmin", tags=["SuperAdmin"])
 
 
-def _client_ip(request: Request) -> str | None:
+def _client_ip(request: Request) -> Optional[str]:
     forwarded = request.headers.get("X-Forwarded-For")
     if forwarded:
         return forwarded.split(",")[0].strip()[:45]

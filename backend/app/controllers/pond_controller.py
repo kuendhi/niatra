@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,7 @@ from app.services.audit_service import log_audit
 router = APIRouter(prefix="/api/ponds-warehouses", tags=["PondsWarehouses"])
 
 
-def _client_ip(request: Request) -> str | None:
+def _client_ip(request: Request) -> Optional[str]:
     forwarded = request.headers.get("X-Forwarded-For")
     if forwarded:
         return forwarded.split(",")[0].strip()[:45]
@@ -26,8 +26,8 @@ def _client_ip(request: Request) -> str | None:
 
 @router.get("", response_model=list[PondWarehouseResponse])
 def list_ponds_warehouses(
-    branch_id: str | None = Query(default=None),
-    type: Literal["KOLAM", "GUDANG"] | None = Query(default=None),
+    branch_id: Optional[str] = Query(default=None),
+    type: Optional[Literal["KOLAM", "GUDANG"]] = Query(default=None),
     current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
     db: Session = Depends(get_db),
 ) -> list[PondWarehouseResponse]:

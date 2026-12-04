@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -7,18 +7,18 @@ class PondWarehouseCreateRequest(BaseModel):
     branch_id: str = Field(..., min_length=36, max_length=36)
     name: str = Field(..., min_length=2, max_length=150)
     type: Literal["KOLAM", "GUDANG"]
-    capacity_info: str | None = Field(default=None, max_length=150)
-    notes: str | None = Field(default=None, max_length=500)
+    capacity_info: Optional[str] = Field(default=None, max_length=150)
+    notes: Optional[str] = Field(default=None, max_length=500)
     status: Literal["AKTIF", "PERBAIKAN", "NONAKTIF"] = "AKTIF"
 
 
 class PondWarehouseUpdateRequest(BaseModel):
-    branch_id: str | None = Field(default=None, min_length=36, max_length=36)
-    name: str | None = Field(default=None, min_length=2, max_length=150)
-    type: Literal["KOLAM", "GUDANG"] | None = None
-    capacity_info: str | None = Field(default=None, max_length=150)
-    notes: str | None = Field(default=None, max_length=500)
-    status: Literal["AKTIF", "PERBAIKAN", "NONAKTIF"] | None = None
+    branch_id: Optional[str] = Field(default=None, min_length=36, max_length=36)
+    name: Optional[str] = Field(default=None, min_length=2, max_length=150)
+    type: Optional[Literal["KOLAM", "GUDANG"]] = None
+    capacity_info: Optional[str] = Field(default=None, max_length=150)
+    notes: Optional[str] = Field(default=None, max_length=500)
+    status: Optional[Literal["AKTIF", "PERBAIKAN", "NONAKTIF"]] = None
 
 
 class PondWarehouseResponse(BaseModel):
@@ -28,8 +28,8 @@ class PondWarehouseResponse(BaseModel):
     branch_id: str
     name: str
     type: Literal["KOLAM", "GUDANG"]
-    capacity_info: str | None
-    notes: str | None
+    capacity_info: Optional[str]
+    notes: Optional[str]
     status: Literal["AKTIF", "PERBAIKAN", "NONAKTIF"]
     created_at: datetime
     updated_at: datetime

@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from typing import Generator, Generic, Type, TypeVar
+from typing import Generator, Generic, Optional, Type, TypeVar
 
 from sqlalchemy import DateTime, String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -82,7 +82,7 @@ class TenantScopedRepository(Generic[ModelT]):
     def base_query(self):
         return select(self.model).where(self.model.tenant_id == self.session_tenant_id)
 
-    def get_by_public_id(self, public_id: str) -> ModelT | None:
+    def get_by_public_id(self, public_id: str) -> Optional[ModelT]:
         stmt = self.base_query().where(self.model.public_id == public_id)
         return self.db.execute(stmt).scalar_one_or_none()
 

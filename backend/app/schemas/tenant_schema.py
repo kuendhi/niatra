@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -7,9 +7,9 @@ class TenantSettingsResponse(BaseModel):
     public_id: str
     name: str
     slug: str
-    phone_wa: str | None
-    city: str | None
-    address: str | None
+    phone_wa: Optional[str]
+    city: Optional[str]
+    address: Optional[str]
     subscription_plan: str
     subscription_status: Literal["AKTIF", "EXPIRED", "SUSPENDED"]
     subscription_expires_at: datetime
@@ -19,8 +19,8 @@ class TenantSettingsResponse(BaseModel):
 
 
 class UpdateTenantSettingsRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=2, max_length=150)
-    phone_wa: str | None = Field(default=None, max_length=30)
-    city: str | None = Field(default=None, max_length=100)
-    address: str | None = Field(default=None, max_length=500)
-    is_public_marketplace: bool | None = None
+    name: Optional[str] = Field(default=None, min_length=2, max_length=150)
+    phone_wa: Optional[str] = Field(default=None, max_length=30)
+    city: Optional[str] = Field(default=None, max_length=100)
+    address: Optional[str] = Field(default=None, max_length=500)
+    is_public_marketplace: Optional[bool] = None

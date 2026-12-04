@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from sqlalchemy import Boolean, DateTime, Enum, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,9 +17,9 @@ class Tenant(Base):
     )
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
-    phone_wa: Mapped[str | None] = mapped_column(String(30), nullable=True)
-    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phone_wa: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     subscription_plan: Mapped[str] = mapped_column(String(50), nullable=False, default="BASIC")
     subscription_status: Mapped[str] = mapped_column(
@@ -29,7 +30,7 @@ class Tenant(Base):
     subscription_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     subscription_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     max_branches: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     is_public_marketplace: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

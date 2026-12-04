@@ -1,4 +1,5 @@
 from datetime import timedelta
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select, update
@@ -33,7 +34,7 @@ router = APIRouter(prefix="/api/auth", tags=["Auth"])
 settings = get_settings()
 
 
-def _client_ip(request: Request) -> str | None:
+def _client_ip(request: Request) -> Optional[str]:
     forwarded = request.headers.get("X-Forwarded-For")
     if forwarded:
         return forwarded.split(",")[0].strip()[:45]
@@ -41,7 +42,7 @@ def _client_ip(request: Request) -> str | None:
 
 
 def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
-    tenant_summary: TenantSummary | None = None
+    tenant_summary: Optional[TenantSummary] = None
     if user.tenant_id:
         tenant = db.execute(
             select(Tenant).where(Tenant.public_id == user.tenant_id)

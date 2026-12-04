@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Optional
 from urllib.parse import quote_plus
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -21,10 +22,10 @@ class Settings(BaseSettings):
     JWT_REFRESH_DAYS: int = 7
     CORS_ORIGINS: str = "https://nuhago.id,http://localhost:5173"
     RATE_LIMIT_DEFAULT: str = "60/minute"
-    SUPERADMIN_IDENTIFIER: str | None = None
-    SUPERADMIN_PASSWORD: str | None = None
-    DEMO_OWNER_IDENTIFIER: str | None = None
-    DEMO_OWNER_PASSWORD: str | None = None
+    SUPERADMIN_IDENTIFIER: Optional[str] = None
+    SUPERADMIN_PASSWORD: Optional[str] = None
+    DEMO_OWNER_IDENTIFIER: Optional[str] = None
+    DEMO_OWNER_PASSWORD: Optional[str] = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -27,8 +27,8 @@ class UserProfileResponse(BaseModel):
     full_name: str
     identifier: str
     role: Literal["superadmin", "owner", "branch_admin", "staff"]
-    tenant_id: str | None = None
-    branch_id: str | None = None
+    tenant_id: Optional[str] = None
+    branch_id: Optional[str] = None
     is_active: bool
-    last_login_at: datetime | None = None
-    tenant: TenantSummary | None = None
+    last_login_at: Optional[datetime] = None
+    tenant: Optional[TenantSummary] = None
