@@ -1,7 +1,7 @@
 # PROGRESS.md — Niatra (Check & Balance)
 
 ## Status Task
-- **TASK_01:** SELESAI (Lokal) — Setup Pondasi, Keamanan Dasar, XAMPP, & GitHub Auto-Deploy. *(Menunggu URL repo GitHub untuk `git push` pertama)*
+- **TASK_01:** SELESAI (Terkoneksi GitHub) — Setup Pondasi, Keamanan Dasar, XAMPP, & GitHub Auto-Deploy (`https://github.com/kuendhi/niatra.git`).
 
 ## Tabel Database Aktif (`niatra_db`)
 - Database `niatra_db` (`utf8mb4_unicode_ci`) aktif di MySQL XAMPP lokal.
