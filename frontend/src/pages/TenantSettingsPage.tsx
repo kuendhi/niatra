@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { BranchPondSettingsTab } from '../components/settings/BranchPondSettingsTab'
 import { IntegrationsTab } from '../components/settings/IntegrationsTab'
+import { OperationsTab } from '../components/settings/OperationsTab'
 import { PaymentCashSettingsTab } from '../components/settings/PaymentCashSettingsTab'
 import { PosReceiptSettingsTab } from '../components/settings/PosReceiptSettingsTab'
 import { ProfileSettingsTab } from '../components/settings/ProfileSettingsTab'
@@ -11,7 +12,14 @@ import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { PaymentAccountItem, PosSettings, ProfileSettings } from '../types/niatra'
 
-type SettingsTabId = 'profile' | 'branches' | 'pos' | 'payments' | 'team' | 'integrations'
+type SettingsTabId =
+  | 'profile'
+  | 'branches'
+  | 'pos'
+  | 'payments'
+  | 'team'
+  | 'integrations'
+  | 'operations'
 
 const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
   { id: 'profile', label: 'Profil & Marketplace' },
@@ -20,6 +28,7 @@ const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
   { id: 'payments', label: 'Pembayaran & Kas' },
   { id: 'team', label: 'Tim & Akses' },
   { id: 'integrations', label: 'Integrasi' },
+  { id: 'operations', label: 'Operasional' },
 ]
 
 export function TenantSettingsPage() {
@@ -48,6 +57,7 @@ export function TenantSettingsPage() {
     payments: null,
     team: null,
     integrations: null,
+    operations: null,
   })
 
   const showFeedback = useCallback((type: 'ok' | 'err', text: string) => {
@@ -235,6 +245,15 @@ export function TenantSettingsPage() {
 
             {activeTab === 'integrations' && (
               <IntegrationsTab isOwner={isOwner} onFeedback={showFeedback} />
+            )}
+
+            {activeTab === 'operations' && (
+              <OperationsTab
+                isOwner={isOwner}
+                canEditOperations={canEditPos}
+                farmName={profile?.name || user?.tenant?.name}
+                onFeedback={showFeedback}
+              />
             )}
           </div>
         )}

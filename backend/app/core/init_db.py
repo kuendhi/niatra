@@ -20,8 +20,11 @@ from app.models import (
     Tenant,
     TenantAiProvider,
     TenantEmailSetting,
+    TenantMessageTemplate,
+    TenantPackingFee,
     TenantPaymentGateway,
     TenantSetting,
+    TenantShippingRate,
     TenantWhatsappGateway,
     User,
 )

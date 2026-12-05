@@ -106,3 +106,49 @@ export async function apiRequest<T>(
 
   return (await response.json()) as T
 }
+
+export async function apiDownloadBlob(
+  path: string,
+  fallbackFilename: string,
+  allowRefresh = true,
+): Promise<string> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: 'GET',
+    credentials: 'include',
+  })
+
+  if (response.status === 401 && allowRefresh) {
+    const refreshed = await tryRefreshSession()
+    if (refreshed) {
+      return apiDownloadBlob(path, fallbackFilename, false)
+    }
+  }
+
+  if (!response.ok) {
+    let message = `Gagal mengunduh data (${response.status})`
+    try {
+      const body = (await response.json()) as { detail?: string }
+      if (body?.detail) {
+        message = body.detail
+      }
+    } catch {
+      // Abaikan jika bukan JSON
+    }
+    throw new ApiError(message, response.status)
+  }
+
+  const disposition = response.headers.get('Content-Disposition') || ''
+  const match = disposition.match(/filename="?([^"]+)"?/i)
+  const filename = match?.[1] || fallbackFilename
+
+  const blob = await response.blob()
+  const objectUrl = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1500)
+  return filename
+}

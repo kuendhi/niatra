@@ -304,3 +304,43 @@ export interface IntegrationTestResult {
   latency_ms: number
   tested_at: string
 }
+
+export type MessageChannel = 'whatsapp' | 'email' | 'both'
+
+export interface MessageTemplateItem {
+  public_id: string
+  template_code: 'receipt_paid' | 'debt_reminder' | 'shipping_info' | 'order_confirm' | string
+  channel: MessageChannel
+  title: string
+  subject: string | null
+  body_text: string
+  is_active: boolean
+  updated_at: string
+}
+
+export type ShippingMethodType = 'bus' | 'kereta' | 'kargo_udara' | 'kurir_lokal' | 'ambil_farm'
+
+export interface ShippingRateItem {
+  public_id: string
+  method_type: ShippingMethodType
+  provider_name: string
+  region_note: string | null
+  base_fee: string
+  is_active: boolean
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export interface PackingFeeItem {
+  public_id: string
+  pack_name: string
+  capacity_note: string | null
+  fee_amount: string
+  is_active: boolean
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export type ExportDatasetType = 'koi' | 'branches_ponds' | 'shipping_packing' | 'transactions'

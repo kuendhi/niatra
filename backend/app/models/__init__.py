@@ -12,6 +12,11 @@ from app.models.tenant_integration import (
     TenantPaymentGateway,
     TenantWhatsappGateway,
 )
+from app.models.tenant_operation import (
+    TenantMessageTemplate,
+    TenantPackingFee,
+    TenantShippingRate,
+)
 from app.models.tenant_setting import TenantSetting
 from app.models.user import User
 
@@ -26,8 +31,11 @@ __all__ = [
     "Tenant",
     "TenantAiProvider",
     "TenantEmailSetting",
+    "TenantMessageTemplate",
+    "TenantPackingFee",
     "TenantPaymentGateway",
     "TenantSetting",
+    "TenantShippingRate",
     "TenantWhatsappGateway",
     "User",
 ]
