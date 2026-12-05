@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, apiRequest } from '../../services/api'
 import type { PosSettings, ProfileSettings } from '../../types/niatra'
 import { resolveMediaUrl } from '../../utils/media'
+import { ThermalPrinterTesterCard } from './ThermalPrinterTesterCard'
 
 interface PosReceiptSettingsTabProps {
   posSettings: PosSettings | null
@@ -377,21 +378,23 @@ export function PosReceiptSettingsTab({
         )}
       </form>
 
-      {/* Live Mini Receipt Preview */}
-      <aside className="pond-card p-3 lg:sticky lg:top-[56px] lg:p-4">
-        <div className="flex items-center justify-between">
-          <h3 className="pond-h2 text-[var(--blue-navy-text)]">Pratinjau Struk ({paperSize})</h3>
-          <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
-            Live
-          </span>
-        </div>
+      {/* Live Mini Receipt Preview + Tester Printer Thermal */}
+      <div className="flex flex-col gap-[8px] lg:sticky lg:top-[56px] lg:gap-4">
+        <aside className="pond-card p-3 lg:p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="pond-h2 text-[var(--blue-navy-text)]">Pratinjau Struk ({paperSize})</h3>
+            <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+              Live
+            </span>
+          </div>
 
-        <div className="mt-2.5 flex justify-center rounded-[14px] bg-[var(--blue-water-bg)] p-3">
-          <div
-            className={`w-full rounded-[10px] border border-dashed border-[var(--border)] bg-white p-3 font-mono text-[11px] leading-snug text-[#0B2A3F] shadow-sm transition-all ${
-              paperSize === '58mm' ? 'max-w-[228px]' : 'max-w-[290px]'
-            }`}
-          >
+          <div className="mt-2.5 flex justify-center rounded-[14px] bg-[var(--blue-water-bg)] p-3">
+            <div
+              id="niatra-thermal-receipt"
+              className={`w-full rounded-[10px] border border-dashed border-[var(--border)] bg-white p-3 font-mono text-[11px] leading-snug text-[#0B2A3F] shadow-sm transition-all ${
+                paperSize === '58mm' ? 'max-w-[228px]' : 'max-w-[290px]'
+              }`}
+            >
             <div className="flex flex-col items-center text-center">
               {showLogo && logoSrc && (
                 <img
@@ -454,6 +457,9 @@ export function PosReceiptSettingsTab({
           </div>
         </div>
       </aside>
+
+        <ThermalPrinterTesterCard paperSize={paperSize} />
+      </div>
     </div>
   )
 }

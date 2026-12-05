@@ -80,17 +80,29 @@ export function ReceiptPreviewModal({
 
   function handlePrint() {
     if (!sale || !settings) return
-    const target = triggerReceiptPrint({
-      paperSize: settings.receipt_paper_size,
-      farmName: settings.farm_name,
-      farmAddress: settings.farm_address,
-      storeWhatsapp: settings.store_whatsapp,
-      headerNote: settings.receipt_header_note,
-      footerNote: settings.receipt_footer_note,
-      sale,
-    })
+    const target = triggerReceiptPrint(
+      {
+        paperSize: settings.receipt_paper_size,
+        farmName: settings.farm_name,
+        farmAddress: settings.farm_address,
+        storeWhatsapp: settings.store_whatsapp,
+        show_whatsapp: settings.receipt_show_whatsapp,
+        headerNote: settings.receipt_header_note,
+        footerNote: settings.receipt_footer_note,
+        sale,
+      },
+      (result) => {
+        if (result.success) {
+          const printerLabel = result.printerName || 'Printer Thermal'
+          const pingInfo = result.pingMs > 0 ? ` (Ping ${result.pingMs} ms)` : ''
+          setWaNotice(`Struk berhasil dicetak ke ${printerLabel}${pingInfo}.`)
+        } else {
+          setWaNotice(result.message)
+        }
+      },
+    )
     if (target === 'android') {
-      setWaNotice('Struk dikirim ke printer thermal Android.')
+      setWaNotice('Mengirim ping bangun & data struk ke printer Bluetooth...')
     }
   }
 

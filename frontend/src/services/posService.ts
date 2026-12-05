@@ -1,4 +1,11 @@
 import { apiRequest } from './api'
+import {
+  isAndroidHybridApp,
+  sendReceiptToAndroidPrinter,
+  showAndroidPrinterToast,
+  type PrinterTestResult,
+  type ReceiptPrintPayload,
+} from '../utils/androidBridge'
 
 export type SaleSourceMode = 'direct' | 'catalog'
 export type SalePaymentMethod = 'cash' | 'transfer' | 'qris' | 'tempo'
@@ -206,22 +213,8 @@ export interface InventoryStockInPayload {
   notes?: string | null
 }
 
-export interface ThermalReceiptBridgePayload {
-  paperSize: '58mm' | '80mm'
-  farmName: string
-  farmAddress: string | null
-  storeWhatsapp: string | null
-  headerNote: string | null
-  footerNote: string | null
+export interface ThermalReceiptBridgePayload extends ReceiptPrintPayload {
   sale: PosSaleDto
-}
-
-declare global {
-  interface Window {
-    NiatraBridge?: {
-      printReceipt?: (jsonPayload: string) => void
-    }
-  }
 }
 
 export function generateClientRequestId(): string {
@@ -260,10 +253,15 @@ export function centsToDecimalString(cents: number): string {
   return `${sign}${whole}.${frac}`
 }
 
-export function triggerReceiptPrint(receiptData: ThermalReceiptBridgePayload): 'android' | 'browser' {
-  const bridge = window.NiatraBridge
-  if (bridge && typeof bridge.printReceipt === 'function') {
-    bridge.printReceipt(JSON.stringify(receiptData))
+export function triggerReceiptPrint(
+  receiptData: ThermalReceiptBridgePayload,
+  onAndroidResult?: (result: PrinterTestResult) => void,
+): 'android' | 'browser' {
+  if (isAndroidHybridApp()) {
+    void sendReceiptToAndroidPrinter(receiptData).then((result) => {
+      showAndroidPrinterToast(result)
+      onAndroidResult?.(result)
+    })
     return 'android'
   }
   window.print()
