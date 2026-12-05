@@ -115,7 +115,7 @@ export function TaxReportPage() {
                   </p>
                 </div>
                 <Link
-                  to="/app/settings"
+                  to="/app/settings/pos-tax"
                   className="pond-btn-secondary inline-flex min-h-[38px] items-center px-3 text-[12px]"
                 >
                   Ubah di Pengaturan

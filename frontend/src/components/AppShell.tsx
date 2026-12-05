@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../stores/authStore'
 import { checkCanAccess, checkHasAddon } from '../utils/access'
@@ -104,6 +104,16 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
 
   const canViewFinance = checkCanAccess(user, 'finance_sak', 'view')
   const canViewTax = checkCanAccess(user, 'tax_report', 'view')
+  const canViewSettings = checkCanAccess(user, 'settings', 'view')
+  const isOwner = user?.role === 'owner'
+  const isSettingsRoute = location.pathname.startsWith('/app/settings')
+  const [settingsMenuOpen, setSettingsMenuOpen] = useState(isSettingsRoute)
+
+  useEffect(() => {
+    if (isSettingsRoute) {
+      setSettingsMenuOpen(true)
+    }
+  }, [isSettingsRoute])
 
   const mainNavItems: NavItem[] = isSuperAdmin
     ? [
@@ -154,6 +164,35 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           : []),
         ...(canViewTax ? [{ to: '/app/finance/tax', label: 'Laporan Pajak' }] : []),
       ]
+
+  const desktopSettingsItems: Array<{ to: string; label: string }> =
+    isSuperAdmin || !canViewSettings
+      ? []
+      : [
+          { to: '/app/settings', label: 'Semua Pengaturan' },
+          { to: '/app/settings/profile', label: 'Profil Farm & Toko' },
+          { to: '/app/settings/branches', label: 'Cabang & Kolam' },
+          { to: '/app/settings/pos-tax', label: 'Kasir, Struk & Pajak' },
+          { to: '/app/settings/payment-methods', label: 'Pembayaran & Kas' },
+          ...(isOwner
+            ? [
+                { to: '/app/settings/team', label: 'Tim & Karyawan' },
+                { to: '/app/settings/rbac', label: 'Hak Akses RBAC' },
+                { to: '/app/settings/addons', label: 'Paket & Add-On' },
+              ]
+            : []),
+          { to: '/app/settings/templates', label: 'Template Pesan' },
+          { to: '/app/settings/shipping-packing', label: 'Ekspedisi & Packing' },
+          ...(isOwner
+            ? [
+                { to: '/app/settings/backup', label: 'Backup & Ekspor CSV' },
+                { to: '/app/settings/integrations/ai', label: 'Integrasi AI (LLM)' },
+                { to: '/app/settings/integrations/email', label: 'Integrasi Email (SMTP)' },
+                { to: '/app/settings/integrations/payment', label: 'Payment Gateway' },
+                { to: '/app/settings/integrations/whatsapp', label: 'WhatsApp Gateway' },
+              ]
+            : []),
+        ]
 
   async function handleLogout() {
     await logout()
@@ -224,9 +263,11 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             const isActive =
               item.to === '/app/finance'
                 ? location.pathname.startsWith('/app/finance')
-                : item.to === '/app'
-                  ? location.pathname === '/app' || location.pathname === '/app/dashboard'
-                  : location.pathname === item.to
+                : item.to === '/app/settings'
+                  ? location.pathname.startsWith('/app/settings')
+                  : item.to === '/app'
+                    ? location.pathname === '/app' || location.pathname === '/app/dashboard'
+                    : location.pathname === item.to
             return (
               <Link
                 key={item.to}
@@ -271,6 +312,46 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                   )
                 })}
               </div>
+            </div>
+          )}
+
+          {/* Submenu Pengaturan Expandable pada Sidebar PC */}
+          {desktopSettingsItems.length > 0 && (
+            <div className="mt-2 hidden border-t border-[var(--border-soft)] pt-2.5 lg:block">
+              <button
+                type="button"
+                aria-expanded={settingsMenuOpen}
+                onClick={() => setSettingsMenuOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between px-3 py-1 text-left text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--blue-navy-text)]"
+              >
+                <span>Pengaturan</span>
+                <span className="text-[11px]">{settingsMenuOpen ? '−' : '+'}</span>
+              </button>
+              {settingsMenuOpen && (
+                <div className="mt-1 flex flex-col gap-0.5">
+                  {desktopSettingsItems.map((sub) => {
+                    const subActive =
+                      sub.to === '/app/settings'
+                        ? location.pathname === '/app/settings'
+                        : location.pathname === sub.to ||
+                          location.pathname.startsWith(`${sub.to}/`)
+                    return (
+                      <Link
+                        key={sub.to}
+                        to={sub.to}
+                        aria-current={subActive ? 'page' : undefined}
+                        className={`rounded-[10px] border-l-4 px-3 py-1.5 text-[12.5px] transition ${
+                          subActive
+                            ? 'border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)]'
+                            : 'border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)]'
+                        }`}
+                      >
+                        {sub.label}
+                      </Link>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

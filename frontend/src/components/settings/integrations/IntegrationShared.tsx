@@ -1,4 +1,8 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { AccessGuardNotice } from '../../AccessGuardNotice'
+import { AppShell } from '../../AppShell'
+import { useAuth } from '../../../stores/authStore'
+import { SettingsFeedbackBanner, SettingsPageHeader } from '../SettingsPageHeader'
 
 interface SecretInputProps {
   label: string
@@ -55,7 +59,65 @@ export function SecretInput({
   )
 }
 
-export function TestStatusBadge({ status }: { status: string | null }) {
+interface IntegrationOwnerShellProps {
+  appTitle: string
+  appSubtitle: string
+  headerTitle: string
+  headerSubtitle: string
+  feedback: { type: 'ok' | 'err'; text: string } | null
+  loading?: boolean
+  loadingText?: string
+  children: ReactNode
+}
+
+export function IntegrationOwnerShell({
+  appTitle,
+  appSubtitle,
+  headerTitle,
+  headerSubtitle,
+  feedback,
+  loading = false,
+  loadingText = 'Memuat konfigurasi integrasi...',
+  children,
+}: IntegrationOwnerShellProps) {
+  const { user } = useAuth()
+  const isOwner = user?.role === 'owner'
+
+  return (
+    <AppShell title={appTitle} subtitle={appSubtitle}>
+      <div className="flex flex-col gap-[8px] lg:gap-4">
+        <SettingsPageHeader title={headerTitle} subtitle={headerSubtitle} />
+
+        {!isOwner ? (
+          <AccessGuardNotice
+            badgeText="Khusus Pemilik (Owner)"
+            title="Akses Integrasi Terbatas"
+            message="Hanya Owner Farm yang berhak melihat, menyimpan, atau menguji kredensial integrasi vendor."
+          />
+        ) : (
+          <>
+            <SettingsFeedbackBanner feedback={feedback} />
+            {loading ? (
+              <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
+                {loadingText}
+              </div>
+            ) : (
+              children
+            )}
+          </>
+        )}
+      </div>
+    </AppShell>
+  )
+}
+
+export function TestStatusBadge({
+  status,
+  latencyMs,
+}: {
+  status: string | null
+  latencyMs?: number | null
+}) {
   if (!status) return null
   const isOk = status === 'success'
   return (
@@ -66,7 +128,9 @@ export function TestStatusBadge({ status }: { status: string | null }) {
           : 'bg-[var(--danger-bg)] text-[var(--danger)]'
       }`}
     >
-      {isOk ? 'Berhasil' : 'Gagal'}
+      {isOk
+        ? `Berhasil${typeof latencyMs === 'number' && latencyMs > 0 ? ` · ${latencyMs} ms` : ''}`
+        : 'Gagal'}
     </span>
   )
 }

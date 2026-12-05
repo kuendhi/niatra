@@ -10,7 +10,21 @@ import { MarketplacePage } from './pages/MarketplacePage'
 import { PondsPage } from './pages/PondsPage'
 import { PosCashierPage } from './pages/PosCashierPage'
 import { SuperAdminPage } from './pages/SuperAdminPage'
-import { TenantSettingsPage } from './pages/TenantSettingsPage'
+import { SettingsAddonsPage } from './pages/settings/SettingsAddonsPage'
+import { SettingsBackupPage } from './pages/settings/SettingsBackupPage'
+import { SettingsBranchesPage } from './pages/settings/SettingsBranchesPage'
+import { SettingsHubPage } from './pages/settings/SettingsHubPage'
+import { SettingsPaymentPage } from './pages/settings/SettingsPaymentPage'
+import { SettingsPosTaxPage } from './pages/settings/SettingsPosTaxPage'
+import { SettingsProfilePage } from './pages/settings/SettingsProfilePage'
+import { SettingsRbacPage } from './pages/settings/SettingsRbacPage'
+import { SettingsShippingPackingPage } from './pages/settings/SettingsShippingPackingPage'
+import { SettingsTeamPage } from './pages/settings/SettingsTeamPage'
+import { SettingsTemplatesPage } from './pages/settings/SettingsTemplatesPage'
+import { IntegrationAiPage } from './pages/settings/integrations/IntegrationAiPage'
+import { IntegrationEmailPage } from './pages/settings/integrations/IntegrationEmailPage'
+import { IntegrationPaymentPage } from './pages/settings/integrations/IntegrationPaymentPage'
+import { IntegrationWhatsappPage } from './pages/settings/integrations/IntegrationWhatsappPage'
 import { BalanceSheetPage } from './pages/finance/BalanceSheetPage'
 import { CashFlowPage } from './pages/finance/CashFlowPage'
 import { ExpenseCreatePage } from './pages/finance/ExpenseCreatePage'
@@ -163,7 +177,119 @@ export function App() {
             path="/app/settings"
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
-                <TenantSettingsPage />
+                <SettingsHubPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/profile"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <SettingsProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/branches"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <SettingsBranchesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/pos-tax"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <SettingsPosTaxPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/payment-methods"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <SettingsPaymentPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/team"
+            element={
+              <ProtectedRoute allowedRoles={['owner']}>
+                <SettingsTeamPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/rbac"
+            element={
+              <ProtectedRoute allowedRoles={['owner']}>
+                <SettingsRbacPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/addons"
+            element={
+              <ProtectedRoute allowedRoles={['owner']}>
+                <SettingsAddonsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/templates"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <SettingsTemplatesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/shipping-packing"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <SettingsShippingPackingPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/backup"
+            element={
+              <ProtectedRoute allowedRoles={['owner']}>
+                <SettingsBackupPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/integrations/ai"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <IntegrationAiPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/integrations/email"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <IntegrationEmailPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/integrations/payment"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <IntegrationPaymentPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/settings/integrations/whatsapp"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <IntegrationWhatsappPage />
               </ProtectedRoute>
             }
           />
