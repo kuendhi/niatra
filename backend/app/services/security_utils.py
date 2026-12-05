@@ -2,7 +2,7 @@ import hashlib
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional
 
 import jwt
 from argon2 import PasswordHasher
@@ -58,7 +58,7 @@ def create_access_token(
 ) -> str:
     """Buat JWT Access Token berumur pendek (default 15 menit)."""
     now = utcnow()
-    payload: dict[str, Any] = {
+    payload: Dict[str, Any] = {
         "sub": user_public_id,
         "role": role,
         "tenant_id": tenant_id,
@@ -70,9 +70,42 @@ def create_access_token(
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm="HS256")
 
 
-def decode_access_token(token: str) -> dict[str, Any]:
+def decode_access_token(token: str) -> Dict[str, Any]:
     """Decode dan validasi JWT Access Token."""
     return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=["HS256"])
+
+
+def normalize_phone_id(raw_phone: Optional[str]) -> Optional[str]:
+    """Normalisasi No. HP/WA Indonesia (spasi/strip/+62/62 -> format 08...)."""
+    if raw_phone is None:
+        return None
+    stripped = re.sub(r"[\s\-\.\(\)]+", "", raw_phone.strip())
+    if not stripped:
+        return None
+    if stripped.startswith("+62"):
+        stripped = "0" + stripped[3:]
+    elif stripped.startswith("62") and len(stripped) >= 10:
+        stripped = "0" + stripped[2:]
+    return stripped
+
+
+def phone_lookup_variants(raw_phone: str) -> List[str]:
+    """Hasilkan variasi No. HP/WA untuk pencarian login & cek keunikan (08..., 62..., +62..., raw)."""
+    variants: List[str] = []
+    trimmed = raw_phone.strip()
+    if trimmed:
+        variants.append(trimmed)
+    norm = normalize_phone_id(trimmed)
+    if norm:
+        if norm not in variants:
+            variants.append(norm)
+        if norm.startswith("0") and len(norm) >= 9 and norm.isdigit():
+            intl = "62" + norm[1:]
+            plus_intl = "+" + intl
+            for v in (intl, plus_intl):
+                if v not in variants:
+                    variants.append(v)
+    return variants
 
 
 def slugify_name(text: str) -> str:

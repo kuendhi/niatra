@@ -31,6 +31,9 @@ export interface UserProfile {
   public_id: string
   full_name: string
   identifier: string
+  email?: string | null
+  phone?: string | null
+  avatar_url?: string | null
   role: UserRole
   tenant_id: string | null
   branch_id: string | null

@@ -28,6 +28,9 @@ class UserProfileResponse(BaseModel):
     public_id: str
     full_name: str
     identifier: str
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    avatar_url: Optional[str] = None
     role: Literal["superadmin", "owner", "branch_admin", "staff"]
     tenant_id: Optional[str] = None
     branch_id: Optional[str] = None

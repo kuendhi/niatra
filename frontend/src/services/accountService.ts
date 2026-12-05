@@ -1,0 +1,50 @@
+import { apiRequest } from './api'
+import type { UserProfile } from '../types/niatra'
+
+export interface UpdateAccountProfilePayload {
+  full_name: string
+  email: string
+  phone?: string | null
+  current_password?: string
+}
+
+export interface UpdateAccountPasswordPayload {
+  current_password: string
+  new_password: string
+  confirm_password: string
+}
+
+export async function updateAccountProfile(
+  payload: UpdateAccountProfilePayload,
+): Promise<UserProfile> {
+  return apiRequest<UserProfile>('/v1/account/profile', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function uploadAccountAvatar(
+  file: File,
+): Promise<{ avatar_url: string | null }> {
+  const formData = new FormData()
+  formData.append('file', file)
+  return apiRequest<{ avatar_url: string | null }>('/v1/account/avatar', {
+    method: 'POST',
+    body: formData,
+  })
+}
+
+export async function deleteAccountAvatar(): Promise<{ avatar_url: string | null }> {
+  return apiRequest<{ avatar_url: string | null }>('/v1/account/avatar', {
+    method: 'DELETE',
+  })
+}
+
+export async function updateAccountPassword(
+  payload: UpdateAccountPasswordPayload,
+): Promise<{ status: string; message: string }> {
+  return apiRequest<{ status: string; message: string }>('/v1/account/password', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}

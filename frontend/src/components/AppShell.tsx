@@ -107,6 +107,23 @@ function UsersIcon() {
   )
 }
 
+function AccountIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="12" cy="8.5" r="3.5" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 20a7 7 0 0 1 14 0" />
+    </svg>
+  )
+}
+
+function getAccountInitials(name?: string): string {
+  const clean = (name || 'NP').trim()
+  if (!clean) return 'NP'
+  const parts = clean.split(/\s+/).filter(Boolean)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase()
+}
+
 export function AppShell({ title, subtitle, children }: AppShellProps) {
   const { user, logout } = useAuth()
   const { isHybrid, isOnline, pendingCount, authRequiredCount } = useSyncStatus()
@@ -123,6 +140,12 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
 
   const isSuperAdmin = user?.role === 'superadmin'
   const logoSrc = resolveMediaUrl(user?.tenant?.logo_url)
+  const avatarSrc = resolveMediaUrl(user?.avatar_url)
+  const [avatarBroken, setAvatarBroken] = useState(false)
+
+  useEffect(() => {
+    setAvatarBroken(false)
+  }, [user?.avatar_url])
 
   const canViewFinance = checkCanAccess(user, 'finance_sak', 'view')
   const canViewTax = checkCanAccess(user, 'tax_report', 'view')
@@ -140,6 +163,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   const mainNavItems: NavItem[] = isSuperAdmin
     ? [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldIcon /> },
+        { to: '/app/account', label: 'Akun Saya', icon: <AccountIcon /> },
         { to: '/', label: 'Status', icon: <HomeIcon /> },
       ]
     : [
@@ -168,6 +192,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           addonCode: 'pond_management',
         },
         { to: '/app/settings', label: 'Pengaturan', icon: <SettingsIcon />, moduleCode: 'settings' },
+        { to: '/app/account', label: 'Akun Saya', icon: <AccountIcon /> },
       ].filter(
         (item) =>
           (!item.moduleCode || checkCanAccess(user, item.moduleCode, 'view')) &&
@@ -199,6 +224,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       : [
           { to: '/app/settings', label: 'Semua Pengaturan' },
           { to: '/app/settings/profile', label: 'Profil Farm & Toko' },
+          { to: '/app/account', label: 'Akun & Password Login' },
           { to: '/app/settings/branches', label: 'Cabang & Kolam' },
           { to: '/app/settings/pos-tax', label: 'Kasir, Struk & Pajak' },
           { to: '/app/settings/payment-methods', label: 'Pembayaran & Kas' },
@@ -263,6 +289,28 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               <span className="tabular-nums">{pendingCount}</span>
             </Link>
           )}
+          <Link
+            to="/app/account"
+            data-testid="header-account-avatar-mobile"
+            aria-label="Profil Akun Saya"
+            className="inline-flex h-[32px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--blue-water-bg-2)] pl-0.5 pr-2 hover:bg-[var(--aqua-soft)]"
+          >
+            {avatarSrc && !avatarBroken ? (
+              <img
+                src={avatarSrc}
+                alt={user?.full_name || 'Akun'}
+                onError={() => setAvatarBroken(true)}
+                className="h-[26px] w-[26px] shrink-0 rounded-full object-cover"
+              />
+            ) : (
+              <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[#0A6EBD] text-[10px] font-extrabold text-white">
+                {getAccountInitials(user?.full_name)}
+              </span>
+            )}
+            <span className="max-w-[68px] truncate text-[10.5px] font-bold text-[var(--blue-deep)]">
+              Akun
+            </span>
+          </Link>
           <button
             type="button"
             onClick={() => void handleLogout()}
@@ -282,26 +330,52 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         className="no-print hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:h-dvh lg:w-[248px] lg:flex-col lg:justify-between lg:border-r lg:border-[var(--border)] lg:bg-[var(--white)]"
       >
         <div className="flex min-h-0 flex-1 flex-col justify-start gap-1 overflow-y-auto overscroll-contain p-3.5">
-          {/* Identitas Brand Sidebar PC */}
-          <div className="mb-3 hidden rounded-[14px] p-3.5 text-white lg:flex lg:items-center lg:gap-2.5 pond-hero">
-            {logoSrc && (
-              <img
-                src={logoSrc}
-                alt="Logo Farm"
-                className="h-[40px] w-[40px] shrink-0 rounded-[10px] border border-white/25 bg-white object-cover"
-              />
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
-                Niatra Koi ERP
-              </p>
-              <p className="mt-0.5 truncate text-[16px] font-extrabold">
-                {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || 'Farm Koi'}
-              </p>
-              <p className="mt-0.5 truncate text-[11.5px] text-[var(--aqua-soft)]">
-                {user?.full_name} ({user?.custom_role_name || user?.role})
-              </p>
+          {/* Identitas Brand & Akun Sidebar PC */}
+          <div className="mb-3 hidden rounded-[14px] p-3.5 text-white lg:flex lg:flex-col lg:gap-2.5 pond-hero">
+            <div className="flex items-center gap-2.5">
+              {logoSrc && (
+                <img
+                  src={logoSrc}
+                  alt="Logo Farm"
+                  className="h-[40px] w-[40px] shrink-0 rounded-[10px] border border-white/25 bg-white object-cover"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
+                  Niatra Koi ERP
+                </p>
+                <p className="mt-0.5 truncate text-[16px] font-extrabold">
+                  {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || 'Farm Koi'}
+                </p>
+              </div>
             </div>
+
+            <Link
+              to="/app/account"
+              data-testid="header-account-avatar-desktop"
+              className="flex items-center gap-2 rounded-[10px] bg-white/12 px-2.5 py-1.5 transition hover:bg-white/20"
+            >
+              {avatarSrc && !avatarBroken ? (
+                <img
+                  src={avatarSrc}
+                  alt={user?.full_name || 'Akun'}
+                  onError={() => setAvatarBroken(true)}
+                  className="h-[30px] w-[30px] shrink-0 rounded-full border border-white/40 object-cover"
+                />
+              ) : (
+                <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[#2EC5E6] text-[11px] font-extrabold text-[#063A5E]">
+                  {getAccountInitials(user?.full_name)}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12px] font-bold leading-tight text-white">
+                  {user?.full_name}
+                </p>
+                <p className="truncate text-[10px] font-semibold text-[var(--aqua-soft)]">
+                  {user?.custom_role_name || user?.role} &bull; Profil Akun &rarr;
+                </p>
+              </div>
+            </Link>
           </div>
 
           {showSyncBadge && (

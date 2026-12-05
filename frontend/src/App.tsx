@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './components/ProtectedRoute'
+import { AccountProfilePage } from './pages/AccountProfilePage'
 import { BranchesPage } from './pages/BranchesPage'
 import { CustomerDetailPage } from './pages/customers/CustomerDetailPage'
 import { CustomerFormPage } from './pages/customers/CustomerFormPage'
@@ -330,6 +331,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <SettingsPaymentPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/account"
+            element={
+              <ProtectedRoute allowedRoles={['superadmin', 'owner', 'branch_admin', 'staff']}>
+                <AccountProfilePage />
               </ProtectedRoute>
             }
           />

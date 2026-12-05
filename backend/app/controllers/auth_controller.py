@@ -31,6 +31,8 @@ from app.services.security_utils import (
     generate_opaque_token,
     hash_password,
     hash_token,
+    normalize_phone_id,
+    phone_lookup_variants,
     utcnow,
     verify_password,
 )
@@ -117,11 +119,22 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
             )
 
     effective_permissions, custom_role_name = get_effective_permissions(db, user)
+    resolved_email = user.email.strip().lower() if user.email else (
+        user.identifier.strip().lower() if "@" in user.identifier else None
+    )
+    resolved_phone = user.phone.strip() if user.phone else (
+        user.identifier.strip()
+        if "@" not in user.identifier and any(ch.isdigit() for ch in user.identifier)
+        else None
+    )
 
     return UserProfileResponse(
         public_id=user.public_id,
         full_name=user.full_name,
         identifier=user.identifier,
+        email=resolved_email,
+        phone=resolved_phone,
+        avatar_url=user.avatar_url,
         role=user.role,
         tenant_id=user.tenant_id,
         branch_id=user.branch_id,
@@ -136,6 +149,43 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
     )
 
 
+def _find_user_by_login_identifier(db: Session, identifier_raw: str) -> Optional[User]:
+    """Cari user berdasarkan identifier utama, email, atau variasi No. HP/WA."""
+    identifier_norm = identifier_raw.lower()
+    user = db.execute(
+        select(User).where(User.identifier == identifier_raw)
+    ).scalar_one_or_none()
+    if user is not None:
+        return user
+
+    if identifier_raw != identifier_norm:
+        user = db.execute(
+            select(User).where(func.lower(User.identifier) == identifier_norm)
+        ).scalar_one_or_none()
+        if user is not None:
+            return user
+
+    if "@" in identifier_norm:
+        return db.execute(
+            select(User).where(func.lower(User.email) == identifier_norm)
+        ).scalar_one_or_none()
+
+    variants = phone_lookup_variants(identifier_raw)
+    if variants:
+        user = db.execute(
+            select(User).where(User.phone.in_(variants))
+        ).scalars().first()
+        if user is not None:
+            return user
+        user = db.execute(
+            select(User).where(User.identifier.in_(variants))
+        ).scalars().first()
+        if user is not None:
+            return user
+
+    return None
+
+
 @router.post("/login", response_model=UserProfileResponse)
 @limiter.limit("60/minute")
 def login(
@@ -146,11 +196,15 @@ def login(
 ) -> UserProfileResponse:
     identifier_raw = payload.identifier.strip()
     identifier_norm = identifier_raw.lower()
+    if "@" not in identifier_norm and any(ch.isdigit() for ch in identifier_norm):
+        lockout_ident = normalize_phone_id(identifier_raw) or identifier_norm
+    else:
+        lockout_ident = identifier_norm
     ip_addr = _client_ip(request)
     ip_key = ip_addr or "unknown"
     user_agent = (request.headers.get("User-Agent") or "")[:255] or None
 
-    retry_after = _check_login_lockout(ip_key, identifier_norm)
+    retry_after = _check_login_lockout(ip_key, lockout_ident)
     if retry_after is not None:
         wait_minutes = max(1, int(math.ceil(retry_after / 60)))
         log_audit(
@@ -174,13 +228,7 @@ def login(
             headers={"Retry-After": str(retry_after)},
         )
 
-    user = db.execute(
-        select(User).where(User.identifier == identifier_raw)
-    ).scalar_one_or_none()
-    if user is None and identifier_raw != identifier_norm:
-        user = db.execute(
-            select(User).where(func.lower(User.identifier) == identifier_norm)
-        ).scalar_one_or_none()
+    user = _find_user_by_login_identifier(db, identifier_raw)
 
     if user is None:
         verify_password(_DUMMY_PASSWORD_HASH, payload.password)
@@ -189,7 +237,7 @@ def login(
         password_ok = verify_password(user.password_hash, payload.password)
 
     if not password_ok:
-        _record_login_failure(ip_key, identifier_norm)
+        _record_login_failure(ip_key, lockout_ident)
         log_audit(
             db,
             user_id=user.id if user is not None else 0,
@@ -234,7 +282,7 @@ def login(
     if user.role != "superadmin":
         assert_tenant_subscription_active(db, user.tenant_id)
 
-    _reset_login_failures(ip_key, identifier_norm)
+    _reset_login_failures(ip_key, lockout_ident)
 
     now = utcnow()
     remember_me = bool(payload.remember_me)

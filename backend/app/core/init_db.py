@@ -211,6 +211,40 @@ def _ensure_phase9b_columns() -> None:
             )
 
 
+def _ensure_phase9c_columns() -> None:
+    """Tambahkan kolom email, phone, dan avatar_url pada tabel users secara idempoten (TASK_09C)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("users"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("users")}
+    indexes = {idx["name"] for idx in inspector.get_indexes("users")}
+    statements = []
+
+    if "email" not in cols:
+        statements.append("ALTER TABLE users ADD COLUMN email VARCHAR(150) NULL")
+    if "phone" not in cols:
+        statements.append("ALTER TABLE users ADD COLUMN phone VARCHAR(30) NULL")
+    if "avatar_url" not in cols:
+        statements.append("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(255) NULL")
+
+    if statements or "ix_users_email" not in indexes or "ix_users_phone" not in indexes:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+            refreshed_indexes = {idx["name"] for idx in inspect(conn).get_indexes("users")}
+            if "ix_users_email" not in refreshed_indexes:
+                conn.execute(text("CREATE INDEX ix_users_email ON users (email)"))
+            if "ix_users_phone" not in refreshed_indexes:
+                conn.execute(text("CREATE INDEX ix_users_phone ON users (phone)"))
+            conn.execute(
+                text(
+                    "UPDATE users SET email = LOWER(TRIM(identifier)) "
+                    "WHERE email IS NULL AND identifier LIKE '%@%'"
+                )
+            )
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -218,6 +252,7 @@ def run_migrations() -> None:
     _ensure_phase4i_columns()
     _ensure_phase8a_columns()
     _ensure_phase9b_columns()
+    _ensure_phase9c_columns()
     _ensure_all_tenants_coa()
 
 

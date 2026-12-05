@@ -320,6 +320,7 @@ export function MobileBottomNavModal() {
     if (isSuperAdmin) {
       return [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldSvg /> },
+        { to: '/app/account', label: 'Akun Saya', icon: <UsersSvg /> },
         { to: '/', label: 'Status', icon: <HomeSvg /> },
         { to: '/marketplace', label: 'Pasar Koi', icon: <StoreSvg /> },
       ]
@@ -392,6 +393,8 @@ export function MobileBottomNavModal() {
     if (isHybrid || pendingCount > 0) {
       items.push({ to: '/app/sync-queue', label: 'Sync HP', icon: <CloudSvg /> })
     }
+
+    items.push({ to: '/app/account', label: 'Akun Saya', icon: <UsersSvg /> })
 
     return items
   }, [

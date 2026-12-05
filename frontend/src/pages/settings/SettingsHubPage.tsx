@@ -43,6 +43,12 @@ export function SettingsHubPage() {
 
   const generalCards: SettingMenuCard[] = [
     {
+      to: '/app/account',
+      badge: 'Akun',
+      title: 'Akun & Password Login',
+      desc: 'Foto profil WebP, email, No. HP/WA & sandi login',
+    },
+    {
       to: '/app/settings/profile',
       badge: 'Profil',
       title: 'Profil Farm & Marketplace',
