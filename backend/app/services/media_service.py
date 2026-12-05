@@ -7,10 +7,14 @@ from typing import Optional
 from fastapi import HTTPException, status
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from app.core.config import get_settings
+
 BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
-UPLOADS_ROOT = BACKEND_ROOT / "uploads"
+UPLOADS_ROOT = get_settings().UPLOAD_ROOT
 KOI_UPLOADS_DIR = UPLOADS_ROOT / "koi"
 BRANDING_UPLOADS_DIR = UPLOADS_ROOT / "branding"
+KOI_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+BRANDING_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 MAX_RAW_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -155,3 +159,21 @@ def delete_uploaded_media_file(file_path: Optional[str]) -> None:
 def delete_koi_media_file(file_path: str) -> None:
     """Wrapper kompatibilitas untuk menghapus foto koi fisik."""
     delete_uploaded_media_file(file_path)
+
+
+def resolve_upload_file(filepath: str) -> Path:
+    """Validasi jalur file upload anti-path-traversal dan pastikan berada di dalam UPLOADS_ROOT."""
+    if not filepath or "\x00" in filepath:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File tidak ditemukan.")
+
+    cleaned = filepath.replace("\\", "/").strip().lstrip("/")
+    if cleaned.startswith("uploads/"):
+        cleaned = cleaned[len("uploads/"):]
+    if not cleaned or ".." in Path(cleaned).parts:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File tidak ditemukan.")
+
+    uploads_root = UPLOADS_ROOT.resolve()
+    target = (uploads_root / cleaned).resolve()
+    if uploads_root not in target.parents or not target.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File tidak ditemukan.")
+    return target

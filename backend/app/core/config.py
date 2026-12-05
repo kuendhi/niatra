@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import List, Optional
 from urllib.parse import quote_plus
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -54,6 +55,12 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.APP_ENV.lower() == "production"
+
+    @property
+    def UPLOAD_ROOT(self) -> Path:
+        root = (Path(__file__).resolve().parent.parent.parent / "uploads").resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        return root
 
 
 @lru_cache

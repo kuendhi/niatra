@@ -15,6 +15,7 @@ export interface TenantSummary {
   days_remaining: number
   max_branches: number
   is_public_marketplace: boolean
+  logo_url?: string | null
 }
 
 export interface UserProfile {
@@ -64,6 +65,7 @@ export interface TenantSettings {
   days_remaining: number
   max_branches: number
   is_public_marketplace: boolean
+  logo_url?: string | null
 }
 
 export interface BranchItem {

@@ -58,6 +58,7 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
                 days_remaining=compute_days_remaining(tenant.subscription_expires_at),
                 max_branches=tenant.max_branches,
                 is_public_marketplace=tenant.is_public_marketplace,
+                logo_url=f"/{tenant.logo_path.lstrip('/')}" if tenant.logo_path else None,
             )
 
     return UserProfileResponse(

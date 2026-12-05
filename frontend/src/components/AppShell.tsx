@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../stores/authStore'
+import { resolveMediaUrl } from '../utils/media'
 
 interface NavItem {
   to: string
@@ -70,6 +71,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   const navigate = useNavigate()
 
   const isSuperAdmin = user?.role === 'superadmin'
+  const logoSrc = resolveMediaUrl(user?.tenant?.logo_url)
 
   const navItems: NavItem[] = isSuperAdmin
     ? [
@@ -93,15 +95,24 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
     <div className="min-h-dvh bg-[var(--blue-water-bg)] text-[var(--blue-navy-text)]">
       {/* Header Sticky HP (< 1024px), tinggi 46px 1 baris rapat */}
       <header className="sticky top-0 z-30 flex h-[46px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--white)] px-[8px] lg:hidden">
-        <div className="flex min-w-0 items-baseline gap-1.5">
-          <p className="truncate text-[14px] font-extrabold leading-none text-[var(--blue-navy-text)]">
-            {title}
-          </p>
-          {subtitle && (
-            <p className="hidden truncate text-[10.5px] font-medium text-[var(--text-muted)] sm:block">
-              {subtitle}
-            </p>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {logoSrc && (
+            <img
+              src={logoSrc}
+              alt="Logo Farm"
+              className="h-[28px] w-[28px] shrink-0 rounded-[8px] border border-[var(--border)] object-cover"
+            />
           )}
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <p className="truncate text-[14px] font-extrabold leading-none text-[var(--blue-navy-text)]">
+              {title}
+            </p>
+            {subtitle && (
+              <p className="hidden truncate text-[10.5px] font-medium text-[var(--text-muted)] sm:block">
+                {subtitle}
+              </p>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -119,16 +130,25 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       >
         <div className="flex w-full items-stretch justify-around lg:flex-col lg:justify-start lg:gap-1 lg:p-3.5">
           {/* Identitas Brand Sidebar PC */}
-          <div className="mb-3 hidden rounded-[14px] p-3.5 text-white lg:block pond-hero">
-            <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
-              Niatra Koi ERP
-            </p>
-            <p className="mt-0.5 truncate text-[16px] font-extrabold">
-              {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || 'Farm Koi'}
-            </p>
-            <p className="mt-0.5 truncate text-[11.5px] text-[var(--aqua-soft)]">
-              {user?.full_name} ({user?.role})
-            </p>
+          <div className="mb-3 hidden rounded-[14px] p-3.5 text-white lg:flex lg:items-center lg:gap-2.5 pond-hero">
+            {logoSrc && (
+              <img
+                src={logoSrc}
+                alt="Logo Farm"
+                className="h-[40px] w-[40px] shrink-0 rounded-[10px] border border-white/25 bg-white object-cover"
+              />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
+                Niatra Koi ERP
+              </p>
+              <p className="mt-0.5 truncate text-[16px] font-extrabold">
+                {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || 'Farm Koi'}
+              </p>
+              <p className="mt-0.5 truncate text-[11.5px] text-[var(--aqua-soft)]">
+                {user?.full_name} ({user?.role})
+              </p>
+            </div>
           </div>
 
           {navItems.map((item) => {

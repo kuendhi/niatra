@@ -86,7 +86,13 @@ export function PaymentCashSettingsTab({
         method: 'POST',
         body: formData,
       })
-      onPosUpdated(updated)
+      const cacheBusted = updated.qris_image_url
+        ? {
+            ...updated,
+            qris_image_url: `${updated.qris_image_url}${updated.qris_image_url.includes('?') ? '&' : '?'}t=${Date.now()}`,
+          }
+        : updated
+      onPosUpdated(cacheBusted)
       onFeedback('ok', 'Gambar QRIS statis Farm berhasil diperbarui.')
     } catch (err) {
       onFeedback(

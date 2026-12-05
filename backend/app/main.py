@@ -1,5 +1,7 @@
+import mimetypes
+
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 from app.controllers.auth_controller import router as auth_router
 from app.controllers.branch_controller import router as branch_router
@@ -14,7 +16,7 @@ from app.controllers.superadmin_controller import router as superadmin_router
 from app.controllers.tenant_controller import router as tenant_router
 from app.core.config import get_settings
 from app.middlewares.security import configure_security
-from app.services.media_service import UPLOADS_ROOT
+from app.services.media_service import UPLOADS_ROOT, resolve_upload_file
 
 settings = get_settings()
 
@@ -40,4 +42,29 @@ app.include_router(operations_router)
 app.include_router(marketplace_public_router)
 
 UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=str(UPLOADS_ROOT)), name="uploads")
+
+
+def _serve_upload_response(filepath: str) -> FileResponse:
+    target = resolve_upload_file(filepath)
+    if target.suffix.lower() == ".webp":
+        media_type = "image/webp"
+    else:
+        guessed, _ = mimetypes.guess_type(str(target))
+        media_type = guessed or "application/octet-stream"
+    return FileResponse(
+        path=str(target),
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/api/uploads/{filepath:path}", tags=["Media"])
+def serve_api_uploaded_media(filepath: str) -> FileResponse:
+    """Sajikan file gambar terkompresi melalui prefix /api/uploads untuk kompatibilitas cPanel."""
+    return _serve_upload_response(filepath)
+
+
+@app.get("/uploads/{filepath:path}", tags=["Media"])
+def serve_uploaded_media(filepath: str) -> FileResponse:
+    """Alias kompatibilitas penyajian gambar melalui /uploads."""
+    return _serve_upload_response(filepath)

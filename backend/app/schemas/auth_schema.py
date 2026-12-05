@@ -18,6 +18,7 @@ class TenantSummary(BaseModel):
     days_remaining: int
     max_branches: int
     is_public_marketplace: bool
+    logo_url: Optional[str] = None
 
 
 class UserProfileResponse(BaseModel):

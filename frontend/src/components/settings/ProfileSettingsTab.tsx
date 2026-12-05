@@ -55,7 +55,13 @@ export function ProfileSettingsTab({
         method: 'POST',
         body: formData,
       })
-      onProfileUpdated(updated)
+      const cacheBusted = updated.logo_url
+        ? {
+            ...updated,
+            logo_url: `${updated.logo_url}${updated.logo_url.includes('?') ? '&' : '?'}t=${Date.now()}`,
+          }
+        : updated
+      onProfileUpdated(cacheBusted)
       await onRefreshUser()
       onFeedback('ok', 'Logo Farm berhasil diperbarui ke format WebP.')
     } catch (err) {

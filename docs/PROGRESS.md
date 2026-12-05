@@ -16,6 +16,7 @@
 - **TASK_04F:** SELESAI — Backend Operasional Pengaturan (`tenant_message_templates`, `tenant_shipping_rates`, `tenant_packing_fees` `DECIMAL(18,2)`, & Backup Ekspor CSV aman anti-formula injection).
 - **TASK_04G:** SELESAI — Frontend Tab **Operasional** pada `/app/settings` (3 Sub-Pill: `Template Pesan` + chip variabel & pratinjau, `Ekspedisi & Packing`, `Backup Data` CSV mandiri) & auto-deploy ke Shared Hosting.
 - **HOTFIX Subpath Live (`nuhago.id/niatra`):** Perbaikan `API_BASE` (`/niatra/api`) di `api.ts`, `resolveMediaUrl` di `media.ts`, fallback SPA `.htaccess`, & inisialisasi `a2wsgi` fork-safe per-PID + normalisasi `SCRIPT_NAME` di `passenger_wsgi.py`.
+- **TASK_04H:** SELESAI — Audit & perbaikan broken image WebP (Logo Farm, QRIS, Foto Koi): `UPLOAD_ROOT` absolut berbasis `Path(__file__).resolve()`, route media aman `/api/uploads/{filepath:path}` & `/uploads/{filepath:path}` (`Content-Type: image/webp`), `resolveMediaUrl()` tunggal berbasis `getApiBaseUrl()` (`/niatra/api`), Logo Farm di Header/Sidebar, & cache-buster pasca-upload.
 
 ## Tabel Database Aktif (`niatra_db`)
 - `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), profil (`farm_address`, `logo_path`), dan saklar marketplace Lapis 1 (`is_public_marketplace`, `store_slug`, `store_whatsapp`, `store_city`).
@@ -68,7 +69,7 @@
 
 ## Daftar File Aktif
 - **Root & CI/CD:** `GEMINI.md`, `.gitignore`, `.github/workflows/deploy.yml`
-- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`, `docs/tasks/TASK_04A_font_barlow_ultra_compact.md`, `docs/tasks/TASK_04B_pengaturan_backend.md`, `docs/tasks/TASK_04C_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04D_integrasi_vendor_backend.md`, `docs/tasks/TASK_04E_integrasi_vendor_frontend_deploy.md`, `docs/tasks/TASK_04F_operasional_pengaturan_backend.md`, `docs/tasks/TASK_04G_operasional_pengaturan_frontend_deploy.md`
+- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`, `docs/tasks/TASK_04A_font_barlow_ultra_compact.md`, `docs/tasks/TASK_04B_pengaturan_backend.md`, `docs/tasks/TASK_04C_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04D_integrasi_vendor_backend.md`, `docs/tasks/TASK_04E_integrasi_vendor_frontend_deploy.md`, `docs/tasks/TASK_04F_operasional_pengaturan_backend.md`, `docs/tasks/TASK_04G_operasional_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04H_audit_broken_image.md`
 - **Backend (`backend/`):**
   - `backend/requirements.txt`, `backend/.env.example`, `backend/passenger_wsgi.py`
   - `backend/app/main.py`
@@ -78,7 +79,7 @@
   - `backend/app/middlewares/{security,auth_guard}.py`
   - `backend/app/services/{security_utils,audit_service,media_service,integration_tester}.py`
   - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond,koi,settings,integrations,operations,marketplace_public}_controller.py`
-  - `backend/tests/{verify_task_02,verify_task_03b,verify_task_04b,verify_task_04d,verify_task_04f}.py`
+  - `backend/tests/{verify_task_02,verify_task_03b,verify_task_04b,verify_task_04d,verify_task_04f,verify_task_04h}.py`
 - **Frontend (`frontend/`):** `public/.htaccess`, `vite.config.ts`, `index.html`
   - `main.tsx`, `App.tsx`, `index.css`, `vite-env.d.ts`
   - `utils/{securityShield,formatters,media}.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/{ProtectedRoute,AppShell,BottomSheetModal}.tsx`, `components/settings/{ProfileSettingsTab,BranchPondSettingsTab,PosReceiptSettingsTab,PaymentCashSettingsTab,TeamAccessSettingsTab,IntegrationsTab,OperationsTab}.tsx`, `components/settings/integrations/{IntegrationShared,AiIntegrationsPanel,EmailIntegrationPanel,PaymentGatewaysPanel,WhatsappGatewaysPanel}.tsx`, `components/settings/operations/{MessageTemplatesPanel,ShippingPackingPanel,BackupExportPanel}.tsx`
