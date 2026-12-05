@@ -228,6 +228,7 @@ def create_balanced_journal(
     lines: Sequence[Dict[str, Any]],
     created_by: Optional[int] = None,
     entry_number: Optional[str] = None,
+    attachment_url: Optional[str] = None,
 ) -> JournalEntry:
     """Validasi ketat keseimbangan Debit == Kredit (Decimal) dan simpan Jurnal Umum SAK."""
     if not lines or len(lines) < 2:
@@ -293,6 +294,7 @@ def create_balanced_journal(
         description=description.strip()[:255],
         total_debit=total_debit,
         total_credit=total_credit,
+        attachment_url=attachment_url,
         created_by=created_by,
     )
     db.add(entry)
@@ -584,6 +586,10 @@ def post_pos_sale_journal(
     sale_entry_date = (
         sale.sale_date.date() if isinstance(sale.sale_date, datetime) else sale.sale_date
     )
+    journal_attachment = sale.attachment_url or next(
+        (it.attachment_url for it in sale_items if getattr(it, "attachment_url", None)),
+        None,
+    )
     return create_balanced_journal(
         db,
         tenant_id=sale.tenant_id,
@@ -594,6 +600,7 @@ def post_pos_sale_journal(
         description=f"Penjualan POS {sale.invoice_number} - {sale.customer_name}",
         lines=journal_lines,
         created_by=created_by if created_by is not None else sale.created_by,
+        attachment_url=journal_attachment,
     )
 
 
@@ -700,6 +707,7 @@ def post_operational_expense_journal(
             },
         ],
         created_by=created_by if created_by is not None else expense.created_by,
+        attachment_url=expense.attachment_url,
     )
 
 
@@ -761,6 +769,7 @@ def post_operational_income_journal(
             },
         ],
         created_by=created_by if created_by is not None else income.created_by,
+        attachment_url=income.attachment_url,
     )
 
 

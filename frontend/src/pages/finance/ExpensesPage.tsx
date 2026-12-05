@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import {
@@ -41,6 +42,7 @@ export function ExpensesPage() {
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+  const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
   useEffect(() => {
     if (!canView) return
@@ -230,12 +232,24 @@ export function ExpensesPage() {
                   <p className="shrink-0 text-[14px] font-extrabold text-[var(--danger)]">
                     -{formatRupiah(exp.amount)}
                   </p>
+                  <AttachmentThumbnail
+                    url={exp.attachment_url}
+                    label={`Bukti ${exp.title}`}
+                    onOpen={(url, title) => setPreviewImg({ url, title })}
+                  />
                 </article>
               ))}
             </div>
           )}
         </div>
       )}
+
+      <ImagePreviewLightbox
+        open={previewImg !== null}
+        imageUrl={previewImg?.url || ''}
+        title={previewImg?.title}
+        onClose={() => setPreviewImg(null)}
+      />
     </AppShell>
   )
 }

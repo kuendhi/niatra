@@ -4,6 +4,8 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.services.media_service import sanitize_internal_attachment_url
+
 SaleSourceMode = Literal["direct", "catalog"]
 SalePaymentMethod = Literal["cash", "transfer", "qris", "tempo"]
 SaleDpChannel = Literal["cash", "transfer", "qris"]
@@ -29,11 +31,17 @@ class PosSaleItemCreate(BaseModel):
     qty: int = Field(..., ge=1, le=100000)
     unit_hpp: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
     unit_price: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("unit_hpp", "unit_price", mode="before")
     @classmethod
     def check_no_float(cls, value: object) -> object:
         return _reject_float_money(value)
+
+    @field_validator("attachment_url", mode="before")
+    @classmethod
+    def check_attachment_url(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(value)
 
 
 class PosSaleCreate(BaseModel):
@@ -55,12 +63,18 @@ class PosSaleCreate(BaseModel):
     paid_amount: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
     due_date: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
     items: List[PosSaleItemCreate] = Field(..., min_length=1, max_length=200)
 
     @field_validator("shipping_fee", "packing_fee", "discount_amount", "paid_amount", mode="before")
     @classmethod
     def check_no_float(cls, value: object) -> object:
         return _reject_float_money(value)
+
+    @field_validator("attachment_url", mode="before")
+    @classmethod
+    def check_sale_attachment_url(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(value)
 
 
 class PosSaleItemResponse(BaseModel):
@@ -76,6 +90,7 @@ class PosSaleItemResponse(BaseModel):
     unit_price: Decimal
     subtotal_hpp: Optional[Decimal]
     subtotal_price: Decimal
+    attachment_url: Optional[str] = None
 
 
 class PosSaleResponse(BaseModel):
@@ -107,6 +122,7 @@ class PosSaleResponse(BaseModel):
     due_date: Optional[date]
     payment_status: SalePaymentStatus
     notes: Optional[str]
+    attachment_url: Optional[str] = None
     whatsapp_receipt_text: str
     can_view_cost: bool
     items: List[PosSaleItemResponse]

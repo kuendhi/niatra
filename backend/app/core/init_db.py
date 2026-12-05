@@ -245,6 +245,31 @@ def _ensure_phase9c_columns() -> None:
             )
 
 
+def _ensure_phase9f_columns() -> None:
+    """Tambahkan kolom opsional attachment_url secara idempoten pada 5 tabel transaksi & jurnal (TASK_09F)."""
+    inspector = inspect(engine)
+    target_tables = (
+        "sales_items",
+        "sales_transactions",
+        "operational_incomes",
+        "operational_expenses",
+        "journal_entries",
+    )
+    statements = []
+    for table_name in target_tables:
+        if not inspector.has_table(table_name):
+            continue
+        cols = {c["name"] for c in inspector.get_columns(table_name)}
+        if "attachment_url" not in cols:
+            statements.append(
+                f"ALTER TABLE {table_name} ADD COLUMN attachment_url VARCHAR(255) NULL"
+            )
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -253,6 +278,7 @@ def run_migrations() -> None:
     _ensure_phase8a_columns()
     _ensure_phase9b_columns()
     _ensure_phase9c_columns()
+    _ensure_phase9f_columns()
     _ensure_all_tenants_coa()
 
 

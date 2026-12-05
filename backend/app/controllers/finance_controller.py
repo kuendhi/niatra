@@ -369,6 +369,7 @@ def _serialize_expense(
         payment_method=row.payment_method,  # type: ignore[arg-type]
         payment_account_id=row.payment_account_id,
         notes=row.notes,
+        attachment_url=row.attachment_url,
         created_at=ensure_utc(row.created_at) or utcnow(),
     )
 
@@ -390,6 +391,7 @@ def _serialize_income(
         payment_method=row.payment_method,  # type: ignore[arg-type]
         payment_account_id=row.payment_account_id,
         notes=row.notes,
+        attachment_url=row.attachment_url,
         created_at=ensure_utc(row.created_at) or utcnow(),
     )
 
@@ -515,6 +517,7 @@ def create_operational_expense(
         payment_method=payload.payment_method,
         payment_account_id=pay_account.id if pay_account is not None else None,
         notes=payload.notes.strip() if payload.notes else None,
+        attachment_url=payload.attachment_url,
         created_by=current_user.id,
     )
     db.add(expense)
@@ -539,6 +542,7 @@ def create_operational_expense(
             "title": expense.title,
             "amount": expense.amount,
             "payment_method": expense.payment_method,
+            "attachment_url": expense.attachment_url,
         },
         ip_address=client_ip(request),
     )
@@ -685,6 +689,7 @@ def create_operational_income(
         payment_method=payload.payment_method,
         payment_account_id=pay_account.id if pay_account is not None else None,
         notes=payload.notes.strip() if payload.notes else None,
+        attachment_url=payload.attachment_url,
         created_by=current_user.id,
     )
     db.add(income)
@@ -710,6 +715,7 @@ def create_operational_income(
             "payer_name": income.payer_name,
             "amount": income.amount,
             "payment_method": income.payment_method,
+            "attachment_url": income.attachment_url,
         },
         ip_address=client_ip(request),
     )

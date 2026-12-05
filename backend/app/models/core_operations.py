@@ -147,6 +147,7 @@ class SalesTransaction(TenantMixin, Base):
         default="paid",
     )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -196,6 +197,7 @@ class SalesItem(Base):
         Numeric(18, 2), nullable=False, default=Decimal("0.00")
     )
     subtotal_price: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     sale: Mapped["SalesTransaction"] = relationship("SalesTransaction", back_populates="items")
 
@@ -267,6 +269,7 @@ class OperationalExpense(TenantMixin, Base):
         Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
     )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -302,6 +305,7 @@ class OperationalIncome(TenantMixin, Base):
         Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
     )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

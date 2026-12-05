@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   getCashFlow,
@@ -20,6 +21,7 @@ export function CashFlowPage() {
   const [data, setData] = useState<CashFlowDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
+  const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
   const loadReport = useCallback(async () => {
     if (!canView) return
@@ -162,13 +164,20 @@ export function CashFlowPage() {
                               </p>
                             )}
                           </div>
-                          <p
-                            className={`shrink-0 text-[13.5px] font-extrabold ${
-                              isIn ? 'text-[var(--blue-pond)]' : 'text-[var(--danger)]'
-                            }`}
-                          >
-                            {isIn ? `+${formatRupiah(mov.cash_in)}` : `-${formatRupiah(mov.cash_out)}`}
-                          </p>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <AttachmentThumbnail
+                              url={mov.attachment_url}
+                              label={`Lampiran ${mov.entry_number}`}
+                              onOpen={(url, title) => setPreviewImg({ url, title })}
+                            />
+                            <p
+                              className={`shrink-0 text-[13.5px] font-extrabold ${
+                                isIn ? 'text-[var(--blue-pond)]' : 'text-[var(--danger)]'
+                              }`}
+                            >
+                              {isIn ? `+${formatRupiah(mov.cash_in)}` : `-${formatRupiah(mov.cash_out)}`}
+                            </p>
+                          </div>
                         </div>
                       )
                     })}
@@ -179,6 +188,13 @@ export function CashFlowPage() {
           )}
         </div>
       )}
+
+      <ImagePreviewLightbox
+        open={previewImg !== null}
+        imageUrl={previewImg?.url || ''}
+        title={previewImg?.title}
+        onClose={() => setPreviewImg(null)}
+      />
     </AppShell>
   )
 }

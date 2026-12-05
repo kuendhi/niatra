@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { BottomSheetModal } from '../BottomSheetModal'
+import { AttachmentThumbnail, ImagePreviewLightbox } from '../ImagePreviewLightbox'
 import {
   triggerReceiptPrint,
   type PosBootstrapReceiptSettings,
@@ -63,6 +64,7 @@ export function ReceiptPreviewModal({
   onPrimaryAction,
 }: ReceiptPreviewModalProps) {
   const [waNotice, setWaNotice] = useState('')
+  const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
   if (!sale || !settings) return null
 
@@ -201,16 +203,27 @@ export function ReceiptPreviewModal({
 
             <div className="space-y-1.5 text-[11px]">
               {sale.items.map((item) => (
-                <div key={item.id}>
-                  <p className="font-bold text-[#0B2A3F]">{item.item_name}</p>
-                  <div className="flex justify-between text-[10.5px] text-[#5B7A8C]">
-                    <span>
-                      {item.qty} x {formatRupiah(item.unit_price)}
-                    </span>
-                    <span className="font-bold text-[#0B2A3F]">
-                      {formatRupiah(item.subtotal_price)}
-                    </span>
+                <div key={item.id} className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-[#0B2A3F]">{item.item_name}</p>
+                    <div className="flex justify-between text-[10.5px] text-[#5B7A8C]">
+                      <span>
+                        {item.qty} x {formatRupiah(item.unit_price)}
+                      </span>
+                      <span className="font-bold text-[#0B2A3F]">
+                        {formatRupiah(item.subtotal_price)}
+                      </span>
+                    </div>
                   </div>
+                  {item.attachment_url && (
+                    <div className="print:hidden shrink-0">
+                      <AttachmentThumbnail
+                        url={item.attachment_url}
+                        label={`Foto ${item.item_name}`}
+                        onOpen={(url, title) => setPreviewImg({ url, title })}
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -314,6 +327,13 @@ export function ReceiptPreviewModal({
           </button>
         </div>
       </div>
+
+      <ImagePreviewLightbox
+        open={previewImg !== null}
+        imageUrl={previewImg?.url || ''}
+        title={previewImg?.title}
+        onClose={() => setPreviewImg(null)}
+      />
     </BottomSheetModal>
   )
 }

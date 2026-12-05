@@ -14,6 +14,7 @@ from app.controllers.health_controller import router as health_router
 from app.controllers.integrations_controller import router as integrations_router
 from app.controllers.koi_controller import router as koi_router
 from app.controllers.marketplace_public_controller import router as marketplace_public_router
+from app.controllers.media_controller import router as media_router
 from app.controllers.operations_controller import router as operations_router
 from app.controllers.pond_controller import router as pond_router
 from app.controllers.pos_controller import router as pos_router
@@ -67,6 +68,7 @@ app.include_router(customer_router)
 app.include_router(finance_router)
 app.include_router(recurring_router)
 app.include_router(reports_router)
+app.include_router(media_router)
 app.include_router(marketplace_public_router)
 
 UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)

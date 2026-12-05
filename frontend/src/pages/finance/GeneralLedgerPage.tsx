@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   COA_FILTER_OPTIONS,
@@ -27,6 +28,7 @@ export function GeneralLedgerPage() {
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+  const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
   const loadReport = useCallback(async () => {
     if (!canView) return
@@ -147,9 +149,16 @@ export function GeneralLedgerPage() {
                         {entry.description}
                       </p>
                     </div>
-                    <span className="pond-chip bg-[var(--aqua-soft)] px-2.5 py-0.5 text-[10.5px] font-bold text-[var(--blue-pond)]">
-                      Seimbang {formatRupiah(entry.total_debit)}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <AttachmentThumbnail
+                        url={entry.attachment_url}
+                        label={`Lampiran ${entry.entry_number}`}
+                        onOpen={(url, title) => setPreviewImg({ url, title })}
+                      />
+                      <span className="pond-chip bg-[var(--aqua-soft)] px-2.5 py-0.5 text-[10.5px] font-bold text-[var(--blue-pond)]">
+                        Seimbang {formatRupiah(entry.total_debit)}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="mt-1.5 overflow-x-auto" tabIndex={0} role="region" aria-label={`Baris jurnal ${entry.entry_number}`}>
@@ -212,6 +221,13 @@ export function GeneralLedgerPage() {
           )}
         </div>
       )}
+
+      <ImagePreviewLightbox
+        open={previewImg !== null}
+        imageUrl={previewImg?.url || ''}
+        title={previewImg?.title}
+        onClose={() => setPreviewImg(null)}
+      />
     </AppShell>
   )
 }

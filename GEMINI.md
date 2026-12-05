@@ -93,3 +93,17 @@ Setiap kali pengguna meminta melanjutkan proyek, menambah fitur, atau memperbaik
 4. **Arsitektur Halaman Penuh (Page-First, Anti Tab/Modal Berlebihan):**
    - Untuk seluruh pengembangan fitur saat ini dan selanjutnya, setiap laporan, daftar operasional, maupun form input utama WAJIB dibuat sebagai **halaman terpisah (dedicated route & file halaman tersendiri)** agar ruang pengembangan per halaman maksimal dan rapi. DILARANG menumpuk banyak modul dalam tab atau memaksa form kompleks masuk ke dalam modal/Bottom-Sheet kecuali benar-benar terpaksa (konfirmasi singkat, preview QRIS/Struk).
 
+## ATURAN ANTI-HANGING, HARD TIMEOUT & CLEANUP DAEMON
+1. **Batas Waktu Keras (Hard Timeout 10–15 Menit):**
+   - Setiap satu tahap verifikasi, pengujian, atau perintah terminal memiliki batas waktu **ideal maksimal 10 menit** dan **batas keras absolut 15 menit**.
+   - Jika sebuah langkah/tool gagal, macet, atau tidak kunjung selesai mendekati 10 menit (maksimal 15 menit): **WAJIB OTOMATIS STOP / KILL proses tersebut**, DILARANG menunggu tanpa batas.
+2. **Alternatif Otomatis (Zero-Blocking) Saat Uji Browser Gagal:**
+   - Jika uji browser Chrome gagal karena `DevToolsActivePort` / Remote Debugging tidak aktif atau error lingkungan browser: **JANGAN berhenti menunggu pengguna menyalakan Remote Debugging secara manual**.
+   - Segera beralih ke **alternatif otomatis tanpa blokir** (pilih yang tercepat):
+     1. Verifikasi backend via script Python / `pytest` / `TestClient` (tanpa perlu daemon lama) dan verifikasi frontend via `npm run build` (`tsc` + Vite build) + cek bundle statis.
+     2. Jika perlu uji halaman, gunakan pengecekan HTTP ringan sekali jalan (`curl` / Python `urllib` dengan timeout <= 15 detik), atau lewati uji UI interaktif Chrome dengan mencatatnya singkat di laporan akhir.
+3. **Larangan Mutlak Meninggalkan Background Daemon Hidup:**
+   - DILARANG membiarkan `uvicorn`, `vite`, atau server dev lainnya tetap berjalan di `Background Tasks` saat sesi berakhir atau saat meminta konfirmasi pengguna.
+   - Setiap kali menyalakan server sementara untuk uji lokal, WAJIB bungkus dengan mekanisme `try ... finally` / cleanup eksplisit agar proses server selalu dimatikan kembali sebelum menyelesaikan task.
+
+

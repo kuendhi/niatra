@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { RupiahInput } from '../../components/RupiahInput'
+import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import {
@@ -44,6 +46,8 @@ export function ExpenseCreatePage() {
   const [accounts, setAccounts] = useState<PosBootstrapPaymentAccount[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState('')
   const [notes, setNotes] = useState('')
+  const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
+  const [imageBusy, setImageBusy] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [clientRequestId] = useState(() => generateClientRequestId())
@@ -111,6 +115,7 @@ export function ExpenseCreatePage() {
         payment_account_public_id:
           paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
         notes: notes.trim() || null,
+        attachment_url: attachmentUrl,
       })
       navigate('/app/finance/expenses', {
         replace: true,
@@ -214,18 +219,17 @@ export function ExpenseCreatePage() {
             <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 sm:gap-2">
               <div>
                 <label htmlFor="exp-amount" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                  Nominal (Rp)
+                  Nominal Pengeluaran
                 </label>
-                <input
+                <RupiahInput
                   id="exp-amount"
-                  type="number"
-                  min={1}
-                  step="any"
+                  testId="exp-amount"
                   required
                   value={amountInput}
-                  onChange={(e) => setAmountInput(e.target.value)}
-                  placeholder="Contoh: 150000"
-                  className="pond-input mt-0.5 w-full px-3 font-extrabold"
+                  onChange={setAmountInput}
+                  placeholder="150.000"
+                  className="mt-0.5 min-h-[42px]"
+                  inputClassName="text-[14px] font-extrabold"
                 />
               </div>
               <div>
@@ -301,12 +305,24 @@ export function ExpenseCreatePage() {
               />
             </div>
 
+            <TransactionImagePicker
+              attachmentUrl={attachmentUrl}
+              onChange={setAttachmentUrl}
+              onProcessingChange={setImageBusy}
+              label="Tambah Gambar Nota / Barang (Opsional)"
+              testId="exp-image-picker"
+            />
+
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || imageBusy}
               className="pond-btn-primary mt-1 min-h-[44px] w-full px-4 text-[13.5px] disabled:opacity-55"
             >
-              {submitting ? 'Menyimpan Pengeluaran...' : 'Simpan Pengeluaran'}
+              {imageBusy
+                ? 'Memproses Gambar...'
+                : submitting
+                  ? 'Menyimpan Pengeluaran...'
+                  : 'Simpan Pengeluaran'}
             </button>
           </form>
         </div>

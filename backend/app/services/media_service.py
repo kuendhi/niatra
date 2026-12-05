@@ -2,7 +2,7 @@ import io
 import re
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 from fastapi import HTTPException, status
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -14,16 +14,26 @@ UPLOADS_ROOT = get_settings().UPLOAD_ROOT
 KOI_UPLOADS_DIR = UPLOADS_ROOT / "koi"
 BRANDING_UPLOADS_DIR = UPLOADS_ROOT / "branding"
 AVATAR_UPLOADS_DIR = UPLOADS_ROOT / "avatars"
+TRANSACTION_UPLOADS_DIR = UPLOADS_ROOT / "transactions"
 KOI_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 BRANDING_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 AVATAR_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+TRANSACTION_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 MAX_RAW_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_AVATAR_RAW_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_TRANSACTION_RAW_BYTES = 20 * 1024 * 1024  # 20 MB
 MAX_WEBP_BYTES = 150 * 1024  # < 150 KB
+MAX_TRANSACTION_WEBP_BYTES = 200 * 1024  # <= 200 KB (204800 bytes)
 MAX_DIMENSION_PX = 1080
 MAX_AVATAR_DIMENSION_PX = 512
+MAX_TRANSACTION_DIMENSION_PX = 1280
+
+INTERNAL_ATTACHMENT_REGEX = re.compile(
+    r"^/(?:api/)?uploads/(?:transactions|koi|branding)/[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+\.(?:webp|jpg|jpeg|png)$",
+    re.IGNORECASE,
+)
 
 VIDEO_URL_REGEX = re.compile(
     r"^https://(?:(?:www|m|vt|vm)\.)?(?:youtube\.com|youtu\.be|tiktok\.com|instagram\.com)/[^\s]+$",
@@ -66,8 +76,9 @@ def _safe_tenant_folder(category_dir: Path, tenant_public_id: str) -> Path:
 def _encode_webp_under_limit(
     img: Image.Image,
     max_dimension: int = MAX_DIMENSION_PX,
+    max_webp_bytes: int = MAX_WEBP_BYTES,
 ) -> bytes:
-    """Resize maksimal max_dimension dan kompres bertahap hingga ukuran < 150 KB."""
+    """Resize maksimal max_dimension dan kompres bertahap hingga ukuran <= max_webp_bytes."""
     working = ImageOps.exif_transpose(img)
     if working.mode in ("RGBA", "LA") or (working.mode == "P" and "transparency" in working.info):
         working = working.convert("RGBA")
@@ -76,12 +87,12 @@ def _encode_webp_under_limit(
 
     working.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
 
-    for _scale_step in range(4):
+    for _scale_step in range(6):
         for quality in (85, 75, 65, 55, 45, 35, 25):
             buf = io.BytesIO()
             working.save(buf, format="WEBP", quality=quality, method=6)
             data = buf.getvalue()
-            if len(data) < MAX_WEBP_BYTES:
+            if len(data) <= max_webp_bytes:
                 return data
 
         new_w = max(128, int(working.width * 0.8))
@@ -92,11 +103,11 @@ def _encode_webp_under_limit(
 
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Gambar terlalu besar dan gagal dikompres di bawah 150 KB.",
+        detail=f"Gambar terlalu besar dan gagal dikompres di bawah {max_webp_bytes // 1024} KB.",
     )
 
 
-def _save_webp_image(
+def _save_webp_image_with_size(
     raw_bytes: bytes,
     category_dir: Path,
     tenant_public_id: str,
@@ -104,10 +115,11 @@ def _save_webp_image(
     *,
     max_raw_bytes: int = MAX_RAW_UPLOAD_BYTES,
     max_dimension: int = MAX_DIMENSION_PX,
+    max_webp_bytes: int = MAX_WEBP_BYTES,
     oversize_status: int = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
     oversize_detail: str = "Ukuran file mentah maksimal 10 MB.",
-) -> str:
-    """Validasi magic bytes gambar, re-encode ke WebP < 150 KB, dan simpan dengan UUID acak."""
+) -> Tuple[str, int]:
+    """Validasi magic bytes gambar, re-encode ke WebP <= max_webp_bytes, dan simpan dengan UUID acak."""
     if not raw_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -136,14 +148,42 @@ def _save_webp_image(
         )
 
     with Image.open(io.BytesIO(raw_bytes)) as source_img:
-        webp_bytes = _encode_webp_under_limit(source_img, max_dimension=max_dimension)
+        webp_bytes = _encode_webp_under_limit(
+            source_img,
+            max_dimension=max_dimension,
+            max_webp_bytes=max_webp_bytes,
+        )
 
     tenant_dir = _safe_tenant_folder(category_dir, tenant_public_id)
     filename = f"{uuid.uuid4()}.webp"
     dest_path = tenant_dir / filename
     dest_path.write_bytes(webp_bytes)
 
-    return f"{url_prefix}/{tenant_public_id}/{filename}"
+    return f"{url_prefix}/{tenant_public_id}/{filename}", len(webp_bytes)
+
+
+def _save_webp_image(
+    raw_bytes: bytes,
+    category_dir: Path,
+    tenant_public_id: str,
+    url_prefix: str,
+    *,
+    max_raw_bytes: int = MAX_RAW_UPLOAD_BYTES,
+    max_dimension: int = MAX_DIMENSION_PX,
+    oversize_status: int = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+    oversize_detail: str = "Ukuran file mentah maksimal 10 MB.",
+) -> str:
+    rel_path, _size = _save_webp_image_with_size(
+        raw_bytes,
+        category_dir,
+        tenant_public_id,
+        url_prefix,
+        max_raw_bytes=max_raw_bytes,
+        max_dimension=max_dimension,
+        oversize_status=oversize_status,
+        oversize_detail=oversize_detail,
+    )
+    return rel_path
 
 
 def validate_and_save_koi_webp(raw_bytes: bytes, tenant_public_id: str) -> str:
@@ -172,8 +212,44 @@ def validate_and_save_avatar_webp(raw_bytes: bytes, owner_folder: str) -> str:
     )
 
 
+def validate_and_save_transaction_webp(raw_bytes: bytes, tenant_public_id: str) -> Tuple[str, int]:
+    """Simpan lampiran gambar transaksi terkompresi WebP (<= 200 KB, maks 1280px) per tenant."""
+    return _save_webp_image_with_size(
+        raw_bytes,
+        TRANSACTION_UPLOADS_DIR,
+        tenant_public_id,
+        "uploads/transactions",
+        max_raw_bytes=MAX_TRANSACTION_RAW_BYTES,
+        max_dimension=MAX_TRANSACTION_DIMENSION_PX,
+        max_webp_bytes=MAX_TRANSACTION_WEBP_BYTES,
+        oversize_status=status.HTTP_400_BAD_REQUEST,
+        oversize_detail="Ukuran gambar mentah maksimal 20 MB.",
+    )
+
+
+def sanitize_internal_attachment_url(raw_url: Optional[str]) -> Optional[str]:
+    """Validasi ketat agar attachment_url hanya merujuk path media internal aplikasi."""
+    if raw_url is None:
+        return None
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return None
+    if "\x00" in cleaned or ".." in cleaned or "\\" in cleaned:
+        raise ValueError("URL lampiran gambar tidak valid.")
+    lower = cleaned.lower()
+    if lower.startswith(("http://", "https://", "//", "javascript:", "data:")):
+        raise ValueError("URL lampiran eksternal tidak diizinkan.")
+    if not cleaned.startswith("/"):
+        cleaned = f"/{cleaned}"
+    if not INTERNAL_ATTACHMENT_REGEX.match(cleaned):
+        raise ValueError("URL lampiran gambar harus berasal dari unggahan media internal aplikasi.")
+    if cleaned.startswith("/api/uploads/"):
+        cleaned = cleaned[len("/api"):]
+    return cleaned
+
+
 def delete_uploaded_media_file(file_path: Optional[str]) -> None:
-    """Hapus file WebP fisik secara aman dari direktori uploads/{koi,branding,avatars}."""
+    """Hapus file WebP fisik secara aman dari direktori uploads/{koi,branding,avatars,transactions}."""
     if not file_path or "\x00" in file_path:
         return
     cleaned = file_path.split("?", 1)[0].replace("\\", "/").strip().lstrip("/")
@@ -187,6 +263,7 @@ def delete_uploaded_media_file(file_path: Optional[str]) -> None:
         KOI_UPLOADS_DIR.resolve(),
         BRANDING_UPLOADS_DIR.resolve(),
         AVATAR_UPLOADS_DIR.resolve(),
+        TRANSACTION_UPLOADS_DIR.resolve(),
     )
     if any(root in candidate.parents for root in allowed_roots) and candidate.is_file():
         candidate.unlink(missing_ok=True)

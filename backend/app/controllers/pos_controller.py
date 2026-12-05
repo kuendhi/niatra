@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -56,6 +56,71 @@ from app.services.pos_finance_helpers import (
 from app.services.security_utils import ensure_utc, utcnow
 
 router = APIRouter(prefix="/api/v1", tags=["POSAndInventory"])
+
+ANTI_LOSS_MIN_MULTIPLIER = Decimal("1.02")
+ANTI_LOSS_GENERIC_MESSAGE = (
+    "Anti-Rugi aktif: Harga jual atau diskon berada di bawah batas aman keuntungan minimal 2%."
+)
+
+
+def _format_id_rupiah(amount: Decimal) -> str:
+    """Format Decimal menjadi string Rupiah pemisah titik tanpa kehilangan akurasi."""
+    quantized = amount.quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+    whole = int(quantized)
+    cents = int((quantized - Decimal(whole)) * Decimal("100"))
+    whole_str = f"{whole:,}".replace(",", ".")
+    if cents > 0:
+        return f"{whole_str},{cents:02d}"
+    return whole_str
+
+
+def validate_anti_loss_margin(
+    items_resolved: List[SalesItem],
+    subtotal_sales: Decimal,
+    discount_amount: Decimal,
+    can_view_cost: bool,
+) -> None:
+    """Validasi otoritatif batas aman keuntungan minimal 2% per item dan total bersih (Anti-Rugi)."""
+    total_hpp = ZERO_MONEY
+    for item in items_resolved:
+        unit_hpp = to_decimal(item.unit_hpp)
+        unit_price = to_decimal(item.unit_price)
+        total_hpp += to_decimal(item.subtotal_hpp)
+        if unit_hpp > ZERO_MONEY:
+            min_unit_price = (unit_hpp * ANTI_LOSS_MIN_MULTIPLIER).quantize(
+                Decimal("0.01"), rounding=ROUND_CEILING
+            )
+            if unit_price < min_unit_price:
+                detail = (
+                    f"Anti-Rugi aktif: Harga jual '{item.item_name}' minimal Rp "
+                    f"{_format_id_rupiah(min_unit_price)} (untung minimal 2% dari HPP)."
+                    if can_view_cost
+                    else ANTI_LOSS_GENERIC_MESSAGE
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=detail,
+                )
+
+    total_hpp = total_hpp.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    dpp_sales = (subtotal_sales - discount_amount).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if total_hpp > ZERO_MONEY:
+        min_total_sales = (total_hpp * ANTI_LOSS_MIN_MULTIPLIER).quantize(
+            Decimal("0.01"), rounding=ROUND_CEILING
+        )
+        if dpp_sales < min_total_sales:
+            detail = (
+                f"Anti-Rugi aktif: Diskon terlalu besar, total penjualan bersih minimal Rp "
+                f"{_format_id_rupiah(min_total_sales)} (untung minimal 2%)."
+                if can_view_cost
+                else ANTI_LOSS_GENERIC_MESSAGE
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=detail,
+            )
 
 
 def _next_invoice_number(db: Session, tenant_id: str, sale_day: date) -> str:
@@ -132,6 +197,7 @@ def _to_sale_response(
                 unit_price=item.unit_price,
                 subtotal_hpp=item.subtotal_hpp if can_view_cost else None,
                 subtotal_price=item.subtotal_price,
+                attachment_url=item.attachment_url,
             )
         )
 
@@ -175,6 +241,7 @@ def _to_sale_response(
         due_date=sale.due_date,
         payment_status=sale.payment_status,  # type: ignore[arg-type]
         notes=sale.notes,
+        attachment_url=sale.attachment_url,
         whatsapp_receipt_text=wa_text,
         can_view_cost=can_view_cost,
         items=items_resp,
@@ -437,11 +504,7 @@ def create_pos_sale(
                 if item_in.unit_price is not None
                 else to_decimal(default_sell)
             )
-            unit_hpp = (
-                to_decimal(item_in.unit_hpp)
-                if item_in.unit_hpp is not None
-                else to_decimal(koi.cost_price)
-            )
+            unit_hpp = to_decimal(koi.cost_price)
             koi_id = koi.id
             if explicit_wh is not None:
                 target_wh_id = explicit_wh.id
@@ -473,6 +536,7 @@ def create_pos_sale(
                 unit_price=unit_price,
                 subtotal_hpp=sub_hpp,
                 subtotal_price=sub_price,
+                attachment_url=item_in.attachment_url,
             )
         )
 
@@ -484,6 +548,13 @@ def create_pos_sale(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Diskon tidak boleh melebihi subtotal penjualan.",
         )
+
+    validate_anti_loss_margin(
+        items_resolved=prepared_items,
+        subtotal_sales=subtotal_sales,
+        discount_amount=discount_amount,
+        can_view_cost=can_view_cost,
+    )
 
     packing_fee = to_decimal(payload.packing_fee)
     shipping_fee = to_decimal(payload.shipping_fee)
@@ -530,6 +601,10 @@ def create_pos_sale(
 
     sale_dt = ensure_utc(payload.sale_date) or utcnow()
     invoice_number = _next_invoice_number(db, tenant_id, sale_dt.date())
+    sale_attachment = payload.attachment_url or next(
+        (it.attachment_url for it in prepared_items if it.attachment_url),
+        None,
+    )
 
     sale = SalesTransaction(
         tenant_id=tenant_id,
@@ -559,6 +634,7 @@ def create_pos_sale(
         due_date=payload.due_date,
         payment_status=payment_status,
         notes=payload.notes.strip() if payload.notes else None,
+        attachment_url=sale_attachment,
         created_by=current_user.id,
     )
     db.add(sale)
@@ -597,6 +673,7 @@ def create_pos_sale(
             "tax_amount": sale.tax_amount,
             "payment_method": sale.payment_method,
             "payment_status": sale.payment_status,
+            "attachment_url": sale.attachment_url,
         },
         ip_address=client_ip(request),
     )

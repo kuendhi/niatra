@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { RupiahInput } from '../../components/RupiahInput'
+import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
 import { WizardShell } from '../../components/wizard/WizardShell'
 import { getDatePresetRange } from '../../services/financeService'
@@ -18,6 +20,13 @@ import {
   type SalePaymentMethod,
 } from '../../services/posService'
 import { useAccess } from '../../utils/access'
+import {
+  buildItemAntiLossMessage,
+  buildSaleAntiLossMessage,
+  checkItemAntiLoss,
+  checkSaleAntiLoss,
+  formatRupiahDot,
+} from '../../utils/antiLoss'
 import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
 import { resolveMediaUrl } from '../../utils/media'
 
@@ -29,6 +38,7 @@ interface WizardSaleRow {
   qty: number
   unitPrice: string
   unitHpp: string
+  attachmentUrl: string | null
   showCatalogPicker: boolean
 }
 
@@ -41,6 +51,7 @@ function makeEmptyRow(): WizardSaleRow {
     qty: 1,
     unitPrice: '',
     unitHpp: '',
+    attachmentUrl: null,
     showCatalogPicker: false,
   }
 }
@@ -61,6 +72,7 @@ export function SaleWizardPage() {
   const [shippingFeeInput, setShippingFeeInput] = useState('')
   const [packingName, setPackingName] = useState('')
   const [packingFeeInput, setPackingFeeInput] = useState('')
+  const [discountInput, setDiscountInput] = useState('')
 
   const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>('cash')
   const [dpChannel, setDpChannel] = useState<SaleDpChannel>('cash')
@@ -74,6 +86,7 @@ export function SaleWizardPage() {
   const [showQrisBox, setShowQrisBox] = useState(false)
 
   const [submitting, setSubmitting] = useState(false)
+  const [imageBusyCount, setImageBusyCount] = useState(0)
   const [errorMsg, setErrorMsg] = useState('')
   const [createdSale, setCreatedSale] = useState<PosSaleDto | null>(null)
   const [printFeedback, setPrintFeedback] = useState('')
@@ -104,15 +117,51 @@ export function SaleWizardPage() {
       rows.reduce((sum, r) => sum + toMoneyCents(r.unitPrice) * Math.max(1, r.qty), 0),
     [rows],
   )
+  const discountCents = Math.min(Math.max(0, toMoneyCents(discountInput)), subtotalCents)
+  const dppSalesCents = subtotalCents - discountCents
   const shippingCents =
     deliveryMode === 'delivery' ? Math.max(0, toMoneyCents(shippingFeeInput)) : 0
   const packingCents =
     deliveryMode === 'delivery' ? Math.max(0, toMoneyCents(packingFeeInput)) : 0
-  const dppCents = subtotalCents + packingCents
+  const dppCents = dppSalesCents + packingCents
   const isPkpActive = Boolean(boot?.settings.is_pkp && boot?.settings.tax_enabled)
   const taxRate = isPkpActive ? Number(boot?.settings.tax_percent || 0) : 0
   const taxCents = isPkpActive ? Math.round((dppCents * taxRate) / 100) : 0
   const grandTotalCents = dppCents + taxCents + shippingCents
+
+  const rowAntiLossResults = useMemo(
+    () =>
+      rows.map((r) => {
+        const hppNum = canViewCost ? Math.max(0, toMoneyCents(r.unitHpp)) / 100 : 0
+        const priceNum = Math.max(0, toMoneyCents(r.unitPrice)) / 100
+        return checkItemAntiLoss(hppNum, priceNum)
+      }),
+    [canViewCost, rows],
+  )
+
+  const hasAnyRowAntiLoss = useMemo(
+    () =>
+      rows.some(
+        (r, idx) =>
+          canViewCost && toMoneyCents(r.unitHpp) > 0 && rowAntiLossResults[idx]?.isLoss,
+      ),
+    [canViewCost, rowAntiLossResults, rows],
+  )
+
+  const totalHppCents = useMemo(
+    () =>
+      rows.reduce(
+        (sum, r) =>
+          sum + (canViewCost ? Math.max(0, toMoneyCents(r.unitHpp)) : 0) * Math.max(1, r.qty),
+        0,
+      ),
+    [canViewCost, rows],
+  )
+
+  const saleAntiLoss = useMemo(
+    () => checkSaleAntiLoss(totalHppCents / 100, subtotalCents / 100, discountCents / 100),
+    [discountCents, subtotalCents, totalHppCents],
+  )
 
   function updateRow(rowId: string, patch: Partial<WizardSaleRow>) {
     setRows((prev) => prev.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)))
@@ -130,6 +179,10 @@ export function SaleWizardPage() {
         setErrorMsg(`Harga jual pada baris ${i + 1} wajib lebih dari Rp 0.`)
         return
       }
+      if (canViewCost && toMoneyCents(r.unitHpp) > 0 && rowAntiLossResults[i]?.isLoss) {
+        setErrorMsg(buildItemAntiLossMessage(rowAntiLossResults[i].minPrice, canViewCost))
+        return
+      }
     }
     setStep(2)
   }
@@ -137,11 +190,17 @@ export function SaleWizardPage() {
   async function handleSaveSale() {
     if (!canCreate || submitting) return
     setErrorMsg('')
+    if (hasAnyRowAntiLoss || saleAntiLoss.isLoss) {
+      setErrorMsg(buildSaleAntiLossMessage(saleAntiLoss.minTotalSales, canViewCost))
+      return
+    }
 
     const activeBranchId = boot?.default_branch_id || null
     const needAccount =
       paymentMethod === 'transfer' ||
       (paymentMethod === 'tempo' && dpChannel === 'transfer')
+
+    const firstRowAttachment = rows.find((r) => Boolean(r.attachmentUrl))?.attachmentUrl || null
 
     setSubmitting(true)
     try {
@@ -166,7 +225,7 @@ export function SaleWizardPage() {
         packing_name:
           deliveryMode === 'delivery' && packingName.trim() ? packingName.trim() : null,
         packing_fee: centsToDecimalString(packingCents),
-        discount_amount: '0.00',
+        discount_amount: centsToDecimalString(discountCents),
         payment_method: paymentMethod,
         dp_payment_channel: paymentMethod === 'tempo' ? dpChannel : null,
         payment_account_public_id:
@@ -177,16 +236,20 @@ export function SaleWizardPage() {
             : centsToDecimalString(grandTotalCents),
         due_date:
           paymentMethod === 'tempo' ? dueDate || getDatePresetRange('today').endDate : null,
+        attachment_url: firstRowAttachment,
         items: rows.map((r) => ({
           source_mode: r.sourceMode,
           koi_item_public_id: r.sourceMode === 'catalog' ? r.koiItemPublicId : null,
           item_name: r.itemName.trim(),
           qty: Math.max(1, r.qty),
           unit_hpp:
-            canViewCost && toMoneyCents(r.unitHpp) > 0
-              ? centsToDecimalString(toMoneyCents(r.unitHpp))
-              : '0.00',
+            r.sourceMode === 'catalog'
+              ? null
+              : canViewCost && toMoneyCents(r.unitHpp) > 0
+                ? centsToDecimalString(toMoneyCents(r.unitHpp))
+                : '0.00',
           unit_price: centsToDecimalString(toMoneyCents(r.unitPrice)),
+          attachment_url: r.attachmentUrl,
         })),
       })
       setCreatedSale(created)
@@ -207,6 +270,7 @@ export function SaleWizardPage() {
     setShippingFeeInput('')
     setPackingName('')
     setPackingFeeInput('')
+    setDiscountInput('')
     setPaymentMethod(boot?.active_payment_methods[0] || 'cash')
     setDpAmountInput('')
     setShowQrisBox(false)
@@ -509,55 +573,103 @@ export function SaleWizardPage() {
 
                 <div>
                   <label className="pond-meta font-bold text-[#0B2A3F]">
-                    Harga Jual per Buah (Rp)
+                    Harga Jual per Buah
                   </label>
-                  <input
-                    type="number"
-                    min={1}
-                    step="any"
-                    data-testid={`wizard-sale-item-price-${idx}`}
+                  <RupiahInput
+                    testId={`wizard-sale-item-price-${idx}`}
                     value={row.unitPrice}
-                    onChange={(e) => updateRow(row.rowId, { unitPrice: e.target.value })}
-                    placeholder="Contoh: 250000"
-                    className="pond-input mt-0.5 min-h-[46px] w-full px-3 text-[16px] font-extrabold text-[#0A6EBD]"
+                    onChange={(raw) => updateRow(row.rowId, { unitPrice: raw })}
+                    placeholder="250.000"
+                    className="mt-0.5 min-h-[46px]"
+                    inputClassName="text-[16px] font-extrabold text-[#0A6EBD]"
                   />
+                  {(() => {
+                    const rowHppNum = canViewCost ? Math.max(0, toMoneyCents(row.unitHpp)) / 100 : 0
+                    const rowPriceNum = Math.max(0, toMoneyCents(row.unitPrice)) / 100
+                    const rowCheck = rowAntiLossResults[idx]
+                    if (!rowCheck || rowHppNum <= 0) return null
+                    if (row.unitPrice.trim() !== '' && rowCheck.isLoss) {
+                      return (
+                        <div
+                          role="alert"
+                          data-testid={`wizard-sale-item-antiloss-${idx}`}
+                          className="mt-1.5 rounded-[10px] border border-[#EF4444]/40 bg-[#FEE2E2] px-2.5 py-1.5 text-[11.5px] font-bold text-[#EF4444]"
+                        >
+                          {buildItemAntiLossMessage(rowCheck.minPrice, canViewCost)}
+                        </div>
+                      )
+                    }
+                    if (canViewCost && rowPriceNum === 0) {
+                      return (
+                        <p className="mt-1 text-[11px] font-semibold text-[#5B7A8C]">
+                          Minimal untung +2%: Rp {formatRupiahDot(rowCheck.minPrice)}
+                        </p>
+                      )
+                    }
+                    if (canViewCost && rowPriceNum > 0 && !rowCheck.isLoss) {
+                      return (
+                        <p
+                          data-testid={`wizard-sale-item-margin-ok-${idx}`}
+                          className="mt-1 text-[11px] font-bold text-[#0A6EBD]"
+                        >
+                          Estimasi untung: +{rowCheck.marginPercent}% (Aman)
+                        </p>
+                      )
+                    }
+                    return null
+                  })()}
                 </div>
               </div>
 
               {canViewCost && (
                 <div>
                   <label className="pond-meta font-bold text-[#5B7A8C]">
-                    Harga Modal / HPP per Buah (Rp — Opsional)
+                    Harga Modal / HPP per Buah (Opsional)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="any"
-                    data-testid="wizard-sale-hpp-input"
+                  <RupiahInput
+                    testId="wizard-sale-hpp-input"
                     value={row.unitHpp}
-                    onChange={(e) => updateRow(row.rowId, { unitHpp: e.target.value })}
-                    placeholder="Contoh: 150000"
-                    className="pond-input mt-0.5 min-h-[42px] w-full px-3 text-[13.5px] font-semibold"
+                    onChange={(raw) => updateRow(row.rowId, { unitHpp: raw })}
+                    placeholder="150.000"
+                    className="mt-0.5 min-h-[42px]"
+                    inputClassName="text-[13.5px] font-bold"
                   />
                 </div>
               )}
+
+              <TransactionImagePicker
+                compact
+                attachmentUrl={row.attachmentUrl}
+                onChange={(url) => updateRow(row.rowId, { attachmentUrl: url })}
+                onProcessingChange={(busy) =>
+                  setImageBusyCount((c) => Math.max(0, c + (busy ? 1 : -1)))
+                }
+                label="Tambah Foto Item / Ikan (Opsional)"
+                testId={`wizard-sale-image-${idx}`}
+              />
             </div>
           ))}
 
           <button
             type="button"
+            data-testid="wizard-sale-add-row-btn"
+            disabled={hasAnyRowAntiLoss}
             onClick={() => setRows((prev) => [...prev, makeEmptyRow()])}
-            className="pond-btn-secondary min-h-[42px] w-full border-dashed text-[12.5px]"
+            className="pond-btn-secondary min-h-[42px] w-full border-dashed text-[12.5px] disabled:cursor-not-allowed disabled:opacity-50"
           >
             + Tambah Barang Lain
           </button>
 
           <button
             type="button"
+            data-testid="wizard-sale-next-1-btn"
+            disabled={imageBusyCount > 0 || hasAnyRowAntiLoss}
             onClick={handleNextFromStep1}
-            className="pond-btn-primary min-h-[48px] w-full px-4 text-[14.5px]"
+            className="pond-btn-primary min-h-[48px] w-full px-4 text-[14.5px] disabled:cursor-not-allowed disabled:opacity-55"
           >
-            Lanjut ({formatRupiah(centsToDecimalString(subtotalCents))}) &rarr;
+            {imageBusyCount > 0
+              ? 'Memproses Gambar...'
+              : `Lanjut (${formatRupiah(centsToDecimalString(subtotalCents))}) →`}
           </button>
         </section>
       ) : step === 2 ? (
@@ -663,25 +775,21 @@ export function SaleWizardPage() {
 
               <div className="grid grid-cols-2 gap-[6px]">
                 <div>
-                  <label className="pond-meta font-bold text-[#0B2A3F]">Ongkos Kirim (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <label className="pond-meta font-bold text-[#0B2A3F]">Ongkos Kirim</label>
+                  <RupiahInput
                     value={shippingFeeInput}
-                    onChange={(e) => setShippingFeeInput(e.target.value)}
+                    onChange={setShippingFeeInput}
                     placeholder="0"
-                    className="pond-input mt-0.5 w-full px-3 font-bold"
+                    className="mt-0.5 min-h-[42px]"
                   />
                 </div>
                 <div>
-                  <label className="pond-meta font-bold text-[#0B2A3F]">Biaya Packing (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <label className="pond-meta font-bold text-[#0B2A3F]">Biaya Packing</label>
+                  <RupiahInput
                     value={packingFeeInput}
-                    onChange={(e) => setPackingFeeInput(e.target.value)}
+                    onChange={setPackingFeeInput}
                     placeholder="0"
-                    className="pond-input mt-0.5 w-full px-3 font-bold"
+                    className="mt-0.5 min-h-[42px]"
                   />
                 </div>
               </div>
@@ -735,6 +843,14 @@ export function SaleWizardPage() {
                 {formatRupiah(centsToDecimalString(subtotalCents))}
               </span>
             </div>
+            {discountCents > 0 && (
+              <div className="mt-1 flex justify-between text-[12.5px] text-[#EF4444]">
+                <span>Diskon Penjualan</span>
+                <span className="font-bold">
+                  -{formatRupiah(centsToDecimalString(discountCents))}
+                </span>
+              </div>
+            )}
             {(shippingCents > 0 || packingCents > 0) && (
               <div className="mt-1 flex justify-between text-[12.5px] text-[#5B7A8C]">
                 <span>Ongkir &amp; Packing</span>
@@ -843,15 +959,13 @@ export function SaleWizardPage() {
               <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2">
                 <div>
                   <label className="pond-meta font-bold text-[#0B2A3F]">
-                    Uang Muka / DP Diterima (Rp)
+                    Uang Muka / DP Diterima
                   </label>
-                  <input
-                    type="number"
-                    min={0}
+                  <RupiahInput
                     value={dpAmountInput}
-                    onChange={(e) => setDpAmountInput(e.target.value)}
-                    placeholder="0 jika belum bayar DP"
-                    className="pond-input mt-0.5 w-full px-3 font-bold"
+                    onChange={setDpAmountInput}
+                    placeholder="0"
+                    className="mt-0.5 min-h-[42px]"
                   />
                 </div>
                 <div>
@@ -883,11 +997,40 @@ export function SaleWizardPage() {
             </div>
           )}
 
+          {/* Diskon Opsional */}
+          <div>
+            <label className="pond-meta font-bold text-[#0B2A3F]">
+              Diskon Penjualan (Opsional)
+            </label>
+            <RupiahInput
+              testId="wizard-sale-discount-input"
+              value={discountInput}
+              onChange={setDiscountInput}
+              placeholder="0"
+              className="mt-0.5 min-h-[42px]"
+            />
+            {(saleAntiLoss.isLoss || hasAnyRowAntiLoss) && (
+              <div
+                role="alert"
+                data-testid="wizard-sale-step3-antiloss-alert"
+                className="mt-1.5 rounded-[10px] border border-[#EF4444]/40 bg-[#FEE2E2] px-2.5 py-2 text-[11.5px] font-bold text-[#EF4444]"
+              >
+                {buildSaleAntiLossMessage(saleAntiLoss.minTotalSales, canViewCost)}
+              </div>
+            )}
+            {canViewCost && totalHppCents > 0 && !saleAntiLoss.isLoss && !hasAnyRowAntiLoss && (
+              <p className="mt-1 text-[11px] font-bold text-[#0A6EBD]">
+                Estimasi untung bersih: +{saleAntiLoss.marginPercent}% (Aman)
+              </p>
+            )}
+          </div>
+
           <button
             type="button"
-            disabled={submitting}
+            data-testid="wizard-sale-submit-btn"
+            disabled={submitting || saleAntiLoss.isLoss || hasAnyRowAntiLoss}
             onClick={() => void handleSaveSale()}
-            className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[15px] disabled:opacity-55"
+            className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[15px] disabled:cursor-not-allowed disabled:opacity-55"
           >
             {submitting ? 'Menyimpan Penjualan...' : 'Simpan Penjualan'}
           </button>

@@ -4,6 +4,8 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.services.media_service import sanitize_internal_attachment_url
+
 CashPaymentMethod = Literal["cash", "transfer", "qris"]
 
 
@@ -73,11 +75,17 @@ class OperationalExpenseCreate(BaseModel):
     payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
     payment_account_id: Optional[int] = Field(default=None, ge=1)
     notes: Optional[str] = Field(default=None, max_length=1000)
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("amount", mode="before")
     @classmethod
     def check_no_float(cls, value: object) -> object:
         return _reject_float_money(value)
+
+    @field_validator("attachment_url", mode="before")
+    @classmethod
+    def check_expense_attachment_url(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(value)
 
 
 class OperationalExpenseResponse(BaseModel):
@@ -95,6 +103,7 @@ class OperationalExpenseResponse(BaseModel):
     payment_method: CashPaymentMethod
     payment_account_id: Optional[int]
     notes: Optional[str]
+    attachment_url: Optional[str] = None
     created_at: datetime
 
 
@@ -117,11 +126,17 @@ class OperationalIncomeCreate(BaseModel):
     payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
     payment_account_id: Optional[int] = Field(default=None, ge=1)
     notes: Optional[str] = Field(default=None, max_length=1000)
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("amount", mode="before")
     @classmethod
     def check_no_float(cls, value: object) -> object:
         return _reject_float_money(value)
+
+    @field_validator("attachment_url", mode="before")
+    @classmethod
+    def check_income_attachment_url(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(value)
 
 
 class OperationalIncomeResponse(BaseModel):
@@ -140,6 +155,7 @@ class OperationalIncomeResponse(BaseModel):
     payment_method: CashPaymentMethod
     payment_account_id: Optional[int]
     notes: Optional[str]
+    attachment_url: Optional[str] = None
     created_at: datetime
 
 
@@ -218,6 +234,7 @@ class CashFlowMovementItem(BaseModel):
     cash_in: Decimal
     cash_out: Decimal
     memo: Optional[str]
+    attachment_url: Optional[str] = None
 
 
 class CashFlowResponse(BaseModel):
@@ -249,6 +266,7 @@ class GeneralLedgerEntryItem(BaseModel):
     description: str
     total_debit: Decimal
     total_credit: Decimal
+    attachment_url: Optional[str] = None
     lines: List[GeneralLedgerLineItem]
 
 

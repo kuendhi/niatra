@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { RupiahInput } from '../../components/RupiahInput'
+import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { WizardShell } from '../../components/wizard/WizardShell'
 import {
   EXPENSE_CATEGORY_OPTIONS,
@@ -108,6 +110,8 @@ export function ExpenseWizardPage() {
   const [title, setTitle] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('cash')
   const [selectedAccountId, setSelectedAccountId] = useState('')
+  const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
+  const [imageBusy, setImageBusy] = useState(false)
 
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
@@ -180,6 +184,7 @@ export function ExpenseWizardPage() {
         payment_method: paymentMethod,
         payment_account_public_id:
           paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
+        attachment_url: attachmentUrl,
       })
       setSavedResult({
         title: created.title,
@@ -197,6 +202,7 @@ export function ExpenseWizardPage() {
     setAmountInput('')
     setTitle('')
     setPaymentMethod('cash')
+    setAttachmentUrl(null)
     setSavedResult(null)
     setErrorMsg('')
     setStep(1)
@@ -339,19 +345,18 @@ export function ExpenseWizardPage() {
 
           <div>
             <label htmlFor="wiz-exp-amt" className="pond-meta font-bold text-[#0B2A3F]">
-              Jumlah Biaya (Rp)
+              Jumlah Biaya
             </label>
-            <input
+            <RupiahInput
               id="wiz-exp-amt"
-              type="number"
-              min={1}
-              step="any"
+              testId="wiz-exp-amt"
               required
               autoFocus
               value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
-              placeholder="Contoh: 150000"
-              className="pond-input mt-0.5 min-h-[50px] w-full px-3 text-[20px] font-extrabold text-[#063A5E]"
+              onChange={setAmountInput}
+              placeholder="150.000"
+              className="mt-0.5 min-h-[50px]"
+              inputClassName="text-[20px] font-extrabold text-[#063A5E]"
             />
           </div>
 
@@ -414,12 +419,24 @@ export function ExpenseWizardPage() {
             </div>
           )}
 
+          <TransactionImagePicker
+            attachmentUrl={attachmentUrl}
+            onChange={setAttachmentUrl}
+            onProcessingChange={setImageBusy}
+            label="Tambah Gambar Nota / Barang (Opsional)"
+            testId="wiz-exp-image"
+          />
+
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || imageBusy}
             className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[15px] disabled:opacity-55"
           >
-            {submitting ? 'Menyimpan Pengeluaran...' : 'Simpan Pengeluaran'}
+            {imageBusy
+              ? 'Memproses Gambar...'
+              : submitting
+                ? 'Menyimpan Pengeluaran...'
+                : 'Simpan Pengeluaran'}
           </button>
         </form>
       )}

@@ -75,6 +75,7 @@ export interface OperationalExpenseDto {
   payment_method: CashPaymentMethod
   payment_account_id: number | null
   notes: string | null
+  attachment_url?: string | null
   created_at: string
   offline_queued?: boolean
 }
@@ -96,6 +97,7 @@ export interface OperationalExpenseCreatePayload {
   payment_method: CashPaymentMethod
   payment_account_public_id?: string | null
   notes?: string | null
+  attachment_url?: string | null
 }
 
 export interface OperationalIncomeDto {
@@ -112,6 +114,7 @@ export interface OperationalIncomeDto {
   payment_method: CashPaymentMethod
   payment_account_id: number | null
   notes: string | null
+  attachment_url?: string | null
   created_at: string
   offline_queued?: boolean
 }
@@ -135,6 +138,7 @@ export interface OperationalIncomeCreatePayload {
   payment_method: CashPaymentMethod
   payment_account_public_id?: string | null
   notes?: string | null
+  attachment_url?: string | null
 }
 
 export interface FinanceCategoryItemDto {
@@ -204,6 +208,7 @@ export interface CashFlowMovementDto {
   cash_in: string
   cash_out: string
   memo: string | null
+  attachment_url?: string | null
 }
 
 export interface CashFlowDto {
@@ -235,6 +240,7 @@ export interface GeneralLedgerEntryDto {
   description: string
   total_debit: string
   total_credit: string
+  attachment_url?: string | null
   lines: GeneralLedgerLineDto[]
 }
 
@@ -541,6 +547,7 @@ export async function createExpense(
       payment_method: finalPayload.payment_method,
       payment_account_id: null,
       notes: finalPayload.notes ?? null,
+      attachment_url: finalPayload.attachment_url ?? null,
       created_at: new Date().toISOString(),
       offline_queued: true,
     }
@@ -611,6 +618,7 @@ export async function createIncome(
       payment_method: finalPayload.payment_method,
       payment_account_id: null,
       notes: finalPayload.notes ?? null,
+      attachment_url: finalPayload.attachment_url ?? null,
       created_at: new Date().toISOString(),
       offline_queued: true,
     }

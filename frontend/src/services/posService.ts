@@ -23,6 +23,7 @@ export interface PosSaleItemCreatePayload {
   qty: number
   unit_hpp?: string | null
   unit_price: string
+  attachment_url?: string | null
 }
 
 export interface PosSaleCreatePayload {
@@ -42,6 +43,7 @@ export interface PosSaleCreatePayload {
   paid_amount?: string | null
   due_date?: string | null
   notes?: string | null
+  attachment_url?: string | null
   items: PosSaleItemCreatePayload[]
 }
 
@@ -56,6 +58,7 @@ export interface PosSaleItemDto {
   unit_price: string
   subtotal_hpp: string | null
   subtotal_price: string
+  attachment_url?: string | null
 }
 
 export interface PosSaleDto {
@@ -87,6 +90,7 @@ export interface PosSaleDto {
   due_date: string | null
   payment_status: SalePaymentStatus
   notes: string | null
+  attachment_url?: string | null
   whatsapp_receipt_text: string
   can_view_cost: boolean
   items: PosSaleItemDto[]
@@ -317,6 +321,7 @@ function buildOfflinePosSaleDto(
       unit_price: centsToDecimalString(unitPriceCents),
       subtotal_hpp: null,
       subtotal_price: centsToDecimalString(lineTotalCents),
+      attachment_url: item.attachment_url ?? null,
     }
   })
 
@@ -383,6 +388,10 @@ function buildOfflinePosSaleDto(
     due_date: payload.due_date ?? null,
     payment_status: paymentStatus,
     notes: payload.notes ?? null,
+    attachment_url:
+      payload.attachment_url ??
+      payload.items.find((it) => it.attachment_url)?.attachment_url ??
+      null,
     whatsapp_receipt_text: waText,
     can_view_cost: Boolean(boot?.can_view_cost),
     items: saleItems,

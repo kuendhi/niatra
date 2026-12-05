@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { RupiahInput } from '../../components/RupiahInput'
+import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { WizardShell } from '../../components/wizard/WizardShell'
 import {
   INCOME_CATEGORY_OPTIONS,
@@ -77,6 +79,8 @@ export function IncomeWizardPage() {
   const [payerName, setPayerName] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('cash')
   const [selectedAccountId, setSelectedAccountId] = useState('')
+  const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
+  const [imageBusy, setImageBusy] = useState(false)
 
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
@@ -148,6 +152,7 @@ export function IncomeWizardPage() {
         payment_method: paymentMethod,
         payment_account_public_id:
           paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
+        attachment_url: attachmentUrl,
       })
       setSavedResult({
         title: created.title,
@@ -166,6 +171,7 @@ export function IncomeWizardPage() {
     setTitle('')
     setPayerName('')
     setPaymentMethod('cash')
+    setAttachmentUrl(null)
     setSavedResult(null)
     setErrorMsg('')
     setStep(1)
@@ -308,19 +314,18 @@ export function IncomeWizardPage() {
 
           <div>
             <label htmlFor="wiz-inc-amt" className="pond-meta font-bold text-[#0B2A3F]">
-              Jumlah Uang (Rp)
+              Jumlah Uang
             </label>
-            <input
+            <RupiahInput
               id="wiz-inc-amt"
-              type="number"
-              min={1}
-              step="any"
+              testId="wiz-inc-amt"
               required
               autoFocus
               value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
-              placeholder="Contoh: 500000"
-              className="pond-input mt-0.5 min-h-[50px] w-full px-3 text-[20px] font-extrabold text-[#0A6EBD]"
+              onChange={setAmountInput}
+              placeholder="500.000"
+              className="mt-0.5 min-h-[50px]"
+              inputClassName="text-[20px] font-extrabold text-[#0A6EBD]"
             />
           </div>
 
@@ -397,12 +402,24 @@ export function IncomeWizardPage() {
             </div>
           )}
 
+          <TransactionImagePicker
+            attachmentUrl={attachmentUrl}
+            onChange={setAttachmentUrl}
+            onProcessingChange={setImageBusy}
+            label="Tambah Gambar Bukti / Item (Opsional)"
+            testId="wiz-inc-image"
+          />
+
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || imageBusy}
             className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[15px] disabled:opacity-55"
           >
-            {submitting ? 'Menyimpan Pemasukan...' : 'Simpan Pemasukan'}
+            {imageBusy
+              ? 'Memproses Gambar...'
+              : submitting
+                ? 'Menyimpan Pemasukan...'
+                : 'Simpan Pemasukan'}
           </button>
         </form>
       )}

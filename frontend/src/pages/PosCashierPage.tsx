@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { AttachmentThumbnail, ImagePreviewLightbox } from '../components/ImagePreviewLightbox'
+import { RupiahInput } from '../components/RupiahInput'
+import { TransactionImagePicker } from '../components/TransactionImagePicker'
 import {
   QrisDisplayModal,
   ReceiptPreviewModal,
@@ -24,6 +27,13 @@ import {
   type SaleSourceMode,
 } from '../services/posService'
 import { useAccess } from '../utils/access'
+import {
+  buildItemAntiLossMessage,
+  buildSaleAntiLossMessage,
+  checkItemAntiLoss,
+  checkSaleAntiLoss,
+  formatRupiahDot,
+} from '../utils/antiLoss'
 import { formatRupiah } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
 
@@ -37,6 +47,7 @@ interface CartLineItem {
   qty: number
   unitHppCents: number
   unitPriceCents: number
+  attachmentUrl?: string | null
 }
 
 function defaultDueDate(): string {
@@ -61,10 +72,13 @@ export function PosCashierPage() {
   const [directQty, setDirectQty] = useState('1')
   const [directHpp, setDirectHpp] = useState('')
   const [directPrice, setDirectPrice] = useState('')
+  const [directAttachmentUrl, setDirectAttachmentUrl] = useState<string | null>(null)
+  const [directImageBusy, setDirectImageBusy] = useState(false)
   const [catalogSearch, setCatalogSearch] = useState('')
 
   // Keranjang & rincian transaksi
   const [cart, setCart] = useState<CartLineItem[]>([])
+  const [editingPriceKey, setEditingPriceKey] = useState<string | null>(null)
   const [clientRequestId, setClientRequestId] = useState(() => generateClientRequestId())
   const [showBuyerEditor, setShowBuyerEditor] = useState(false)
   const [customerName, setCustomerName] = useState('Pelanggan Umum')
@@ -90,6 +104,7 @@ export function PosCashierPage() {
   const [qrisModalOpen, setQrisModalOpen] = useState(false)
   const [activeReceiptSale, setActiveReceiptSale] = useState<PosSaleDto | null>(null)
   const [receiptPrimaryAction, setReceiptPrimaryAction] = useState<'new' | 'close'>('new')
+  const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
   // Riwayat nota
   const [historyItems, setHistoryItems] = useState<PosSaleDto[]>([])
@@ -153,6 +168,15 @@ export function PosCashierPage() {
 
   const canViewCost = Boolean(bootstrap?.can_view_cost)
 
+  const directHppNum = canViewCost ? Math.max(0, toMoneyCents(directHpp)) / 100 : 0
+  const directPriceNum = Math.max(0, toMoneyCents(directPrice)) / 100
+  const directAntiLoss = useMemo(
+    () => checkItemAntiLoss(directHppNum, directPriceNum),
+    [directHppNum, directPriceNum],
+  )
+  const hasDirectAntiLoss = directHppNum > 0 && directAntiLoss.isLoss
+  const showDirectAntiLossAlert = hasDirectAntiLoss && directPrice.trim() !== ''
+
   const filteredCatalog = useMemo(() => {
     const list = bootstrap?.catalog_items ?? []
     const kw = catalogSearch.trim().toLowerCase()
@@ -189,6 +213,7 @@ export function PosCashierPage() {
     const remainingDebtCents =
       paymentMethod === 'tempo' ? Math.max(0, grandTotalCents - paidCents) : 0
     const totalQty = cart.reduce((acc, item) => acc + item.qty, 0)
+    const totalHppCents = cart.reduce((acc, item) => acc + item.unitHppCents * item.qty, 0)
 
     return {
       subtotalCents,
@@ -203,8 +228,41 @@ export function PosCashierPage() {
       paidCents,
       remainingDebtCents,
       totalQty,
+      totalHppCents,
     }
   }, [bootstrap, cart, discountInput, packingFeeInput, paidAmountInput, paymentMethod, shippingFeeInput])
+
+  const cartAntiLoss = useMemo(() => {
+    const violatingLine = cart.find(
+      (line) =>
+        line.unitHppCents > 0 &&
+        checkItemAntiLoss(line.unitHppCents / 100, line.unitPriceCents / 100).isLoss,
+    )
+    const saleCheck = checkSaleAntiLoss(
+      cartTotals.totalHppCents / 100,
+      cartTotals.subtotalCents / 100,
+      cartTotals.discountCents / 100,
+    )
+    const isLoss = Boolean(violatingLine) || saleCheck.isLoss
+    let message = ''
+    if (violatingLine) {
+      const lineRes = checkItemAntiLoss(
+        violatingLine.unitHppCents / 100,
+        violatingLine.unitPriceCents / 100,
+      )
+      message = canViewCost
+        ? `Anti-Rugi: Harga '${violatingLine.itemName}' minimal Rp ${formatRupiahDot(lineRes.minPrice)} (untung >= 2%).`
+        : buildItemAntiLossMessage(lineRes.minPrice, false)
+    } else if (saleCheck.isLoss) {
+      message = buildSaleAntiLossMessage(saleCheck.minTotalSales, canViewCost)
+    }
+    return {
+      isLoss,
+      message,
+      marginPercent: saleCheck.marginPercent,
+      minTotalSales: saleCheck.minTotalSales,
+    }
+  }, [canViewCost, cart, cartTotals.discountCents, cartTotals.subtotalCents, cartTotals.totalHppCents])
 
   function handleAddDirectItem(event: React.FormEvent) {
     event.preventDefault()
@@ -222,6 +280,10 @@ export function PosCashierPage() {
       setErrorMsg('HET / harga jual wajib lebih besar dari Rp 0.')
       return
     }
+    if (hasDirectAntiLoss) {
+      setErrorMsg(buildItemAntiLossMessage(directAntiLoss.minPrice, canViewCost))
+      return
+    }
 
     setCart((prev) => [
       ...prev,
@@ -235,6 +297,7 @@ export function PosCashierPage() {
         qty: qtyNum,
         unitHppCents: hppCents,
         unitPriceCents: priceCents,
+        attachmentUrl: directAttachmentUrl,
       },
     ])
     setClientRequestId(generateClientRequestId())
@@ -242,6 +305,7 @@ export function PosCashierPage() {
     setDirectQty('1')
     setDirectHpp('')
     setDirectPrice('')
+    setDirectAttachmentUrl(null)
   }
 
   function handleAddCatalogItem(item: PosBootstrapCatalogItem) {
@@ -300,6 +364,17 @@ export function PosCashierPage() {
     setClientRequestId(generateClientRequestId())
   }
 
+  function handleCartPriceChange(localKey: string, rawDigits: string) {
+    setErrorMsg('')
+    const nextPriceCents = Math.max(0, toMoneyCents(rawDigits))
+    setCart((prev) =>
+      prev.map((line) =>
+        line.localKey === localKey ? { ...line, unitPriceCents: nextPriceCents } : line,
+      ),
+    )
+    setClientRequestId(generateClientRequestId())
+  }
+
   function resetTransactionForm() {
     setCart([])
     setClientRequestId(generateClientRequestId())
@@ -327,6 +402,10 @@ export function PosCashierPage() {
 
     if (cart.length === 0) {
       setErrorMsg('Tambahkan minimal 1 item ke nota terlebih dahulu.')
+      return
+    }
+    if (cartAntiLoss.isLoss) {
+      setErrorMsg(cartAntiLoss.message || buildSaleAntiLossMessage(cartAntiLoss.minTotalSales, canViewCost))
       return
     }
     if (cartTotals.grandTotalCents <= 0) {
@@ -362,6 +441,7 @@ export function PosCashierPage() {
             : centsToDecimalString(cartTotals.grandTotalCents),
         due_date: paymentMethod === 'tempo' ? dueDate || null : null,
         notes: notes.trim() || null,
+        attachment_url: cart.find((line) => Boolean(line.attachmentUrl))?.attachmentUrl ?? null,
         items: cart.map((line) => ({
           source_mode: line.sourceMode,
           koi_item_public_id: line.koiItemPublicId,
@@ -375,6 +455,7 @@ export function PosCashierPage() {
                 ? '0.00'
                 : null,
           unit_price: centsToDecimalString(line.unitPriceCents),
+          attachment_url: line.attachmentUrl ?? null,
         })),
       })
 
@@ -445,43 +526,85 @@ export function PosCashierPage() {
             </p>
           ) : (
             <div className="flex max-h-[210px] flex-col gap-1.5 overflow-y-auto overscroll-contain">
-              {cart.map((line) => (
-                <div
-                  key={line.localKey}
-                  className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-white px-2 py-1.5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12px] font-bold text-[var(--blue-navy-text)]">
-                      {line.itemName}
-                    </p>
-                    <p className="pond-meta text-[var(--text-muted)]">
-                      {formatRupiah(line.unitPriceCents / 100)} x {line.qty} ={' '}
-                      <strong className="text-[var(--blue-deep)]">
-                        {formatRupiah((line.unitPriceCents * line.qty) / 100)}
-                      </strong>
-                    </p>
+              {cart.map((line) => {
+                const lineLoss =
+                  line.unitHppCents > 0
+                    ? checkItemAntiLoss(line.unitHppCents / 100, line.unitPriceCents / 100)
+                    : null
+                const isEditingLine = editingPriceKey === line.localKey
+                return (
+                  <div
+                    key={line.localKey}
+                    className={`rounded-[10px] border bg-white px-2 py-1.5 ${
+                      lineLoss?.isLoss
+                        ? 'border-[#EF4444]/60 bg-[#FEE2E2]/35'
+                        : 'border-[var(--border)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[12px] font-bold text-[var(--blue-navy-text)]">
+                          {line.itemName}
+                        </p>
+                        <p className="pond-meta text-[var(--text-muted)]">
+                          {formatRupiah(line.unitPriceCents / 100)} x {line.qty} ={' '}
+                          <strong className="text-[var(--blue-deep)]">
+                            {formatRupiah((line.unitPriceCents * line.qty) / 100)}
+                          </strong>
+                          {canCreateSale && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingPriceKey((prev) =>
+                                  prev === line.localKey ? null : line.localKey,
+                                )
+                              }
+                              className="ml-1.5 font-bold text-[#0A6EBD] underline"
+                            >
+                              {isEditingLine ? 'Tutup' : 'Ubah harga'}
+                            </button>
+                          )}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleCartQtyChange(line.localKey, -1)}
+                          aria-label={`Kurangi ${line.itemName}`}
+                          className="flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[14px] font-bold"
+                        >
+                          -
+                        </button>
+                        <span className="w-6 text-center text-[12px] font-extrabold">{line.qty}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCartQtyChange(line.localKey, 1)}
+                          aria-label={`Tambah ${line.itemName}`}
+                          className="flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--aqua-soft)] text-[14px] font-bold text-[var(--blue-deep)]"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                    {isEditingLine && (
+                      <div className="mt-1.5 border-t border-[var(--border-soft)] pt-1.5">
+                        <RupiahInput
+                          testId={`pos-cart-price-input-${line.localKey}`}
+                          value={String(Math.round(line.unitPriceCents / 100))}
+                          onChange={(raw) => handleCartPriceChange(line.localKey, raw)}
+                          placeholder="Harga jual"
+                          className="min-h-[34px]"
+                        />
+                      </div>
+                    )}
+                    {lineLoss?.isLoss && (
+                      <p className="mt-1 rounded-[6px] bg-[#FEE2E2] px-2 py-0.5 text-[10.5px] font-bold text-[#EF4444]">
+                        {buildItemAntiLossMessage(lineLoss.minPrice, canViewCost)}
+                      </p>
+                    )}
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleCartQtyChange(line.localKey, -1)}
-                      aria-label={`Kurangi ${line.itemName}`}
-                      className="flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[14px] font-bold"
-                    >
-                      -
-                    </button>
-                    <span className="w-6 text-center text-[12px] font-extrabold">{line.qty}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleCartQtyChange(line.localKey, 1)}
-                      aria-label={`Tambah ${line.itemName}`}
-                      className="flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--aqua-soft)] text-[14px] font-bold text-[var(--blue-deep)]"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
@@ -600,15 +723,13 @@ export function PosCashierPage() {
             <div className="grid grid-cols-1 gap-2 rounded-[12px] border border-[var(--warning)]/40 bg-[var(--warning-bg)]/50 p-2.5">
               <div>
                 <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                  Nominal DP / Dibayar Sekarang (Rp)
+                  Nominal DP / Dibayar Sekarang
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
+                <RupiahInput
                   value={paidAmountInput}
-                  onChange={(e) => setPaidAmountInput(e.target.value)}
-                  className="pond-input mt-0.5 w-full px-2.5"
+                  onChange={setPaidAmountInput}
+                  placeholder="0"
+                  className="mt-0.5 min-h-[40px]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -655,9 +776,20 @@ export function PosCashierPage() {
             className="pond-input w-full px-2.5"
           />
 
+          {cart.length > 0 && cartAntiLoss.isLoss && (
+            <div
+              role="alert"
+              data-testid="pos-checkout-antiloss-alert"
+              className="rounded-[10px] border border-[#EF4444]/40 bg-[#FEE2E2] px-2.5 py-2 text-[11.5px] font-bold text-[#EF4444]"
+            >
+              {cartAntiLoss.message}
+            </div>
+          )}
+
           <button
             type="button"
-            disabled={submittingSale || cart.length === 0 || !canCreateSale}
+            data-testid="pos-submit-sale-btn"
+            disabled={submittingSale || cart.length === 0 || !canCreateSale || cartAntiLoss.isLoss}
             onClick={() => void handleSubmitSale()}
             className="pond-btn-primary w-full min-h-[44px] px-4 text-[13.5px] disabled:cursor-not-allowed disabled:opacity-55"
           >
@@ -813,42 +945,76 @@ export function PosCashierPage() {
                       {canViewCost && (
                         <div>
                           <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                            HPP / Modal per Unit (Rp)
+                            HPP / Modal per Unit
                           </label>
-                          <input
-                            type="number"
-                            min={0}
-                            step="any"
+                          <RupiahInput
+                            testId="pos-direct-hpp-input"
                             value={directHpp}
-                            onChange={(e) => setDirectHpp(e.target.value)}
+                            onChange={setDirectHpp}
                             placeholder="0"
-                            className="pond-input mt-0.5 w-full px-2.5"
+                            className="mt-0.5 min-h-[40px]"
                           />
                         </div>
                       )}
 
                       <div className={canViewCost ? 'sm:col-span-2' : ''}>
                         <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                          HET / Harga Jual per Unit (Rp)
+                          HET / Harga Jual per Unit
                         </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
+                        <RupiahInput
+                          testId="pos-direct-price-input"
                           value={directPrice}
-                          onChange={(e) => setDirectPrice(e.target.value)}
-                          placeholder="Contoh: 450000"
-                          className="pond-input mt-0.5 w-full px-2.5 font-bold"
+                          onChange={setDirectPrice}
+                          placeholder="450.000"
+                          className="mt-0.5 min-h-[40px]"
+                          inputClassName="font-bold text-[#0A6EBD]"
+                        />
+                        {showDirectAntiLossAlert && (
+                          <div
+                            role="alert"
+                            data-testid="pos-direct-antiloss-alert"
+                            className="mt-1.5 rounded-[10px] border border-[#EF4444]/40 bg-[#FEE2E2] px-2.5 py-1.5 text-[11.5px] font-bold text-[#EF4444]"
+                          >
+                            {buildItemAntiLossMessage(directAntiLoss.minPrice, canViewCost)}
+                          </div>
+                        )}
+                        {canViewCost && directHppNum > 0 && !showDirectAntiLossAlert && directPriceNum === 0 && (
+                          <p className="mt-1 text-[11px] font-semibold text-[#5B7A8C]">
+                            Harga jual minimal untung +2%: Rp {formatRupiahDot(directAntiLoss.minPrice)}
+                          </p>
+                        )}
+                        {canViewCost &&
+                          directHppNum > 0 &&
+                          directPriceNum > 0 &&
+                          !directAntiLoss.isLoss && (
+                            <p
+                              data-testid="pos-direct-margin-ok"
+                              className="mt-1 text-[11px] font-bold text-[#0A6EBD]"
+                            >
+                              Estimasi untung: +{directAntiLoss.marginPercent}% (Aman)
+                            </p>
+                          )}
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <TransactionImagePicker
+                          compact
+                          attachmentUrl={directAttachmentUrl}
+                          onChange={setDirectAttachmentUrl}
+                          onProcessingChange={setDirectImageBusy}
+                          label="Tambah Foto Item / Ikan (Opsional)"
+                          testId="pos-direct-image"
                         />
                       </div>
 
                       <div className="sm:col-span-2">
                         <button
                           type="submit"
-                          disabled={!canCreateSale}
-                          className="pond-btn-primary w-full min-h-[42px] px-4 text-[13px] disabled:opacity-50"
+                          data-testid="pos-add-direct-btn"
+                          disabled={!canCreateSale || directImageBusy || hasDirectAntiLoss}
+                          className="pond-btn-primary w-full min-h-[42px] px-4 text-[13px] disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                          + Tambah ke Nota
+                          {directImageBusy ? 'Memproses Gambar...' : '+ Tambah ke Nota'}
                         </button>
                       </div>
                     </form>
@@ -1067,14 +1233,11 @@ export function PosCashierPage() {
                         placeholder="Nama Ekspedisi (Bus/Kereta)"
                         className="pond-input px-2.5"
                       />
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
+                      <RupiahInput
                         value={shippingFeeInput}
-                        onChange={(e) => setShippingFeeInput(e.target.value)}
-                        placeholder="Ongkir (Rp)"
-                        className="pond-input px-2.5"
+                        onChange={setShippingFeeInput}
+                        placeholder="Ongkir"
+                        className="min-h-[40px]"
                       />
                     </div>
                   </div>
@@ -1109,14 +1272,11 @@ export function PosCashierPage() {
                         placeholder="Jenis Box/Packing"
                         className="pond-input px-2.5"
                       />
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
+                      <RupiahInput
                         value={packingFeeInput}
-                        onChange={(e) => setPackingFeeInput(e.target.value)}
-                        placeholder="Biaya Packing (Rp)"
-                        className="pond-input px-2.5"
+                        onChange={setPackingFeeInput}
+                        placeholder="Biaya Packing"
+                        className="min-h-[40px]"
                       />
                     </div>
                   </div>
@@ -1124,16 +1284,32 @@ export function PosCashierPage() {
                   {/* Diskon */}
                   <div className="border-t border-[var(--border-soft)] pt-2">
                     <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                      Diskon Penjualan (Rp)
+                      Diskon Penjualan
                     </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="any"
+                    <RupiahInput
+                      testId="pos-discount-input"
                       value={discountInput}
-                      onChange={(e) => setDiscountInput(e.target.value)}
-                      className="pond-input mt-0.5 w-full px-2.5"
+                      onChange={setDiscountInput}
+                      placeholder="0"
+                      className="mt-0.5 min-h-[40px]"
                     />
+                    {cart.length > 0 && cartAntiLoss.isLoss && (
+                      <div
+                        role="alert"
+                        data-testid="pos-discount-antiloss-alert"
+                        className="mt-1.5 rounded-[10px] border border-[#EF4444]/40 bg-[#FEE2E2] px-2.5 py-1.5 text-[11.5px] font-bold text-[#EF4444]"
+                      >
+                        {cartAntiLoss.message}
+                      </div>
+                    )}
+                    {canViewCost &&
+                      cart.length > 0 &&
+                      cartTotals.totalHppCents > 0 &&
+                      !cartAntiLoss.isLoss && (
+                        <p className="mt-1 text-[11px] font-bold text-[#0A6EBD]">
+                          Estimasi untung bersih: +{cartAntiLoss.marginPercent}% (Aman)
+                        </p>
+                      )}
                   </div>
                 </section>
               </div>
@@ -1145,6 +1321,15 @@ export function PosCashierPage() {
 
               {/* STICKY CHECKOUT BAR HP (< 1024px) di atas Bottom Nav 52px */}
               <div className="fixed inset-x-0 bottom-[52px] z-30 border-t border-[var(--border)] bg-white px-[8px] py-1.5 shadow-[var(--shadow-sticky)] lg:hidden">
+                {cart.length > 0 && cartAntiLoss.isLoss && (
+                  <p
+                    role="alert"
+                    data-testid="pos-mobile-antiloss-alert"
+                    className="mb-1 rounded-[8px] border border-[#EF4444]/40 bg-[#FEE2E2] px-2 py-1 text-[10.5px] font-bold text-[#EF4444]"
+                  >
+                    {cartAntiLoss.message}
+                  </p>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="pond-meta font-semibold text-[var(--text-muted)]">
@@ -1157,9 +1342,10 @@ export function PosCashierPage() {
                   </div>
                   <button
                     type="button"
+                    data-testid="pos-mobile-pay-btn"
                     onClick={() => setMobilePaySheetOpen(true)}
-                    disabled={cart.length === 0}
-                    className="pond-btn-primary min-h-[42px] shrink-0 px-4 text-[13px] disabled:opacity-50"
+                    disabled={cart.length === 0 || cartAntiLoss.isLoss}
+                    className="pond-btn-primary min-h-[42px] shrink-0 px-4 text-[13px] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Bayar Sekarang
                   </button>
@@ -1217,35 +1403,53 @@ export function PosCashierPage() {
                 <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
                   {historyItems.map((sale) => {
                     const badge = paymentStatusMeta(sale.payment_status)
+                    const thumbUrl =
+                      sale.attachment_url ||
+                      sale.items.find((it) => Boolean(it.attachment_url))?.attachment_url ||
+                      null
                     return (
-                      <button
+                      <div
                         key={sale.public_id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => void openHistoryReceipt(sale.public_id)}
-                        className="pond-card flex items-center justify-between gap-2 p-2.5 text-left transition hover:border-[var(--blue-pond)] lg:p-3.5"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            void openHistoryReceipt(sale.public_id)
+                          }
+                        }}
+                        className="pond-card flex cursor-pointer items-center justify-between gap-2 p-2.5 text-left transition hover:border-[var(--blue-pond)] lg:p-3.5"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[12.5px] font-extrabold text-[var(--blue-deep)]">
-                              {sale.invoice_number}
-                            </span>
-                            <span className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
-                              {badge.label}
-                            </span>
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <AttachmentThumbnail
+                            url={thumbUrl}
+                            label={`Bukti ${sale.invoice_number}`}
+                            onOpen={(url, title) => setPreviewImg({ url, title })}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[12.5px] font-extrabold text-[var(--blue-deep)]">
+                                {sale.invoice_number}
+                              </span>
+                              <span className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
+                                {badge.label}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 truncate text-[12px] font-semibold text-[var(--blue-navy-text)]">
+                              {sale.customer_name}
+                            </p>
+                            <p className="pond-meta text-[var(--text-muted)]">
+                              {new Date(sale.sale_date).toLocaleString('id-ID', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}{' '}
+                              · {paymentMethodLabel(sale.payment_method)}
+                            </p>
                           </div>
-                          <p className="mt-0.5 truncate text-[12px] font-semibold text-[var(--blue-navy-text)]">
-                            {sale.customer_name}
-                          </p>
-                          <p className="pond-meta text-[var(--text-muted)]">
-                            {new Date(sale.sale_date).toLocaleString('id-ID', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}{' '}
-                            · {paymentMethodLabel(sale.payment_method)}
-                          </p>
                         </div>
                         <div className="shrink-0 text-right">
                           <p className="pond-price">{formatRupiah(sale.grand_total)}</p>
@@ -1255,7 +1459,7 @@ export function PosCashierPage() {
                             </p>
                           )}
                         </div>
-                      </button>
+                      </div>
                     )
                   })}
                 </div>
@@ -1294,6 +1498,13 @@ export function PosCashierPage() {
                 resetTransactionForm()
               }
             }}
+          />
+
+          <ImagePreviewLightbox
+            open={previewImg !== null}
+            imageUrl={previewImg?.url || ''}
+            title={previewImg?.title}
+            onClose={() => setPreviewImg(null)}
           />
         </div>
       )}

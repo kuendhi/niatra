@@ -319,6 +319,7 @@ def _compute_cash_flow(
                 cash_in=cash_in,
                 cash_out=cash_out,
                 memo=line.memo,
+                attachment_url=entry.attachment_url,
             )
         )
 
@@ -422,6 +423,7 @@ def _compute_general_ledger(
                 description=entry.description,
                 total_debit=entry.total_debit,
                 total_credit=entry.total_credit,
+                attachment_url=entry.attachment_url,
                 lines=[
                     GeneralLedgerLineItem(
                         account_code=line.account.code if line.account else "",
