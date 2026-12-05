@@ -1,5 +1,17 @@
 AddType application/vnd.android.package-archive .apk
 
+<IfModule mod_headers.c>
+  # Real-time cache sync: selalu cek versi terbaru saat online, tetapi izinkan cache fallback saat offline
+  <FilesMatch "^(index\.html|version\.json)$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+
+  # Aset JS/CSS ber-hash dari folder assets/ aman disimpan permanen di cache
+  <FilesMatch "\.(js|css)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /niatra/

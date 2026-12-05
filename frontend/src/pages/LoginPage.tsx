@@ -1,8 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../services/api'
-import { useAuth } from '../stores/authStore'
+import { buildOfflineSessionSnapshot, useAuth } from '../stores/authStore'
 import type { UserRole } from '../types/niatra'
+import {
+  isAndroidHybridApp,
+  isDeviceOffline,
+  isNetworkDisconnectError,
+  saveAndroidOfflineLoginProfile,
+  showNiatraToast,
+  verifyAndroidOfflineLogin,
+} from '../utils/androidBridge'
 
 const LAST_LOGIN_STORAGE_KEY = 'niatra_last_login_identity'
 const REMEMBER_PREF_STORAGE_KEY = 'niatra_remember_pref'
@@ -101,7 +109,7 @@ function resolveSafeRedirect(
 }
 
 export function LoginPage() {
-  const { user, login } = useAuth()
+  const { user, login, restoreOfflineSession } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
@@ -114,9 +122,31 @@ export function LoginPage() {
   const [rememberMe, setRememberMe] = useState<boolean>(() => readRememberPref())
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
+  const [isHybrid] = useState<boolean>(() => isAndroidHybridApp())
+  const [isOffline, setIsOffline] = useState<boolean>(() => isDeviceOffline())
 
   const redirectParam = searchParams.get('redirect')
   const stateFrom = extractLocationFrom(location.state)
+
+  useEffect(() => {
+    const syncNetworkState = () => setIsOffline(isDeviceOffline())
+    const handleNetworkChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (typeof detail?.online === 'boolean') {
+        setIsOffline(!detail.online)
+      } else {
+        setIsOffline(isDeviceOffline())
+      }
+    }
+    window.addEventListener('online', syncNetworkState)
+    window.addEventListener('offline', syncNetworkState)
+    window.addEventListener('niatra-network-change', handleNetworkChange)
+    return () => {
+      window.removeEventListener('online', syncNetworkState)
+      window.removeEventListener('offline', syncNetworkState)
+      window.removeEventListener('niatra-network-change', handleNetworkChange)
+    }
+  }, [])
 
   useEffect(() => {
     if (user) {
@@ -136,15 +166,63 @@ export function LoginPage() {
     setHasSavedIdentity(false)
   }
 
+  function tryOfflineBridgeLogin(cleanIdentifier: string, passwordAttempt: string): boolean {
+    if (!isAndroidHybridApp()) {
+      return false
+    }
+    const bridgeResult = verifyAndroidOfflineLogin(cleanIdentifier, passwordAttempt)
+    if (!bridgeResult.success) {
+      setErrorMessage(
+        bridgeResult.message || 'Akun atau kata sandi offline tidak cocok di perangkat ini.',
+      )
+      return true
+    }
+    const restored = restoreOfflineSession(bridgeResult.session)
+    if (!restored) {
+      setErrorMessage('Data sesi offline di perangkat belum lengkap. Hubungkan ke internet.')
+      return true
+    }
+    if (rememberMe && cleanIdentifier) {
+      saveLastLoginIdentity(cleanIdentifier)
+      setHasSavedIdentity(true)
+    }
+    setPassword('')
+    showNiatraToast(
+      'Masuk dalam Mode Offline — data akan otomatis disinkronkan saat online.',
+      'info',
+    )
+    navigate(resolveSafeRedirect(redirectParam, stateFrom, restored.role), { replace: true })
+    return true
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submitting) return
 
     const cleanIdentifier = identifier.trim()
+    const passwordAttempt = password
     setErrorMessage('')
     setSubmitting(true)
     try {
-      const profile = await login(cleanIdentifier, password, rememberMe)
+      if (isDeviceOffline()) {
+        const handled = tryOfflineBridgeLogin(cleanIdentifier, passwordAttempt)
+        if (!handled) {
+          setErrorMessage(
+            'Perangkat sedang offline. Login offline hanya tersedia di Aplikasi Android Niatra.',
+          )
+        }
+        return
+      }
+
+      const profile = await login(cleanIdentifier, passwordAttempt, rememberMe)
+      if (isAndroidHybridApp()) {
+        const snapshot = buildOfflineSessionSnapshot(profile)
+        saveAndroidOfflineLoginProfile(
+          cleanIdentifier,
+          passwordAttempt,
+          JSON.stringify(snapshot),
+        )
+      }
       if (rememberMe && cleanIdentifier) {
         saveLastLoginIdentity(cleanIdentifier)
         setHasSavedIdentity(true)
@@ -155,6 +233,14 @@ export function LoginPage() {
       setPassword('')
       navigate(resolveSafeRedirect(redirectParam, stateFrom, profile.role), { replace: true })
     } catch (err) {
+      if (
+        !(err instanceof ApiError) &&
+        (isDeviceOffline() || isNetworkDisconnectError(err)) &&
+        isAndroidHybridApp()
+      ) {
+        tryOfflineBridgeLogin(cleanIdentifier, passwordAttempt)
+        return
+      }
       if (err instanceof ApiError) {
         setErrorMessage(err.message)
       } else {
@@ -232,6 +318,15 @@ export function LoginPage() {
             <p className="pond-body mt-0.5 text-[var(--text-muted)]">
               Gunakan akun yang sudah didaftarkan oleh Admin Niatra.
             </p>
+
+            {isHybrid && isOffline && (
+              <p
+                data-testid="login-offline-hint"
+                className="mt-2 rounded-[10px] border border-[#2EC5E6]/60 bg-[#EFF8FD] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#063A5E]"
+              >
+                Mode Offline aktif &mdash; bisa masuk memakai akun yang pernah login di HP ini.
+              </p>
+            )}
 
             <form
               onSubmit={(e) => void handleSubmit(e)}

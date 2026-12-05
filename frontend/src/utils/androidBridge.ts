@@ -107,6 +107,12 @@ export interface SyncStatusEventDetail {
   last_error?: string | null
 }
 
+export interface OfflineLoginBridgeResult {
+  success: boolean
+  session: unknown | null
+  message: string
+}
+
 declare global {
   interface Window {
     NiatraBridge?: {
@@ -120,6 +126,14 @@ declare global {
       getPendingSyncList?: () => string
       triggerManualSync?: () => boolean
       retryFailedSyncItem?: (clientRequestId: string) => boolean
+      saveOfflineLoginProfile?: (
+        identifier: string,
+        password: string,
+        sessionJson: string,
+      ) => boolean
+      verifyOfflineLogin?: (identifier: string, password: string) => string
+      updateOfflineSessionSnapshot?: (sessionJson: string) => boolean
+      clearOfflineSessionOnLogout?: () => void
     }
     onNiatraPrinterResult?: (result: RawAndroidPrinterResult) => void
   }
@@ -322,6 +336,102 @@ export function retryAndroidFailedSyncItem(clientRequestId: string): boolean {
     return Boolean(window.NiatraBridge?.retryFailedSyncItem?.(clientRequestId.trim()))
   } catch {
     return false
+  }
+}
+
+export function saveAndroidOfflineLoginProfile(
+  identifier: string,
+  password: string,
+  sessionJson: string,
+): boolean {
+  if (
+    !isAndroidHybridApp() ||
+    typeof window.NiatraBridge?.saveOfflineLoginProfile !== 'function'
+  ) {
+    return false
+  }
+  try {
+    return Boolean(
+      window.NiatraBridge.saveOfflineLoginProfile(identifier, password, sessionJson),
+    )
+  } catch {
+    return false
+  }
+}
+
+export function verifyAndroidOfflineLogin(
+  identifier: string,
+  password: string,
+): OfflineLoginBridgeResult {
+  if (
+    !isAndroidHybridApp() ||
+    typeof window.NiatraBridge?.verifyOfflineLogin !== 'function'
+  ) {
+    return {
+      success: false,
+      session: null,
+      message: 'Login offline hanya tersedia di Aplikasi Android Niatra.',
+    }
+  }
+  try {
+    const raw = window.NiatraBridge.verifyOfflineLogin(identifier, password)
+    if (!raw) {
+      return {
+        success: false,
+        session: null,
+        message: 'Tidak ada profil akun offline tersimpan di perangkat ini.',
+      }
+    }
+    const parsed = JSON.parse(raw) as {
+      success?: unknown
+      session?: unknown
+      message?: unknown
+    }
+    const success = Boolean(parsed?.success)
+    return {
+      success,
+      session: parsed?.session ?? null,
+      message:
+        typeof parsed?.message === 'string' && parsed.message.trim()
+          ? parsed.message.trim()
+          : success
+            ? 'Login offline terverifikasi.'
+            : 'Akun atau kata sandi offline tidak sesuai.',
+    }
+  } catch {
+    return {
+      success: false,
+      session: null,
+      message: 'Gagal memverifikasi brankas login offline di perangkat.',
+    }
+  }
+}
+
+export function updateAndroidOfflineSessionSnapshot(sessionJson: string): boolean {
+  if (
+    !isAndroidHybridApp() ||
+    typeof window.NiatraBridge?.updateOfflineSessionSnapshot !== 'function'
+  ) {
+    return false
+  }
+  try {
+    return Boolean(window.NiatraBridge.updateOfflineSessionSnapshot(sessionJson))
+  } catch {
+    return false
+  }
+}
+
+export function clearAndroidOfflineSessionOnLogout(): void {
+  if (
+    !isAndroidHybridApp() ||
+    typeof window.NiatraBridge?.clearOfflineSessionOnLogout !== 'function'
+  ) {
+    return
+  }
+  try {
+    window.NiatraBridge.clearOfflineSessionOnLogout()
+  } catch {
+    // Abaikan error bridge saat logout
   }
 }
 
