@@ -1,0 +1,234 @@
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { DIRECT_SALE_ITEM_SUGGESTIONS } from '../data/directSaleItemSuggestions'
+
+interface SmartItemNameInputProps {
+  id?: string
+  testId?: string
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  className?: string
+  suggestions?: readonly string[]
+  maxResults?: number
+  disabled?: boolean
+  required?: boolean
+}
+
+interface RankedSuggestion {
+  label: string
+  rank: number
+  firstIndex: number
+}
+
+function rankSmartSuggestions(
+  rawQuery: string,
+  items: readonly string[],
+  maxResults: number,
+): string[] {
+  const normalized = rawQuery.trim().toLowerCase()
+  if (normalized.length < 2) return []
+
+  const tokens = normalized.split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) return []
+
+  const ranked: RankedSuggestion[] = []
+  for (const label of items) {
+    const lower = label.toLowerCase()
+    if (!tokens.every((tok) => lower.includes(tok))) continue
+
+    const words = lower.split(/\s+/)
+    let rank = 3
+    if (lower.startsWith(normalized)) {
+      rank = 0
+    } else if (tokens.every((tok) => words.some((w) => w.startsWith(tok)))) {
+      rank = 1
+    } else if (words.some((w) => w.startsWith(normalized))) {
+      rank = 2
+    }
+
+    const firstIndex = lower.indexOf(tokens[0])
+    ranked.push({
+      label,
+      rank,
+      firstIndex: firstIndex >= 0 ? firstIndex : 999,
+    })
+  }
+
+  ranked.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank
+    if (a.firstIndex !== b.firstIndex) return a.firstIndex - b.firstIndex
+    if (a.label.length !== b.label.length) return a.label.length - b.label.length
+    return a.label.localeCompare(b.label, 'id')
+  })
+
+  return ranked.slice(0, maxResults).map((entry) => entry.label)
+}
+
+function highlightMatchedText(label: string, rawQuery: string): ReactNode {
+  const tokens = Array.from(
+    new Set(
+      rawQuery
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean),
+    ),
+  ).sort((a, b) => b.length - a.length)
+
+  if (tokens.length === 0) return label
+
+  const escaped = tokens.map((tok) => tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const regex = new RegExp(`(${escaped.join('|')})`, 'gi')
+  const parts = label.split(regex)
+  const tokenSet = new Set(tokens)
+
+  return parts.map((part, idx) =>
+    tokenSet.has(part.toLowerCase()) ? (
+      <strong key={`${part}-${idx}`} className="font-extrabold text-[#0A6EBD]">
+        {part}
+      </strong>
+    ) : (
+      <span key={`${part}-${idx}`}>{part}</span>
+    ),
+  )
+}
+
+export function SmartItemNameInput({
+  id,
+  testId,
+  value,
+  onChange,
+  placeholder = 'Contoh: Kohaku Doitsu 42cm / Pelet 5kg',
+  className = 'pond-input mt-0.5 w-full px-2.5',
+  suggestions = DIRECT_SALE_ITEM_SUGGESTIONS,
+  maxResults = 9,
+  disabled = false,
+  required = false,
+}: SmartItemNameInputProps) {
+  const listboxId = useId()
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(-1)
+
+  const trimmedLen = value.trim().length
+  const matches = useMemo(
+    () => (trimmedLen >= 2 ? rankSmartSuggestions(value, suggestions, maxResults) : []),
+    [maxResults, suggestions, trimmedLen, value],
+  )
+
+  const showDropdown = isOpen && !disabled && trimmedLen >= 2 && matches.length > 0
+
+  useEffect(() => {
+    setActiveIndex(-1)
+  }, [value])
+
+  useEffect(() => {
+    function handleOutsidePointer(ev: MouseEvent | TouchEvent) {
+      const target = ev.target
+      if (
+        containerRef.current &&
+        target instanceof Node &&
+        !containerRef.current.contains(target)
+      ) {
+        setIsOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutsidePointer)
+    document.addEventListener('touchstart', handleOutsidePointer, { passive: true })
+    return () => {
+      document.removeEventListener('mousedown', handleOutsidePointer)
+      document.removeEventListener('touchstart', handleOutsidePointer)
+    }
+  }, [])
+
+  function selectSuggestion(selected: string) {
+    onChange(selected)
+    setIsOpen(false)
+    setActiveIndex(-1)
+  }
+
+  function handleKeyDown(ev: KeyboardEvent<HTMLInputElement>) {
+    if (!showDropdown) return
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      setActiveIndex((prev) => (prev + 1) % matches.length)
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      setActiveIndex((prev) => (prev <= 0 ? matches.length - 1 : prev - 1))
+    } else if (ev.key === 'Enter' && activeIndex >= 0 && matches[activeIndex]) {
+      ev.preventDefault()
+      selectSuggestion(matches[activeIndex])
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault()
+      setIsOpen(false)
+      setActiveIndex(-1)
+    }
+  }
+
+  return (
+    <div ref={containerRef} className="relative">
+      <input
+        id={id}
+        type="text"
+        role="combobox"
+        aria-expanded={showDropdown}
+        aria-controls={showDropdown ? listboxId : undefined}
+        aria-autocomplete="list"
+        autoComplete="off"
+        data-testid={testId}
+        disabled={disabled}
+        required={required}
+        value={value}
+        onFocus={() => {
+          if (value.trim().length >= 2) {
+            setIsOpen(true)
+          }
+        }}
+        onBlur={() => setIsOpen(false)}
+        onChange={(e) => {
+          const next = e.target.value
+          onChange(next)
+          setIsOpen(next.trim().length >= 2)
+        }}
+        onKeyDown={handleKeyDown}
+        placeholder={placeholder}
+        className={className}
+      />
+
+      {showDropdown && (
+        <ul
+          id={listboxId}
+          role="listbox"
+          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-[260px] overflow-y-auto overscroll-contain rounded-[12px] border border-[#D2E8F5] bg-white p-1 shadow-[0_8px_24px_rgba(6,58,94,0.12)]"
+        >
+          {matches.map((item, idx) => {
+            const highlighted = idx === activeIndex
+            return (
+              <li key={item} role="option" aria-selected={highlighted}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    selectSuggestion(item)
+                  }}
+                  onPointerDown={(e) => {
+                    if (e.pointerType !== 'mouse') {
+                      e.preventDefault()
+                      selectSuggestion(item)
+                    }
+                  }}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  className={`flex min-h-[38px] w-full items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] font-medium text-[#0B2A3F] transition-colors ${
+                    highlighted ? 'bg-[#E6F4FB]' : 'hover:bg-[#E6F4FB]'
+                  }`}
+                >
+                  <span className="truncate">{highlightMatchedText(item, value)}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}

@@ -4,6 +4,7 @@ import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../components/ImagePreviewLightbox'
 import { RupiahInput } from '../components/RupiahInput'
+import { SmartItemNameInput } from '../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../components/TransactionImagePicker'
 import {
   QrisDisplayModal,
@@ -920,10 +921,10 @@ export function PosCashierPage() {
                         <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
                           Nama Item / Ikan Koi
                         </label>
-                        <input
-                          type="text"
+                        <SmartItemNameInput
+                          testId="pos-direct-name-input"
                           value={directName}
-                          onChange={(e) => setDirectName(e.target.value)}
+                          onChange={setDirectName}
                           placeholder="Contoh: Kohaku Doitsu 42cm / Pelet 5kg"
                           className="pond-input mt-0.5 w-full px-2.5"
                         />

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { RupiahInput } from '../../components/RupiahInput'
+import { SmartItemNameInput } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
 import { WizardShell } from '../../components/wizard/WizardShell'
@@ -525,13 +526,12 @@ export function SaleWizardPage() {
 
               <div>
                 <label className="pond-meta font-bold text-[#0B2A3F]">Nama Barang / Ikan</label>
-                <input
-                  type="text"
-                  data-testid={`wizard-sale-item-name-${idx}`}
+                <SmartItemNameInput
+                  testId={`wizard-sale-item-name-${idx}`}
                   value={row.itemName}
-                  onChange={(e) =>
+                  onChange={(nextName) =>
                     updateRow(row.rowId, {
-                      itemName: e.target.value,
+                      itemName: nextName,
                       sourceMode: 'direct',
                       koiItemPublicId: null,
                     })
