@@ -34,6 +34,7 @@ jobs:
         with:
           name: frontend-dist
           path: frontend/dist
+          include-hidden-files: true
           retention-days: 1
 
   deploy-production:
@@ -49,6 +50,9 @@ jobs:
         with:
           name: frontend-dist
           path: deploy_package
+
+      - name: Verify SPA .htaccess included in deploy package
+        run: test -f deploy_package/.htaccess
 
       - name: Prepare backend source without secrets or venv
         run: |

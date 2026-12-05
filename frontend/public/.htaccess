@@ -1,19 +1,22 @@
-<IfModule mod_mime.c>
-  AddType application/vnd.android.package-archive .apk
-</IfModule>
+AddType application/vnd.android.package-archive .apk
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /niatra/
 
-  # Kecualikan jalur API, backend Python, unduhan APK, dan folder unggahan dari fallback SPA
+  # Jangan intercept endpoint API backend Passenger
   RewriteRule ^api(/|$) - [L]
+
+  # Jangan intercept folder backend, APK downloads, atau file upload fisik
   RewriteRule ^backend(/|$) - [L]
   RewriteRule ^downloads(/|$) - [L]
   RewriteRule ^uploads(/|$) - [L]
 
-  # Teruskan rute React Router (/niatra/login, /niatra/app, /niatra/marketplace, dll) ke index.html
-  RewriteCond %{REQUEST_FILENAME} !-f
-  RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule . /niatra/index.html [L]
+  # Jangan intercept file atau folder fisik yang benar-benar ada (aset, APK, media)
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Arahkan seluruh rute SPA React ke index.html di subpath /niatra/
+  RewriteRule ^ index.html [L]
 </IfModule>

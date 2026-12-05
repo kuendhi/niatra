@@ -192,19 +192,7 @@ def main() -> None:
         )
         assert code == 200 and res["full_name"] == "Pak Budi Koi Baru", f"Update nama gagal: {code} {res}"
 
-        # b) Ubah email/HP tanpa current_password -> 400
-        code, res = owner.request(
-            "PUT",
-            "/api/v1/account/profile",
-            {
-                "full_name": "Pak Budi Koi Baru",
-                "email": updated_email,
-                "phone": updated_phone,
-            },
-        )
-        assert code == 400, f"Harusnya 400 tanpa current_password: {code} {res}"
-
-        # c) Ubah email ke email milik Owner B -> 409
+        # b) Ubah email ke email milik Owner B -> 409 (anti-tabrakan akun tetap ketat)
         code, res = owner.request(
             "PUT",
             "/api/v1/account/profile",
@@ -212,12 +200,11 @@ def main() -> None:
                 "full_name": "Pak Budi Koi Baru",
                 "email": owner_b_email,
                 "phone": updated_phone,
-                "current_password": pass_old,
             },
         )
         assert code == 409, f"Harusnya 409 email bentrok user lain: {code} {res}"
 
-        # d) Ubah email + No. HP/WA valid dengan current_password -> 200
+        # c) Ubah email + No. HP/WA valid langsung di sesi aktif (tanpa wajib current_password) -> 200
         code, res = owner.request(
             "PUT",
             "/api/v1/account/profile",
@@ -225,7 +212,6 @@ def main() -> None:
                 "full_name": "Pak Budi Koi Resmi",
                 "email": updated_email.upper(),
                 "phone": f"+62 {updated_phone[1:4]}-{updated_phone[4:]}",
-                "current_password": pass_old,
             },
         )
         assert code == 200, f"Update profil valid gagal: {code} {res}"
@@ -237,7 +223,7 @@ def main() -> None:
         assert code == 200
         assert me_check["email"] == updated_email
         assert me_check["phone"] == updated_phone
-        print("[PASS] 1. PUT /api/v1/account/profile (validasi sandi, anti-konflik, & /auth/me)")
+        print("[PASS] 1. PUT /api/v1/account/profile (langsung di sesi aktif, anti-konflik, & /auth/me)")
 
         # 3. Uji POST & DELETE /api/v1/account/avatar
         # a) Tolak file palsu/non-gambar (400)
@@ -274,28 +260,38 @@ def main() -> None:
         assert code_del == 200 and del_res.get("avatar_url") is None
         print("[PASS] 2. POST/DELETE /api/v1/account/avatar (tolak file palsu, WebP <150KB <=512px)")
 
-        # 4. Uji PUT /api/v1/account/password & Login ulang dengan WA / Email + sandi baru
+        # 4. Uji PUT /api/v1/account/password (TASK_09D: tanpa wajib current_password, tetap JWT+CSRF)
+        # a) Tanpa sesi JWT (meski CSRF cookie dummy) -> 401/403
+        anon = ApiClient(BASE_URL)
+        c_unauth, _ = anon.request(
+            "PUT",
+            "/api/v1/account/password",
+            {"new_password": pass_new, "confirm_password": pass_new},
+            send_csrf=False,
+        )
+        assert c_unauth in (401, 403), f"Tanpa sesi harus ditolak 401/403, dapat {c_unauth}"
+
+        # b) Mismatch confirm_password -> 400
         code, bad_pw = owner.request(
             "PUT",
             "/api/v1/account/password",
             {
-                "current_password": "SalahPassword123",
                 "new_password": pass_new,
-                "confirm_password": pass_new,
+                "confirm_password": "BedaKonfirmasi#999",
             },
         )
-        assert code == 400, f"Sandi lama salah seharusnya 400: {code} {bad_pw}"
+        assert code == 400, f"Konfirmasi beda seharusnya 400: {code} {bad_pw}"
 
+        # c) Sukses tanpa mengirimkan current_password
         code, ok_pw = owner.request(
             "PUT",
             "/api/v1/account/password",
             {
-                "current_password": pass_old,
                 "new_password": pass_new,
                 "confirm_password": pass_new,
             },
         )
-        assert code == 200, f"Ubah password valid gagal: {code} {ok_pw}"
+        assert code == 200, f"Ubah password langsung gagal: {code} {ok_pw}"
 
         # Login dengan password lama -> 401
         relogin_old = ApiClient(BASE_URL)

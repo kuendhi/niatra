@@ -18,6 +18,7 @@ from app.middlewares.auth_guard import (
     get_current_user,
     set_auth_cookies,
 )
+from app.middlewares.security import limiter
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.schemas.account_schema import (
@@ -99,12 +100,7 @@ def update_account_profile(
     email_changed = email_clean != curr_email
     phone_changed = (phone_clean or None) != (curr_phone or None)
 
-    if email_changed or phone_changed:
-        if not payload.current_password:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Masukkan kata sandi saat ini untuk mengubah email atau No. HP/WA.",
-            )
+    if (email_changed or phone_changed) and payload.current_password:
         if not verify_password(current_user.password_hash, payload.current_password):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -241,6 +237,7 @@ def delete_account_avatar(
 
 
 @router.put("/password", response_model=AccountPasswordResponse)
+@limiter.limit("15/minute")
 def update_account_password(
     payload: AccountPasswordUpdateRequest,
     request: Request,
@@ -248,23 +245,17 @@ def update_account_password(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AccountPasswordResponse:
-    """Ubah password milik current_user setelah verifikasi sandi lama dan pertahankan sesi aktif."""
-    if not verify_password(current_user.password_hash, payload.current_password):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Kata sandi saat ini tidak sesuai.",
-        )
-
+    """Ubah password milik current_user di dalam sesi JWT aktif + CSRF guard."""
     if payload.new_password != payload.confirm_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Konfirmasi kata sandi baru tidak cocok.",
         )
 
-    if payload.new_password == payload.current_password:
+    if len(payload.new_password) < 8 or len(payload.new_password) > 128:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Kata sandi baru tidak boleh sama dengan kata sandi saat ini.",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Kata sandi baru minimal 8 karakter.",
         )
 
     now = utcnow()
@@ -329,5 +320,5 @@ def update_account_password(
     )
     return AccountPasswordResponse(
         status="ok",
-        message="Kata sandi berhasil diperbarui.",
+        message="Kata sandi baru berhasil disimpan.",
     )

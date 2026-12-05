@@ -86,13 +86,9 @@ export function AccountProfilePage() {
   const [fullName, setFullName] = useState(user?.full_name || '')
   const [email, setEmail] = useState(initialEmail)
   const [phone, setPhone] = useState(initialPhone)
-  const [profilePassword, setProfilePassword] = useState('')
-  const [showProfilePassword, setShowProfilePassword] = useState(false)
 
-  const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [showCurrentPw, setShowCurrentPw] = useState(false)
   const [showNewPw, setShowNewPw] = useState(false)
   const [showConfirmPw, setShowConfirmPw] = useState(false)
 
@@ -124,10 +120,6 @@ export function AccountProfilePage() {
   const backTarget = user?.role === 'superadmin' ? '/superadmin' : '/app/dashboard'
   const avatarSrc = resolveMediaUrl(user?.avatar_url)
   const showAvatarImage = Boolean(avatarSrc) && !avatarBroken
-
-  const emailChanged = email.trim().toLowerCase() !== initialEmail
-  const phoneChanged = normalizePhoneCompare(phone) !== initialPhone
-  const credentialsChanged = emailChanged || phoneChanged
 
   const pwStrength = evaluatePasswordStrength(newPassword)
 
@@ -192,11 +184,9 @@ export function AccountProfilePage() {
         full_name: fullName.trim(),
         email: email.trim().toLowerCase(),
         phone: phone.trim() ? phone.trim() : null,
-        current_password: credentialsChanged ? profilePassword : undefined,
       })
       await refreshUser()
       syncLastLoginIdentifier(updated.email || updated.identifier)
-      setProfilePassword('')
       showSuccessToast('Identitas login akun berhasil disimpan.')
     } catch (err) {
       setErrorMsg(
@@ -225,11 +215,9 @@ export function AccountProfilePage() {
     setPasswordBusy(true)
     try {
       const res = await updateAccountPassword({
-        current_password: currentPassword,
         new_password: newPassword,
         confirm_password: confirmPassword,
       })
-      setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
       showSuccessToast(res.message || 'Kata sandi baru berhasil disimpan.')
@@ -422,39 +410,6 @@ export function AccountProfilePage() {
               </div>
             </div>
 
-            {credentialsChanged && (
-              <div className="rounded-[12px] border border-[#0A6EBD]/30 bg-[var(--blue-water-bg-2)] p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="acc_profile_pw"
-                    className="pond-body font-bold text-[var(--blue-deep)]"
-                  >
-                    Konfirmasi Kata Sandi Saat Ini
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowProfilePassword((prev) => !prev)}
-                    className="text-[11px] font-bold text-[var(--blue-pond)]"
-                  >
-                    {showProfilePassword ? 'Sembunyikan' : 'Lihat'}
-                  </button>
-                </div>
-                <p className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
-                  Masukkan kata sandi saat ini untuk keamanan perubahan email/No. WA.
-                </p>
-                <input
-                  id="acc_profile_pw"
-                  data-testid="account-profile-current-password"
-                  type={showProfilePassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  value={profilePassword}
-                  onChange={(e) => setProfilePassword(e.target.value)}
-                  className="pond-input mt-1.5 min-h-[40px] w-full px-3 py-2"
-                />
-              </div>
-            )}
-
             <button
               type="submit"
               data-testid="account-save-profile-btn"
@@ -474,32 +429,7 @@ export function AccountProfilePage() {
           </p>
 
           <form onSubmit={(e) => void handleChangePassword(e)} className="mt-3 space-y-2.5">
-            <div className="grid gap-2.5 lg:grid-cols-3">
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="pw_current" className="pond-body font-bold text-[var(--blue-navy-text)]">
-                    Kata Sandi Saat Ini
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrentPw((prev) => !prev)}
-                    className="text-[11px] font-bold text-[var(--blue-pond)]"
-                  >
-                    {showCurrentPw ? 'Sembunyikan' : 'Lihat'}
-                  </button>
-                </div>
-                <input
-                  id="pw_current"
-                  data-testid="account-pw-current"
-                  type={showCurrentPw ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="pond-input min-h-[40px] w-full px-3 py-2"
-                />
-              </div>
-
+            <div className="grid gap-2.5 lg:grid-cols-2">
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="pw_new" className="pond-body font-bold text-[var(--blue-navy-text)]">

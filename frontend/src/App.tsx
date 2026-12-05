@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AccountProfilePage } from './pages/AccountProfilePage'
 import { BranchesPage } from './pages/BranchesPage'
@@ -11,6 +11,7 @@ import { InventoryPage } from './pages/InventoryPage'
 import { KoiCatalogPage } from './pages/KoiCatalogPage'
 import { LoginPage } from './pages/LoginPage'
 import { MarketplacePage } from './pages/MarketplacePage'
+import { NotFoundPage } from './pages/NotFoundPage'
 import { PondsPage } from './pages/PondsPage'
 import { PosCashierPage } from './pages/PosCashierPage'
 import { SuperAdminPage } from './pages/SuperAdminPage'
@@ -470,7 +471,7 @@ export function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </BrowserRouter>
       </SyncProvider>

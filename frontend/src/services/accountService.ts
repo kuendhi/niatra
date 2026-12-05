@@ -9,7 +9,7 @@ export interface UpdateAccountProfilePayload {
 }
 
 export interface UpdateAccountPasswordPayload {
-  current_password: string
+  current_password?: string
   new_password: string
   confirm_password: string
 }
