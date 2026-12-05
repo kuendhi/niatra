@@ -8,9 +8,14 @@
 - **TASK_03A:** SELESAI — Kunci Tema Biru Kolam Ikan (`docs/THEME_BIRU_KOLAM.md`), token CSS, navigasi `AppShell` (Sidebar PC + Bottom Nav HP), modal `BottomSheetModal`, & penyelarasan seluruh halaman existing.
 - **TASK_03B:** SELESAI — Backend Katalog Koi (WebP `< 150 KB` + validasi link video) & API Publik Marketplace Privasi 2 Lapis.
 - **TASK_03C:** SELESAI — Frontend Katalog Koi ERP (`/app/koi`), Marketplace Publik (`/marketplace`), & auto-deploy ke Shared Hosting.
+- **TASK_04A:** SELESAI — Perampingan font `Barlow` (`400–800`) dan skala HP Ultra-Compact (`8px` padding, `46px` header, `52px` bottom nav, `6px` gap) di seluruh UI serta dokumentasi `THEME_BIRU_KOLAM.md` & `GEMINI.md`.
+- **TASK_04B:** SELESAI — Backend Halaman Pengaturan (`tenant_settings`, `payment_accounts`, upload Logo & QRIS WebP `< 150 KB`, pajak `Decimal`, multi-rekening, & manajemen tim RBAC).
+- **TASK_04C:** SELESAI — Frontend Halaman Pengaturan terpadu (`/app/settings`) dengan 5 Tab Horizontal Sticky (`Profil & Marketplace`, `Cabang & Kolam`, `Kasir & Struk` + Live Mini Receipt Preview, `Pembayaran & Kas`, `Tim & Akses`) & auto-deploy ke Shared Hosting.
 
 ## Tabel Database Aktif (`niatra_db`)
-- `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), dan saklar marketplace Lapis 1 (`is_public_marketplace`, `store_slug`, `store_whatsapp`, `store_city`).
+- `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), profil (`farm_address`, `logo_path`), dan saklar marketplace Lapis 1 (`is_public_marketplace`, `store_slug`, `store_whatsapp`, `store_city`).
+- `tenant_settings` — Pengaturan kasir, pajak (`Decimal(5,2)`), kertas struk (`58mm`/`80mm`), catatan DOA, metode bayar, dan `qris_image_path`.
+- `payment_accounts` — Multi-rekening bank tujuan transfer milik tenant (`public_id`, `bank_name`, `account_number`, `account_holder`, `is_active`).
 - `koi_items` — Katalog ikan koi per tenant/cabang/kolam (`cost_price` privat, `sell_price`, `promo_price`, `Decimal(18,2)`, `is_listed_online` Lapis 2, `video_url`).
 - `koi_media` — Foto koi terkompresi WebP `< 150 KB` (maks 4 foto/ikan).
 - `branches` — Cabang farm milik tenant (`tenant_id`, `is_main`).
@@ -35,22 +40,26 @@
 - `GET/POST /api/v1/koi`, `GET/PUT/DELETE /api/v1/koi/{public_id}`, `PATCH /api/v1/koi/{public_id}/toggle-online` — CRUD Katalog Koi ERP & saklar tampil online Lapis 2.
 - `POST /api/v1/koi/{public_id}/media`, `DELETE /api/v1/koi/{public_id}/media/{media_id}` — Upload foto WebP (`< 150 KB`) & hapus media.
 - `GET/PATCH /api/v1/tenant/marketplace-settings` — Pengaturan toko & saklar Marketplace Lapis 1.
+- `GET/PUT /api/v1/settings/profile`, `POST /api/v1/settings/logo` — Profil usaha, marketplace Lapis 1, & upload logo WebP `< 150 KB`.
+- `GET/PUT /api/v1/settings/pos`, `POST /api/v1/settings/qris` — Pengaturan pajak `Decimal`, struk (`58mm`/`80mm`), metode bayar, & upload QRIS WebP `< 150 KB`.
+- `GET/POST /api/v1/settings/bank-accounts`, `PUT/DELETE /api/v1/settings/bank-accounts/{public_id}` — CRUD multi-rekening bank tenant.
+- `GET/POST /api/v1/settings/team`, `PATCH /api/v1/settings/team/{public_id}` — Manajemen staf & RBAC (`owner`/`superadmin`).
 - `GET /api/public/marketplace/items`, `GET /api/public/marketplace/items/{public_id}` — API Publik Marketplace (tanpa login, filter mutlak Lapis 1 + Lapis 2 + stok tersedia, tanpa `cost_price`).
 
 ## Daftar File Aktif
 - **Root & CI/CD:** `GEMINI.md`, `.gitignore`, `.github/workflows/deploy.yml`
-- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`
+- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`, `docs/tasks/TASK_04A_font_barlow_ultra_compact.md`, `docs/tasks/TASK_04B_pengaturan_backend.md`, `docs/tasks/TASK_04C_pengaturan_frontend_deploy.md`
 - **Backend (`backend/`):**
   - `backend/requirements.txt`, `backend/.env.example`, `backend/passenger_wsgi.py`
   - `backend/app/main.py`
   - `backend/app/core/config.py`, `backend/app/core/database.py`, `backend/app/core/init_db.py`
-  - `backend/app/models/{tenant,branch,pond_warehouse,koi_item,koi_media,user,refresh_token,audit_log}.py`
-  - `backend/app/schemas/{auth_schema,superadmin_schema,tenant_schema,branch_schema,pond_schema,koi_schema,marketplace_schema}.py`
+  - `backend/app/models/{tenant,tenant_setting,payment_account,branch,pond_warehouse,koi_item,koi_media,user,refresh_token,audit_log}.py`
+  - `backend/app/schemas/{auth_schema,superadmin_schema,tenant_schema,branch_schema,pond_schema,koi_schema,marketplace_schema,settings_schema}.py`
   - `backend/app/middlewares/{security,auth_guard}.py`
   - `backend/app/services/{security_utils,audit_service,media_service}.py`
-  - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond,koi,marketplace_public}_controller.py`
-  - `backend/tests/{verify_task_02,verify_task_03b}.py`
+  - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond,koi,settings,marketplace_public}_controller.py`
+  - `backend/tests/{verify_task_02,verify_task_03b,verify_task_04b}.py`
 - **Frontend (`frontend/src/`):**
   - `main.tsx`, `App.tsx`, `index.css`, `vite-env.d.ts`
-  - `utils/{securityShield,formatters}.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/{ProtectedRoute,AppShell,BottomSheetModal}.tsx`
+  - `utils/{securityShield,formatters,media}.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/{ProtectedRoute,AppShell,BottomSheetModal}.tsx`, `components/settings/{ProfileSettingsTab,BranchPondSettingsTab,PosReceiptSettingsTab,PaymentCashSettingsTab,TeamAccessSettingsTab}.tsx`
   - `pages/{HomePage,LoginPage,SuperAdminPage,DashboardPage,TenantSettingsPage,BranchesPage,PondsPage,KoiCatalogPage,MarketplacePage}.tsx`

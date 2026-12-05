@@ -170,50 +170,40 @@ export function SuperAdminPage() {
 
   return (
     <AppShell title="Panel Super Admin" subtitle={user?.full_name || 'Pemilik SaaS Niatra'}>
-      <div className="flex flex-col gap-[10px] lg:gap-5">
-        <section className="pond-hero rounded-[16px] p-4 shadow-[var(--shadow-card)] lg:flex lg:items-center lg:justify-between lg:rounded-[20px] lg:p-6">
+      <div className="flex flex-col gap-[8px] lg:gap-4">
+        <section className="pond-hero rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:flex lg:items-center lg:justify-between lg:rounded-[20px] lg:p-5">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
+            <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
               Kontrol Vendor &amp; Masa Sewa SaaS
             </p>
-            <h1 className="mt-0.5 text-xl font-extrabold lg:text-2xl">
-              Manajemen Farm Koi Niatra
-            </h1>
+            <h1 className="pond-h1 mt-0.5 text-white">Manajemen Farm Koi Niatra</h1>
           </div>
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            className="mt-3 flex min-h-12 w-full items-center justify-center rounded-[14px] bg-[var(--white)] px-5 py-2.5 text-sm font-extrabold text-[var(--blue-pond)] shadow-sm hover:bg-[var(--aqua-soft)] lg:mt-0 lg:w-auto lg:text-base"
+            className="mt-2.5 flex min-h-[42px] w-full items-center justify-center rounded-[14px] bg-[var(--white)] px-4 py-2 text-[12px] font-extrabold text-[var(--blue-pond)] shadow-sm hover:bg-[var(--aqua-soft)] lg:mt-0 lg:w-auto lg:text-[14px]"
           >
             + Tambah Vendor Baru
           </button>
         </section>
 
-        {/* Grid Statistik 2 Kolom Rapat di HP, 4 Kolom di PC */}
-        <section className="grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-4">
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Total Vendor</p>
-            <p className="mt-1 text-xl font-extrabold text-[var(--blue-navy-text)] lg:text-2xl">
-              {summary.total}
-            </p>
+        {/* Grid Statistik 2 Kolom Rapat di HP (gap 6px), 4 Kolom di PC */}
+        <section className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Vendor</p>
+            <p className="pond-h1 mt-0.5 text-[var(--blue-navy-text)]">{summary.total}</p>
           </div>
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--blue-pond)]">Sewa Aktif</p>
-            <p className="mt-1 text-xl font-extrabold text-[var(--blue-pond)] lg:text-2xl">
-              {summary.active}
-            </p>
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--blue-pond)]">Sewa Aktif</p>
+            <p className="pond-h1 mt-0.5 text-[var(--blue-pond)]">{summary.active}</p>
           </div>
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--danger)]">Hampir / Habis</p>
-            <p className="mt-1 text-xl font-extrabold text-[var(--danger)] lg:text-2xl">
-              {summary.warningOrStopped}
-            </p>
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--danger)]">Hampir / Habis</p>
+            <p className="pond-h1 mt-0.5 text-[var(--danger)]">{summary.warningOrStopped}</p>
           </div>
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Marketplace ON</p>
-            <p className="mt-1 text-xl font-extrabold text-[var(--blue-deep)] lg:text-2xl">
-              {summary.marketplaceOn}
-            </p>
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Marketplace ON</p>
+            <p className="pond-h1 mt-0.5 text-[var(--blue-deep)]">{summary.marketplaceOn}</p>
           </div>
         </section>
 
@@ -221,7 +211,7 @@ export function SuperAdminPage() {
           <div
             role="status"
             aria-live="polite"
-            className={`rounded-[14px] border p-3 text-sm font-semibold lg:p-4 lg:text-base ${
+            className={`pond-body rounded-[14px] border p-2.5 font-semibold lg:p-3.5 ${
               feedback.type === 'ok'
                 ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                 : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
@@ -231,38 +221,36 @@ export function SuperAdminPage() {
           </div>
         )}
 
-        <section className="flex flex-col gap-2 lg:gap-3">
-          <h2 className="text-base font-extrabold text-[var(--blue-navy-text)] lg:text-lg">
-            Daftar Vendor / Farm Koi
-          </h2>
+        <section className="flex flex-col gap-[6px] lg:gap-3">
+          <h2 className="pond-h2 text-[var(--blue-navy-text)]">Daftar Vendor / Farm Koi</h2>
           {loading ? (
-            <div className="pond-card p-4 text-sm text-[var(--text-muted)]">
+            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
               Memuat daftar vendor...
             </div>
           ) : tenants.length === 0 ? (
-            <div className="pond-card p-4 text-sm text-[var(--text-muted)]">
+            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
               Belum ada vendor terdaftar.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-4">
+            <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-2 lg:gap-4">
               {tenants.map((tenant) => {
                 const isHealthy =
                   tenant.is_active &&
                   tenant.subscription_status === 'AKTIF' &&
                   tenant.days_remaining > 0
                 return (
-                  <article key={tenant.public_id} className="pond-card p-3.5 lg:p-5">
+                  <article key={tenant.public_id} className="pond-card p-2.5 lg:p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h3 className="truncate text-base font-extrabold text-[var(--blue-navy-text)] lg:text-lg">
+                        <h3 className="pond-h2 truncate text-[var(--blue-navy-text)]">
                           {tenant.name}
                         </h3>
-                        <p className="truncate text-xs text-[var(--text-muted)] lg:text-sm">
+                        <p className="pond-meta truncate text-[var(--text-muted)]">
                           Owner: {tenant.owner_name || '-'} ({tenant.owner_identifier || '-'})
                         </p>
                       </div>
                       <span
-                        className={`pond-chip shrink-0 px-2.5 py-1 text-[11px] font-bold ${
+                        className={`pond-chip pond-meta shrink-0 px-2 py-0.5 font-bold ${
                           isHealthy
                             ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
                             : 'bg-[var(--danger-bg)] text-[var(--danger)]'
@@ -273,23 +261,23 @@ export function SuperAdminPage() {
                       </span>
                     </div>
 
-                    <div className="mt-2.5 grid grid-cols-3 gap-1.5 rounded-[12px] bg-[var(--blue-water-bg-2)] p-2.5 text-center">
+                    <div className="mt-2 grid grid-cols-3 gap-1 rounded-[12px] bg-[var(--blue-water-bg-2)] p-2 text-center">
                       <div>
-                        <p className="text-[11px] text-[var(--text-muted)]">Paket</p>
-                        <p className="text-xs font-extrabold text-[var(--blue-navy-text)]">
+                        <p className="pond-meta text-[var(--text-muted)]">Paket</p>
+                        <p className="pond-body font-extrabold text-[var(--blue-navy-text)]">
                           {tenant.subscription_plan}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[11px] text-[var(--text-muted)]">Cabang</p>
-                        <p className="text-xs font-extrabold text-[var(--blue-navy-text)]">
+                        <p className="pond-meta text-[var(--text-muted)]">Cabang</p>
+                        <p className="pond-body font-extrabold text-[var(--blue-navy-text)]">
                           {tenant.branch_count}/{tenant.max_branches}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[11px] text-[var(--text-muted)]">Sisa Sewa</p>
+                        <p className="pond-meta text-[var(--text-muted)]">Sisa Sewa</p>
                         <p
-                          className={`text-xs font-extrabold ${
+                          className={`pond-body font-extrabold ${
                             tenant.days_remaining <= 7
                               ? 'text-[var(--warning)]'
                               : 'text-[var(--blue-pond)]'
@@ -300,18 +288,18 @@ export function SuperAdminPage() {
                       </div>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-3 gap-1.5">
+                    <div className="mt-2 grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
                         onClick={() => void handleExtend30Days(tenant)}
-                        className="pond-btn-primary min-h-11 px-2 py-2 text-xs lg:text-sm"
+                        className="pond-btn-primary min-h-[38px] px-2 py-1.5 text-[11px] lg:text-[13px]"
                       >
                         +30 Hari
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleToggleSuspend(tenant)}
-                        className={`min-h-11 rounded-[14px] px-2 py-2 text-xs font-bold lg:text-sm ${
+                        className={`min-h-[38px] rounded-[12px] px-2 py-1.5 text-[11px] font-bold lg:text-[13px] ${
                           tenant.subscription_status === 'AKTIF' && tenant.is_active
                             ? 'bg-[var(--danger-bg)] text-[var(--danger)] hover:brightness-95'
                             : 'bg-[var(--aqua-soft)] text-[var(--blue-pond)] hover:brightness-95'
@@ -327,7 +315,7 @@ export function SuperAdminPage() {
                           setResetTarget(tenant)
                           setNewOwnerPassword('')
                         }}
-                        className="pond-btn-secondary min-h-11 px-2 py-2 text-xs lg:text-sm"
+                        className="pond-btn-secondary min-h-[38px] px-2 py-1.5 text-[11px] lg:text-[13px]"
                       >
                         Reset Sandi
                       </button>

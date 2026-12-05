@@ -1,0 +1,720 @@
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.core.database import TenantScopedRepository, get_db
+from app.middlewares.auth_guard import require_roles, require_tenant_user
+from app.models.branch import Branch
+from app.models.payment_account import PaymentAccount
+from app.models.refresh_token import RefreshToken
+from app.models.tenant import Tenant
+from app.models.tenant_setting import DEFAULT_RECEIPT_FOOTER, TenantSetting
+from app.models.user import User
+from app.schemas.settings_schema import (
+    PaymentAccountCreateRequest,
+    PaymentAccountResponse,
+    PaymentAccountUpdateRequest,
+    PosSettingsResponse,
+    PosSettingsUpdateRequest,
+    ProfileSettingsResponse,
+    ProfileSettingsUpdateRequest,
+    TeamMemberCreateRequest,
+    TeamMemberResponse,
+    TeamMemberUpdateRequest,
+)
+from app.services.audit_service import log_audit
+from app.services.media_service import (
+    delete_uploaded_media_file,
+    validate_and_save_branding_webp,
+)
+from app.services.security_utils import ensure_utc, hash_password, slugify_name, utcnow
+
+router = APIRouter(prefix="/api/v1/settings", tags=["Settings"])
+
+
+def _client_ip(request: Request) -> Optional[str]:
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        return forwarded.split(",")[0].strip()[:45]
+    return request.client.host[:45] if request.client else None
+
+
+def _media_url(file_path: Optional[str]) -> Optional[str]:
+    if not file_path:
+        return None
+    return f"/{file_path}"
+
+
+def _to_profile_response(tenant: Tenant) -> ProfileSettingsResponse:
+    return ProfileSettingsResponse(
+        public_id=tenant.public_id,
+        name=tenant.name,
+        farm_address=tenant.farm_address or tenant.address,
+        logo_path=tenant.logo_path,
+        logo_url=_media_url(tenant.logo_path),
+        is_public_marketplace=tenant.is_public_marketplace,
+        store_slug=tenant.store_slug or tenant.slug,
+        store_city=tenant.store_city or tenant.city,
+        store_whatsapp=tenant.store_whatsapp or tenant.phone_wa,
+    )
+
+
+def _get_or_create_pos_setting(db: Session, tenant_id: str) -> TenantSetting:
+    setting = db.execute(
+        select(TenantSetting).where(TenantSetting.tenant_id == tenant_id)
+    ).scalar_one_or_none()
+    if setting is None:
+        setting = TenantSetting(
+            tenant_id=tenant_id,
+            receipt_footer_note=DEFAULT_RECEIPT_FOOTER,
+        )
+        db.add(setting)
+        db.commit()
+        db.refresh(setting)
+    return setting
+
+
+def _to_pos_response(setting: TenantSetting) -> PosSettingsResponse:
+    return PosSettingsResponse(
+        tax_enabled=setting.tax_enabled,
+        tax_percent=setting.tax_percent,
+        receipt_paper_size=setting.receipt_paper_size,
+        receipt_show_logo=setting.receipt_show_logo,
+        receipt_show_whatsapp=setting.receipt_show_whatsapp,
+        receipt_header_note=setting.receipt_header_note,
+        receipt_footer_note=setting.receipt_footer_note,
+        pay_cash_enabled=setting.pay_cash_enabled,
+        pay_transfer_enabled=setting.pay_transfer_enabled,
+        pay_qris_enabled=setting.pay_qris_enabled,
+        pay_tempo_enabled=setting.pay_tempo_enabled,
+        qris_image_path=setting.qris_image_path,
+        qris_image_url=_media_url(setting.qris_image_path),
+        updated_at=ensure_utc(setting.updated_at),
+    )
+
+
+def _resolve_team_tenant_id(
+    db: Session, current_user: User, tenant_id_param: Optional[str]
+) -> str:
+    if current_user.role == "superadmin":
+        if not tenant_id_param:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Parameter tenant_id wajib diisi untuk Super Admin.",
+            )
+        exists = db.execute(
+            select(Tenant.public_id).where(Tenant.public_id == tenant_id_param)
+        ).scalar_one_or_none()
+        if exists is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Tenant tidak ditemukan.",
+            )
+        return tenant_id_param
+
+    if not current_user.tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akun tidak terhubung ke tenant farm mana pun.",
+        )
+    return current_user.tenant_id
+
+
+def _to_team_response(
+    user: User, branch_name_map: dict
+) -> TeamMemberResponse:
+    return TeamMemberResponse(
+        public_id=user.public_id,
+        full_name=user.full_name,
+        identifier=user.identifier,
+        role=user.role,
+        branch_id=user.branch_id,
+        branch_name=branch_name_map.get(user.branch_id) if user.branch_id else None,
+        is_active=user.is_active,
+        last_login_at=ensure_utc(user.last_login_at),
+        created_at=ensure_utc(user.created_at),
+    )
+
+
+# --- 1. Profil Farm, Marketplace & Logo ---
+
+
+@router.get("/profile", response_model=ProfileSettingsResponse)
+def get_profile_settings(
+    current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
+    db: Session = Depends(get_db),
+) -> ProfileSettingsResponse:
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
+    return _to_profile_response(tenant)
+
+
+@router.put("/profile", response_model=ProfileSettingsResponse)
+def update_profile_settings(
+    payload: ProfileSettingsUpdateRequest,
+    request: Request,
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> ProfileSettingsResponse:
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
+
+    before_data = {
+        "name": tenant.name,
+        "farm_address": tenant.farm_address or tenant.address,
+        "is_public_marketplace": tenant.is_public_marketplace,
+        "store_slug": tenant.store_slug,
+        "store_city": tenant.store_city,
+        "store_whatsapp": tenant.store_whatsapp,
+    }
+
+    if payload.name is not None:
+        tenant.name = payload.name.strip()
+    if payload.farm_address is not None:
+        cleaned_addr = payload.farm_address.strip() or None
+        tenant.farm_address = cleaned_addr
+        tenant.address = cleaned_addr
+    if payload.is_public_marketplace is not None:
+        tenant.is_public_marketplace = payload.is_public_marketplace
+    if payload.store_slug is not None:
+        clean_slug = slugify_name(payload.store_slug)[:100]
+        conflict = db.execute(
+            select(Tenant).where(
+                Tenant.store_slug == clean_slug,
+                Tenant.public_id != tenant.public_id,
+            )
+        ).scalar_one_or_none()
+        if conflict is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Slug toko sudah digunakan farm lain.",
+            )
+        tenant.store_slug = clean_slug
+    if payload.store_city is not None:
+        cleaned_city = payload.store_city.strip() or None
+        tenant.store_city = cleaned_city
+        tenant.city = cleaned_city
+    if payload.store_whatsapp is not None:
+        cleaned_wa = payload.store_whatsapp.strip() or None
+        tenant.store_whatsapp = cleaned_wa
+        tenant.phone_wa = cleaned_wa
+
+    after_data = {
+        "name": tenant.name,
+        "farm_address": tenant.farm_address,
+        "is_public_marketplace": tenant.is_public_marketplace,
+        "store_slug": tenant.store_slug,
+        "store_city": tenant.store_city,
+        "store_whatsapp": tenant.store_whatsapp,
+    }
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="SETTINGS_PROFILE_UPDATE",
+        entity_type="tenant",
+        entity_public_id=tenant.public_id,
+        before_data=before_data,
+        after_data=after_data,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(tenant)
+    return _to_profile_response(tenant)
+
+
+@router.post("/logo", response_model=ProfileSettingsResponse)
+async def upload_farm_logo(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> ProfileSettingsResponse:
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
+
+    raw_bytes = await file.read()
+    new_path = validate_and_save_branding_webp(raw_bytes, current_user.tenant_id)
+    old_path = tenant.logo_path
+    tenant.logo_path = new_path
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="SETTINGS_LOGO_UPLOAD",
+        entity_type="tenant",
+        entity_public_id=tenant.public_id,
+        before_data={"logo_path": old_path},
+        after_data={"logo_path": new_path},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(tenant)
+    if old_path and old_path != new_path:
+        delete_uploaded_media_file(old_path)
+    return _to_profile_response(tenant)
+
+
+# --- 2. Kasir, Pajak, Struk & Metode Bayar + QRIS ---
+
+
+@router.get("/pos", response_model=PosSettingsResponse)
+def get_pos_settings(
+    current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
+    db: Session = Depends(get_db),
+) -> PosSettingsResponse:
+    setting = _get_or_create_pos_setting(db, current_user.tenant_id)
+    return _to_pos_response(setting)
+
+
+@router.put("/pos", response_model=PosSettingsResponse)
+def update_pos_settings(
+    payload: PosSettingsUpdateRequest,
+    request: Request,
+    current_user: User = Depends(require_tenant_user("owner", "branch_admin")),
+    db: Session = Depends(get_db),
+) -> PosSettingsResponse:
+    setting = _get_or_create_pos_setting(db, current_user.tenant_id)
+    before_data = {
+        "tax_enabled": setting.tax_enabled,
+        "tax_percent": setting.tax_percent,
+        "receipt_paper_size": setting.receipt_paper_size,
+        "receipt_show_logo": setting.receipt_show_logo,
+        "receipt_show_whatsapp": setting.receipt_show_whatsapp,
+        "receipt_header_note": setting.receipt_header_note,
+        "receipt_footer_note": setting.receipt_footer_note,
+        "pay_cash_enabled": setting.pay_cash_enabled,
+        "pay_transfer_enabled": setting.pay_transfer_enabled,
+        "pay_qris_enabled": setting.pay_qris_enabled,
+        "pay_tempo_enabled": setting.pay_tempo_enabled,
+    }
+
+    if payload.tax_enabled is not None:
+        setting.tax_enabled = payload.tax_enabled
+    if payload.tax_percent is not None:
+        setting.tax_percent = payload.tax_percent
+    if payload.receipt_paper_size is not None:
+        setting.receipt_paper_size = payload.receipt_paper_size
+    if payload.receipt_show_logo is not None:
+        setting.receipt_show_logo = payload.receipt_show_logo
+    if payload.receipt_show_whatsapp is not None:
+        setting.receipt_show_whatsapp = payload.receipt_show_whatsapp
+    if payload.receipt_header_note is not None:
+        setting.receipt_header_note = payload.receipt_header_note.strip() or None
+    if payload.receipt_footer_note is not None:
+        setting.receipt_footer_note = payload.receipt_footer_note.strip() or None
+    if payload.pay_cash_enabled is not None:
+        setting.pay_cash_enabled = payload.pay_cash_enabled
+    if payload.pay_transfer_enabled is not None:
+        setting.pay_transfer_enabled = payload.pay_transfer_enabled
+    if payload.pay_qris_enabled is not None:
+        setting.pay_qris_enabled = payload.pay_qris_enabled
+    if payload.pay_tempo_enabled is not None:
+        setting.pay_tempo_enabled = payload.pay_tempo_enabled
+
+    after_data = {
+        "tax_enabled": setting.tax_enabled,
+        "tax_percent": setting.tax_percent,
+        "receipt_paper_size": setting.receipt_paper_size,
+        "receipt_show_logo": setting.receipt_show_logo,
+        "receipt_show_whatsapp": setting.receipt_show_whatsapp,
+        "receipt_header_note": setting.receipt_header_note,
+        "receipt_footer_note": setting.receipt_footer_note,
+        "pay_cash_enabled": setting.pay_cash_enabled,
+        "pay_transfer_enabled": setting.pay_transfer_enabled,
+        "pay_qris_enabled": setting.pay_qris_enabled,
+        "pay_tempo_enabled": setting.pay_tempo_enabled,
+    }
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="SETTINGS_POS_UPDATE",
+        entity_type="tenant_setting",
+        entity_public_id=current_user.tenant_id,
+        before_data=before_data,
+        after_data=after_data,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(setting)
+    return _to_pos_response(setting)
+
+
+@router.post("/qris", response_model=PosSettingsResponse)
+async def upload_qris_image(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_tenant_user("owner", "branch_admin")),
+    db: Session = Depends(get_db),
+) -> PosSettingsResponse:
+    setting = _get_or_create_pos_setting(db, current_user.tenant_id)
+    raw_bytes = await file.read()
+    new_path = validate_and_save_branding_webp(raw_bytes, current_user.tenant_id)
+    old_path = setting.qris_image_path
+    setting.qris_image_path = new_path
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="SETTINGS_QRIS_UPLOAD",
+        entity_type="tenant_setting",
+        entity_public_id=current_user.tenant_id,
+        before_data={"qris_image_path": old_path},
+        after_data={"qris_image_path": new_path},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(setting)
+    if old_path and old_path != new_path:
+        delete_uploaded_media_file(old_path)
+    return _to_pos_response(setting)
+
+
+# --- 3. Multi-Rekening Bank ---
+
+
+@router.get("/bank-accounts", response_model=List[PaymentAccountResponse])
+def list_payment_accounts(
+    current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
+    db: Session = Depends(get_db),
+) -> List[PaymentAccountResponse]:
+    repo = TenantScopedRepository(db, PaymentAccount, current_user.tenant_id)
+    stmt = repo.base_query().order_by(
+        PaymentAccount.sort_order.asc(), PaymentAccount.created_at.asc()
+    )
+    rows = db.execute(stmt).scalars().all()
+    return [PaymentAccountResponse.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/bank-accounts",
+    response_model=PaymentAccountResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_payment_account(
+    payload: PaymentAccountCreateRequest,
+    request: Request,
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> PaymentAccountResponse:
+    account = PaymentAccount(
+        tenant_id=current_user.tenant_id,
+        bank_name=payload.bank_name.strip(),
+        account_number=payload.account_number.strip(),
+        account_holder=payload.account_holder.strip(),
+        is_active=payload.is_active,
+        sort_order=payload.sort_order,
+    )
+    db.add(account)
+    db.flush()
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="PAYMENT_ACCOUNT_CREATE",
+        entity_type="payment_account",
+        entity_public_id=account.public_id,
+        after_data={
+            "bank_name": account.bank_name,
+            "account_number": account.account_number,
+            "account_holder": account.account_holder,
+            "is_active": account.is_active,
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(account)
+    return PaymentAccountResponse.model_validate(account)
+
+
+@router.put("/bank-accounts/{public_id}", response_model=PaymentAccountResponse)
+def update_payment_account(
+    public_id: str,
+    payload: PaymentAccountUpdateRequest,
+    request: Request,
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> PaymentAccountResponse:
+    repo = TenantScopedRepository(db, PaymentAccount, current_user.tenant_id)
+    account = repo.get_by_public_id(public_id)
+    if account is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Rekening bank tidak ditemukan.",
+        )
+
+    before_data = {
+        "bank_name": account.bank_name,
+        "account_number": account.account_number,
+        "account_holder": account.account_holder,
+        "is_active": account.is_active,
+        "sort_order": account.sort_order,
+    }
+
+    if payload.bank_name is not None:
+        account.bank_name = payload.bank_name.strip()
+    if payload.account_number is not None:
+        account.account_number = payload.account_number.strip()
+    if payload.account_holder is not None:
+        account.account_holder = payload.account_holder.strip()
+    if payload.is_active is not None:
+        account.is_active = payload.is_active
+    if payload.sort_order is not None:
+        account.sort_order = payload.sort_order
+
+    after_data = {
+        "bank_name": account.bank_name,
+        "account_number": account.account_number,
+        "account_holder": account.account_holder,
+        "is_active": account.is_active,
+        "sort_order": account.sort_order,
+    }
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="PAYMENT_ACCOUNT_UPDATE",
+        entity_type="payment_account",
+        entity_public_id=account.public_id,
+        before_data=before_data,
+        after_data=after_data,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(account)
+    return PaymentAccountResponse.model_validate(account)
+
+
+@router.delete("/bank-accounts/{public_id}")
+def delete_payment_account(
+    public_id: str,
+    request: Request,
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> dict:
+    repo = TenantScopedRepository(db, PaymentAccount, current_user.tenant_id)
+    account = repo.get_by_public_id(public_id)
+    if account is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Rekening bank tidak ditemukan.",
+        )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="PAYMENT_ACCOUNT_DELETE",
+        entity_type="payment_account",
+        entity_public_id=account.public_id,
+        before_data={
+            "bank_name": account.bank_name,
+            "account_number": account.account_number,
+        },
+        ip_address=_client_ip(request),
+    )
+    db.delete(account)
+    db.commit()
+    return {"status": "ok"}
+
+
+# --- 4. Tim & Akses RBAC (Khusus Owner atau Super Admin untuk tenant terkait) ---
+
+
+@router.get("/team", response_model=List[TeamMemberResponse])
+def list_team_members(
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> List[TeamMemberResponse]:
+    target_tenant_id = _resolve_team_tenant_id(db, current_user, tenant_id)
+    branches = db.execute(
+        select(Branch).where(Branch.tenant_id == target_tenant_id)
+    ).scalars().all()
+    branch_name_map = {b.public_id: b.name for b in branches}
+
+    members = db.execute(
+        select(User)
+        .where(User.tenant_id == target_tenant_id, User.role.in_(["branch_admin", "staff"]))
+        .order_by(User.created_at.desc())
+    ).scalars().all()
+    return [_to_team_response(m, branch_name_map) for m in members]
+
+
+@router.post("/team", response_model=TeamMemberResponse, status_code=status.HTTP_201_CREATED)
+def create_team_member(
+    payload: TeamMemberCreateRequest,
+    request: Request,
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> TeamMemberResponse:
+    target_tenant_id = _resolve_team_tenant_id(db, current_user, tenant_id)
+    identifier_clean = payload.identifier.strip()
+    existing = db.execute(
+        select(User).where(User.identifier == identifier_clean)
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email/HP/username staf sudah terdaftar pada akun lain.",
+        )
+
+    branch_name = None
+    if payload.branch_id:
+        branch_repo = TenantScopedRepository(db, Branch, target_tenant_id)
+        branch = branch_repo.get_by_public_id(payload.branch_id)
+        if branch is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Cabang tidak ditemukan pada farm ini.",
+            )
+        branch_name = branch.name
+
+    member = User(
+        tenant_id=target_tenant_id,
+        branch_id=payload.branch_id,
+        full_name=payload.full_name.strip(),
+        identifier=identifier_clean,
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+        is_active=True,
+    )
+    db.add(member)
+    db.flush()
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=target_tenant_id,
+        action="TEAM_MEMBER_CREATE",
+        entity_type="user",
+        entity_public_id=member.public_id,
+        after_data={
+            "full_name": member.full_name,
+            "identifier": member.identifier,
+            "role": member.role,
+            "branch_id": member.branch_id,
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(member)
+    return _to_team_response(member, {member.branch_id: branch_name} if member.branch_id else {})
+
+
+@router.patch("/team/{public_id}", response_model=TeamMemberResponse)
+def update_team_member(
+    public_id: str,
+    payload: TeamMemberUpdateRequest,
+    request: Request,
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> TeamMemberResponse:
+    target_tenant_id = _resolve_team_tenant_id(db, current_user, tenant_id)
+    if public_id == current_user.public_id and payload.is_active is False:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Anda tidak dapat menonaktifkan akun diri sendiri.",
+        )
+
+    member = db.execute(
+        select(User).where(
+            User.public_id == public_id,
+            User.tenant_id == target_tenant_id,
+        )
+    ).scalar_one_or_none()
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Akun staf tidak ditemukan pada farm ini.",
+        )
+
+    if member.role in ("owner", "superadmin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akun owner atau superadmin tidak dapat diubah melalui menu staf.",
+        )
+
+    before_data = {
+        "full_name": member.full_name,
+        "role": member.role,
+        "branch_id": member.branch_id,
+        "is_active": member.is_active,
+    }
+
+    if payload.full_name is not None:
+        member.full_name = payload.full_name.strip()
+    if payload.role is not None:
+        member.role = payload.role
+    if payload.branch_id is not None:
+        cleaned_branch = payload.branch_id.strip()
+        if cleaned_branch == "":
+            member.branch_id = None
+        else:
+            branch_repo = TenantScopedRepository(db, Branch, target_tenant_id)
+            if branch_repo.get_by_public_id(cleaned_branch) is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Cabang tidak ditemukan pada farm ini.",
+                )
+            member.branch_id = cleaned_branch
+
+    revoke_sessions = False
+    if payload.password is not None:
+        member.password_hash = hash_password(payload.password)
+        revoke_sessions = True
+    if payload.is_active is not None:
+        member.is_active = payload.is_active
+        if not payload.is_active:
+            revoke_sessions = True
+
+    if revoke_sessions:
+        db.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == member.id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=utcnow())
+        )
+
+    after_data = {
+        "full_name": member.full_name,
+        "role": member.role,
+        "branch_id": member.branch_id,
+        "is_active": member.is_active,
+        "password_reset": payload.password is not None,
+    }
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=target_tenant_id,
+        action="TEAM_MEMBER_UPDATE",
+        entity_type="user",
+        entity_public_id=member.public_id,
+        before_data=before_data,
+        after_data=after_data,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(member)
+
+    branches = db.execute(
+        select(Branch).where(Branch.tenant_id == target_tenant_id)
+    ).scalars().all()
+    branch_name_map = {b.public_id: b.name for b in branches}
+    return _to_team_response(member, branch_name_map)

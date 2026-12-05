@@ -170,3 +170,57 @@ export interface PublicMarketplaceListResponse {
   page_size: number
   total_pages: number
 }
+
+export interface ProfileSettings {
+  public_id: string
+  name: string
+  farm_address: string | null
+  logo_path: string | null
+  logo_url: string | null
+  is_public_marketplace: boolean
+  store_slug: string | null
+  store_city: string | null
+  store_whatsapp: string | null
+}
+
+export interface PosSettings {
+  tax_enabled: boolean
+  tax_percent: string
+  receipt_paper_size: '58mm' | '80mm'
+  receipt_show_logo: boolean
+  receipt_show_whatsapp: boolean
+  receipt_header_note: string | null
+  receipt_footer_note: string | null
+  pay_cash_enabled: boolean
+  pay_transfer_enabled: boolean
+  pay_qris_enabled: boolean
+  pay_tempo_enabled: boolean
+  qris_image_path: string | null
+  qris_image_url: string | null
+  updated_at: string
+}
+
+export interface PaymentAccountItem {
+  public_id: string
+  bank_name: string
+  account_number: string
+  account_holder: string
+  is_active: boolean
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export type TeamRole = 'branch_admin' | 'staff'
+
+export interface TeamMemberItem {
+  public_id: string
+  full_name: string
+  identifier: string
+  role: TeamRole
+  branch_id: string | null
+  branch_name: string | null
+  is_active: boolean
+  last_login_at: string | null
+  created_at: string
+}

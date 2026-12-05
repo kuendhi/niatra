@@ -7,7 +7,7 @@
 - **Target Hosting:** Shared Hosting (cPanel/Plesk dengan Setup Python App + Static Frontend di `public_html`), auto-deploy via GitHub Actions.
 
 ## 2. Tech Stack & Struktur Folder (Gaya Laravel/CodeIgniter)
-- **Frontend:** TypeScript + React (Vite) + Tailwind CSS -> build menjadi file statis (0 beban RAM server). Standar visual dikunci pada `docs\THEME_BIRU_KOLAM.md` (**Tema Biru Kolam Ikan**).
+- **Frontend:** TypeScript + React (Vite) + Tailwind CSS -> build menjadi file statis (0 beban RAM server). Standar visual dikunci pada `docs\THEME_BIRU_KOLAM.md` (**Tema Biru Kolam Ikan**, font utama `Barlow`, & skala HP Ultra-Compact `360–767px`).
 - **Backend:** Python 3.11+ (FastAPI + `a2wsgi` atau Flask native CloudLinux Passenger) + SQLAlchemy + Pydantic.
 - **Database:** MySQL / MariaDB (XAMPP lokal -> Shared Hosting).
 - **Struktur Direktori Wajib di `F:\xampp\htdocs\niatra`:**

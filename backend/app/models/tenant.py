@@ -20,6 +20,8 @@ class Tenant(Base):
     phone_wa: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    farm_address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    logo_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     subscription_plan: Mapped[str] = mapped_column(String(50), nullable=False, default="BASIC")
     subscription_status: Mapped[str] = mapped_column(

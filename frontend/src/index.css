@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Barlow", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
 :root {
   /* Warna Utama — Tema Biru Kolam Ikan */
   --blue-pond: #0A6EBD;
@@ -38,19 +42,10 @@
   --shadow-card: 0 2px 12px rgba(6, 58, 94, 0.06);
   --shadow-card-hover: 0 8px 24px rgba(6, 58, 94, 0.10);
   --shadow-sticky: 0 -4px 20px rgba(6, 58, 94, 0.10);
-
-  /* Ukuran target sentuh */
-  --target-size: 24px;
-}
-
-@media (pointer: coarse) {
-  :root {
-    --target-size: 44px;
-  }
 }
 
 html {
-  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "Barlow", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
   background-color: var(--blue-water-bg);
   color: var(--blue-navy-text);
@@ -58,16 +53,21 @@ html {
 
 body {
   margin: 0;
-  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "Barlow", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+  line-height: 1.3;
+  font-size-adjust: from-font;
   background-color: var(--blue-water-bg);
   color: var(--blue-navy-text);
   overflow-wrap: break-word;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-:where(button, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"], nav a) {
-  min-block-size: var(--target-size);
-  min-inline-size: var(--target-size);
+@media (min-width: 1024px) {
+  body {
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
 }
 
 h1, h2, h3 {
@@ -76,6 +76,59 @@ h1, h2, h3 {
 
 p, li {
   text-wrap: pretty;
+}
+
+/* Skala Tipografi Ultra-Compact */
+.pond-h1 {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.pond-h2 {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.pond-body {
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.pond-meta {
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+.pond-price {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--blue-deep);
+}
+
+@media (min-width: 1024px) {
+  .pond-h1 {
+    font-size: 23px;
+  }
+
+  .pond-h2 {
+    font-size: 16.5px;
+  }
+
+  .pond-body {
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
+
+  .pond-meta {
+    font-size: 12px;
+  }
+
+  .pond-price {
+    font-size: 15px;
+  }
 }
 
 /* Utilitas Tema Biru Kolam Ikan */
@@ -88,7 +141,7 @@ p, li {
   background: var(--gradient-primary);
   color: var(--white);
   border-radius: var(--radius-button);
-  min-height: 48px;
+  min-height: 42px;
   font-weight: 700;
   transition: filter 150ms ease, transform 120ms ease;
 }
@@ -106,7 +159,7 @@ p, li {
   color: var(--blue-pond);
   border: 1px solid var(--border);
   border-radius: var(--radius-button);
-  min-height: 48px;
+  min-height: 42px;
   font-weight: 700;
 }
 
@@ -133,8 +186,20 @@ p, li {
   color: var(--blue-navy-text);
   border: 1px solid var(--border);
   border-radius: var(--radius-input);
-  min-height: 48px;
-  font-size: max(1rem, 1em);
+  min-height: 40px;
+  font-size: 13px;
+}
+
+@media (min-width: 1024px) {
+  .pond-btn-primary,
+  .pond-btn-secondary {
+    min-height: 44px;
+  }
+
+  .pond-input {
+    min-height: 44px;
+    font-size: 14px;
+  }
 }
 
 .pond-input:focus-visible {
@@ -143,11 +208,15 @@ p, li {
   border-color: var(--blue-pond);
 }
 
-.pond-price {
-  font-weight: 800;
-  color: var(--blue-deep);
-}
-
 .pond-chip {
   border-radius: var(--radius-chip);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

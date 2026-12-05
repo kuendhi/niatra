@@ -4,7 +4,6 @@ import { useAuth } from '../stores/authStore'
 
 export function DashboardPage() {
   const { user } = useAuth()
-
   const tenant = user?.tenant
 
   return (
@@ -12,53 +11,51 @@ export function DashboardPage() {
       title={tenant?.name || 'Dashboard Farm'}
       subtitle={`Halo, ${user?.full_name || 'Petani'}`}
     >
-      <div className="flex flex-col gap-[10px] lg:gap-5">
-        {/* Hero Banner Biru Kolam */}
-        <section className="pond-hero rounded-[16px] p-4 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-6">
+      <div className="flex flex-col gap-[8px] lg:gap-4">
+        {/* Hero Banner Biru Kolam Ultra-Compact */}
+        <section className="pond-hero rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
+            <div className="min-w-0">
+              <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
                 Dashboard Petani Koi
               </p>
-              <h1 className="mt-0.5 text-xl font-extrabold leading-tight lg:text-2xl">
+              <h1 className="pond-h1 mt-0.5 truncate text-white">
                 {tenant?.name || 'Farm Koi'}
               </h1>
-              <p className="mt-0.5 text-xs text-[var(--aqua-soft)] lg:text-sm">
-                Masuk sebagai {user?.full_name} ({user?.role})
+              <p className="pond-meta mt-0.5 text-[var(--aqua-soft)]">
+                {user?.full_name} ({user?.role})
               </p>
             </div>
             {tenant && (
-              <span className="pond-chip bg-white/15 px-3 py-1.5 text-xs font-bold text-white lg:text-sm">
-                Sewa {tenant.subscription_plan}: sisa {tenant.days_remaining} hari
+              <span className="pond-chip pond-meta bg-white/15 px-2.5 py-1 font-bold text-white">
+                Sewa {tenant.subscription_plan}: {tenant.days_remaining} hari
               </span>
             )}
           </div>
         </section>
 
-        {/* Grid Statistik 2 Kolom Rapat di HP, 4 Kolom di PC */}
-        <section aria-label="Ringkasan Farm" className="grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-4">
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Status Sewa</p>
-            <p className="mt-1 text-base font-extrabold text-[var(--blue-pond)] lg:text-lg">
+        {/* Grid Statistik 2 Kolom Rapat (gap 6px) di HP, 4 Kolom di PC */}
+        <section aria-label="Ringkasan Farm" className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Status Sewa</p>
+            <p className="pond-h2 mt-0.5 font-extrabold text-[var(--blue-pond)]">
               {tenant?.subscription_status || 'AKTIF'}
             </p>
           </div>
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Sisa Masa Sewa</p>
-            <p className="pond-price mt-1 text-base lg:text-lg">
-              {tenant?.days_remaining ?? 0} Hari
-            </p>
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Sisa Masa Sewa</p>
+            <p className="pond-price mt-0.5">{tenant?.days_remaining ?? 0} Hari</p>
           </div>
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Kuota Cabang</p>
-            <p className="mt-1 text-base font-extrabold text-[var(--blue-navy-text)] lg:text-lg">
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Kuota Cabang</p>
+            <p className="pond-h2 mt-0.5 font-extrabold text-[var(--blue-navy-text)]">
               Maks {tenant?.max_branches ?? 1}
             </p>
           </div>
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Marketplace Lapis 1</p>
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Marketplace Lapis 1</p>
             <p
-              className={`mt-1 text-base font-extrabold lg:text-lg ${
+              className={`pond-h2 mt-0.5 font-extrabold ${
                 tenant?.is_public_marketplace
                   ? 'text-[var(--blue-pond)]'
                   : 'text-[var(--text-muted)]'
@@ -70,53 +67,47 @@ export function DashboardPage() {
         </section>
 
         {/* Menu Aksi Utama: 2 Kolom Rapat di HP, 4 Kolom di PC */}
-        <section aria-label="Menu Utama Farm" className="grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-4">
+        <section aria-label="Menu Utama Farm" className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
           <Link
             to="/app/koi"
-            className="pond-card flex min-h-24 flex-col justify-between p-3.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-5"
+            className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
           >
-            <span className="pond-chip w-fit bg-[var(--aqua-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--blue-pond)]">
+            <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
               Katalog &amp; Online
             </span>
-            <div className="mt-2">
-              <p className="text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
-                Katalog Koi
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                Foto WebP, harga, &amp; tampil online
+            <div className="mt-1.5">
+              <p className="pond-h2 text-[var(--blue-navy-text)]">Katalog Koi</p>
+              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                Foto WebP &amp; tampil online
               </p>
             </div>
           </Link>
 
           <Link
             to="/app/ponds"
-            className="pond-card flex min-h-24 flex-col justify-between p-3.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-5"
+            className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
           >
-            <span className="pond-chip w-fit bg-[var(--aqua-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--blue-pond)]">
+            <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
               Operasional
             </span>
-            <div className="mt-2">
-              <p className="text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
-                Kolam &amp; Gudang
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                Kelola kolam koi &amp; gudang pakan
+            <div className="mt-1.5">
+              <p className="pond-h2 text-[var(--blue-navy-text)]">Kolam &amp; Gudang</p>
+              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                Kolam koi &amp; gudang pakan
               </p>
             </div>
           </Link>
 
           <Link
             to="/app/branches"
-            className="pond-card flex min-h-24 flex-col justify-between p-3.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-5"
+            className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
           >
-            <span className="pond-chip w-fit bg-[var(--aqua-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--blue-pond)]">
+            <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
               Lokasi Farm
             </span>
-            <div className="mt-2">
-              <p className="text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
-                Cabang Farm
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+            <div className="mt-1.5">
+              <p className="pond-h2 text-[var(--blue-navy-text)]">Cabang Farm</p>
+              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
                 Kuota {tenant?.max_branches ?? 1} cabang
               </p>
             </div>
@@ -124,17 +115,15 @@ export function DashboardPage() {
 
           <Link
             to="/app/settings"
-            className="pond-card flex min-h-24 flex-col justify-between p-3.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-5"
+            className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
           >
-            <span className="pond-chip w-fit bg-[var(--aqua-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--blue-pond)]">
-              Privasi Lapis 1
+            <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+              5 Tab Pengaturan
             </span>
-            <div className="mt-2">
-              <p className="text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
-                Pengaturan Toko &amp; Marketplace
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                Profil farm &amp; saklar tampil online
+            <div className="mt-1.5">
+              <p className="pond-h2 text-[var(--blue-navy-text)]">Pengaturan Farm</p>
+              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                Profil, struk, pajak, bank, &amp; tim
               </p>
             </div>
           </Link>

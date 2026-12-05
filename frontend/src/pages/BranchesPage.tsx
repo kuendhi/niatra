@@ -90,17 +90,15 @@ export function BranchesPage() {
 
   return (
     <AppShell title="Cabang Farm" subtitle={`Kuota ${branches.length}/${maxBranches} cabang`}>
-      <div className="flex flex-col gap-[10px] lg:gap-4">
-        <section className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4">
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Cabang Terpakai</p>
-            <p className="mt-1 text-xl font-extrabold text-[var(--blue-pond)]">{branches.length}</p>
+      <div className="flex flex-col gap-[8px] lg:gap-4">
+        <section className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Cabang Terpakai</p>
+            <p className="pond-h1 mt-0.5 text-[var(--blue-pond)]">{branches.length}</p>
           </div>
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Kuota Maksimal</p>
-            <p className="mt-1 text-xl font-extrabold text-[var(--blue-navy-text)]">
-              {maxBranches}
-            </p>
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Kuota Maksimal</p>
+            <p className="pond-h1 mt-0.5 text-[var(--blue-navy-text)]">{maxBranches}</p>
           </div>
           {isOwner && (
             <div className="col-span-2 flex items-center lg:col-span-1">
@@ -108,7 +106,7 @@ export function BranchesPage() {
                 type="button"
                 disabled={quotaFull}
                 onClick={() => setShowModal(true)}
-                className="pond-btn-primary flex w-full items-center justify-center px-4 py-3 text-sm disabled:opacity-50 lg:text-base"
+                className="pond-btn-primary flex w-full items-center justify-center px-4 text-[13px] disabled:opacity-50 lg:text-[14px]"
               >
                 {quotaFull ? 'Kuota Cabang Penuh' : '+ Tambah Cabang'}
               </button>
@@ -120,7 +118,7 @@ export function BranchesPage() {
           <div
             role="status"
             aria-live="polite"
-            className={`rounded-[14px] border p-3 text-sm font-semibold ${
+            className={`pond-body rounded-[14px] border p-2.5 font-semibold ${
               feedback.type === 'ok'
                 ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                 : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
@@ -132,43 +130,39 @@ export function BranchesPage() {
 
         <section>
           {loading ? (
-            <div className="pond-card p-4 text-sm text-[var(--text-muted)]">
+            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
               Memuat daftar cabang...
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4">
+            <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
               {branches.map((branch) => (
                 <article
                   key={branch.public_id}
-                  className="pond-card flex flex-col justify-between p-3 lg:p-5"
+                  className="pond-card flex flex-col justify-between p-2.5 lg:p-4"
                 >
                   <div>
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      <span
-                        className={`pond-chip px-2 py-0.5 text-[11px] font-bold ${
-                          branch.is_main
-                            ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
-                            : 'bg-[var(--blue-water-bg-2)] text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {branch.is_main ? 'Utama' : 'Cabang'}
-                      </span>
-                    </div>
-                    <h2 className="mt-2 text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
-                      {branch.name}
-                    </h2>
+                    <span
+                      className={`pond-chip pond-meta inline-block px-2 py-0.5 font-bold ${
+                        branch.is_main
+                          ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
+                          : 'bg-[var(--blue-water-bg-2)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {branch.is_main ? 'Utama' : 'Cabang'}
+                    </span>
+                    <h2 className="pond-h2 mt-1.5 text-[var(--blue-navy-text)]">{branch.name}</h2>
                     {branch.phone && (
-                      <p className="mt-0.5 text-xs text-[var(--text-muted)]">{branch.phone}</p>
+                      <p className="pond-meta mt-0.5 text-[var(--text-muted)]">{branch.phone}</p>
                     )}
                     {branch.address && (
-                      <p className="mt-0.5 text-xs text-[var(--text-muted)]">{branch.address}</p>
+                      <p className="pond-meta mt-0.5 text-[var(--text-muted)]">{branch.address}</p>
                     )}
                   </div>
                   {isOwner && !branch.is_main && (
                     <button
                       type="button"
                       onClick={() => void handleDeleteBranch(branch)}
-                      className="mt-3 min-h-11 w-full rounded-[12px] bg-[var(--danger-bg)] px-3 py-2 text-xs font-bold text-[var(--danger)] hover:brightness-95"
+                      className="mt-2 min-h-[36px] w-full rounded-[10px] bg-[var(--danger-bg)] px-2 py-1 text-[11px] font-bold text-[var(--danger)] hover:brightness-95"
                     >
                       Hapus
                     </button>

@@ -81,7 +81,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         { to: '/app/koi', label: 'Koi', icon: <KoiIcon /> },
         { to: '/app/branches', label: 'Cabang', icon: <BranchIcon /> },
         { to: '/app/ponds', label: 'Kolam', icon: <PondIcon /> },
-        { to: '/app/settings', label: 'Toko', icon: <SettingsIcon /> },
+        { to: '/app/settings', label: 'Pengaturan', icon: <SettingsIcon /> },
       ]
 
   async function handleLogout() {
@@ -91,40 +91,42 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
 
   return (
     <div className="min-h-dvh bg-[var(--blue-water-bg)] text-[var(--blue-navy-text)]">
-      {/* Header Sticky HP (< 1024px), maks tinggi 54px */}
-      <header className="sticky top-0 z-30 flex h-[54px] items-center justify-between border-b border-[var(--border)] bg-[var(--white)] px-[10px] sm:px-[12px] lg:hidden">
-        <div className="min-w-0">
-          <p className="truncate text-base font-bold leading-tight text-[var(--blue-navy-text)]">
+      {/* Header Sticky HP (< 1024px), tinggi 46px 1 baris rapat */}
+      <header className="sticky top-0 z-30 flex h-[46px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--white)] px-[8px] lg:hidden">
+        <div className="flex min-w-0 items-baseline gap-1.5">
+          <p className="truncate text-[14px] font-extrabold leading-none text-[var(--blue-navy-text)]">
             {title}
           </p>
           {subtitle && (
-            <p className="truncate text-xs font-medium text-[var(--text-muted)]">{subtitle}</p>
+            <p className="hidden truncate text-[10.5px] font-medium text-[var(--text-muted)] sm:block">
+              {subtitle}
+            </p>
           )}
         </div>
         <button
           type="button"
           onClick={() => void handleLogout()}
-          className="inline-flex min-h-11 shrink-0 items-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-xs font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+          className="inline-flex h-[32px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
         >
           Keluar
         </button>
       </header>
 
-      {/* Navigasi Tunggal: Fixed Bottom Bar (HP < 1024px) & Fixed Left Sidebar (PC 1024px+) */}
+      {/* Navigasi Tunggal: Fixed Bottom Bar 52px (HP < 1024px) & Fixed Left Sidebar 248px (PC 1024px+) */}
       <nav
         aria-label="Navigasi Utama"
-        className="fixed inset-x-0 bottom-0 z-40 flex h-[58px] items-stretch justify-around border-t border-[var(--border)] bg-[var(--white)] shadow-[var(--shadow-sticky)] lg:inset-y-0 lg:right-auto lg:h-dvh lg:w-[268px] lg:flex-col lg:justify-between lg:border-t-0 lg:border-r lg:shadow-none"
+        className="fixed inset-x-0 bottom-0 z-40 flex h-[52px] items-stretch justify-around border-t border-[var(--border)] bg-[var(--white)] shadow-[var(--shadow-sticky)] lg:inset-y-0 lg:right-auto lg:h-dvh lg:w-[248px] lg:flex-col lg:justify-between lg:border-t-0 lg:border-r lg:shadow-none"
       >
-        <div className="flex w-full items-stretch justify-around lg:flex-col lg:justify-start lg:gap-1 lg:p-4">
+        <div className="flex w-full items-stretch justify-around lg:flex-col lg:justify-start lg:gap-1 lg:p-3.5">
           {/* Identitas Brand Sidebar PC */}
-          <div className="mb-4 hidden rounded-[16px] p-4 text-white lg:block pond-hero">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--aqua-soft)]">
+          <div className="mb-3 hidden rounded-[14px] p-3.5 text-white lg:block pond-hero">
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
               Niatra Koi ERP
             </p>
-            <p className="mt-1 truncate text-lg font-bold">
+            <p className="mt-0.5 truncate text-[16px] font-extrabold">
               {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || 'Farm Koi'}
             </p>
-            <p className="mt-0.5 truncate text-xs text-[var(--aqua-soft)]">
+            <p className="mt-0.5 truncate text-[11.5px] text-[var(--aqua-soft)]">
               {user?.full_name} ({user?.role})
             </p>
           </div>
@@ -136,7 +138,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                 key={item.to}
                 to={item.to}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] transition lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:rounded-[14px] lg:px-4 lg:py-3 lg:text-sm ${
+                className={`flex flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[9.5px] leading-none transition lg:flex-none lg:flex-row lg:justify-start lg:gap-2.5 lg:rounded-[12px] lg:px-3.5 lg:py-2.5 lg:text-[13.5px] ${
                   isActive
                     ? 'border-t-[3px] border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)] lg:border-t-0 lg:border-l-4'
                     : 'border-t-[3px] border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)] lg:border-t-0 lg:border-l-4 lg:border-l-transparent'
@@ -150,11 +152,11 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         </div>
 
         {/* Footer Sidebar PC */}
-        <div className="hidden border-t border-[var(--border)] p-4 lg:block">
+        <div className="hidden border-t border-[var(--border)] p-3.5 lg:block">
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="flex min-h-12 w-full items-center justify-center rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 text-sm font-bold text-[var(--danger)] hover:brightness-95"
+            className="flex min-h-[42px] w-full items-center justify-center rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 text-[13px] font-bold text-[var(--danger)] hover:brightness-95"
           >
             Keluar Aplikasi
           </button>
@@ -162,8 +164,8 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       </nav>
 
       {/* Konten Utama */}
-      <div className="lg:pl-[268px]">
-        <main className="mx-auto w-full max-w-[1440px] px-[10px] pt-[10px] pb-[80px] sm:px-[12px] lg:px-7 lg:py-7">
+      <div className="lg:pl-[248px]">
+        <main className="mx-auto w-full max-w-[1440px] px-[8px] pt-[8px] pb-[68px] lg:px-[24px] lg:py-[24px]">
           {children}
         </main>
       </div>

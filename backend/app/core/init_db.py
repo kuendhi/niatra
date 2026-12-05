@@ -11,7 +11,16 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
-from app.models import Branch, KoiItem, KoiMedia, PondWarehouse, Tenant, User
+from app.models import (
+    Branch,
+    KoiItem,
+    KoiMedia,
+    PaymentAccount,
+    PondWarehouse,
+    Tenant,
+    TenantSetting,
+    User,
+)
 from app.services.security_utils import hash_password, utcnow
 
 
@@ -41,6 +50,14 @@ def _ensure_tenant_marketplace_columns() -> None:
         statements.append(
             "ALTER TABLE tenants ADD COLUMN store_city VARCHAR(100) NULL"
         )
+    if "farm_address" not in existing_cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN farm_address TEXT NULL"
+        )
+    if "logo_path" not in existing_cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN logo_path VARCHAR(255) NULL"
+        )
 
     with engine.begin() as conn:
         for sql in statements:
@@ -54,7 +71,8 @@ def _ensure_tenant_marketplace_columns() -> None:
                 "UPDATE tenants SET "
                 "store_slug = COALESCE(store_slug, slug), "
                 "store_whatsapp = COALESCE(store_whatsapp, phone_wa), "
-                "store_city = COALESCE(store_city, city)"
+                "store_city = COALESCE(store_city, city), "
+                "farm_address = COALESCE(farm_address, address)"
             )
         )
 
@@ -169,7 +187,7 @@ def init_db() -> None:
 
 
 if __name__ == "__main__":
-    # Pastikan model KoiItem & KoiMedia ter-import untuk metadata SQLAlchemy
-    _ = (KoiItem, KoiMedia)
+    # Pastikan seluruh model ter-import untuk metadata SQLAlchemy
+    _ = (KoiItem, KoiMedia, PaymentAccount, TenantSetting)
     init_db()
     print("Migrasi dan seeder Niatra selesai.")

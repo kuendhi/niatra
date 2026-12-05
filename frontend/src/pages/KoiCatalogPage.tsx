@@ -389,17 +389,23 @@ export function KoiCatalogPage() {
 
   return (
     <AppShell title="Katalog Koi" subtitle={`${items.length} Ikan Koi`}>
-      <div className="flex flex-col gap-[10px] lg:gap-4">
+      <div className="flex flex-col gap-[8px] lg:gap-4">
         {/* Panel Kontrol Lapis 1 Marketplace Toko */}
-        <section className="pond-card p-3 lg:p-4">
+        <section className="pond-card p-2.5 lg:p-4">
+          <div className="mb-1.5 flex items-center justify-between gap-2 lg:mb-2">
+            <h1 className="pond-h1 text-[var(--blue-navy-text)]">Katalog Koi</h1>
+            <span className="pond-meta font-semibold text-[var(--text-muted)]">
+              {items.length} Ikan Koi
+            </span>
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="pond-chip bg-[var(--aqua-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--blue-pond)]">
+              <div className="flex items-center gap-1.5">
+                <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
                   Lapis 1: Toko
                 </span>
                 <span
-                  className={`text-xs font-extrabold ${
+                  className={`pond-body font-extrabold ${
                     mktSettings.is_public_marketplace
                       ? 'text-[var(--blue-pond)]'
                       : 'text-[var(--text-muted)]'
@@ -408,18 +414,18 @@ export function KoiCatalogPage() {
                   {mktSettings.is_public_marketplace ? 'ONLINE (Publik)' : 'PRIVAT (Mati)'}
                 </span>
               </div>
-              <p className="mt-1 truncate text-xs text-[var(--text-muted)]">
+              <p className="pond-meta mt-0.5 truncate text-[var(--text-muted)]">
                 Slug: {mktSettings.store_slug || '-'} &bull; Kota: {mktSettings.store_city || '-'} &bull; WA:{' '}
                 {mktSettings.store_whatsapp || '-'}
               </p>
             </div>
-            <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex">
+            <div className="grid w-full grid-cols-2 gap-[6px] sm:w-auto sm:flex">
               {isOwner && (
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={() => void handleToggleLayer1()}
-                  className={`min-h-12 rounded-[14px] px-3 py-2 text-xs font-bold lg:text-sm ${
+                  className={`min-h-[42px] rounded-[12px] px-3 py-1.5 text-[12px] font-bold lg:text-[13px] ${
                     mktSettings.is_public_marketplace
                       ? 'bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                       : 'pond-btn-primary'
@@ -432,7 +438,7 @@ export function KoiCatalogPage() {
                 <button
                   type="button"
                   onClick={() => setShowStoreModal(true)}
-                  className="pond-btn-secondary min-h-12 px-3 py-2 text-xs lg:text-sm"
+                  className="pond-btn-secondary min-h-[42px] px-3 py-1.5 text-[12px] lg:text-[13px]"
                 >
                   Atur Slug &amp; WA
                 </button>
@@ -442,53 +448,51 @@ export function KoiCatalogPage() {
         </section>
 
         {/* Sticky Search + Filter + Tombol Tambah */}
-        <section className="sticky top-[54px] z-20 rounded-[16px] border border-[var(--border)] bg-[var(--white)] p-2.5 shadow-[var(--shadow-card)] lg:static lg:p-4">
-          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-            <div className="grid flex-1 grid-cols-2 gap-2 lg:grid-cols-3">
-              <div className="col-span-2 lg:col-span-1">
-                <label htmlFor="koi-search" className="sr-only">
-                  Cari nama, SKU, atau varietas koi
-                </label>
-                <input
-                  id="koi-search"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari nama, SKU, atau varietas..."
-                  className="pond-input w-full px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="col-span-2 lg:col-span-1">
-                <label htmlFor="koi-pond-filter" className="sr-only">
-                  Filter kolam
-                </label>
-                <select
-                  id="koi-pond-filter"
-                  value={selectedPondId}
-                  onChange={(e) => setSelectedPondId(e.target.value)}
-                  className="pond-input w-full px-3 py-2 text-sm"
-                >
-                  <option value="">Semua Kolam</option>
-                  {ponds.map((p) => (
-                    <option key={p.public_id} value={p.public_id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={openCreateModal}
-                  className="pond-btn-primary col-span-2 flex items-center justify-center px-4 py-2 text-sm lg:col-span-1"
-                >
-                  + Tambah Koi
-                </button>
-              )}
+        <section className="sticky top-[46px] z-20 rounded-[14px] border border-[var(--border)] bg-[var(--white)] p-2 shadow-[var(--shadow-card)] lg:static lg:rounded-[16px] lg:p-4">
+          <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-3">
+            <div className="col-span-2 lg:col-span-1">
+              <label htmlFor="koi-search" className="sr-only">
+                Cari nama, SKU, atau varietas koi
+              </label>
+              <input
+                id="koi-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama, SKU, varietas..."
+                className="pond-input w-full px-3 py-1.5"
+              />
             </div>
+            <div>
+              <label htmlFor="koi-pond-filter" className="sr-only">
+                Filter kolam
+              </label>
+              <select
+                id="koi-pond-filter"
+                value={selectedPondId}
+                onChange={(e) => setSelectedPondId(e.target.value)}
+                className="pond-input w-full px-2.5 py-1.5"
+              >
+                <option value="">Semua Kolam</option>
+                {ponds.map((p) => (
+                  <option key={p.public_id} value={p.public_id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="pond-btn-primary flex items-center justify-center px-3 py-1.5 text-[12px] lg:text-[13.5px]"
+              >
+                + Tambah Koi
+              </button>
+            )}
           </div>
 
-          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5">
+          <div className="no-scrollbar mt-1.5 flex gap-1 overflow-x-auto pb-0.5 lg:mt-2 lg:gap-1.5">
             {VARIETY_CHIPS.map((chip) => {
               const active = selectedVariety === chip
               return (
@@ -496,7 +500,7 @@ export function KoiCatalogPage() {
                   key={chip}
                   type="button"
                   onClick={() => setSelectedVariety(chip)}
-                  className={`pond-chip min-h-9 shrink-0 px-3 py-1 text-xs font-bold transition ${
+                  className={`pond-chip pond-meta min-h-[28px] shrink-0 px-2.5 py-1 font-bold transition ${
                     active
                       ? 'bg-[var(--blue-pond)] text-white'
                       : 'border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--blue-deep)]'
@@ -513,7 +517,7 @@ export function KoiCatalogPage() {
           <div
             role="status"
             aria-live="polite"
-            className={`rounded-[14px] border p-3 text-sm font-semibold ${
+            className={`pond-body rounded-[14px] border p-2.5 font-semibold ${
               feedback.type === 'ok'
                 ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                 : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
@@ -523,23 +527,23 @@ export function KoiCatalogPage() {
           </div>
         )}
 
-        {/* Grid Katalog Koi: WAJIB 2 Kolom Rapat di HP (gap-2), 4 Kolom di PC */}
+        {/* Grid Katalog Koi: WAJIB 2 Kolom Rapat di HP (gap 6px, padding 6px), 4 Kolom di PC */}
         <section>
           {loading ? (
-            <div className="pond-card p-4 text-sm text-[var(--text-muted)]">
+            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
               Memuat katalog koi...
             </div>
           ) : items.length === 0 ? (
-            <div className="pond-card flex min-h-[120px] flex-col items-center justify-center p-4 text-center">
-              <p className="text-sm font-bold text-[var(--blue-navy-text)]">
+            <div className="pond-card flex min-h-[108px] flex-col items-center justify-center p-3 text-center">
+              <p className="pond-h2 text-[var(--blue-navy-text)]">
                 Belum ada ikan koi di katalog
               </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
                 Tekan tombol + Tambah Koi untuk mulai mengisi stok kolam.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-4">
+            <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
               {items.map((item, idx) => {
                 const primaryPhoto = item.media.find((m) => m.is_primary) || item.media[0]
                 const activePrice = item.promo_price || item.sell_price
@@ -548,7 +552,7 @@ export function KoiCatalogPage() {
                     key={item.public_id}
                     className="pond-card flex flex-col overflow-hidden"
                   >
-                    <div className="relative aspect-square w-full bg-[var(--blue-water-bg-2)]">
+                    <div className="relative aspect-square max-h-[118px] w-full bg-[var(--blue-water-bg-2)] lg:max-h-none">
                       {primaryPhoto ? (
                         <img
                           src={resolveMediaUrl(primaryPhoto.url)}
@@ -558,12 +562,12 @@ export function KoiCatalogPage() {
                           className="h-full w-full object-cover"
                         />
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center px-2 text-center text-xs font-semibold text-[var(--text-muted)]">
+                        <div className="pond-meta flex h-full w-full items-center justify-center px-2 text-center font-semibold text-[var(--text-muted)]">
                           Belum ada foto
                         </div>
                       )}
                       <span
-                        className={`pond-chip absolute top-2 left-2 px-2 py-0.5 text-[10px] font-bold ${
+                        className={`pond-chip pond-meta absolute top-1.5 left-1.5 px-2 py-0.5 font-bold ${
                           item.status === 'available'
                             ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
                             : item.status === 'sold'
@@ -575,61 +579,57 @@ export function KoiCatalogPage() {
                       </span>
                     </div>
 
-                    <div className="flex flex-1 flex-col justify-between p-2.5 lg:p-3.5">
+                    <div className="flex flex-1 flex-col justify-between p-[6px] lg:p-3">
                       <div>
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="truncate text-[11px] font-bold text-[var(--blue-pond)]">
-                            {item.variety} &bull; {item.size_cm} cm
-                          </span>
-                        </div>
-                        <h2 className="mt-0.5 line-clamp-1 text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
+                        <span className="pond-meta block truncate font-bold text-[var(--blue-pond)]">
+                          {item.variety} &bull; {item.size_cm} cm
+                        </span>
+                        <h2 className="pond-body mt-0.5 line-clamp-1 font-extrabold text-[var(--blue-navy-text)]">
                           {item.name}
                         </h2>
-                        <p className="truncate text-[11px] text-[var(--text-muted)]">
+                        <p className="pond-meta truncate text-[var(--text-muted)]">
                           {item.pond_id ? pondNameMap.get(item.pond_id) || 'Kolam' : 'Tanpa kolam'}
                         </p>
 
-                        <div className="mt-1.5">
-                          <p className="pond-price text-sm lg:text-base">
-                            {formatRupiah(activePrice)}
-                          </p>
+                        <div className="mt-1">
+                          <p className="pond-price">{formatRupiah(activePrice)}</p>
                           {item.promo_price && (
-                            <p className="text-[11px] text-[var(--text-muted)] line-through">
+                            <p className="pond-meta text-[var(--text-muted)] line-through">
                               {formatRupiah(item.sell_price)}
                             </p>
                           )}
-                          <p className="text-[10px] font-medium text-[var(--text-muted)]">
+                          <p className="pond-meta font-medium text-[var(--text-muted)]">
                             Modal: {formatRupiah(item.cost_price)}
                           </p>
                         </div>
                       </div>
 
                       {canEdit && (
-                        <div className="mt-2.5 flex flex-col gap-1.5">
+                        <div className="mt-1.5 flex flex-col gap-1">
                           <button
                             type="button"
                             onClick={() => void handleToggleLayer2(item)}
-                            className={`min-h-11 w-full rounded-[12px] px-2 py-1.5 text-xs font-bold transition ${
+                            className={`min-h-[34px] w-full rounded-[10px] px-2 py-1 text-[10.5px] font-bold transition lg:text-[12px] ${
                               item.is_listed_online
-                                ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)] border border-[var(--blue-pond)]/35'
+                                ? 'border border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
                                 : 'border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--text-muted)]'
                             }`}
                           >
                             {item.is_listed_online ? 'Online ON (Lapis 2)' : 'Online OFF'}
                           </button>
 
-                          <div className="grid grid-cols-2 gap-1.5">
+                          <div className="grid grid-cols-2 gap-1">
                             <button
                               type="button"
                               onClick={() => openEditModal(item)}
-                              className="pond-btn-secondary min-h-10 px-2 py-1 text-xs"
+                              className="pond-btn-secondary min-h-[32px] px-2 py-1 text-[11px] lg:text-[12px]"
                             >
                               Edit
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleDeleteKoi(item)}
-                              className="min-h-10 rounded-[12px] bg-[var(--danger-bg)] px-2 py-1 text-xs font-bold text-[var(--danger)]"
+                              className="min-h-[32px] rounded-[10px] bg-[var(--danger-bg)] px-2 py-1 text-[11px] font-bold text-[var(--danger)] lg:text-[12px]"
                             >
                               Hapus
                             </button>

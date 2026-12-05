@@ -131,21 +131,19 @@ export function MarketplacePage() {
 
   return (
     <div className="min-h-dvh bg-[var(--blue-water-bg)] text-[var(--blue-navy-text)]">
-      {/* Hero Gradasi Biru Kolam: Compact 120-130px di HP, Lega di PC */}
-      <header className="pond-hero px-[10px] py-2.5 shadow-[var(--shadow-card)] sm:px-[12px] lg:px-7 lg:py-6">
-        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-2 lg:gap-4">
+      {/* Hero Gradasi Biru Kolam: Ultra-Compact di HP, Lega di PC */}
+      <header className="pond-hero px-[8px] py-2 shadow-[var(--shadow-card)] lg:px-[24px] lg:py-5">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-1.5 lg:gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <h1 className="truncate text-base font-extrabold leading-tight text-white lg:text-2xl">
-                Marketplace Koi Niatra
-              </h1>
-              <p className="hidden text-sm text-[var(--aqua-soft)] lg:block">
+              <h1 className="pond-h1 truncate text-white">Marketplace Koi Niatra</h1>
+              <p className="pond-body hidden text-[var(--aqua-soft)] lg:block">
                 Temukan ikan koi pilihan langsung dari kolam petani terpercaya.
               </p>
             </div>
             <Link
               to={user ? (user.role === 'superadmin' ? '/superadmin' : '/app') : '/login'}
-              className="pond-chip inline-flex min-h-9 shrink-0 items-center bg-white/15 px-3 py-1 text-xs font-bold text-white hover:bg-white/25 lg:min-h-11 lg:px-4 lg:text-sm"
+              className="pond-chip pond-meta inline-flex min-h-[32px] shrink-0 items-center bg-white/15 px-3 py-1 font-bold text-white hover:bg-white/25 lg:min-h-[38px] lg:px-4 lg:text-[13px]"
             >
               {user ? 'Dashboard' : 'Masuk Petani'}
             </Link>
@@ -164,17 +162,17 @@ export function MarketplacePage() {
                 setPage(1)
               }}
               placeholder="Cari koi, varietas, farm, atau kota..."
-              className="min-h-[42px] w-full rounded-[12px] border border-white/30 bg-white px-3.5 py-2 text-sm text-[var(--blue-navy-text)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-white lg:min-h-12 lg:text-base"
+              className="h-[40px] w-full rounded-[12px] border border-white/30 bg-white px-3 py-1.5 text-[13px] text-[var(--blue-navy-text)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-white lg:h-[44px] lg:text-[14px]"
             />
           </search>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-[10px] px-[10px] py-[10px] sm:px-[12px] lg:gap-5 lg:px-7 lg:py-6">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-[8px] px-[8px] py-[8px] lg:gap-4 lg:px-[24px] lg:py-[24px]">
         {/* Chip Kategori Scroll Horizontal */}
         <div
           aria-label="Filter Varietas Koi"
-          className="flex gap-1.5 overflow-x-auto pb-0.5 lg:gap-2"
+          className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5 lg:gap-2"
         >
           {CATEGORY_CHIPS.map((chip) => {
             const active = activeChip === chip
@@ -186,7 +184,7 @@ export function MarketplacePage() {
                   setActiveChip(chip)
                   setPage(1)
                 }}
-                className={`pond-chip min-h-10 shrink-0 px-3.5 py-1.5 text-xs font-bold transition lg:px-4 lg:text-sm ${
+                className={`pond-chip pond-meta min-h-[30px] shrink-0 px-3 py-1 font-bold transition lg:min-h-[34px] lg:px-3.5 lg:text-[12px] ${
                   active
                     ? 'bg-[var(--blue-pond)] text-white shadow-xs'
                     : 'border border-[var(--border)] bg-[var(--white)] text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
@@ -201,28 +199,28 @@ export function MarketplacePage() {
         {errorMsg && (
           <div
             role="alert"
-            className="rounded-[14px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] p-3 text-sm font-semibold text-[var(--danger)]"
+            className="pond-body rounded-[14px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] p-2.5 font-semibold text-[var(--danger)]"
           >
             {errorMsg}
           </div>
         )}
 
-        {/* Grid Katalog Publik: HP 2 Kolom Rapat, PC 4-5 Kolom */}
+        {/* Grid Katalog Publik: HP 2 Kolom Rapat (gap 6px, padding 6px), PC 4-5 Kolom */}
         {loading ? (
-          <div className="pond-card flex min-h-[120px] items-center justify-center p-4 text-sm text-[var(--text-muted)]">
+          <div className="pond-card pond-body flex min-h-[100px] items-center justify-center p-3 text-[var(--text-muted)]">
             Memuat koi dari kolam petani...
           </div>
         ) : items.length === 0 ? (
-          <div className="pond-card flex max-h-[140px] min-h-[120px] flex-col items-center justify-center p-4 text-center">
-            <p className="text-sm font-extrabold text-[var(--blue-navy-text)]">
+          <div className="pond-card flex max-h-[120px] min-h-[100px] flex-col items-center justify-center p-3 text-center">
+            <p className="pond-h2 text-[var(--blue-navy-text)]">
               Belum ada koi yang tayang saat ini
             </p>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
+            <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
               Coba ganti kata kunci atau pilih kategori varietas lain.
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 xl:grid-cols-5 lg:gap-4">
+          <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 xl:grid-cols-5 lg:gap-4">
             {items.map((item, idx) => {
               const displayPrice = item.promo_price || item.sell_price
               const priceText = formatRupiah(displayPrice)
@@ -242,7 +240,7 @@ export function MarketplacePage() {
                   <button
                     type="button"
                     onClick={() => openKoiDetail(item)}
-                    className="relative block aspect-square w-full overflow-hidden bg-[var(--blue-water-bg-2)] text-left"
+                    className="relative block aspect-square max-h-[118px] w-full overflow-hidden bg-[var(--blue-water-bg-2)] text-left lg:max-h-none"
                   >
                     {item.primary_photo_url ? (
                       <img
@@ -253,40 +251,40 @@ export function MarketplacePage() {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-xs text-[var(--text-muted)]">
+                      <div className="pond-meta flex h-full w-full items-center justify-center text-[var(--text-muted)]">
                         Foto Koi
                       </div>
                     )}
-                    <span className="pond-chip absolute top-2 left-2 bg-[var(--blue-deep)]/85 px-2 py-0.5 text-[10px] font-bold text-white">
+                    <span className="pond-chip pond-meta absolute top-1.5 left-1.5 bg-[var(--blue-deep)]/85 px-2 py-0.5 font-bold text-white">
                       {item.variety} &bull; {item.size_cm} cm
                     </span>
                   </button>
 
-                  <div className="flex flex-1 flex-col justify-between p-2.5 lg:p-3.5">
+                  <div className="flex flex-1 flex-col justify-between p-[6px] lg:p-3">
                     <div>
-                      <h2 className="line-clamp-1 text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
+                      <h2 className="pond-body line-clamp-1 font-extrabold text-[var(--blue-navy-text)]">
                         {item.name}
                       </h2>
-                      <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--text-muted)]">
+                      <p className="pond-meta mt-0.5 truncate font-medium text-[var(--text-muted)]">
                         {item.store.name}
                         {item.store.store_city ? ` • ${item.store.store_city}` : ''}
                       </p>
 
-                      <div className="mt-1.5">
-                        <p className="pond-price text-sm lg:text-base">{priceText}</p>
+                      <div className="mt-1">
+                        <p className="pond-price">{priceText}</p>
                         {item.promo_price && (
-                          <p className="text-[11px] text-[var(--text-muted)] line-through">
+                          <p className="pond-meta text-[var(--text-muted)] line-through">
                             {formatRupiah(item.sell_price)}
                           </p>
                         )}
                       </div>
                     </div>
 
-                    <div className="mt-2.5 flex flex-col gap-1.5">
+                    <div className="mt-1.5 flex flex-col gap-1">
                       <button
                         type="button"
                         onClick={() => openKoiDetail(item)}
-                        className="pond-btn-secondary min-h-10 w-full px-2 py-1.5 text-xs"
+                        className="pond-btn-secondary min-h-[34px] w-full px-2 py-1 text-[11px] lg:text-[12px]"
                       >
                         Detail
                       </button>
@@ -295,7 +293,7 @@ export function MarketplacePage() {
                           href={waUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="pond-btn-primary flex min-h-11 w-full items-center justify-center px-2 py-1.5 text-center text-xs"
+                          className="pond-btn-primary flex min-h-[42px] w-full items-center justify-center px-2 py-1 text-center text-[11.5px] lg:text-[12.5px]"
                         >
                           Pesan via WhatsApp
                         </a>
@@ -303,7 +301,7 @@ export function MarketplacePage() {
                         <button
                           type="button"
                           onClick={() => openKoiDetail(item)}
-                          className="pond-btn-primary min-h-11 w-full px-2 py-1.5 text-xs"
+                          className="pond-btn-primary min-h-[42px] w-full px-2 py-1 text-[11.5px] lg:text-[12.5px]"
                         >
                           Lihat Info Farm
                         </button>

@@ -37,19 +37,26 @@ Dokumen ini mengunci identitas visual **Tema Biru Kolam Ikan** untuk seluruh ant
 ## 3. Larangan Keras
 - **DILARANG:** Hijau emerald, emas/kuning keemasan (kecuali `#F59E0B` untuk bintang rating dan status peringatan), neon/glow, gradasi ungu/pink, serta latar gelap total.
 
-## 4. Tipografi & Ukuran Kontrol
-- Font family: `Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif`.
-- Harga & total nominal wajib `font-weight: 800`.
-- Tombol utama minimal tinggi `48px` agar mudah ditekan petani di lapangan.
+## 4. Tipografi & Ukuran Kontrol (Font Ramping `Barlow`)
+- Font family utama: `'Barlow', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif` (Google Fonts weights `400, 500, 600, 700, 800`, `display=swap`).
+- Skala **HP Ultra-Compact (`360–767px`)**:
+  - Judul halaman (`H1`): `16px`, `font-weight: 800`, `line-height: 1.2`
+  - Judul section (`H2`): `13.5px`, `font-weight: 700`, `line-height: 1.25`
+  - Nama produk / isi utama: `12px`, `line-height: 1.3`
+  - Harga & total nominal: `13px`, `font-weight: 800`, kontras tinggi
+  - Label / SKU / badge / teks muted: `10.5px`, `line-height: 1.25`
+  - Tombol aksi utama HP: tinggi `42–44px`; input/search HP: tinggi `40px`
+- Skala **PC (`1024px+`)**: `H1` `22–24px`, body `13.5px`, harga `15px` (`font-weight: 800`).
 
 ## 5. Aturan Layout Responsif
-### HP Super Compact (`360–767px`) — Zero Ruang Kosong
-- Padding kontainer kiri-kanan: `10–12px` (dilarang `16px+`).
-- Gap antar kartu: `8px`; gap antar section: `10–12px`.
-- Header sticky max tinggi `52–56px`; Bottom Nav fixed tinggi `56–60px` (`padding-bottom: 80px` pada konten utama).
-- Grid statistik & kartu menu wajib **2 kolom rapat**.
+### HP Ultra-Compact (`360–767px`) — Zero Ruang Kosong
+- Padding kontainer kiri-kanan: `8px` (dilarang `12px+` di HP).
+- Gap antar kartu: `6px`; gap antar section: `8–10px`.
+- Header sticky HP: tinggi `46px` (ikon & judul 1 baris rapat).
+- Bottom Nav HP fixed: tinggi `52px` (ikon `20px` + label `9.5px`); konten utama `padding-bottom: 68px`.
+- Kartu produk HP: padding `6px`, rasio foto `1:1` (maks tinggi `118px`), wajib **2 kolom rapat**.
 - Modal di HP berbentuk **Bottom-Sheet** (`max-height: 88dvh`, radius atas `16px`).
 
 ### PC Lega (`1024px+`)
-- Sidebar kiri fixed `260–280px` (latar putih, menu aktif latar `--aqua-soft` + teks `--blue-pond` + bar kiri `4px`).
-- Padding konten `28–32px`, `max-width: 1440px`.
+- Sidebar kiri fixed `240–260px` (latar putih, menu aktif latar `--aqua-soft` + teks `--blue-pond` + bar kiri `4px`).
+- Padding konten `24px`, grid `4–5 kolom`, `max-width: 1440px`.

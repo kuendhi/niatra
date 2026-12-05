@@ -1,0 +1,313 @@
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { ApiError, apiRequest } from '../../services/api'
+import type { ProfileSettings } from '../../types/niatra'
+import { resolveMediaUrl } from '../../utils/media'
+
+const MARKETPLACE_PUBLIC_URL = 'https://nuhago.id/niatra/marketplace'
+
+interface ProfileSettingsTabProps {
+  profile: ProfileSettings | null
+  isOwner: boolean
+  onProfileUpdated: (next: ProfileSettings) => void
+  onFeedback: (type: 'ok' | 'err', text: string) => void
+  onRefreshUser: () => Promise<unknown>
+}
+
+export function ProfileSettingsTab({
+  profile,
+  isOwner,
+  onProfileUpdated,
+  onFeedback,
+  onRefreshUser,
+}: ProfileSettingsTabProps) {
+  const [name, setName] = useState('')
+  const [storeCity, setStoreCity] = useState('')
+  const [storeWhatsapp, setStoreWhatsapp] = useState('')
+  const [farmAddress, setFarmAddress] = useState('')
+  const [isPublicMarketplace, setIsPublicMarketplace] = useState(false)
+  const [storeSlug, setStoreSlug] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [uploadingLogo, setUploadingLogo] = useState(false)
+  const [copiedLink, setCopiedLink] = useState(false)
+
+  useEffect(() => {
+    if (!profile) return
+    setName(profile.name || '')
+    setStoreCity(profile.store_city || '')
+    setStoreWhatsapp(profile.store_whatsapp || '')
+    setFarmAddress(profile.farm_address || '')
+    setIsPublicMarketplace(profile.is_public_marketplace)
+    setStoreSlug(profile.store_slug || '')
+  }, [profile])
+
+  async function handleLogoChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !isOwner || uploadingLogo) return
+
+    setUploadingLogo(true)
+    onFeedback('ok', 'Mengompresi dan menyimpan logo farm ke WebP...')
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const updated = await apiRequest<ProfileSettings>('/v1/settings/logo', {
+        method: 'POST',
+        body: formData,
+      })
+      onProfileUpdated(updated)
+      await onRefreshUser()
+      onFeedback('ok', 'Logo Farm berhasil diperbarui ke format WebP.')
+    } catch (err) {
+      onFeedback(
+        'err',
+        err instanceof ApiError ? err.message : 'Gagal mengunggah logo farm.',
+      )
+    } finally {
+      setUploadingLogo(false)
+    }
+  }
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!isOwner || saving) return
+    setSaving(true)
+    try {
+      const updated = await apiRequest<ProfileSettings>('/v1/settings/profile', {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: name.trim(),
+          store_city: storeCity.trim() || null,
+          store_whatsapp: storeWhatsapp.trim() || null,
+          farm_address: farmAddress.trim() || null,
+          is_public_marketplace: isPublicMarketplace,
+          store_slug: storeSlug.trim() || null,
+        }),
+      })
+      onProfileUpdated(updated)
+      await onRefreshUser()
+      onFeedback('ok', 'Profil Farm & pengaturan Marketplace berhasil disimpan.')
+    } catch (err) {
+      onFeedback(
+        'err',
+        err instanceof ApiError ? err.message : 'Gagal menyimpan profil farm.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleCopyMarketplaceUrl() {
+    try {
+      await navigator.clipboard.writeText(MARKETPLACE_PUBLIC_URL)
+      setCopiedLink(true)
+      setTimeout(() => setCopiedLink(false), 2000)
+    } catch {
+      onFeedback('err', 'Salin manual link: ' + MARKETPLACE_PUBLIC_URL)
+    }
+  }
+
+  const logoSrc = resolveMediaUrl(profile?.logo_url)
+
+  return (
+    <form onSubmit={handleSave} className="flex flex-col gap-[8px] lg:gap-4">
+      {!isOwner && (
+        <div className="pond-card border-[var(--blue-pond)]/25 bg-[var(--aqua-soft)]/50 p-2.5 lg:p-3">
+          <p className="pond-body font-semibold text-[var(--blue-deep)]">
+            Mode Baca Saja: Hanya Pemilik (Owner) yang dapat mengubah Profil Farm &amp; Logo.
+          </p>
+        </div>
+      )}
+
+      {/* Logo & Identitas Farm */}
+      <section className="pond-card p-3 lg:p-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-[68px] w-[68px] shrink-0 items-center justify-center overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg)] lg:h-[84px] lg:w-[84px]">
+            {logoSrc ? (
+              <img
+                src={logoSrc}
+                alt="Logo Farm"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="pond-meta px-1 text-center font-bold text-[var(--text-muted)]">
+                Logo 1:1
+              </span>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="pond-h2 text-[var(--blue-navy-text)]">Logo Farm / Usaha</h2>
+            <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+              Rasio 1:1 otomatis dikompresi WebP (&lt;150 KB), tampil di struk kasir.
+            </p>
+            {isOwner && (
+              <label className="mt-2 inline-flex min-h-[34px] cursor-pointer items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-pond)] transition hover:bg-[var(--aqua-soft)]">
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleLogoChange}
+                  disabled={uploadingLogo}
+                  className="hidden"
+                />
+                {uploadingLogo ? 'Mengunggah...' : logoSrc ? 'Ganti Logo Farm' : '+ Upload Logo'}
+              </label>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-2.5 lg:mt-4 lg:grid-cols-2 lg:gap-3">
+          <div>
+            <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+              Nama Farm / Usaha
+            </label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              maxLength={150}
+              disabled={!isOwner}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Contoh: Farm Koi Nusantara"
+              className="pond-input w-full px-3 text-[13.5px] font-medium disabled:opacity-65"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-[6px]">
+            <div>
+              <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+                Kota
+              </label>
+              <input
+                type="text"
+                maxLength={100}
+                disabled={!isOwner}
+                value={storeCity}
+                onChange={(e) => setStoreCity(e.target.value)}
+                placeholder="Blitar"
+                className="pond-input w-full px-3 text-[13.5px] font-medium disabled:opacity-65"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+                No. WhatsApp
+              </label>
+              <input
+                type="text"
+                maxLength={30}
+                disabled={!isOwner}
+                value={storeWhatsapp}
+                onChange={(e) => setStoreWhatsapp(e.target.value)}
+                placeholder="081234567890"
+                className="pond-input w-full px-3 text-[13.5px] font-medium disabled:opacity-65"
+              />
+            </div>
+          </div>
+
+          <div className="lg:col-span-2">
+            <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+              Alamat Lengkap Farm
+            </label>
+            <textarea
+              rows={2}
+              maxLength={500}
+              disabled={!isOwner}
+              value={farmAddress}
+              onChange={(e) => setFarmAddress(e.target.value)}
+              placeholder="Jl. Raya Kolam Koi No. 12, Kec. Sanankulon, Blitar"
+              className="w-full rounded-[12px] border-[1.5px] border-[var(--border)] bg-white px-3 py-2 text-[13.5px] font-medium text-[var(--blue-navy-text)] outline-none focus:border-[var(--blue-pond)] focus:shadow-[var(--shadow-focus)] disabled:opacity-65"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Kartu Khusus Saklar Lapis 1 Marketplace */}
+      <section className="pond-card border-[var(--blue-pond)]/25 p-3 lg:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+              Privasi Lapis 1
+            </span>
+            <h2 className="pond-h2 mt-1 text-[var(--blue-navy-text)]">
+              Tampilkan Farm di Marketplace Publik
+            </h2>
+            <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+              Jika mati (OFF), seluruh ikan Anda aman tersimpan privat untuk kasir internal saja.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isPublicMarketplace}
+            aria-label="Saklar Lapis 1 Marketplace"
+            disabled={!isOwner}
+            onClick={() => setIsPublicMarketplace((prev) => !prev)}
+            className={`relative mt-1 inline-flex h-[32px] w-[58px] shrink-0 items-center rounded-full border p-0.5 transition disabled:opacity-60 ${
+              isPublicMarketplace
+                ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)]'
+                : 'border-[var(--border)] bg-[var(--blue-water-bg)]'
+            }`}
+          >
+            <span
+              className={`inline-block h-[24px] w-[24px] rounded-full bg-white shadow transition-transform ${
+                isPublicMarketplace ? 'translate-x-[26px]' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-2.5 lg:grid-cols-2 lg:gap-3">
+          <div>
+            <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+              Slug URL Toko
+            </label>
+            <input
+              type="text"
+              maxLength={100}
+              disabled={!isOwner}
+              value={storeSlug}
+              onChange={(e) => setStoreSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+              placeholder="farm-koi-blitar"
+              className="pond-input w-full px-3 text-[13.5px] font-medium disabled:opacity-65"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+              Pratinjau Link Marketplace Publik
+            </label>
+            <div className="flex items-center gap-[6px]">
+              <div className="flex h-[40px] min-w-0 flex-1 items-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[12px] font-semibold text-[var(--blue-deep)]">
+                <span className="truncate">{MARKETPLACE_PUBLIC_URL}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyMarketplaceUrl}
+                className="h-[40px] shrink-0 rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 text-[12.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]/80"
+              >
+                {copiedLink ? 'Tersalin' : 'Salin'}
+              </button>
+            </div>
+            <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+              <span>{storeSlug ? `Slug aktif: @${storeSlug}` : 'Slug otomatis saat disimpan'}</span>
+              <Link to="/marketplace" className="font-bold text-[var(--blue-pond)] hover:underline">
+                Buka Marketplace →
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {isOwner && (
+        <button
+          type="submit"
+          disabled={saving}
+          className="pond-btn-primary w-full px-4 text-[14px] disabled:opacity-60"
+        >
+          {saving ? 'Menyimpan Profil...' : 'Simpan Profil'}
+        </button>
+      )}
+    </form>
+  )
+}

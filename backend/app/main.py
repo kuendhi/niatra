@@ -7,6 +7,7 @@ from app.controllers.health_controller import router as health_router
 from app.controllers.koi_controller import router as koi_router
 from app.controllers.marketplace_public_controller import router as marketplace_public_router
 from app.controllers.pond_controller import router as pond_router
+from app.controllers.settings_controller import router as settings_router
 from app.controllers.superadmin_controller import router as superadmin_router
 from app.controllers.tenant_controller import router as tenant_router
 from app.core.config import get_settings
@@ -31,6 +32,7 @@ app.include_router(tenant_router)
 app.include_router(branch_router)
 app.include_router(pond_router)
 app.include_router(koi_router)
+app.include_router(settings_router)
 app.include_router(marketplace_public_router)
 
 UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)

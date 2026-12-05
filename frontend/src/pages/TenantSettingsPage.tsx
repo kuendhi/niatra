@@ -1,211 +1,236 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
+import { BranchPondSettingsTab } from '../components/settings/BranchPondSettingsTab'
+import { PaymentCashSettingsTab } from '../components/settings/PaymentCashSettingsTab'
+import { PosReceiptSettingsTab } from '../components/settings/PosReceiptSettingsTab'
+import { ProfileSettingsTab } from '../components/settings/ProfileSettingsTab'
+import { TeamAccessSettingsTab } from '../components/settings/TeamAccessSettingsTab'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
-import type { TenantSettings } from '../types/niatra'
+import type { PaymentAccountItem, PosSettings, ProfileSettings } from '../types/niatra'
+
+type SettingsTabId = 'profile' | 'branches' | 'pos' | 'payments' | 'team'
+
+const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
+  { id: 'profile', label: 'Profil & Marketplace' },
+  { id: 'branches', label: 'Cabang & Kolam' },
+  { id: 'pos', label: 'Kasir & Struk' },
+  { id: 'payments', label: 'Pembayaran & Kas' },
+  { id: 'team', label: 'Tim & Akses' },
+]
 
 export function TenantSettingsPage() {
   const { user, refreshUser } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
   const isOwner = user?.role === 'owner'
+  const canEditPos = user?.role === 'owner' || user?.role === 'branch_admin'
+  const maxBranches = user?.tenant?.max_branches ?? 1
 
+  const initialParam = searchParams.get('tab') as SettingsTabId | null
+  const validInitial =
+    initialParam && SETTINGS_TABS.some((t) => t.id === initialParam) ? initialParam : 'profile'
+
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(validInitial)
   const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
 
-  const [name, setName] = useState('')
-  const [phoneWa, setPhoneWa] = useState('')
-  const [city, setCity] = useState('')
-  const [address, setAddress] = useState('')
-  const [isPublicMarketplace, setIsPublicMarketplace] = useState(false)
+  const [profile, setProfile] = useState<ProfileSettings | null>(null)
+  const [posSettings, setPosSettings] = useState<PosSettings | null>(null)
+  const [bankAccounts, setBankAccounts] = useState<PaymentAccountItem[]>([])
 
-  useEffect(() => {
-    let active = true
-    ;(async () => {
-      try {
-        const data = await apiRequest<TenantSettings>('/tenant/settings')
-        if (!active) return
-        setName(data.name)
-        setPhoneWa(data.phone_wa || '')
-        setCity(data.city || '')
-        setAddress(data.address || '')
-        setIsPublicMarketplace(data.is_public_marketplace)
-      } catch (err) {
-        if (!active) return
-        setFeedback({
-          type: 'err',
-          text: err instanceof ApiError ? err.message : 'Gagal memuat pengaturan toko.',
-        })
-      } finally {
-        if (active) setLoading(false)
-      }
-    })()
-    return () => {
-      active = false
-    }
+  const tabRefs = useRef<Record<SettingsTabId, HTMLButtonElement | null>>({
+    profile: null,
+    branches: null,
+    pos: null,
+    payments: null,
+    team: null,
+  })
+
+  const showFeedback = useCallback((type: 'ok' | 'err', text: string) => {
+    setFeedback({ type, text })
   }, [])
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!isOwner || submitting) return
-    setSubmitting(true)
-    setFeedback(null)
-
+  const loadBanks = useCallback(async () => {
     try {
-      await apiRequest<TenantSettings>('/tenant/settings', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          name,
-          phone_wa: phoneWa,
-          city,
-          address,
-          is_public_marketplace: isPublicMarketplace,
-        }),
-      })
-      await refreshUser()
-      setFeedback({ type: 'ok', text: 'Pengaturan toko & marketplace berhasil disimpan.' })
+      const banks = await apiRequest<PaymentAccountItem[]>('/v1/settings/bank-accounts')
+      setBankAccounts(banks)
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof ApiError ? err.message : 'Gagal menyimpan pengaturan.',
-      })
-    } finally {
-      setSubmitting(false)
+      showFeedback(
+        'err',
+        err instanceof ApiError ? err.message : 'Gagal memuat rekening bank.',
+      )
     }
+  }, [showFeedback])
+
+  const loadSettingsBundle = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [profileRes, posRes, bankRes] = await Promise.all([
+        apiRequest<ProfileSettings>('/v1/settings/profile'),
+        apiRequest<PosSettings>('/v1/settings/pos'),
+        apiRequest<PaymentAccountItem[]>('/v1/settings/bank-accounts'),
+      ])
+      setProfile(profileRes)
+      setPosSettings(posRes)
+      setBankAccounts(bankRes)
+    } catch (err) {
+      showFeedback(
+        'err',
+        err instanceof ApiError ? err.message : 'Gagal memuat pengaturan farm.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [showFeedback])
+
+  useEffect(() => {
+    void loadSettingsBundle()
+  }, [loadSettingsBundle])
+
+  function selectTab(nextTab: SettingsTabId) {
+    setActiveTab(nextTab)
+    setFeedback(null)
+    setSearchParams({ tab: nextTab }, { replace: true })
+    tabRefs.current[nextTab]?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+      behavior: 'smooth',
+    })
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let targetIndex = index
+    if (event.key === 'ArrowRight') {
+      targetIndex = (index + 1) % SETTINGS_TABS.length
+    } else if (event.key === 'ArrowLeft') {
+      targetIndex = (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length
+    } else if (event.key === 'Home') {
+      targetIndex = 0
+    } else if (event.key === 'End') {
+      targetIndex = SETTINGS_TABS.length - 1
+    } else {
+      return
+    }
+    event.preventDefault()
+    const nextTab = SETTINGS_TABS[targetIndex].id
+    selectTab(nextTab)
+    tabRefs.current[nextTab]?.focus()
   }
 
   return (
-    <AppShell title="Pengaturan Toko" subtitle="Profil farm & privasi marketplace">
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-[10px] lg:gap-4">
-        <section className="pond-card-lg p-3.5 sm:p-5 lg:p-6">
-          <h1 className="text-lg font-extrabold text-[var(--blue-navy-text)] lg:text-2xl">
-            Pengaturan Toko &amp; Marketplace
-          </h1>
-          <p className="mt-1 text-xs text-[var(--text-muted)] lg:text-sm">
-            Atur profil farm koi dan izin tampil di Marketplace Niatra.
-          </p>
-
-          {loading ? (
-            <p className="mt-4 text-sm text-[var(--text-muted)]">Memuat pengaturan...</p>
-          ) : (
-            <form onSubmit={(e) => void handleSubmit(e)} method="POST" className="mt-4 space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="farm_name" className="text-xs font-bold text-[var(--blue-navy-text)] lg:text-sm">
-                    Nama Farm
-                  </label>
-                  <input
-                    id="farm_name"
-                    name="name"
-                    type="text"
-                    required
-                    disabled={!isOwner}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="pond-input px-3.5 py-2 disabled:bg-[var(--blue-water-bg-2)]"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="phone_wa" className="text-xs font-bold text-[var(--blue-navy-text)] lg:text-sm">
-                    No. WhatsApp
-                  </label>
-                  <input
-                    id="phone_wa"
-                    name="phone_wa"
-                    type="tel"
-                    disabled={!isOwner}
-                    value={phoneWa}
-                    onChange={(e) => setPhoneWa(e.target.value)}
-                    className="pond-input px-3.5 py-2 disabled:bg-[var(--blue-water-bg-2)]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="city" className="text-xs font-bold text-[var(--blue-navy-text)] lg:text-sm">
-                  Kota / Daerah
-                </label>
-                <input
-                  id="city"
-                  name="city"
-                  type="text"
-                  disabled={!isOwner}
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="pond-input px-3.5 py-2 disabled:bg-[var(--blue-water-bg-2)]"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="address" className="text-xs font-bold text-[var(--blue-navy-text)] lg:text-sm">
-                  Alamat Lengkap
-                </label>
-                <textarea
-                  id="address"
-                  name="address"
-                  rows={3}
-                  disabled={!isOwner}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="pond-input px-3.5 py-2.5 disabled:bg-[var(--blue-water-bg-2)]"
-                />
-              </div>
-
-              <div className="rounded-[14px] border-2 border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] p-3.5">
-                <div className="flex items-start gap-3">
-                  <input
-                    id="is_public_marketplace"
-                    name="is_public_marketplace"
-                    type="checkbox"
-                    disabled={!isOwner}
-                    checked={isPublicMarketplace}
-                    onChange={(e) => setIsPublicMarketplace(e.target.checked)}
-                    className="mt-1 h-6 w-6 accent-[var(--blue-pond)]"
-                  />
-                  <label
-                    htmlFor="is_public_marketplace"
-                    className="cursor-pointer text-sm font-bold text-[var(--blue-deep)] lg:text-base"
-                  >
-                    Tampilkan Farm di Marketplace Publik (Lapis 1)
-                    <span className="mt-1 block text-xs font-normal text-[var(--blue-navy-text)] lg:text-sm">
-                      Status sekarang:{' '}
-                      <strong>{isPublicMarketplace ? 'AKTIF (Terbuka)' : 'MATI (Privat)'}</strong>.
-                      Harga modal/HPP tidak pernah tampil ke pembeli.
-                    </span>
-                  </label>
-                </div>
-              </div>
-
-              {feedback && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className={`rounded-[14px] border p-3 text-sm font-semibold ${
-                    feedback.type === 'ok'
-                      ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
-                      : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
+    <AppShell
+      title="Pengaturan Farm"
+      subtitle={profile?.name || user?.tenant?.name || 'Profil, cabang, kasir, bayar, & tim'}
+    >
+      <div className="flex flex-col gap-[8px] lg:gap-4">
+        {/* 5 Tab Horizontal Sticky */}
+        <div className="sticky top-[46px] z-20 -mx-[8px] bg-[var(--blue-water-bg)]/95 px-[8px] py-1.5 backdrop-blur-sm lg:top-0 lg:mx-0 lg:px-0">
+          <div
+            role="tablist"
+            aria-label="Menu Pengaturan Farm"
+            className="no-scrollbar flex items-center gap-[6px] overflow-x-auto"
+          >
+            {SETTINGS_TABS.map((tab, idx) => {
+              const selected = activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  ref={(el) => {
+                    tabRefs.current[tab.id] = el
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`settings-tab-${tab.id}`}
+                  aria-selected={selected}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => selectTab(tab.id)}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                  className={`relative h-[34px] shrink-0 rounded-[10px] border px-3 text-[12.5px] font-bold whitespace-nowrap transition lg:px-4 lg:text-[13px] ${
+                    selected
+                      ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white shadow-sm'
+                      : 'border-[var(--border)] bg-white text-[var(--blue-navy-text)] hover:border-[var(--blue-pond)]/40'
                   }`}
                 >
-                  {feedback.text}
-                </div>
-              )}
-
-              {isOwner ? (
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="pond-btn-primary flex w-full items-center justify-center px-5 py-3 text-base disabled:opacity-60"
-                >
-                  {submitting ? 'Menyimpan...' : 'Simpan Pengaturan'}
+                  {tab.label}
+                  {selected && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-2.5 bottom-0 left-2.5 border-b-[2.5px] border-white/85"
+                    />
+                  )}
                 </button>
-              ) : (
-                <p className="text-xs font-medium text-[var(--text-muted)]">
-                  Hanya Pemilik (Owner) yang dapat mengubah pengaturan toko.
-                </p>
-              )}
-            </form>
-          )}
-        </section>
+              )
+            })}
+          </div>
+        </div>
+
+        {feedback && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`pond-body rounded-[14px] border p-2.5 font-semibold ${
+              feedback.type === 'ok'
+                ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
+                : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="pond-card pond-body p-4 text-[var(--text-muted)]">
+            Memuat pengaturan Farm / Usaha...
+          </div>
+        ) : (
+          <div role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`}>
+            {activeTab === 'profile' && (
+              <ProfileSettingsTab
+                profile={profile}
+                isOwner={isOwner}
+                onProfileUpdated={setProfile}
+                onFeedback={showFeedback}
+                onRefreshUser={refreshUser}
+              />
+            )}
+
+            {activeTab === 'branches' && (
+              <BranchPondSettingsTab
+                isOwner={isOwner}
+                canEditPonds={canEditPos}
+                maxBranches={maxBranches}
+                onFeedback={showFeedback}
+              />
+            )}
+
+            {activeTab === 'pos' && (
+              <PosReceiptSettingsTab
+                posSettings={posSettings}
+                profile={profile}
+                canEdit={canEditPos}
+                onPosUpdated={setPosSettings}
+                onFeedback={showFeedback}
+              />
+            )}
+
+            {activeTab === 'payments' && (
+              <PaymentCashSettingsTab
+                posSettings={posSettings}
+                bankAccounts={bankAccounts}
+                isOwner={isOwner}
+                canEditPos={canEditPos}
+                onPosUpdated={setPosSettings}
+                onReloadBanks={loadBanks}
+                onFeedback={showFeedback}
+              />
+            )}
+
+            {activeTab === 'team' && (
+              <TeamAccessSettingsTab isOwner={isOwner} onFeedback={showFeedback} />
+            )}
+          </div>
+        )}
       </div>
     </AppShell>
   )

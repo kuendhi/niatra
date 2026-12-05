@@ -34,26 +34,26 @@ export function BottomSheetModal({ open, title, onClose, children }: BottomSheet
       <div
         className="flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[16px] bg-[var(--white)] shadow-[var(--shadow-card-hover)] md:max-w-xl md:rounded-[20px]"
       >
-        <div className="flex flex-col border-b border-[var(--border)] px-3 pt-2 pb-2.5 md:px-6 md:pt-4 md:pb-3">
+        <div className="flex flex-col border-b border-[var(--border)] px-2.5 pt-2 pb-2 md:px-6 md:pt-4 md:pb-3">
           <div
             aria-hidden="true"
-            className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border)] md:hidden"
+            className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-[var(--border)] md:hidden"
           />
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[var(--blue-navy-text)] md:text-lg">
+            <h2 className="pond-h2 text-[var(--blue-navy-text)]">
               {title}
             </h2>
             <button
               type="button"
               onClick={onClose}
               aria-label="Tutup jendela"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-sm font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+              className="inline-flex h-[36px] items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)] lg:h-[40px] lg:text-[13px]"
             >
               Tutup
             </button>
           </div>
         </div>
-        <div className="overflow-y-auto px-3 py-3 md:px-6 md:py-5">{children}</div>
+        <div className="overflow-y-auto px-2.5 py-2.5 md:px-6 md:py-5">{children}</div>
       </div>
     </div>
   )

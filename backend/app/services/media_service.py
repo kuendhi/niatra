@@ -10,6 +10,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
 UPLOADS_ROOT = BACKEND_ROOT / "uploads"
 KOI_UPLOADS_DIR = UPLOADS_ROOT / "koi"
+BRANDING_UPLOADS_DIR = UPLOADS_ROOT / "branding"
 
 ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 MAX_RAW_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -37,14 +38,15 @@ def validate_video_url(video_url: Optional[str]) -> Optional[str]:
     return cleaned
 
 
-def _safe_tenant_folder(tenant_public_id: str) -> Path:
+def _safe_tenant_folder(category_dir: Path, tenant_public_id: str) -> Path:
     if not re.fullmatch(r"[a-zA-Z0-9-]+", tenant_public_id):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Identitas tenant tidak valid untuk penyimpanan media.",
         )
-    target_dir = (KOI_UPLOADS_DIR / tenant_public_id).resolve()
-    if KOI_UPLOADS_DIR.resolve() not in target_dir.parents:
+    category_resolved = category_dir.resolve()
+    target_dir = (category_resolved / tenant_public_id).resolve()
+    if category_resolved not in target_dir.parents:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Lokasi penyimpanan tidak valid.",
@@ -83,7 +85,12 @@ def _encode_webp_under_limit(img: Image.Image) -> bytes:
     )
 
 
-def validate_and_save_koi_webp(raw_bytes: bytes, tenant_public_id: str) -> str:
+def _save_webp_image(
+    raw_bytes: bytes,
+    category_dir: Path,
+    tenant_public_id: str,
+    url_prefix: str,
+) -> str:
     """Validasi magic bytes gambar, re-encode ke WebP < 150 KB, dan simpan dengan UUID acak."""
     if not raw_bytes:
         raise HTTPException(
@@ -115,19 +122,36 @@ def validate_and_save_koi_webp(raw_bytes: bytes, tenant_public_id: str) -> str:
     with Image.open(io.BytesIO(raw_bytes)) as source_img:
         webp_bytes = _encode_webp_under_limit(source_img)
 
-    tenant_dir = _safe_tenant_folder(tenant_public_id)
+    tenant_dir = _safe_tenant_folder(category_dir, tenant_public_id)
     filename = f"{uuid.uuid4()}.webp"
     dest_path = tenant_dir / filename
     dest_path.write_bytes(webp_bytes)
 
-    return f"uploads/koi/{tenant_public_id}/{filename}"
+    return f"{url_prefix}/{tenant_public_id}/{filename}"
 
 
-def delete_koi_media_file(file_path: str) -> None:
-    """Hapus file WebP fisik secara aman dari direktori uploads/koi."""
+def validate_and_save_koi_webp(raw_bytes: bytes, tenant_public_id: str) -> str:
+    """Simpan foto koi terkompresi WebP < 150 KB di uploads/koi/{tenant_public_id}/."""
+    return _save_webp_image(raw_bytes, KOI_UPLOADS_DIR, tenant_public_id, "uploads/koi")
+
+
+def validate_and_save_branding_webp(raw_bytes: bytes, tenant_public_id: str) -> str:
+    """Simpan logo farm atau QRIS terkompresi WebP < 150 KB di uploads/branding/{tenant_public_id}/."""
+    return _save_webp_image(
+        raw_bytes, BRANDING_UPLOADS_DIR, tenant_public_id, "uploads/branding"
+    )
+
+
+def delete_uploaded_media_file(file_path: Optional[str]) -> None:
+    """Hapus file WebP fisik secara aman dari direktori uploads/koi atau uploads/branding."""
     if not file_path:
         return
     candidate = (BACKEND_ROOT / file_path).resolve()
-    koi_root = KOI_UPLOADS_DIR.resolve()
-    if koi_root in candidate.parents and candidate.is_file():
+    allowed_roots = (KOI_UPLOADS_DIR.resolve(), BRANDING_UPLOADS_DIR.resolve())
+    if any(root in candidate.parents for root in allowed_roots) and candidate.is_file():
         candidate.unlink(missing_ok=True)
+
+
+def delete_koi_media_file(file_path: str) -> None:
+    """Wrapper kompatibilitas untuk menghapus foto koi fisik."""
+    delete_uploaded_media_file(file_path)

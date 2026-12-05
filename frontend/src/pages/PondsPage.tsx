@@ -118,24 +118,22 @@ export function PondsPage() {
 
   return (
     <AppShell title="Kolam & Gudang" subtitle={`${pondCount} Kolam • ${warehouseCount} Gudang`}>
-      <div className="flex flex-col gap-[10px] lg:gap-4">
-        <section className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4">
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Kolam Koi</p>
-            <p className="mt-1 text-xl font-extrabold text-[var(--blue-pond)]">{pondCount}</p>
+      <div className="flex flex-col gap-[8px] lg:gap-4">
+        <section className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Kolam Koi</p>
+            <p className="pond-h1 mt-0.5 text-[var(--blue-pond)]">{pondCount}</p>
           </div>
-          <div className="pond-card p-3 lg:p-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Gudang Pakan</p>
-            <p className="mt-1 text-xl font-extrabold text-[var(--blue-deep)]">
-              {warehouseCount}
-            </p>
+          <div className="pond-card p-2.5 lg:p-4">
+            <p className="pond-meta font-semibold text-[var(--text-muted)]">Gudang Pakan</p>
+            <p className="pond-h1 mt-0.5 text-[var(--blue-deep)]">{warehouseCount}</p>
           </div>
           {canEdit && branches.length > 0 && (
             <div className="col-span-2 flex items-center lg:col-span-1">
               <button
                 type="button"
                 onClick={() => setShowModal(true)}
-                className="pond-btn-primary flex w-full items-center justify-center px-4 py-3 text-sm lg:text-base"
+                className="pond-btn-primary flex w-full items-center justify-center px-4 text-[13px] lg:text-[14px]"
               >
                 + Tambah Kolam / Gudang
               </button>
@@ -143,17 +141,17 @@ export function PondsPage() {
           )}
         </section>
 
-        <section className="pond-card p-3 lg:p-4">
-          <search className="grid grid-cols-2 gap-2 lg:gap-4">
+        <section className="pond-card p-2.5 lg:p-4">
+          <search className="grid grid-cols-2 gap-[6px] lg:gap-4">
             <div className="flex flex-col gap-1">
-              <label htmlFor="filter_branch" className="text-xs font-bold text-[var(--text-muted)]">
+              <label htmlFor="filter_branch" className="pond-meta font-bold text-[var(--text-muted)]">
                 Cabang
               </label>
               <select
                 id="filter_branch"
                 value={filterBranchId}
                 onChange={(e) => setFilterBranchId(e.target.value)}
-                className="pond-input px-2.5 py-2 text-sm"
+                className="pond-input px-2.5 py-1.5"
               >
                 <option value="">Semua Cabang</option>
                 {branches.map((b) => (
@@ -164,14 +162,14 @@ export function PondsPage() {
               </select>
             </div>
             <div className="flex flex-col gap-1">
-              <label htmlFor="filter_type" className="text-xs font-bold text-[var(--text-muted)]">
+              <label htmlFor="filter_type" className="pond-meta font-bold text-[var(--text-muted)]">
                 Tipe
               </label>
               <select
                 id="filter_type"
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value as '' | PondWarehouseType)}
-                className="pond-input px-2.5 py-2 text-sm"
+                className="pond-input px-2.5 py-1.5"
               >
                 <option value="">Semua Tipe</option>
                 <option value="KOLAM">Kolam Koi</option>
@@ -185,7 +183,7 @@ export function PondsPage() {
           <div
             role="status"
             aria-live="polite"
-            className={`rounded-[14px] border p-3 text-sm font-semibold ${
+            className={`pond-body rounded-[14px] border p-2.5 font-semibold ${
               feedback.type === 'ok'
                 ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                 : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
@@ -197,25 +195,25 @@ export function PondsPage() {
 
         <section>
           {loading ? (
-            <div className="pond-card p-4 text-sm text-[var(--text-muted)]">Memuat data...</div>
+            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">Memuat data...</div>
           ) : items.length === 0 ? (
-            <div className="pond-card p-4 text-sm text-[var(--text-muted)]">
+            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
               Belum ada kolam atau gudang.
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4">
+            <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
               {items.map((item) => (
                 <article
                   key={item.public_id}
-                  className="pond-card flex flex-col justify-between p-3 lg:p-5"
+                  className="pond-card flex flex-col justify-between p-2.5 lg:p-4"
                 >
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-1">
-                      <span className="pond-chip bg-[var(--blue-water-bg-2)] px-2 py-0.5 text-[11px] font-bold text-[var(--blue-deep)]">
+                      <span className="pond-chip pond-meta bg-[var(--blue-water-bg-2)] px-2 py-0.5 font-bold text-[var(--blue-deep)]">
                         {item.type}
                       </span>
                       <span
-                        className={`pond-chip px-2 py-0.5 text-[11px] font-bold ${
+                        className={`pond-chip pond-meta px-2 py-0.5 font-bold ${
                           item.status === 'AKTIF'
                             ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
                             : item.status === 'PERBAIKAN'
@@ -226,26 +224,24 @@ export function PondsPage() {
                         {item.status}
                       </span>
                     </div>
-                    <h2 className="mt-2 text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
-                      {item.name}
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                    <h2 className="pond-h2 mt-1.5 text-[var(--blue-navy-text)]">{item.name}</h2>
+                    <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
                       {branchNameMap.get(item.branch_id) || '-'}
                     </p>
                     {item.capacity_info && (
-                      <p className="mt-1 text-xs font-semibold text-[var(--blue-deep)]">
+                      <p className="pond-meta mt-0.5 font-semibold text-[var(--blue-deep)]">
                         {item.capacity_info}
                       </p>
                     )}
                     {item.notes && (
-                      <p className="mt-0.5 text-xs text-[var(--text-muted)]">{item.notes}</p>
+                      <p className="pond-meta mt-0.5 text-[var(--text-muted)]">{item.notes}</p>
                     )}
                   </div>
                   {canEdit && (
                     <button
                       type="button"
                       onClick={() => void handleDelete(item)}
-                      className="mt-3 min-h-11 w-full rounded-[12px] bg-[var(--danger-bg)] px-3 py-2 text-xs font-bold text-[var(--danger)] hover:brightness-95"
+                      className="mt-2 min-h-[36px] w-full rounded-[10px] bg-[var(--danger-bg)] px-2 py-1 text-[11px] font-bold text-[var(--danger)] hover:brightness-95"
                     >
                       Hapus
                     </button>
