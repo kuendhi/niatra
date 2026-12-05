@@ -20,7 +20,8 @@ frontend/dist/
 node_modules/
 dist/
 
-# Logs & OS Files
+# Logs, Uploads & OS Files
+backend/uploads/
 *.log
 .DS_Store
 Thumbs.db

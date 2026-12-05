@@ -10,4 +10,5 @@ python-dotenv
 argon2-cffi
 PyJWT
 pillow
+python-multipart
 slowapi

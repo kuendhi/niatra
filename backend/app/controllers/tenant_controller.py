@@ -76,9 +76,13 @@ def update_tenant_settings(
     if payload.name is not None:
         tenant.name = payload.name.strip()
     if payload.phone_wa is not None:
-        tenant.phone_wa = payload.phone_wa.strip() or None
+        cleaned_wa = payload.phone_wa.strip() or None
+        tenant.phone_wa = cleaned_wa
+        tenant.store_whatsapp = cleaned_wa
     if payload.city is not None:
-        tenant.city = payload.city.strip() or None
+        cleaned_city = payload.city.strip() or None
+        tenant.city = cleaned_city
+        tenant.store_city = cleaned_city
     if payload.address is not None:
         tenant.address = payload.address.strip() or None
     if payload.is_public_marketplace is not None:

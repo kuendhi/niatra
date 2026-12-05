@@ -49,42 +49,50 @@ export function HomePage() {
   const destination = user ? (user.role === 'superadmin' ? '/superadmin' : '/app') : '/login'
 
   return (
-    <main className="min-h-dvh bg-stone-50 px-4 py-6 sm:px-6">
-      <div className="mx-auto flex w-full max-w-md flex-col gap-5">
-        <header className="rounded-3xl bg-teal-700 p-6 text-white shadow-sm">
-          <p className="text-sm font-semibold uppercase tracking-wide text-teal-100">
+    <main className="min-h-dvh bg-[var(--blue-water-bg)] px-[10px] py-[12px] sm:px-[12px] lg:px-7 lg:py-8">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-[10px] lg:max-w-3xl lg:gap-5">
+        <header className="pond-hero rounded-[20px] p-4 shadow-[var(--shadow-card)] lg:p-7">
+          <span className="pond-chip inline-block bg-white/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-[var(--aqua-soft)]">
             Sistem Petani Ikan Koi
-          </p>
-          <h1 className="mt-1 text-2xl font-bold leading-tight">
+          </span>
+          <h1 className="mt-2 text-2xl font-extrabold leading-tight lg:text-3xl">
             Niatra — POS &amp; ERP Ikan Koi
           </h1>
-          <p className="mt-2 text-sm text-teal-50">
-            Catat ikan koi, penjualan kolam, pakan, dan keuangan harian dengan mudah.
+          <p className="mt-1.5 text-sm text-[var(--aqua-soft)] lg:text-base">
+            Catat ikan koi, penjualan kolam, pakan, dan pembukuan harian dalam satu tempat yang jelas.
           </p>
+          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Link
+              to={destination}
+              className="flex min-h-12 items-center justify-center rounded-[14px] bg-[var(--white)] px-5 py-3 text-center text-base font-extrabold text-[var(--blue-pond)] shadow-sm transition hover:bg-[var(--aqua-soft)]"
+            >
+              {user ? 'Buka Dashboard' : 'Masuk ke Aplikasi'}
+            </Link>
+            <Link
+              to="/marketplace"
+              className="flex min-h-12 items-center justify-center rounded-[14px] border border-white/35 bg-white/10 px-5 py-3 text-center text-sm font-bold text-white transition hover:bg-white/20"
+            >
+              Lihat Marketplace Koi
+            </Link>
+          </div>
         </header>
 
-        <section className="grid grid-cols-1 gap-3">
-          <Link
-            to={destination}
-            className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-teal-700 px-5 py-3 text-center text-lg font-bold text-white shadow-sm transition hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
-          >
-            {user ? 'Buka Dashboard' : 'Masuk ke Aplikasi'}
-          </Link>
-        </section>
-
         <section
+          id="status-sistem"
           aria-live="polite"
-          className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm"
+          className="pond-card p-3.5 lg:p-6"
         >
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-stone-900">Status Koneksi Sistem</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-[var(--blue-navy-text)] lg:text-lg">
+              Status Koneksi Sistem
+            </h2>
             <span
-              className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold ${
+              className={`pond-chip inline-flex items-center px-3 py-1 text-xs font-bold ${
                 state === 'connected'
-                  ? 'bg-emerald-100 text-emerald-800'
+                  ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
                   : state === 'loading'
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-rose-100 text-rose-800'
+                    ? 'bg-[var(--warning-bg)] text-[var(--blue-navy-text)]'
+                    : 'bg-[var(--danger-bg)] text-[var(--danger)]'
               }`}
             >
               {state === 'connected'
@@ -95,30 +103,41 @@ export function HomePage() {
             </span>
           </div>
 
-          <div className="mt-4 rounded-2xl bg-stone-100 p-4 text-sm text-stone-800">
-            {state === 'connected' && health ? (
-              <ul className="space-y-1.5">
-                <li>
-                  <strong>Aplikasi:</strong> {health.app}
-                </li>
-                <li>
-                  <strong>Status API:</strong> {health.status}
-                </li>
-                <li>
-                  <strong>Database MySQL:</strong> {health.database}
-                </li>
-              </ul>
-            ) : state === 'loading' ? (
-              <p>Sedang mengecek koneksi ke server dan database...</p>
-            ) : (
-              <p className="text-rose-700">{errorText}</p>
-            )}
-          </div>
+          {state === 'connected' && health ? (
+            <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-3">
+              <div className="rounded-[12px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] p-3">
+                <p className="text-xs font-medium text-[var(--text-muted)]">Aplikasi</p>
+                <p className="mt-0.5 text-sm font-extrabold text-[var(--blue-navy-text)]">
+                  {health.app}
+                </p>
+              </div>
+              <div className="rounded-[12px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] p-3">
+                <p className="text-xs font-medium text-[var(--text-muted)]">Status API</p>
+                <p className="mt-0.5 text-sm font-extrabold text-[var(--blue-pond)]">
+                  {health.status}
+                </p>
+              </div>
+              <div className="col-span-2 rounded-[12px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] p-3 lg:col-span-1">
+                <p className="text-xs font-medium text-[var(--text-muted)]">Database MySQL</p>
+                <p className="mt-0.5 text-sm font-extrabold text-[var(--blue-pond)]">
+                  {health.database}
+                </p>
+              </div>
+            </div>
+          ) : state === 'loading' ? (
+            <div className="mt-3 rounded-[12px] bg-[var(--blue-water-bg-2)] p-3 text-sm text-[var(--text-muted)]">
+              Sedang mengecek koneksi ke server dan database...
+            </div>
+          ) : (
+            <div className="mt-3 rounded-[12px] bg-[var(--danger-bg)] p-3 text-sm font-semibold text-[var(--danger)]">
+              {errorText}
+            </div>
+          )}
 
           <button
             type="button"
             onClick={() => void checkServer()}
-            className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl border border-stone-300 bg-white px-5 py-3 text-base font-bold text-stone-800 transition hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            className="pond-btn-primary mt-3 flex w-full items-center justify-center px-5 py-3 text-base"
           >
             Cek Koneksi Lagi
           </button>

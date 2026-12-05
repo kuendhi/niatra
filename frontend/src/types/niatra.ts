@@ -2,6 +2,8 @@ export type UserRole = 'superadmin' | 'owner' | 'branch_admin' | 'staff'
 export type SubscriptionStatus = 'AKTIF' | 'EXPIRED' | 'SUSPENDED'
 export type PondWarehouseType = 'KOLAM' | 'GUDANG'
 export type PondWarehouseStatus = 'AKTIF' | 'PERBAIKAN' | 'NONAKTIF'
+export type KoiGender = 'male' | 'female' | 'unknown'
+export type KoiStatus = 'available' | 'reserved' | 'sold' | 'quarantine'
 
 export interface TenantSummary {
   public_id: string
@@ -85,4 +87,86 @@ export interface PondWarehouseItem {
   status: PondWarehouseStatus
   created_at: string
   updated_at: string
+}
+
+export interface KoiMediaItem {
+  id: number
+  file_path: string
+  url: string
+  sort_order: number
+  is_primary: boolean
+  created_at: string
+}
+
+export interface KoiPrivateItem {
+  public_id: string
+  branch_id: string
+  pond_id: string | null
+  sku: string
+  name: string
+  variety: string
+  size_cm: string
+  gender: KoiGender
+  age_months: number | null
+  breeder: string | null
+  certificate_info: string | null
+  cost_price: string
+  sell_price: string
+  promo_price: string | null
+  stock_qty: number
+  status: KoiStatus
+  is_listed_online: boolean
+  video_url: string | null
+  description: string | null
+  media: KoiMediaItem[]
+  created_at: string
+  updated_at: string
+}
+
+export interface MarketplaceSettings {
+  is_public_marketplace: boolean
+  store_slug: string | null
+  store_city: string | null
+  store_whatsapp: string | null
+}
+
+export interface PublicStoreInfo {
+  name: string
+  store_slug: string | null
+  store_city: string | null
+  store_whatsapp: string | null
+}
+
+export interface PublicMediaItem {
+  url: string
+  sort_order: number
+  is_primary: boolean
+}
+
+export interface PublicMarketplaceKoiItem {
+  public_id: string
+  sku: string
+  name: string
+  variety: string
+  size_cm: string
+  gender: KoiGender
+  age_months: number | null
+  breeder: string | null
+  certificate_info: string | null
+  sell_price: string
+  promo_price: string | null
+  stock_qty: number
+  video_url: string | null
+  description: string | null
+  primary_photo_url: string | null
+  media: PublicMediaItem[]
+  store: PublicStoreInfo
+}
+
+export interface PublicMarketplaceListResponse {
+  items: PublicMarketplaceKoiItem[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
 }

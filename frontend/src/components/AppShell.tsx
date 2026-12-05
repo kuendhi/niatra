@@ -1,0 +1,172 @@
+import type { ReactNode } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../stores/authStore'
+
+interface NavItem {
+  to: string
+  label: string
+  icon: ReactNode
+}
+
+interface AppShellProps {
+  title: string
+  subtitle?: string
+  children: ReactNode
+}
+
+function HomeIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z" />
+    </svg>
+  )
+}
+
+function BranchIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 20h16M5 20V8l7-4 7 4v12M9 20v-4h6v4M9 11h.01M15 11h.01" />
+    </svg>
+  )
+}
+
+function PondIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 12c2.5-2 5-2 7.5 0s5 2 7.5 0 2-.5 3 0M3 17c2.5-2 5-2 7.5 0s5 2 7.5 0 2-.5 3 0M7 7a5 5 0 0 1 10 0" />
+    </svg>
+  )
+}
+
+function SettingsIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+    </svg>
+  )
+}
+
+function KoiIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M2 12s3.5-5 9-5c3.2 0 5.5 1.5 7 3l4-2.5v9L18 14c-1.5 1.5-3.8 3-7 3-5.5 0-9-5-9-5Z" />
+      <circle cx="7.5" cy="11.5" r="1" fill="currentColor" />
+    </svg>
+  )
+}
+
+function ShieldIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3 4 7v5c0 5 3.4 9.4 8 10.5 4.6-1.1 8-5.5 8-10.5V7l-8-4Z" />
+    </svg>
+  )
+}
+
+export function AppShell({ title, subtitle, children }: AppShellProps) {
+  const { user, logout } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  const isSuperAdmin = user?.role === 'superadmin'
+
+  const navItems: NavItem[] = isSuperAdmin
+    ? [
+        { to: '/superadmin', label: 'Vendor', icon: <ShieldIcon /> },
+        { to: '/', label: 'Status', icon: <HomeIcon /> },
+      ]
+    : [
+        { to: '/app', label: 'Beranda', icon: <HomeIcon /> },
+        { to: '/app/koi', label: 'Koi', icon: <KoiIcon /> },
+        { to: '/app/branches', label: 'Cabang', icon: <BranchIcon /> },
+        { to: '/app/ponds', label: 'Kolam', icon: <PondIcon /> },
+        { to: '/app/settings', label: 'Toko', icon: <SettingsIcon /> },
+      ]
+
+  async function handleLogout() {
+    await logout()
+    navigate('/login', { replace: true })
+  }
+
+  return (
+    <div className="min-h-dvh bg-[var(--blue-water-bg)] text-[var(--blue-navy-text)]">
+      {/* Header Sticky HP (< 1024px), maks tinggi 54px */}
+      <header className="sticky top-0 z-30 flex h-[54px] items-center justify-between border-b border-[var(--border)] bg-[var(--white)] px-[10px] sm:px-[12px] lg:hidden">
+        <div className="min-w-0">
+          <p className="truncate text-base font-bold leading-tight text-[var(--blue-navy-text)]">
+            {title}
+          </p>
+          {subtitle && (
+            <p className="truncate text-xs font-medium text-[var(--text-muted)]">{subtitle}</p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          className="inline-flex min-h-11 shrink-0 items-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-xs font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+        >
+          Keluar
+        </button>
+      </header>
+
+      {/* Navigasi Tunggal: Fixed Bottom Bar (HP < 1024px) & Fixed Left Sidebar (PC 1024px+) */}
+      <nav
+        aria-label="Navigasi Utama"
+        className="fixed inset-x-0 bottom-0 z-40 flex h-[58px] items-stretch justify-around border-t border-[var(--border)] bg-[var(--white)] shadow-[var(--shadow-sticky)] lg:inset-y-0 lg:right-auto lg:h-dvh lg:w-[268px] lg:flex-col lg:justify-between lg:border-t-0 lg:border-r lg:shadow-none"
+      >
+        <div className="flex w-full items-stretch justify-around lg:flex-col lg:justify-start lg:gap-1 lg:p-4">
+          {/* Identitas Brand Sidebar PC */}
+          <div className="mb-4 hidden rounded-[16px] p-4 text-white lg:block pond-hero">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--aqua-soft)]">
+              Niatra Koi ERP
+            </p>
+            <p className="mt-1 truncate text-lg font-bold">
+              {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || 'Farm Koi'}
+            </p>
+            <p className="mt-0.5 truncate text-xs text-[var(--aqua-soft)]">
+              {user?.full_name} ({user?.role})
+            </p>
+          </div>
+
+          {navItems.map((item) => {
+            const isActive = location.pathname === item.to
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] transition lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:rounded-[14px] lg:px-4 lg:py-3 lg:text-sm ${
+                  isActive
+                    ? 'border-t-[3px] border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)] lg:border-t-0 lg:border-l-4'
+                    : 'border-t-[3px] border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)] lg:border-t-0 lg:border-l-4 lg:border-l-transparent'
+                }`}
+              >
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </Link>
+            )
+          })}
+        </div>
+
+        {/* Footer Sidebar PC */}
+        <div className="hidden border-t border-[var(--border)] p-4 lg:block">
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="flex min-h-12 w-full items-center justify-center rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 text-sm font-bold text-[var(--danger)] hover:brightness-95"
+          >
+            Keluar Aplikasi
+          </button>
+        </div>
+      </nav>
+
+      {/* Konten Utama */}
+      <div className="lg:pl-[268px]">
+        <main className="mx-auto w-full max-w-[1440px] px-[10px] pt-[10px] pb-[80px] sm:px-[12px] lg:px-7 lg:py-7">
+          {children}
+        </main>
+      </div>
+    </div>
+  )
+}

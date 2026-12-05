@@ -6,18 +6,63 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
-from app.models import Branch, PondWarehouse, Tenant, User
+from app.models import Branch, KoiItem, KoiMedia, PondWarehouse, Tenant, User
 from app.services.security_utils import hash_password, utcnow
 
 
+def _ensure_tenant_marketplace_columns() -> None:
+    """Tambahkan kolom marketplace Lapis 1 pada tabel tenants secara idempoten."""
+    inspector = inspect(engine)
+    if not inspector.has_table("tenants"):
+        return
+
+    existing_cols = {col["name"] for col in inspector.get_columns("tenants")}
+    existing_indexes = {idx["name"] for idx in inspector.get_indexes("tenants")}
+
+    statements = []
+    if "is_public_marketplace" not in existing_cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN is_public_marketplace BOOLEAN NOT NULL DEFAULT FALSE"
+        )
+    if "store_slug" not in existing_cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN store_slug VARCHAR(100) NULL"
+        )
+    if "store_whatsapp" not in existing_cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN store_whatsapp VARCHAR(30) NULL"
+        )
+    if "store_city" not in existing_cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN store_city VARCHAR(100) NULL"
+        )
+
+    with engine.begin() as conn:
+        for sql in statements:
+            conn.execute(text(sql))
+        if "ix_tenants_store_slug" not in existing_indexes:
+            conn.execute(
+                text("CREATE UNIQUE INDEX ix_tenants_store_slug ON tenants (store_slug)")
+            )
+        conn.execute(
+            text(
+                "UPDATE tenants SET "
+                "store_slug = COALESCE(store_slug, slug), "
+                "store_whatsapp = COALESCE(store_whatsapp, phone_wa), "
+                "store_city = COALESCE(store_city, city)"
+            )
+        )
+
+
 def run_migrations() -> None:
-    """Buat seluruh tabel yang belum ada pada MySQL/MariaDB."""
+    """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
+    _ensure_tenant_marketplace_columns()
 
 
 def seed_initial_data(db: Session) -> None:
@@ -51,8 +96,11 @@ def seed_initial_data(db: Session) -> None:
             demo_tenant = Tenant(
                 name="Farm Koi Demo Niatra",
                 slug="farm-koi-demo-niatra",
+                store_slug="farm-koi-demo-niatra",
                 phone_wa="081234567890",
+                store_whatsapp="081234567890",
                 city="Blitar",
+                store_city="Blitar",
                 address="Jl. Kolam Koi No. 1, Blitar",
                 subscription_plan="BASIC",
                 subscription_status="AKTIF",
@@ -121,5 +169,7 @@ def init_db() -> None:
 
 
 if __name__ == "__main__":
+    # Pastikan model KoiItem & KoiMedia ter-import untuk metadata SQLAlchemy
+    _ = (KoiItem, KoiMedia)
     init_db()
     print("Migrasi dan seeder Niatra selesai.")

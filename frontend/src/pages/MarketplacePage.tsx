@@ -1,0 +1,518 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { BottomSheetModal } from '../components/BottomSheetModal'
+import { ApiError, apiRequest } from '../services/api'
+import { useAuth } from '../stores/authStore'
+import type { PublicMarketplaceKoiItem, PublicMarketplaceListResponse } from '../types/niatra'
+import {
+  buildWhatsappOrderUrl,
+  detectVideoPlatformLabel,
+  extractYouTubeEmbedUrl,
+  formatRupiah,
+} from '../utils/formatters'
+
+const CATEGORY_CHIPS = ['Semua', 'Kohaku', 'Showa', 'Sanke', 'Shiro', 'Lainnya'] as const
+const MAIN_VARIETIES = new Set(['kohaku', 'showa', 'sanke', 'shiro'])
+const MEDIA_BASE = import.meta.env.VITE_MEDIA_BASE_URL || ''
+
+function resolveMediaUrl(url: string | null | undefined): string {
+  if (!url) return ''
+  if (url.startsWith('http://') || url.startsWith('https://')) return url
+  return `${MEDIA_BASE}${url}`
+}
+
+export function MarketplacePage() {
+  const { user } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const [items, setItems] = useState<PublicMarketplaceKoiItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [searchText, setSearchText] = useState('')
+  const [activeChip, setActiveChip] = useState<string>('Semua')
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+
+  // Detail Bottom-Sheet / Modal
+  const [selectedKoi, setSelectedKoi] = useState<PublicMarketplaceKoiItem | null>(null)
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0)
+  const [videoActivated, setVideoActivated] = useState(false)
+
+  const loadMarketplace = useCallback(async () => {
+    setLoading(true)
+    setErrorMsg('')
+    try {
+      const params = new URLSearchParams()
+      params.set('page', String(page))
+      params.set('page_size', activeChip === 'Lainnya' ? '48' : '20')
+      if (searchText.trim()) params.set('q', searchText.trim())
+      if (activeChip !== 'Semua' && activeChip !== 'Lainnya') {
+        params.set('variety', activeChip)
+      }
+
+      const data = await apiRequest<PublicMarketplaceListResponse>(
+        `/public/marketplace/items?${params.toString()}`,
+        { method: 'GET' },
+        false,
+      )
+      const filtered =
+        activeChip === 'Lainnya'
+          ? data.items.filter((i) => !MAIN_VARIETIES.has(i.variety.trim().toLowerCase()))
+          : data.items
+      setItems(filtered)
+      setTotalPages(data.total_pages)
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Gagal memuat Marketplace Koi Niatra.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [page, activeChip, searchText])
+
+  useEffect(() => {
+    void loadMarketplace()
+  }, [loadMarketplace])
+
+  // Buka detail otomatis jika ada ?item=<public_id>
+  useEffect(() => {
+    const itemId = searchParams.get('item')
+    if (!itemId) return
+    let active = true
+    ;(async () => {
+      try {
+        const detail = await apiRequest<PublicMarketplaceKoiItem>(
+          `/public/marketplace/items/${encodeURIComponent(itemId)}`,
+          { method: 'GET' },
+          false,
+        )
+        if (!active) return
+        setSelectedKoi(detail)
+        setActivePhotoIndex(0)
+        setVideoActivated(false)
+      } catch {
+        // Abaikan jika tautan item tidak tersedia lagi
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [searchParams])
+
+  function openKoiDetail(item: PublicMarketplaceKoiItem) {
+    setSelectedKoi(item)
+    setActivePhotoIndex(0)
+    setVideoActivated(false)
+  }
+
+  function closeKoiDetail() {
+    setSelectedKoi(null)
+    setVideoActivated(false)
+    if (searchParams.has('item')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('item')
+      setSearchParams(next, { replace: true })
+    }
+  }
+
+  const selectedMediaList = useMemo(() => {
+    if (!selectedKoi) return []
+    if (selectedKoi.media.length > 0) return selectedKoi.media
+    if (selectedKoi.primary_photo_url) {
+      return [{ url: selectedKoi.primary_photo_url, sort_order: 1, is_primary: true }]
+    }
+    return []
+  }, [selectedKoi])
+
+  const youtubeEmbed = useMemo(
+    () => extractYouTubeEmbedUrl(selectedKoi?.video_url),
+    [selectedKoi?.video_url],
+  )
+
+  return (
+    <div className="min-h-dvh bg-[var(--blue-water-bg)] text-[var(--blue-navy-text)]">
+      {/* Hero Gradasi Biru Kolam: Compact 120-130px di HP, Lega di PC */}
+      <header className="pond-hero px-[10px] py-2.5 shadow-[var(--shadow-card)] sm:px-[12px] lg:px-7 lg:py-6">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-2 lg:gap-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-extrabold leading-tight text-white lg:text-2xl">
+                Marketplace Koi Niatra
+              </h1>
+              <p className="hidden text-sm text-[var(--aqua-soft)] lg:block">
+                Temukan ikan koi pilihan langsung dari kolam petani terpercaya.
+              </p>
+            </div>
+            <Link
+              to={user ? (user.role === 'superadmin' ? '/superadmin' : '/app') : '/login'}
+              className="pond-chip inline-flex min-h-9 shrink-0 items-center bg-white/15 px-3 py-1 text-xs font-bold text-white hover:bg-white/25 lg:min-h-11 lg:px-4 lg:text-sm"
+            >
+              {user ? 'Dashboard' : 'Masuk Petani'}
+            </Link>
+          </div>
+
+          <search className="w-full">
+            <label htmlFor="marketplace-search" className="sr-only">
+              Cari ikan koi atau kota farm
+            </label>
+            <input
+              id="marketplace-search"
+              type="search"
+              value={searchText}
+              onChange={(e) => {
+                setSearchText(e.target.value)
+                setPage(1)
+              }}
+              placeholder="Cari koi, varietas, farm, atau kota..."
+              className="min-h-[42px] w-full rounded-[12px] border border-white/30 bg-white px-3.5 py-2 text-sm text-[var(--blue-navy-text)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-white lg:min-h-12 lg:text-base"
+            />
+          </search>
+        </div>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-[10px] px-[10px] py-[10px] sm:px-[12px] lg:gap-5 lg:px-7 lg:py-6">
+        {/* Chip Kategori Scroll Horizontal */}
+        <div
+          aria-label="Filter Varietas Koi"
+          className="flex gap-1.5 overflow-x-auto pb-0.5 lg:gap-2"
+        >
+          {CATEGORY_CHIPS.map((chip) => {
+            const active = activeChip === chip
+            return (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => {
+                  setActiveChip(chip)
+                  setPage(1)
+                }}
+                className={`pond-chip min-h-10 shrink-0 px-3.5 py-1.5 text-xs font-bold transition lg:px-4 lg:text-sm ${
+                  active
+                    ? 'bg-[var(--blue-pond)] text-white shadow-xs'
+                    : 'border border-[var(--border)] bg-[var(--white)] text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
+                }`}
+              >
+                {chip}
+              </button>
+            )
+          })}
+        </div>
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="rounded-[14px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] p-3 text-sm font-semibold text-[var(--danger)]"
+          >
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Grid Katalog Publik: HP 2 Kolom Rapat, PC 4-5 Kolom */}
+        {loading ? (
+          <div className="pond-card flex min-h-[120px] items-center justify-center p-4 text-sm text-[var(--text-muted)]">
+            Memuat koi dari kolam petani...
+          </div>
+        ) : items.length === 0 ? (
+          <div className="pond-card flex max-h-[140px] min-h-[120px] flex-col items-center justify-center p-4 text-center">
+            <p className="text-sm font-extrabold text-[var(--blue-navy-text)]">
+              Belum ada koi yang tayang saat ini
+            </p>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Coba ganti kata kunci atau pilih kategori varietas lain.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 xl:grid-cols-5 lg:gap-4">
+            {items.map((item, idx) => {
+              const displayPrice = item.promo_price || item.sell_price
+              const priceText = formatRupiah(displayPrice)
+              const waUrl = buildWhatsappOrderUrl({
+                phone: item.store.store_whatsapp,
+                koiName: item.name,
+                sizeCm: item.size_cm,
+                priceText,
+                publicId: item.public_id,
+              })
+
+              return (
+                <article
+                  key={item.public_id}
+                  className="pond-card flex flex-col overflow-hidden transition hover:shadow-[var(--shadow-card-hover)]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openKoiDetail(item)}
+                    className="relative block aspect-square w-full overflow-hidden bg-[var(--blue-water-bg-2)] text-left"
+                  >
+                    {item.primary_photo_url ? (
+                      <img
+                        src={resolveMediaUrl(item.primary_photo_url)}
+                        alt={item.name}
+                        fetchPriority={idx < 2 ? 'high' : undefined}
+                        loading={idx >= 2 ? 'lazy' : undefined}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-xs text-[var(--text-muted)]">
+                        Foto Koi
+                      </div>
+                    )}
+                    <span className="pond-chip absolute top-2 left-2 bg-[var(--blue-deep)]/85 px-2 py-0.5 text-[10px] font-bold text-white">
+                      {item.variety} &bull; {item.size_cm} cm
+                    </span>
+                  </button>
+
+                  <div className="flex flex-1 flex-col justify-between p-2.5 lg:p-3.5">
+                    <div>
+                      <h2 className="line-clamp-1 text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
+                        {item.name}
+                      </h2>
+                      <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--text-muted)]">
+                        {item.store.name}
+                        {item.store.store_city ? ` • ${item.store.store_city}` : ''}
+                      </p>
+
+                      <div className="mt-1.5">
+                        <p className="pond-price text-sm lg:text-base">{priceText}</p>
+                        {item.promo_price && (
+                          <p className="text-[11px] text-[var(--text-muted)] line-through">
+                            {formatRupiah(item.sell_price)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openKoiDetail(item)}
+                        className="pond-btn-secondary min-h-10 w-full px-2 py-1.5 text-xs"
+                      >
+                        Detail
+                      </button>
+                      {waUrl ? (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="pond-btn-primary flex min-h-11 w-full items-center justify-center px-2 py-1.5 text-center text-xs"
+                        >
+                          Pesan via WhatsApp
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openKoiDetail(item)}
+                          className="pond-btn-primary min-h-11 w-full px-2 py-1.5 text-xs"
+                        >
+                          Lihat Info Farm
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
+
+        {totalPages > 1 && (
+          <div className="flex items-center justify-center gap-2 pt-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="pond-btn-secondary min-h-11 px-4 text-xs disabled:opacity-50"
+            >
+              Sebelumnya
+            </button>
+            <span className="text-xs font-bold text-[var(--blue-deep)]">
+              Hal {page} / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="pond-btn-secondary min-h-11 px-4 text-xs disabled:opacity-50"
+            >
+              Berikutnya
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* Bottom-Sheet (HP) / Modal (PC) Detail Koi Publik */}
+      <BottomSheetModal
+        open={Boolean(selectedKoi)}
+        title={selectedKoi ? selectedKoi.name : 'Detail Koi'}
+        onClose={closeKoiDetail}
+      >
+        {selectedKoi && (
+          <div className="space-y-3">
+            {/* Galeri 1-4 Foto WebP */}
+            {selectedMediaList.length > 0 && (
+              <div>
+                <div className="overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)]">
+                  <img
+                    src={resolveMediaUrl(selectedMediaList[activePhotoIndex]?.url)}
+                    alt={selectedKoi.name}
+                    className="aspect-square w-full object-cover"
+                  />
+                </div>
+                {selectedMediaList.length > 1 && (
+                  <div className="mt-2 grid grid-cols-4 gap-2">
+                    {selectedMediaList.map((m, idx) => (
+                      <button
+                        key={m.url}
+                        type="button"
+                        onClick={() => setActivePhotoIndex(idx)}
+                        className={`overflow-hidden rounded-[10px] border-2 ${
+                          idx === activePhotoIndex
+                            ? 'border-[var(--blue-pond)]'
+                            : 'border-[var(--border)]'
+                        }`}
+                      >
+                        <img
+                          src={resolveMediaUrl(m.url)}
+                          alt={`${selectedKoi.name} ${idx + 1}`}
+                          fetchPriority="low"
+                          loading="lazy"
+                          className="aspect-square w-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Info Utama & Harga */}
+            <div className="rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="pond-chip bg-[var(--aqua-soft)] px-3 py-1 text-xs font-bold text-[var(--blue-pond)]">
+                  {selectedKoi.variety} &bull; {selectedKoi.size_cm} cm
+                </span>
+                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                  SKU: {selectedKoi.sku}
+                </span>
+              </div>
+
+              <div className="mt-2 flex items-baseline gap-2">
+                <p className="pond-price text-xl lg:text-2xl">
+                  {formatRupiah(selectedKoi.promo_price || selectedKoi.sell_price)}
+                </p>
+                {selectedKoi.promo_price && (
+                  <p className="text-sm text-[var(--text-muted)] line-through">
+                    {formatRupiah(selectedKoi.sell_price)}
+                  </p>
+                )}
+              </div>
+
+              <div className="mt-2 grid grid-cols-2 gap-1.5 text-xs text-[var(--blue-navy-text)]">
+                <p>
+                  <strong>Farm:</strong> {selectedKoi.store.name}
+                </p>
+                <p>
+                  <strong>Kota:</strong> {selectedKoi.store.store_city || '-'}
+                </p>
+                <p>
+                  <strong>Kelamin:</strong> {selectedKoi.gender}
+                </p>
+                <p>
+                  <strong>Stok:</strong> {selectedKoi.stock_qty} ekor
+                </p>
+                {selectedKoi.breeder && (
+                  <p>
+                    <strong>Breeder:</strong> {selectedKoi.breeder}
+                  </p>
+                )}
+                {selectedKoi.certificate_info && (
+                  <p>
+                    <strong>Sertifikat:</strong> {selectedKoi.certificate_info}
+                  </p>
+                )}
+              </div>
+
+              {selectedKoi.description && (
+                <p className="mt-2 text-xs text-[var(--text-muted)] lg:text-sm">
+                  {selectedKoi.description}
+                </p>
+              )}
+            </div>
+
+            {/* Lazy-Load Video Preview: Hanya muat saat diklik */}
+            {selectedKoi.video_url && (
+              <div className="rounded-[14px] border border-[var(--border)] bg-[var(--white)] p-3">
+                {!videoActivated ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-extrabold text-[var(--blue-navy-text)]">
+                        Video {detectVideoPlatformLabel(selectedKoi.video_url)} Tersedia
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Hemat kuota: video baru dimuat saat tombol diklik.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setVideoActivated(true)}
+                      className="pond-btn-secondary min-h-11 shrink-0 px-3.5 py-2 text-xs"
+                    >
+                      Putar Video
+                    </button>
+                  </div>
+                ) : youtubeEmbed ? (
+                  <div className="aspect-video w-full overflow-hidden rounded-[12px] bg-[var(--blue-deep)]">
+                    <iframe
+                      src={youtubeEmbed}
+                      title={`Video ${selectedKoi.name}`}
+                      className="h-full w-full border-0"
+                      allow="autoplay; encrypted-media; picture-in-picture"
+                      allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
+                    />
+                  </div>
+                ) : (
+                  <a
+                    href={selectedKoi.video_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="pond-btn-secondary flex w-full items-center justify-center px-4 py-2.5 text-sm"
+                  >
+                    Buka Video di {detectVideoPlatformLabel(selectedKoi.video_url)} &rarr;
+                  </a>
+                )}
+              </div>
+            )}
+
+            {/* Tombol WhatsApp Besar (min 48px) */}
+            {(() => {
+              const priceText = formatRupiah(selectedKoi.promo_price || selectedKoi.sell_price)
+              const waUrl = buildWhatsappOrderUrl({
+                phone: selectedKoi.store.store_whatsapp,
+                koiName: selectedKoi.name,
+                sizeCm: selectedKoi.size_cm,
+                priceText,
+                publicId: selectedKoi.public_id,
+              })
+              return waUrl ? (
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pond-btn-primary flex min-h-12 w-full items-center justify-center px-5 py-3 text-base"
+                >
+                  Pesan via WhatsApp ({selectedKoi.store.store_whatsapp})
+                </a>
+              ) : (
+                <div className="rounded-[12px] bg-[var(--blue-water-bg-2)] p-3 text-center text-xs font-semibold text-[var(--text-muted)]">
+                  Nomor WhatsApp farm belum diisi oleh penjual.
+                </div>
+              )
+            })()}
+          </div>
+        )}
+      </BottomSheetModal>
+    </div>
+  )
+}

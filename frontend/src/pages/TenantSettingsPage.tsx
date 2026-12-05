@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { AppShell } from '../components/AppShell'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { TenantSettings } from '../types/niatra'
@@ -74,60 +74,55 @@ export function TenantSettingsPage() {
   }
 
   return (
-    <main className="min-h-dvh bg-stone-50 px-4 py-6 sm:px-6">
-      <div className="mx-auto flex w-full max-w-md flex-col gap-5">
-        <div className="flex items-center justify-between">
-          <Link
-            to="/app"
-            className="inline-flex min-h-11 items-center rounded-xl px-3 text-base font-semibold text-teal-800 hover:bg-teal-50"
-          >
-            &larr; Kembali ke Dashboard
-          </Link>
-        </div>
-
-        <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h1 className="text-2xl font-bold text-stone-900">Pengaturan Toko &amp; Marketplace</h1>
-          <p className="mt-1 text-sm text-stone-600">
+    <AppShell title="Pengaturan Toko" subtitle="Profil farm & privasi marketplace">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-[10px] lg:gap-4">
+        <section className="pond-card-lg p-3.5 sm:p-5 lg:p-6">
+          <h1 className="text-lg font-extrabold text-[var(--blue-navy-text)] lg:text-2xl">
+            Pengaturan Toko &amp; Marketplace
+          </h1>
+          <p className="mt-1 text-xs text-[var(--text-muted)] lg:text-sm">
             Atur profil farm koi dan izin tampil di Marketplace Niatra.
           </p>
 
           {loading ? (
-            <p className="mt-6 text-base text-stone-600">Memuat pengaturan...</p>
+            <p className="mt-4 text-sm text-[var(--text-muted)]">Memuat pengaturan...</p>
           ) : (
-            <form onSubmit={(e) => void handleSubmit(e)} method="POST" className="mt-5 space-y-4">
-              <div className="flex flex-col gap-1">
-                <label htmlFor="farm_name" className="text-base font-semibold text-stone-800">
-                  Nama Farm
-                </label>
-                <input
-                  id="farm_name"
-                  name="name"
-                  type="text"
-                  required
-                  disabled={!isOwner}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="min-h-12 rounded-2xl border border-stone-400 px-4 py-2 text-base disabled:bg-stone-100"
-                />
+            <form onSubmit={(e) => void handleSubmit(e)} method="POST" className="mt-4 space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="farm_name" className="text-xs font-bold text-[var(--blue-navy-text)] lg:text-sm">
+                    Nama Farm
+                  </label>
+                  <input
+                    id="farm_name"
+                    name="name"
+                    type="text"
+                    required
+                    disabled={!isOwner}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="pond-input px-3.5 py-2 disabled:bg-[var(--blue-water-bg-2)]"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="phone_wa" className="text-xs font-bold text-[var(--blue-navy-text)] lg:text-sm">
+                    No. WhatsApp
+                  </label>
+                  <input
+                    id="phone_wa"
+                    name="phone_wa"
+                    type="tel"
+                    disabled={!isOwner}
+                    value={phoneWa}
+                    onChange={(e) => setPhoneWa(e.target.value)}
+                    className="pond-input px-3.5 py-2 disabled:bg-[var(--blue-water-bg-2)]"
+                  />
+                </div>
               </div>
 
               <div className="flex flex-col gap-1">
-                <label htmlFor="phone_wa" className="text-base font-semibold text-stone-800">
-                  No. WhatsApp
-                </label>
-                <input
-                  id="phone_wa"
-                  name="phone_wa"
-                  type="tel"
-                  disabled={!isOwner}
-                  value={phoneWa}
-                  onChange={(e) => setPhoneWa(e.target.value)}
-                  className="min-h-12 rounded-2xl border border-stone-400 px-4 py-2 text-base disabled:bg-stone-100"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="city" className="text-base font-semibold text-stone-800">
+                <label htmlFor="city" className="text-xs font-bold text-[var(--blue-navy-text)] lg:text-sm">
                   Kota / Daerah
                 </label>
                 <input
@@ -137,12 +132,12 @@ export function TenantSettingsPage() {
                   disabled={!isOwner}
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  className="min-h-12 rounded-2xl border border-stone-400 px-4 py-2 text-base disabled:bg-stone-100"
+                  className="pond-input px-3.5 py-2 disabled:bg-[var(--blue-water-bg-2)]"
                 />
               </div>
 
               <div className="flex flex-col gap-1">
-                <label htmlFor="address" className="text-base font-semibold text-stone-800">
+                <label htmlFor="address" className="text-xs font-bold text-[var(--blue-navy-text)] lg:text-sm">
                   Alamat Lengkap
                 </label>
                 <textarea
@@ -152,11 +147,11 @@ export function TenantSettingsPage() {
                   disabled={!isOwner}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="rounded-2xl border border-stone-400 px-4 py-3 text-base disabled:bg-stone-100"
+                  className="pond-input px-3.5 py-2.5 disabled:bg-[var(--blue-water-bg-2)]"
                 />
               </div>
 
-              <div className="rounded-2xl border-2 border-teal-200 bg-teal-50 p-4">
+              <div className="rounded-[14px] border-2 border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] p-3.5">
                 <div className="flex items-start gap-3">
                   <input
                     id="is_public_marketplace"
@@ -165,14 +160,14 @@ export function TenantSettingsPage() {
                     disabled={!isOwner}
                     checked={isPublicMarketplace}
                     onChange={(e) => setIsPublicMarketplace(e.target.checked)}
-                    className="mt-1 h-6 w-6 accent-teal-700"
+                    className="mt-1 h-6 w-6 accent-[var(--blue-pond)]"
                   />
                   <label
                     htmlFor="is_public_marketplace"
-                    className="cursor-pointer text-base font-bold text-stone-900"
+                    className="cursor-pointer text-sm font-bold text-[var(--blue-deep)] lg:text-base"
                   >
                     Tampilkan Farm di Marketplace Publik (Lapis 1)
-                    <span className="mt-1 block text-sm font-normal text-stone-700">
+                    <span className="mt-1 block text-xs font-normal text-[var(--blue-navy-text)] lg:text-sm">
                       Status sekarang:{' '}
                       <strong>{isPublicMarketplace ? 'AKTIF (Terbuka)' : 'MATI (Privat)'}</strong>.
                       Harga modal/HPP tidak pernah tampil ke pembeli.
@@ -185,10 +180,10 @@ export function TenantSettingsPage() {
                 <div
                   role="status"
                   aria-live="polite"
-                  className={`rounded-2xl border p-4 text-base font-medium ${
+                  className={`rounded-[14px] border p-3 text-sm font-semibold ${
                     feedback.type === 'ok'
-                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                      : 'border-rose-300 bg-rose-50 text-rose-800'
+                      ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
+                      : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
                   }`}
                 >
                   {feedback.text}
@@ -199,12 +194,12 @@ export function TenantSettingsPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-teal-700 px-5 py-3 text-lg font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                  className="pond-btn-primary flex w-full items-center justify-center px-5 py-3 text-base disabled:opacity-60"
                 >
                   {submitting ? 'Menyimpan...' : 'Simpan Pengaturan'}
                 </button>
               ) : (
-                <p className="text-sm text-stone-600">
+                <p className="text-xs font-medium text-[var(--text-muted)]">
                   Hanya Pemilik (Owner) yang dapat mengubah pengaturan toko.
                 </p>
               )}
@@ -212,6 +207,6 @@ export function TenantSettingsPage() {
           )}
         </section>
       </div>
-    </main>
+    </AppShell>
   )
 }

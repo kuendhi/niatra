@@ -33,6 +33,11 @@ class Tenant(Base):
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     is_public_marketplace: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    store_slug: Mapped[Optional[str]] = mapped_column(
+        String(100), unique=True, nullable=True, index=True
+    )
+    store_whatsapp: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    store_city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow

@@ -106,8 +106,11 @@ def create_vendor_tenant(
     tenant = Tenant(
         name=payload.farm_name.strip(),
         slug=slug,
+        store_slug=slug,
         phone_wa=payload.phone_wa.strip() if payload.phone_wa else None,
+        store_whatsapp=payload.phone_wa.strip() if payload.phone_wa else None,
         city=payload.city.strip() if payload.city else None,
+        store_city=payload.city.strip() if payload.city else None,
         address=payload.address.strip() if payload.address else None,
         subscription_plan=payload.subscription_plan.strip().upper(),
         subscription_status="AKTIF",

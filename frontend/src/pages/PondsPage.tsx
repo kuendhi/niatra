@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { AppShell } from '../components/AppShell'
+import { BottomSheetModal } from '../components/BottomSheetModal'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type {
@@ -16,6 +17,7 @@ export function PondsPage() {
   const [branches, setBranches] = useState<BranchItem[]>([])
   const [items, setItems] = useState<PondWarehouseItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [showModal, setShowModal] = useState(false)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -81,6 +83,7 @@ export function PondsPage() {
       setName('')
       setCapacityInfo('')
       setNotes('')
+      setShowModal(false)
       setFeedback({ type: 'ok', text: 'Kolam/Gudang baru berhasil ditambahkan.' })
       await loadData()
     } catch (err) {
@@ -110,32 +113,47 @@ export function PondsPage() {
   }
 
   const branchNameMap = new Map(branches.map((b) => [b.public_id, b.name]))
+  const pondCount = items.filter((i) => i.type === 'KOLAM').length
+  const warehouseCount = items.filter((i) => i.type === 'GUDANG').length
 
   return (
-    <main className="min-h-dvh bg-stone-50 px-4 py-6 sm:px-6">
-      <div className="mx-auto flex w-full max-w-md flex-col gap-5">
-        <div className="flex items-center justify-between">
-          <Link
-            to="/app"
-            className="inline-flex min-h-11 items-center rounded-xl px-3 text-base font-semibold text-teal-800 hover:bg-teal-50"
-          >
-            &larr; Kembali ke Dashboard
-          </Link>
-        </div>
+    <AppShell title="Kolam & Gudang" subtitle={`${pondCount} Kolam • ${warehouseCount} Gudang`}>
+      <div className="flex flex-col gap-[10px] lg:gap-4">
+        <section className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4">
+          <div className="pond-card p-3 lg:p-4">
+            <p className="text-xs font-semibold text-[var(--text-muted)]">Kolam Koi</p>
+            <p className="mt-1 text-xl font-extrabold text-[var(--blue-pond)]">{pondCount}</p>
+          </div>
+          <div className="pond-card p-3 lg:p-4">
+            <p className="text-xs font-semibold text-[var(--text-muted)]">Gudang Pakan</p>
+            <p className="mt-1 text-xl font-extrabold text-[var(--blue-deep)]">
+              {warehouseCount}
+            </p>
+          </div>
+          {canEdit && branches.length > 0 && (
+            <div className="col-span-2 flex items-center lg:col-span-1">
+              <button
+                type="button"
+                onClick={() => setShowModal(true)}
+                className="pond-btn-primary flex w-full items-center justify-center px-4 py-3 text-sm lg:text-base"
+              >
+                + Tambah Kolam / Gudang
+              </button>
+            </div>
+          )}
+        </section>
 
-        <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-          <h1 className="text-2xl font-bold text-stone-900">Kolam &amp; Gudang</h1>
-
-          <search className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <section className="pond-card p-3 lg:p-4">
+          <search className="grid grid-cols-2 gap-2 lg:gap-4">
             <div className="flex flex-col gap-1">
-              <label htmlFor="filter_branch" className="text-sm font-semibold text-stone-700">
-                Filter Cabang
+              <label htmlFor="filter_branch" className="text-xs font-bold text-[var(--text-muted)]">
+                Cabang
               </label>
               <select
                 id="filter_branch"
                 value={filterBranchId}
                 onChange={(e) => setFilterBranchId(e.target.value)}
-                className="min-h-12 rounded-xl border border-stone-400 bg-white px-3 py-2 text-base"
+                className="pond-input px-2.5 py-2 text-sm"
               >
                 <option value="">Semua Cabang</option>
                 {branches.map((b) => (
@@ -146,215 +164,225 @@ export function PondsPage() {
               </select>
             </div>
             <div className="flex flex-col gap-1">
-              <label htmlFor="filter_type" className="text-sm font-semibold text-stone-700">
-                Filter Tipe
+              <label htmlFor="filter_type" className="text-xs font-bold text-[var(--text-muted)]">
+                Tipe
               </label>
               <select
                 id="filter_type"
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value as '' | PondWarehouseType)}
-                className="min-h-12 rounded-xl border border-stone-400 bg-white px-3 py-2 text-base"
+                className="pond-input px-2.5 py-2 text-sm"
               >
                 <option value="">Semua Tipe</option>
                 <option value="KOLAM">Kolam Koi</option>
-                <option value="GUDANG">Gudang Pakan/Alat</option>
+                <option value="GUDANG">Gudang Pakan</option>
               </select>
             </div>
           </search>
-
-          {feedback && (
-            <div
-              role="status"
-              aria-live="polite"
-              className={`mt-4 rounded-2xl border p-4 text-base font-medium ${
-                feedback.type === 'ok'
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                  : 'border-rose-300 bg-rose-50 text-rose-800'
-              }`}
-            >
-              {feedback.text}
-            </div>
-          )}
-
-          {canEdit && branches.length > 0 && (
-            <form onSubmit={(e) => void handleCreate(e)} method="POST" className="mt-5 space-y-4">
-              <h2 className="text-base font-bold text-stone-900">Tambah Kolam / Gudang</h2>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="pond_branch" className="text-sm font-semibold text-stone-800">
-                  Cabang *
-                </label>
-                <select
-                  id="pond_branch"
-                  name="branch_id"
-                  required
-                  value={branchId}
-                  onChange={(e) => setBranchId(e.target.value)}
-                  className="min-h-12 rounded-xl border border-stone-400 bg-white px-3 py-2 text-base"
-                >
-                  {branches.map((b) => (
-                    <option key={b.public_id} value={b.public_id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <fieldset className="flex flex-wrap gap-4">
-                <legend className="mb-1 text-sm font-semibold text-stone-800">Tipe *</legend>
-                <label className="inline-flex items-center gap-2 text-base font-medium text-stone-800">
-                  <input
-                    type="radio"
-                    name="type"
-                    value="KOLAM"
-                    checked={itemType === 'KOLAM'}
-                    onChange={() => setItemType('KOLAM')}
-                    className="h-5 w-5 accent-teal-700"
-                  />
-                  Kolam Koi
-                </label>
-                <label className="inline-flex items-center gap-2 text-base font-medium text-stone-800">
-                  <input
-                    type="radio"
-                    name="type"
-                    value="GUDANG"
-                    checked={itemType === 'GUDANG'}
-                    onChange={() => setItemType('GUDANG')}
-                    className="h-5 w-5 accent-teal-700"
-                  />
-                  Gudang
-                </label>
-              </fieldset>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="pond_name" className="text-sm font-semibold text-stone-800">
-                  Nama Kolam / Gudang *
-                </label>
-                <input
-                  id="pond_name"
-                  name="name"
-                  type="text"
-                  required
-                  placeholder="Contoh: Kolam Karantina 1"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="min-h-12 rounded-xl border border-stone-400 px-3 py-2 text-base"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="capacity_info" className="text-sm font-semibold text-stone-800">
-                  Kapasitas (Opsional)
-                </label>
-                <input
-                  id="capacity_info"
-                  name="capacity_info"
-                  type="text"
-                  placeholder="Contoh: 5.000 Liter / 80 ekor"
-                  value={capacityInfo}
-                  onChange={(e) => setCapacityInfo(e.target.value)}
-                  className="min-h-12 rounded-xl border border-stone-400 px-3 py-2 text-base"
-                />
-              </div>
-
-              <fieldset className="flex flex-wrap gap-4">
-                <legend className="mb-1 text-sm font-semibold text-stone-800">Status</legend>
-                {(['AKTIF', 'PERBAIKAN', 'NONAKTIF'] as const).map((st) => (
-                  <label
-                    key={st}
-                    className="inline-flex items-center gap-2 text-sm font-medium text-stone-800"
-                  >
-                    <input
-                      type="radio"
-                      name="status"
-                      value={st}
-                      checked={status === st}
-                      onChange={() => setStatus(st)}
-                      className="h-5 w-5 accent-teal-700"
-                    />
-                    {st}
-                  </label>
-                ))}
-              </fieldset>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="pond_notes" className="text-sm font-semibold text-stone-800">
-                  Catatan
-                </label>
-                <input
-                  id="pond_notes"
-                  name="notes"
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="min-h-12 rounded-xl border border-stone-400 px-3 py-2 text-base"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-teal-700 px-5 py-3 text-base font-bold text-white hover:bg-teal-800 disabled:opacity-60"
-              >
-                {submitting ? 'Menyimpan...' : '+ Simpan Kolam / Gudang'}
-              </button>
-            </form>
-          )}
         </section>
 
-        <section className="space-y-3">
+        {feedback && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`rounded-[14px] border p-3 text-sm font-semibold ${
+              feedback.type === 'ok'
+                ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
+                : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
+        <section>
           {loading ? (
-            <p className="text-base text-stone-600">Memuat data...</p>
+            <div className="pond-card p-4 text-sm text-[var(--text-muted)]">Memuat data...</div>
           ) : items.length === 0 ? (
-            <p className="rounded-2xl border border-stone-200 bg-white p-5 text-base text-stone-600">
+            <div className="pond-card p-4 text-sm text-[var(--text-muted)]">
               Belum ada kolam atau gudang.
-            </p>
+            </div>
           ) : (
-            items.map((item) => (
-              <article
-                key={item.public_id}
-                className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm"
-              >
-                <div className="flex items-start justify-between gap-2">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4">
+              {items.map((item) => (
+                <article
+                  key={item.public_id}
+                  className="pond-card flex flex-col justify-between p-3 lg:p-5"
+                >
                   <div>
-                    <span className="inline-block rounded-lg bg-stone-100 px-2.5 py-0.5 text-xs font-bold text-stone-700">
-                      {item.type}
-                    </span>
-                    <h3 className="mt-1 text-lg font-bold text-stone-900">{item.name}</h3>
-                    <p className="text-sm text-stone-600">
-                      Cabang: {branchNameMap.get(item.branch_id) || '-'}
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span className="pond-chip bg-[var(--blue-water-bg-2)] px-2 py-0.5 text-[11px] font-bold text-[var(--blue-deep)]">
+                        {item.type}
+                      </span>
+                      <span
+                        className={`pond-chip px-2 py-0.5 text-[11px] font-bold ${
+                          item.status === 'AKTIF'
+                            ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
+                            : item.status === 'PERBAIKAN'
+                              ? 'bg-[var(--warning-bg)] text-[var(--blue-navy-text)]'
+                              : 'bg-[var(--danger-bg)] text-[var(--danger)]'
+                        }`}
+                      >
+                        {item.status}
+                      </span>
+                    </div>
+                    <h2 className="mt-2 text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
+                      {item.name}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      {branchNameMap.get(item.branch_id) || '-'}
                     </p>
                     {item.capacity_info && (
-                      <p className="text-sm text-stone-600">Kapasitas: {item.capacity_info}</p>
+                      <p className="mt-1 text-xs font-semibold text-[var(--blue-deep)]">
+                        {item.capacity_info}
+                      </p>
                     )}
-                    {item.notes && <p className="text-sm text-stone-500">{item.notes}</p>}
+                    {item.notes && (
+                      <p className="mt-0.5 text-xs text-[var(--text-muted)]">{item.notes}</p>
+                    )}
                   </div>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-bold ${
-                      item.status === 'AKTIF'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : item.status === 'PERBAIKAN'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-stone-200 text-stone-700'
-                    }`}
-                  >
-                    {item.status}
-                  </span>
-                </div>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(item)}
-                    className="mt-3 min-h-11 rounded-xl bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800 hover:bg-rose-100"
-                  >
-                    Hapus
-                  </button>
-                )}
-              </article>
-            ))
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(item)}
+                      className="mt-3 min-h-11 w-full rounded-[12px] bg-[var(--danger-bg)] px-3 py-2 text-xs font-bold text-[var(--danger)] hover:brightness-95"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </article>
+              ))}
+            </div>
           )}
         </section>
       </div>
-    </main>
+
+      <BottomSheetModal
+        open={showModal}
+        title="Tambah Kolam / Gudang"
+        onClose={() => setShowModal(false)}
+      >
+        <form onSubmit={(e) => void handleCreate(e)} method="POST" className="space-y-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="pond_branch" className="text-xs font-bold text-[var(--blue-navy-text)]">
+              Cabang *
+            </label>
+            <select
+              id="pond_branch"
+              name="branch_id"
+              required
+              value={branchId}
+              onChange={(e) => setBranchId(e.target.value)}
+              className="pond-input px-3 py-2"
+            >
+              {branches.map((b) => (
+                <option key={b.public_id} value={b.public_id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <fieldset className="flex flex-wrap gap-4">
+            <legend className="mb-1 text-xs font-bold text-[var(--blue-navy-text)]">Tipe *</legend>
+            <label className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--blue-navy-text)]">
+              <input
+                type="radio"
+                name="type"
+                value="KOLAM"
+                checked={itemType === 'KOLAM'}
+                onChange={() => setItemType('KOLAM')}
+                className="h-5 w-5 accent-[var(--blue-pond)]"
+              />
+              Kolam Koi
+            </label>
+            <label className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--blue-navy-text)]">
+              <input
+                type="radio"
+                name="type"
+                value="GUDANG"
+                checked={itemType === 'GUDANG'}
+                onChange={() => setItemType('GUDANG')}
+                className="h-5 w-5 accent-[var(--blue-pond)]"
+              />
+              Gudang
+            </label>
+          </fieldset>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="pond_name" className="text-xs font-bold text-[var(--blue-navy-text)]">
+              Nama Kolam / Gudang *
+            </label>
+            <input
+              id="pond_name"
+              name="name"
+              type="text"
+              required
+              placeholder="Contoh: Kolam Karantina 1"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="pond-input px-3 py-2"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="capacity_info" className="text-xs font-bold text-[var(--blue-navy-text)]">
+              Kapasitas (Opsional)
+            </label>
+            <input
+              id="capacity_info"
+              name="capacity_info"
+              type="text"
+              placeholder="Contoh: 5.000 Liter / 80 ekor"
+              value={capacityInfo}
+              onChange={(e) => setCapacityInfo(e.target.value)}
+              className="pond-input px-3 py-2"
+            />
+          </div>
+
+          <fieldset className="flex flex-wrap gap-3">
+            <legend className="mb-1 text-xs font-bold text-[var(--blue-navy-text)]">Status</legend>
+            {(['AKTIF', 'PERBAIKAN', 'NONAKTIF'] as const).map((st) => (
+              <label
+                key={st}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--blue-navy-text)]"
+              >
+                <input
+                  type="radio"
+                  name="status"
+                  value={st}
+                  checked={status === st}
+                  onChange={() => setStatus(st)}
+                  className="h-5 w-5 accent-[var(--blue-pond)]"
+                />
+                {st}
+              </label>
+            ))}
+          </fieldset>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="pond_notes" className="text-xs font-bold text-[var(--blue-navy-text)]">
+              Catatan
+            </label>
+            <input
+              id="pond_notes"
+              name="notes"
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="pond-input px-3 py-2"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="pond-btn-primary flex w-full items-center justify-center px-5 py-3 text-base disabled:opacity-60"
+          >
+            {submitting ? 'Menyimpan...' : 'Simpan Kolam / Gudang'}
+          </button>
+        </form>
+      </BottomSheetModal>
+    </AppShell>
   )
 }

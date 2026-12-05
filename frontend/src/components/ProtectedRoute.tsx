@@ -13,8 +13,10 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
 
   if (loading) {
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-stone-50 p-6">
-        <p className="text-base font-semibold text-stone-700">Memeriksa sesi Anda...</p>
+      <main className="flex min-h-dvh items-center justify-center bg-[var(--blue-water-bg)] p-4">
+        <div className="pond-card px-5 py-4 text-base font-semibold text-[var(--blue-navy-text)]">
+          Memeriksa sesi Anda...
+        </div>
       </main>
     )
   }

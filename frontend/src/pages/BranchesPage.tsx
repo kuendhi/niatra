@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { AppShell } from '../components/AppShell'
+import { BottomSheetModal } from '../components/BottomSheetModal'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { BranchItem } from '../types/niatra'
@@ -11,6 +12,7 @@ export function BranchesPage() {
 
   const [branches, setBranches] = useState<BranchItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [showModal, setShowModal] = useState(false)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -57,6 +59,7 @@ export function BranchesPage() {
       setName('')
       setPhone('')
       setAddress('')
+      setShowModal(false)
       setFeedback({ type: 'ok', text: 'Cabang baru berhasil ditambahkan.' })
       await loadBranches()
     } catch (err) {
@@ -86,133 +89,152 @@ export function BranchesPage() {
   }
 
   return (
-    <main className="min-h-dvh bg-stone-50 px-4 py-6 sm:px-6">
-      <div className="mx-auto flex w-full max-w-md flex-col gap-5">
-        <div className="flex items-center justify-between">
-          <Link
-            to="/app"
-            className="inline-flex min-h-11 items-center rounded-xl px-3 text-base font-semibold text-teal-800 hover:bg-teal-50"
-          >
-            &larr; Kembali ke Dashboard
-          </Link>
-        </div>
-
-        <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
-            <h1 className="text-2xl font-bold text-stone-900">Cabang Farm</h1>
-            <span className="rounded-full bg-teal-100 px-3 py-1 text-sm font-bold text-teal-900">
-              {branches.length} / {maxBranches} Cabang
-            </span>
+    <AppShell title="Cabang Farm" subtitle={`Kuota ${branches.length}/${maxBranches} cabang`}>
+      <div className="flex flex-col gap-[10px] lg:gap-4">
+        <section className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4">
+          <div className="pond-card p-3 lg:p-4">
+            <p className="text-xs font-semibold text-[var(--text-muted)]">Cabang Terpakai</p>
+            <p className="mt-1 text-xl font-extrabold text-[var(--blue-pond)]">{branches.length}</p>
           </div>
-
-          {feedback && (
-            <div
-              role="status"
-              aria-live="polite"
-              className={`mt-4 rounded-2xl border p-4 text-base font-medium ${
-                feedback.type === 'ok'
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                  : 'border-rose-300 bg-rose-50 text-rose-800'
-              }`}
-            >
-              {feedback.text}
-            </div>
-          )}
-
+          <div className="pond-card p-3 lg:p-4">
+            <p className="text-xs font-semibold text-[var(--text-muted)]">Kuota Maksimal</p>
+            <p className="mt-1 text-xl font-extrabold text-[var(--blue-navy-text)]">
+              {maxBranches}
+            </p>
+          </div>
           {isOwner && (
-            <form onSubmit={(e) => void handleCreateBranch(e)} method="POST" className="mt-5 space-y-3">
-              <h2 className="text-base font-bold text-stone-800">Tambah Cabang Baru</h2>
-              <div className="flex flex-col gap-1">
-                <label htmlFor="branch_name" className="text-sm font-semibold text-stone-800">
-                  Nama Cabang *
-                </label>
-                <input
-                  id="branch_name"
-                  name="name"
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="min-h-12 rounded-2xl border border-stone-400 px-4 py-2 text-base"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label htmlFor="branch_phone" className="text-sm font-semibold text-stone-800">
-                  No. Telepon / WA
-                </label>
-                <input
-                  id="branch_phone"
-                  name="phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="min-h-12 rounded-2xl border border-stone-400 px-4 py-2 text-base"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label htmlFor="branch_address" className="text-sm font-semibold text-stone-800">
-                  Alamat Cabang
-                </label>
-                <input
-                  id="branch_address"
-                  name="address"
-                  type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="min-h-12 rounded-2xl border border-stone-400 px-4 py-2 text-base"
-                />
-              </div>
-              {quotaFull && (
-                <p className="text-sm font-medium text-amber-800">
-                  Kuota cabang penuh. Hubungi Admin Niatra untuk menambah kuota cabang.
-                </p>
-              )}
+            <div className="col-span-2 flex items-center lg:col-span-1">
               <button
-                type="submit"
-                disabled={submitting || quotaFull}
-                className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-teal-700 px-5 py-3 text-base font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+                type="button"
+                disabled={quotaFull}
+                onClick={() => setShowModal(true)}
+                className="pond-btn-primary flex w-full items-center justify-center px-4 py-3 text-sm disabled:opacity-50 lg:text-base"
               >
-                {submitting ? 'Menyimpan...' : '+ Tambah Cabang'}
+                {quotaFull ? 'Kuota Cabang Penuh' : '+ Tambah Cabang'}
               </button>
-            </form>
+            </div>
           )}
         </section>
 
-        <section className="space-y-3">
+        {feedback && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`rounded-[14px] border p-3 text-sm font-semibold ${
+              feedback.type === 'ok'
+                ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
+                : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
+        <section>
           {loading ? (
-            <p className="text-base text-stone-600">Memuat daftar cabang...</p>
+            <div className="pond-card p-4 text-sm text-[var(--text-muted)]">
+              Memuat daftar cabang...
+            </div>
           ) : (
-            branches.map((branch) => (
-              <article
-                key={branch.public_id}
-                className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm"
-              >
-                <div className="flex items-start justify-between gap-2">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4">
+              {branches.map((branch) => (
+                <article
+                  key={branch.public_id}
+                  className="pond-card flex flex-col justify-between p-3 lg:p-5"
+                >
                   <div>
-                    <h3 className="text-lg font-bold text-stone-900">{branch.name}</h3>
-                    {branch.phone && <p className="text-sm text-stone-600">Telp: {branch.phone}</p>}
-                    {branch.address && <p className="text-sm text-stone-600">{branch.address}</p>}
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span
+                        className={`pond-chip px-2 py-0.5 text-[11px] font-bold ${
+                          branch.is_main
+                            ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
+                            : 'bg-[var(--blue-water-bg-2)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {branch.is_main ? 'Utama' : 'Cabang'}
+                      </span>
+                    </div>
+                    <h2 className="mt-2 text-sm font-extrabold text-[var(--blue-navy-text)] lg:text-base">
+                      {branch.name}
+                    </h2>
+                    {branch.phone && (
+                      <p className="mt-0.5 text-xs text-[var(--text-muted)]">{branch.phone}</p>
+                    )}
+                    {branch.address && (
+                      <p className="mt-0.5 text-xs text-[var(--text-muted)]">{branch.address}</p>
+                    )}
                   </div>
-                  {branch.is_main && (
-                    <span className="rounded-full bg-teal-100 px-3 py-1 text-xs font-bold text-teal-900">
-                      Cabang Utama
-                    </span>
+                  {isOwner && !branch.is_main && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteBranch(branch)}
+                      className="mt-3 min-h-11 w-full rounded-[12px] bg-[var(--danger-bg)] px-3 py-2 text-xs font-bold text-[var(--danger)] hover:brightness-95"
+                    >
+                      Hapus
+                    </button>
                   )}
-                </div>
-                {isOwner && !branch.is_main && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteBranch(branch)}
-                    className="mt-3 min-h-11 rounded-xl bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800 hover:bg-rose-100"
-                  >
-                    Hapus Cabang
-                  </button>
-                )}
-              </article>
-            ))
+                </article>
+              ))}
+            </div>
           )}
         </section>
       </div>
-    </main>
+
+      <BottomSheetModal
+        open={showModal}
+        title="Tambah Cabang Farm"
+        onClose={() => setShowModal(false)}
+      >
+        <form onSubmit={(e) => void handleCreateBranch(e)} method="POST" className="space-y-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="branch_name" className="text-xs font-bold text-[var(--blue-navy-text)]">
+              Nama Cabang *
+            </label>
+            <input
+              id="branch_name"
+              name="name"
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="pond-input px-3.5 py-2"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="branch_phone" className="text-xs font-bold text-[var(--blue-navy-text)]">
+              No. Telepon / WA
+            </label>
+            <input
+              id="branch_phone"
+              name="phone"
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="pond-input px-3.5 py-2"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="branch_address" className="text-xs font-bold text-[var(--blue-navy-text)]">
+              Alamat Cabang
+            </label>
+            <input
+              id="branch_address"
+              name="address"
+              type="text"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              className="pond-input px-3.5 py-2"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={submitting || quotaFull}
+            className="pond-btn-primary flex w-full items-center justify-center px-5 py-3 text-base disabled:opacity-50"
+          >
+            {submitting ? 'Menyimpan...' : 'Simpan Cabang'}
+          </button>
+        </form>
+      </BottomSheetModal>
+    </AppShell>
   )
 }

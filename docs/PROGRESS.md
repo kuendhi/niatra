@@ -5,9 +5,14 @@
 - **TASK_02:** SELESAI — Auth Bank-Grade, Panel Super Admin (Vendor & Sewa), Multi-Tenant, Cabang, & Kolam/Gudang.
 - **TASK_02B:** SELESAI — Penyesuaian `sys.path` pada `backend/app/core/init_db.py` untuk eksekusi langsung di Shared Hosting & lokal.
 - **TASK_02C:** SELESAI — Kompatibilitas Python 3.9 (`Optional`/`Union`) pada seluruh kode backend.
+- **TASK_03A:** SELESAI — Kunci Tema Biru Kolam Ikan (`docs/THEME_BIRU_KOLAM.md`), token CSS, navigasi `AppShell` (Sidebar PC + Bottom Nav HP), modal `BottomSheetModal`, & penyelarasan seluruh halaman existing.
+- **TASK_03B:** SELESAI — Backend Katalog Koi (WebP `< 150 KB` + validasi link video) & API Publik Marketplace Privasi 2 Lapis.
+- **TASK_03C:** SELESAI — Frontend Katalog Koi ERP (`/app/koi`), Marketplace Publik (`/marketplace`), & auto-deploy ke Shared Hosting.
 
 ## Tabel Database Aktif (`niatra_db`)
-- `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), dan saklar marketplace Lapis 1 (`is_public_marketplace`).
+- `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), dan saklar marketplace Lapis 1 (`is_public_marketplace`, `store_slug`, `store_whatsapp`, `store_city`).
+- `koi_items` — Katalog ikan koi per tenant/cabang/kolam (`cost_price` privat, `sell_price`, `promo_price`, `Decimal(18,2)`, `is_listed_online` Lapis 2, `video_url`).
+- `koi_media` — Foto koi terkompresi WebP `< 150 KB` (maks 4 foto/ikan).
 - `branches` — Cabang farm milik tenant (`tenant_id`, `is_main`).
 - `ponds_warehouses` — Daftar kolam koi & gudang pakan per cabang (`type`: `KOLAM`/`GUDANG`, `status`: `AKTIF`/`PERBAIKAN`/`NONAKTIF`).
 - `users` — Akun user (`superadmin`, `owner`, `branch_admin`, `staff`) dengan sandi Argon2id.
@@ -27,21 +32,25 @@
 - `GET /api/tenant/settings`, `PATCH /api/tenant/settings` — Pengaturan toko & saklar marketplace Lapis 1 (`owner`).
 - `GET /api/branches`, `POST /api/branches`, `PATCH /api/branches/{public_id}`, `DELETE /api/branches/{public_id}` — Manajemen cabang farm sesuai kuota `max_branches`.
 - `GET /api/ponds-warehouses`, `POST /api/ponds-warehouses`, `PATCH /api/ponds-warehouses/{public_id}`, `DELETE /api/ponds-warehouses/{public_id}` — Manajemen kolam koi & gudang per cabang.
+- `GET/POST /api/v1/koi`, `GET/PUT/DELETE /api/v1/koi/{public_id}`, `PATCH /api/v1/koi/{public_id}/toggle-online` — CRUD Katalog Koi ERP & saklar tampil online Lapis 2.
+- `POST /api/v1/koi/{public_id}/media`, `DELETE /api/v1/koi/{public_id}/media/{media_id}` — Upload foto WebP (`< 150 KB`) & hapus media.
+- `GET/PATCH /api/v1/tenant/marketplace-settings` — Pengaturan toko & saklar Marketplace Lapis 1.
+- `GET /api/public/marketplace/items`, `GET /api/public/marketplace/items/{public_id}` — API Publik Marketplace (tanpa login, filter mutlak Lapis 1 + Lapis 2 + stok tersedia, tanpa `cost_price`).
 
 ## Daftar File Aktif
 - **Root & CI/CD:** `GEMINI.md`, `.gitignore`, `.github/workflows/deploy.yml`
-- **Dokumentasi:** `docs/PROGRESS.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`
+- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`
 - **Backend (`backend/`):**
   - `backend/requirements.txt`, `backend/.env.example`, `backend/passenger_wsgi.py`
   - `backend/app/main.py`
   - `backend/app/core/config.py`, `backend/app/core/database.py`, `backend/app/core/init_db.py`
-  - `backend/app/models/{tenant,branch,pond_warehouse,user,refresh_token,audit_log}.py`
-  - `backend/app/schemas/{auth_schema,superadmin_schema,tenant_schema,branch_schema,pond_schema}.py`
+  - `backend/app/models/{tenant,branch,pond_warehouse,koi_item,koi_media,user,refresh_token,audit_log}.py`
+  - `backend/app/schemas/{auth_schema,superadmin_schema,tenant_schema,branch_schema,pond_schema,koi_schema,marketplace_schema}.py`
   - `backend/app/middlewares/{security,auth_guard}.py`
-  - `backend/app/services/{security_utils,audit_service}.py`
-  - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond}_controller.py`
-  - `backend/tests/verify_task_02.py`
+  - `backend/app/services/{security_utils,audit_service,media_service}.py`
+  - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond,koi,marketplace_public}_controller.py`
+  - `backend/tests/{verify_task_02,verify_task_03b}.py`
 - **Frontend (`frontend/src/`):**
   - `main.tsx`, `App.tsx`, `index.css`, `vite-env.d.ts`
-  - `utils/securityShield.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/ProtectedRoute.tsx`
-  - `pages/{HomePage,LoginPage,SuperAdminPage,DashboardPage,TenantSettingsPage,BranchesPage,PondsPage}.tsx`
+  - `utils/{securityShield,formatters}.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/{ProtectedRoute,AppShell,BottomSheetModal}.tsx`
+  - `pages/{HomePage,LoginPage,SuperAdminPage,DashboardPage,TenantSettingsPage,BranchesPage,PondsPage,KoiCatalogPage,MarketplacePage}.tsx`

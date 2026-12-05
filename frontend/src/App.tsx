@@ -3,7 +3,9 @@ import { ProtectedRoute } from './components/ProtectedRoute'
 import { BranchesPage } from './pages/BranchesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { HomePage } from './pages/HomePage'
+import { KoiCatalogPage } from './pages/KoiCatalogPage'
 import { LoginPage } from './pages/LoginPage'
+import { MarketplacePage } from './pages/MarketplacePage'
 import { PondsPage } from './pages/PondsPage'
 import { SuperAdminPage } from './pages/SuperAdminPage'
 import { TenantSettingsPage } from './pages/TenantSettingsPage'
@@ -16,6 +18,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/marketplace" element={<MarketplacePage />} />
           <Route
             path="/superadmin"
             element={
@@ -29,6 +32,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/koi"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <KoiCatalogPage />
               </ProtectedRoute>
             }
           />

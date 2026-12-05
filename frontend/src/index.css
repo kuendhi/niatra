@@ -1,6 +1,45 @@
 @import "tailwindcss";
 
 :root {
+  /* Warna Utama — Tema Biru Kolam Ikan */
+  --blue-pond: #0A6EBD;
+  --blue-pond-bright: #0E7CC7;
+  --blue-deep: #063A5E;
+  --blue-deep-2: #0A3552;
+  --blue-navy-text: #0B2A3F;
+  --aqua: #2EC5E6;
+  --aqua-bright: #38BDF8;
+  --aqua-soft: #D9F0FB;
+  --blue-water-bg: #E6F4FB;
+  --blue-water-bg-2: #EFF8FD;
+  --white: #FFFFFF;
+  --text-muted: #5B7A8C;
+  --border: #D6EBF7;
+  --border-soft: #EAF4FA;
+
+  /* Warna Status (Sukses = BIRU, bukan hijau) */
+  --success: #0A6EBD;
+  --warning: #F59E0B;
+  --warning-bg: #FEF3C7;
+  --danger: #EF4444;
+  --danger-bg: #FEE2E2;
+
+  /* Gradasi */
+  --gradient-hero: linear-gradient(135deg, #063A5E 0%, #0A6EBD 55%, #2EC5E6 100%);
+  --gradient-primary: linear-gradient(135deg, #0A6EBD 0%, #0E7CC7 100%);
+  --gradient-aqua: linear-gradient(135deg, #2EC5E6 0%, #38BDF8 100%);
+
+  /* Radius & Shadow */
+  --radius-card: 16px;
+  --radius-card-lg: 20px;
+  --radius-button: 14px;
+  --radius-input: 12px;
+  --radius-chip: 999px;
+  --shadow-card: 0 2px 12px rgba(6, 58, 94, 0.06);
+  --shadow-card-hover: 0 8px 24px rgba(6, 58, 94, 0.10);
+  --shadow-sticky: 0 -4px 20px rgba(6, 58, 94, 0.10);
+
+  /* Ukuran target sentuh */
   --target-size: 24px;
 }
 
@@ -11,10 +50,17 @@
 }
 
 html {
-  scroll-padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  background-color: var(--blue-water-bg);
+  color: var(--blue-navy-text);
 }
 
 body {
+  margin: 0;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--blue-water-bg);
+  color: var(--blue-navy-text);
   overflow-wrap: break-word;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -30,4 +76,78 @@ h1, h2, h3 {
 
 p, li {
   text-wrap: pretty;
+}
+
+/* Utilitas Tema Biru Kolam Ikan */
+.pond-hero {
+  background: var(--gradient-hero);
+  color: var(--white);
+}
+
+.pond-btn-primary {
+  background: var(--gradient-primary);
+  color: var(--white);
+  border-radius: var(--radius-button);
+  min-height: 48px;
+  font-weight: 700;
+  transition: filter 150ms ease, transform 120ms ease;
+}
+
+.pond-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.pond-btn-primary:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.pond-btn-secondary {
+  background-color: var(--white);
+  color: var(--blue-pond);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  min-height: 48px;
+  font-weight: 700;
+}
+
+.pond-btn-secondary:hover:not(:disabled) {
+  background-color: var(--blue-water-bg-2);
+}
+
+.pond-card {
+  background-color: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.pond-card-lg {
+  background-color: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.pond-input {
+  background-color: var(--white);
+  color: var(--blue-navy-text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  min-height: 48px;
+  font-size: max(1rem, 1em);
+}
+
+.pond-input:focus-visible {
+  outline: 2px solid var(--blue-pond);
+  outline-offset: 2px;
+  border-color: var(--blue-pond);
+}
+
+.pond-price {
+  font-weight: 800;
+  color: var(--blue-deep);
+}
+
+.pond-chip {
+  border-radius: var(--radius-chip);
 }
