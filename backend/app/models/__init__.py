@@ -9,6 +9,11 @@ from app.models.core_operations import (
     SalesItem,
     SalesTransaction,
 )
+from app.models.customer_recurring import (
+    Customer,
+    RecurringInvoice,
+    RecurringSchedule,
+)
 from app.models.koi_item import KoiItem
 from app.models.koi_media import KoiMedia
 from app.models.payment_account import PaymentAccount
@@ -38,6 +43,7 @@ __all__ = [
     "AuditLog",
     "Branch",
     "ChartOfAccount",
+    "Customer",
     "InventoryMovement",
     "JournalEntry",
     "JournalLine",
@@ -48,6 +54,8 @@ __all__ = [
     "PaymentAccount",
     "PondWarehouse",
     "ReceivablePayment",
+    "RecurringInvoice",
+    "RecurringSchedule",
     "RefreshToken",
     "SalesItem",
     "SalesTransaction",

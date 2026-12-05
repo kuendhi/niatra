@@ -6,6 +6,7 @@ from typing import Any, List, Optional
 
 from fastapi import HTTPException, Request, Response, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import TenantScopedRepository
@@ -111,12 +112,20 @@ def get_or_create_tenant_setting(db: Session, tenant_id: str) -> TenantSetting:
         select(TenantSetting).where(TenantSetting.tenant_id == tenant_id)
     ).scalar_one_or_none()
     if setting is None:
-        setting = TenantSetting(
-            tenant_id=tenant_id,
-            receipt_footer_note=DEFAULT_RECEIPT_FOOTER,
-        )
-        db.add(setting)
-        db.flush()
+        try:
+            with db.begin_nested():
+                setting = TenantSetting(
+                    tenant_id=tenant_id,
+                    receipt_footer_note=DEFAULT_RECEIPT_FOOTER,
+                )
+                db.add(setting)
+                db.flush()
+        except IntegrityError:
+            setting = db.execute(
+                select(TenantSetting)
+                .where(TenantSetting.tenant_id == tenant_id)
+                .with_for_update()
+            ).scalar_one()
     return setting
 
 

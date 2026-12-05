@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.middlewares.auth_guard import require_permission
 from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
 from app.models.core_operations import OperationalExpense, OperationalIncome, SalesTransaction
+from app.models.customer_recurring import RecurringInvoice
 from app.models.user import User
 from app.schemas.finance_schema import (
     AccountBalanceLine,
@@ -525,7 +526,19 @@ def _compute_tax_summary(
     total_shipping_passthrough = total_shipping_passthrough.quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
-    total_ppn_keluaran = total_ppn_keluaran.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    recurring_ppn = db.execute(
+        select(func.coalesce(func.sum(RecurringInvoice.tax_amount), 0)).where(
+            RecurringInvoice.tenant_id == tenant_id,
+            RecurringInvoice.invoice_type == "income",
+            RecurringInvoice.is_pkp_applied.is_(True),
+            RecurringInvoice.status != "cancelled",
+            RecurringInvoice.issue_date >= start_date,
+            RecurringInvoice.issue_date <= end_date,
+        )
+    ).scalar_one()
+    total_ppn_keluaran = (total_ppn_keluaran + to_decimal(recurring_ppn)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
 
     umkm_pct = to_decimal(setting.umkm_final_tax_percent)
     estimated_umkm_final_tax = ZERO_MONEY

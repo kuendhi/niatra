@@ -14,6 +14,7 @@ from app.models.core_operations import (
     SalesItem,
     SalesTransaction,
 )
+from app.models.customer_recurring import RecurringInvoice
 from app.models.koi_item import KoiItem
 from app.models.pond_warehouse import PondWarehouse
 from app.services.inventory_service import get_or_create_default_warehouse
@@ -74,6 +75,17 @@ NON_POS_REVENUE_CODES: Tuple[str, ...] = (
     "4104",
     "4105",
     "4109",
+)
+
+RECURRING_EXPENSE_CODES: Tuple[str, ...] = (
+    "6101",
+    "6102",
+    "6103",
+    "6104",
+    "6105",
+    "6106",
+    "6107",
+    "6108",
 )
 
 FINANCE_CATEGORY_CATALOG: Dict[str, Dict[str, str]] = {
@@ -749,4 +761,168 @@ def post_operational_income_journal(
             },
         ],
         created_by=created_by if created_by is not None else income.created_by,
+    )
+
+
+def post_recurring_invoice_accrual_journal(
+    db: Session,
+    *,
+    invoice: RecurringInvoice,
+    created_by: Optional[int] = None,
+) -> JournalEntry:
+    """
+    Buat Jurnal Akrual SAK otomatis saat tagihan Pemasukan/Pengeluaran Tetap diterbitkan:
+    - Income: Debit 1103 Piutang Usaha (grand_total), Kredit 4103..4109 (subtotal) & Kredit 2102 Utang PPN (tax_amount).
+    - Expense: Debit 6101..6108 (subtotal), Kredit 2101 Utang Usaha (grand_total).
+    """
+    subtotal = to_decimal(invoice.subtotal_amount)
+    tax_amount = to_decimal(invoice.tax_amount)
+    grand_total = to_decimal(invoice.grand_total)
+    if subtotal <= ZERO_MONEY or grand_total <= ZERO_MONEY:
+        raise ValueError("Nominal tagihan berulang harus lebih besar dari 0.")
+    if (subtotal + tax_amount).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP) != grand_total:
+        raise ValueError("Subtotal + pajak tidak sama dengan grand total tagihan berulang.")
+
+    coa_map = ensure_tenant_coa(db, invoice.tenant_id)
+    target_code = invoice.category_account_code.strip()
+
+    if invoice.invoice_type == "income":
+        if target_code not in NON_POS_REVENUE_CODES or target_code not in coa_map:
+            raise ValueError(
+                f"Kode akun pemasukan tetap '{target_code}' tidak valid (gunakan 4103..4109)."
+            )
+        lines: List[Dict[str, Any]] = [
+            {
+                "account_code": "1103",
+                "debit": grand_total,
+                "credit": ZERO_MONEY,
+                "memo": f"Piutang tagihan {invoice.invoice_number} ({invoice.counterparty_name})",
+            },
+            {
+                "account_code": target_code,
+                "debit": ZERO_MONEY,
+                "credit": subtotal,
+                "memo": f"{invoice.title} ({invoice.period_label})",
+            },
+        ]
+        if tax_amount > ZERO_MONEY:
+            lines.append(
+                {
+                    "account_code": "2102",
+                    "debit": ZERO_MONEY,
+                    "credit": tax_amount,
+                    "memo": f"PPN Keluaran {invoice.invoice_number}",
+                }
+            )
+        ref_type = "recurring_income_accrual"
+        desc = f"Akrual Pemasukan Tetap {invoice.invoice_number} - {invoice.title}"
+    elif invoice.invoice_type == "expense":
+        if target_code not in RECURRING_EXPENSE_CODES or target_code not in coa_map:
+            raise ValueError(
+                f"Kode akun pengeluaran tetap '{target_code}' tidak valid (gunakan 6101..6108)."
+            )
+        lines = [
+            {
+                "account_code": target_code,
+                "debit": subtotal,
+                "credit": ZERO_MONEY,
+                "memo": f"{invoice.title} ({invoice.period_label})",
+            },
+            {
+                "account_code": "2101",
+                "debit": ZERO_MONEY,
+                "credit": grand_total,
+                "memo": f"Utang tagihan {invoice.invoice_number} ({invoice.counterparty_name})",
+            },
+        ]
+        ref_type = "recurring_expense_accrual"
+        desc = f"Akrual Pengeluaran Tetap {invoice.invoice_number} - {invoice.title}"
+    else:
+        raise ValueError(f"Tipe invoice berulang tidak valid: {invoice.invoice_type}")
+
+    return create_balanced_journal(
+        db,
+        tenant_id=invoice.tenant_id,
+        branch_id=invoice.branch_id,
+        entry_date=invoice.issue_date,
+        reference_type=ref_type,
+        reference_id=invoice.public_id,
+        description=desc,
+        lines=lines,
+        created_by=created_by,
+    )
+
+
+def post_recurring_invoice_payment_journal(
+    db: Session,
+    *,
+    invoice: RecurringInvoice,
+    payment_method: str,
+    payment_account_id: Optional[int] = None,
+    payment_date: Optional[date] = None,
+    created_by: Optional[int] = None,
+) -> JournalEntry:
+    """
+    Buat Jurnal Pelunasan Tagihan Tetap:
+    - Income: Debit 1101/1102 Kas/Bank, Kredit 1103 Piutang Usaha.
+    - Expense: Debit 2101 Utang Usaha, Kredit 1101/1102 Kas/Bank.
+    """
+    amount = to_decimal(invoice.grand_total)
+    if amount <= ZERO_MONEY:
+        raise ValueError("Nominal pelunasan tagihan harus lebih besar dari 0.")
+
+    cash_bank_code = _resolve_cash_or_bank_code(
+        payment_method, payment_account_id=payment_account_id
+    )
+    entry_day = payment_date or (
+        invoice.paid_at.date() if isinstance(invoice.paid_at, datetime) else invoice.issue_date
+    )
+
+    if invoice.invoice_type == "income":
+        lines: List[Dict[str, Any]] = [
+            {
+                "account_code": cash_bank_code,
+                "debit": amount,
+                "credit": ZERO_MONEY,
+                "memo": f"Penerimaan {invoice.invoice_number} ({invoice.counterparty_name})",
+            },
+            {
+                "account_code": "1103",
+                "debit": ZERO_MONEY,
+                "credit": amount,
+                "memo": f"Pelunasan piutang {invoice.invoice_number}",
+            },
+        ]
+        ref_type = "recurring_income_payment"
+        desc = f"Pelunasan Pemasukan Tetap {invoice.invoice_number}"
+    elif invoice.invoice_type == "expense":
+        lines = [
+            {
+                "account_code": "2101",
+                "debit": amount,
+                "credit": ZERO_MONEY,
+                "memo": f"Pelunasan utang {invoice.invoice_number} ({invoice.counterparty_name})",
+            },
+            {
+                "account_code": cash_bank_code,
+                "debit": ZERO_MONEY,
+                "credit": amount,
+                "memo": f"Pembayaran {invoice.invoice_number} ({invoice.counterparty_name})",
+            },
+        ]
+        ref_type = "recurring_expense_payment"
+        desc = f"Pembayaran Pengeluaran Tetap {invoice.invoice_number}"
+    else:
+        raise ValueError(f"Tipe invoice berulang tidak valid: {invoice.invoice_type}")
+
+    return create_balanced_journal(
+        db,
+        tenant_id=invoice.tenant_id,
+        branch_id=invoice.branch_id,
+        entry_date=entry_day,
+        reference_type=ref_type,
+        reference_id=invoice.public_id,
+        description=desc,
+        lines=lines,
+        created_by=created_by,
     )

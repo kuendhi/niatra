@@ -96,6 +96,17 @@ function ShieldIcon() {
   )
 }
 
+function UsersIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="9" cy="8" r="3" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 19a6 6 0 0 1 12 0" />
+      <circle cx="17" cy="9" r="2.2" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M17.5 14a4.5 4.5 0 0 1 3.5 4.4" />
+    </svg>
+  )
+}
+
 export function AppShell({ title, subtitle, children }: AppShellProps) {
   const { user, logout } = useAuth()
   const { isHybrid, isOnline, pendingCount, authRequiredCount } = useSyncStatus()
@@ -134,6 +145,9 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
     : [
         { to: '/app', label: 'Beranda', icon: <HomeIcon />, moduleCode: 'dashboard' },
         { to: '/app/pos', label: 'Kasir POS', icon: <PosIcon />, moduleCode: 'pos' },
+        ...(checkCanAccess(user, 'pos', 'view') || canViewFinance
+          ? [{ to: '/app/customers', label: 'Pelanggan', icon: <UsersIcon /> }]
+          : []),
         ...(canViewFinance || canViewTax
           ? [{ to: '/app/finance', label: 'Keuangan', icon: <FinanceIcon /> }]
           : []),
@@ -172,6 +186,8 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               { to: '/app/finance/receivables', label: 'Piutang / Kasbon' },
               { to: '/app/finance/incomes', label: 'Pemasukan' },
               { to: '/app/finance/expenses', label: 'Biaya Harian' },
+              { to: '/app/finance/recurring-incomes', label: 'Pemasukan Tetap' },
+              { to: '/app/finance/recurring-expenses', label: 'Pengeluaran Tetap' },
             ]
           : []),
         ...(canViewTax ? [{ to: '/app/finance/tax', label: 'Laporan Pajak' }] : []),
@@ -214,7 +230,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   return (
     <div className="min-h-dvh bg-[var(--blue-water-bg)] text-[var(--blue-navy-text)]">
       {/* Header Sticky HP (< 1024px), tinggi 46px 1 baris rapat */}
-      <header className="sticky top-0 z-30 flex h-[46px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--white)] px-[8px] lg:hidden">
+      <header className="no-print sticky top-0 z-30 flex h-[46px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--white)] px-[8px] lg:hidden">
         <div className="flex min-w-0 items-center gap-1.5">
           {logoSrc && (
             <img
@@ -263,7 +279,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       {/* Sidebar PC Fixed (1024px+): Zero-Regression */}
       <nav
         aria-label="Navigasi Utama"
-        className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:h-dvh lg:w-[248px] lg:flex-col lg:justify-between lg:border-r lg:border-[var(--border)] lg:bg-[var(--white)]"
+        className="no-print hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:h-dvh lg:w-[248px] lg:flex-col lg:justify-between lg:border-r lg:border-[var(--border)] lg:bg-[var(--white)]"
       >
         <div className="flex min-h-0 flex-1 flex-col justify-start gap-1 overflow-y-auto overscroll-contain p-3.5">
           {/* Identitas Brand Sidebar PC */}
@@ -311,7 +327,9 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                   ? location.pathname.startsWith('/app/settings')
                   : item.to === '/app'
                     ? location.pathname === '/app' || location.pathname === '/app/dashboard'
-                    : location.pathname === item.to
+                    : item.to === '/app/customers'
+                      ? location.pathname.startsWith('/app/customers')
+                      : location.pathname === item.to
             return (
               <Link
                 key={item.to}
@@ -413,7 +431,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       </nav>
 
       {/* Konten Utama */}
-      <div className="lg:pl-[248px]">
+      <div className="niatra-main-wrap lg:pl-[248px]">
         <main className="mx-auto w-full max-w-[1440px] px-[8px] pt-[8px] pb-[68px] lg:px-[24px] lg:py-[24px]">
           {children}
         </main>

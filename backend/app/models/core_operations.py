@@ -91,6 +91,9 @@ class SalesTransaction(TenantMixin, Base):
     invoice_number: Mapped[str] = mapped_column(String(50), nullable=False)
     sale_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 
+    customer_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     customer_name: Mapped[str] = mapped_column(
         String(120), nullable=False, default="Pelanggan Umum"
     )

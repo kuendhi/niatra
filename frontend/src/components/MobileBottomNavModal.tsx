@@ -223,6 +223,15 @@ function IncomeSvg() {
   )
 }
 
+function CalendarSvg() {
+  return (
+    <IconSvg>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M8 3v4M16 3v4M3 10h18M8 14h4M8 17h6" />
+    </IconSvg>
+  )
+}
+
 function isRouteActive(pathname: string, target: string): boolean {
   if (target === '/app') {
     return pathname === '/app' || pathname === '/app/dashboard'
@@ -324,6 +333,9 @@ export function MobileBottomNavModal() {
     if (canAccess('pos', 'view')) {
       items.push({ to: '/app/pos', label: 'POS Kasir', icon: <PosSvg /> })
     }
+    if (canAccess('pos', 'view') || canViewFinance) {
+      items.push({ to: '/app/customers', label: 'Pelanggan', icon: <UsersSvg /> })
+    }
     if (canAccess('inventory', 'view')) {
       items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })
       items.push({ to: '/app/koi', label: 'Katalog Koi', icon: <KoiSvg /> })
@@ -340,6 +352,8 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/finance/receivables', label: 'Piutang', icon: <ReceiptSvg /> })
       items.push({ to: '/app/finance/incomes', label: 'Pemasukan', icon: <IncomeSvg /> })
       items.push({ to: '/app/finance/expenses', label: 'Biaya', icon: <WalletSvg /> })
+      items.push({ to: '/app/finance/recurring-incomes', label: 'Msk Tetap', icon: <CalendarSvg /> })
+      items.push({ to: '/app/finance/recurring-expenses', label: 'Klr Tetap', icon: <CalendarSvg /> })
     }
     if (canViewTax) {
       items.push({ to: '/app/finance/tax', label: 'Pajak', icon: <TaxSvg /> })
@@ -393,7 +407,7 @@ export function MobileBottomNavModal() {
   ])
 
   return (
-    <div className="lg:hidden">
+    <div className="no-print lg:hidden">
       {/* Backdrop Gelap Drawer Semua Menu */}
       <div
         aria-hidden="true"

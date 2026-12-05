@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 
 from app.controllers.auth_controller import router as auth_router, v1_auth_router
 from app.controllers.branch_controller import router as branch_router
+from app.controllers.customer_controller import router as customer_router
 from app.controllers.finance_controller import router as finance_router
 from app.controllers.health_controller import router as health_router
 from app.controllers.integrations_controller import router as integrations_router
@@ -16,6 +17,7 @@ from app.controllers.operations_controller import router as operations_router
 from app.controllers.pond_controller import router as pond_router
 from app.controllers.pos_controller import router as pos_router
 from app.controllers.rbac_addons_controller import rbac_router, superadmin_addons_router
+from app.controllers.recurring_controller import router as recurring_router
 from app.controllers.reports_controller import router as reports_router
 from app.controllers.settings_controller import router as settings_router
 from app.controllers.superadmin_controller import router as superadmin_router
@@ -59,7 +61,9 @@ app.include_router(rbac_router)
 app.include_router(integrations_router)
 app.include_router(operations_router)
 app.include_router(pos_router)
+app.include_router(customer_router)
 app.include_router(finance_router)
+app.include_router(recurring_router)
 app.include_router(reports_router)
 app.include_router(marketplace_public_router)
 

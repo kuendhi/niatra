@@ -14,6 +14,7 @@ from app.core.database import Base, SessionLocal, engine
 from app.models import (
     Branch,
     ChartOfAccount,
+    Customer,
     InventoryMovement,
     JournalEntry,
     JournalLine,
@@ -24,6 +25,8 @@ from app.models import (
     PaymentAccount,
     PondWarehouse,
     ReceivablePayment,
+    RecurringInvoice,
+    RecurringSchedule,
     SalesItem,
     SalesTransaction,
     Tenant,
@@ -163,11 +166,41 @@ def _ensure_all_tenants_coa() -> None:
         db.commit()
 
 
+def _ensure_phase8a_columns() -> None:
+    """Tambahkan kolom opsional customer_id pada sales_transactions secara idempoten."""
+    inspector = inspect(engine)
+    if not inspector.has_table("sales_transactions"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("sales_transactions")}
+    indexes = {idx["name"] for idx in inspector.get_indexes("sales_transactions")}
+    fks = {fk.get("name") for fk in inspector.get_foreign_keys("sales_transactions")}
+    statements = []
+
+    if "customer_id" not in cols:
+        statements.append("ALTER TABLE sales_transactions ADD COLUMN customer_id INT NULL")
+    if "ix_sales_transactions_customer_id" not in indexes:
+        statements.append(
+            "CREATE INDEX ix_sales_transactions_customer_id ON sales_transactions (customer_id)"
+        )
+    if "fk_sales_transactions_customer_id" not in fks and inspector.has_table("customers"):
+        statements.append(
+            "ALTER TABLE sales_transactions ADD CONSTRAINT fk_sales_transactions_customer_id "
+            "FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL"
+        )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
     _ensure_tenant_marketplace_columns()
     _ensure_phase4i_columns()
+    _ensure_phase8a_columns()
     _ensure_all_tenants_coa()
 
 
@@ -292,6 +325,7 @@ if __name__ == "__main__":
     # Pastikan seluruh model ter-import untuk metadata SQLAlchemy
     _ = (
         ChartOfAccount,
+        Customer,
         InventoryMovement,
         JournalEntry,
         JournalLine,
@@ -301,6 +335,8 @@ if __name__ == "__main__":
         OperationalIncome,
         PaymentAccount,
         ReceivablePayment,
+        RecurringInvoice,
+        RecurringSchedule,
         SalesItem,
         SalesTransaction,
         TenantSetting,

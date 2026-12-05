@@ -1,6 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { BranchesPage } from './pages/BranchesPage'
+import { CustomerDetailPage } from './pages/customers/CustomerDetailPage'
+import { CustomerFormPage } from './pages/customers/CustomerFormPage'
+import { CustomersPage } from './pages/customers/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { HomePage } from './pages/HomePage'
 import { InventoryPage } from './pages/InventoryPage'
@@ -34,9 +37,14 @@ import { FinanceHubPage } from './pages/finance/FinanceHubPage'
 import { GeneralLedgerPage } from './pages/finance/GeneralLedgerPage'
 import { IncomeCreatePage } from './pages/finance/IncomeCreatePage'
 import { IncomesPage } from './pages/finance/IncomesPage'
+import { InvoiceA4Page } from './pages/finance/InvoiceA4Page'
 import { ProfitLossPage } from './pages/finance/ProfitLossPage'
 import { ReceivablePayPage } from './pages/finance/ReceivablePayPage'
 import { ReceivablesPage } from './pages/finance/ReceivablesPage'
+import { RecurringExpensesPage } from './pages/finance/RecurringExpensesPage'
+import { RecurringIncomesPage } from './pages/finance/RecurringIncomesPage'
+import { RecurringInvoicePayPage } from './pages/finance/RecurringInvoicePayPage'
+import { RecurringScheduleFormPage } from './pages/finance/RecurringScheduleFormPage'
 import { TaxReportPage } from './pages/finance/TaxReportPage'
 import { AuthProvider } from './stores/authStore'
 import { SyncProvider } from './stores/syncStore'
@@ -175,6 +183,94 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <IncomeCreatePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/customers"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <CustomersPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/customers/new"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <CustomerFormPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/customers/:publicId"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <CustomerDetailPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/customers/:publicId/edit"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <CustomerFormPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/recurring-incomes"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <RecurringIncomesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/recurring-incomes/new"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <RecurringScheduleFormPage fixedType="income" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/recurring-expenses"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <RecurringExpensesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/recurring-expenses/new"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <RecurringScheduleFormPage fixedType="expense" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/recurring/:publicId/edit"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <RecurringScheduleFormPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/recurring-invoices/:publicId/pay"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <RecurringInvoicePayPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/documents/a4/:publicId"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <InvoiceA4Page />
               </ProtectedRoute>
             }
           />

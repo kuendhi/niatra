@@ -1,0 +1,242 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.finance_schema import CashPaymentMethod
+
+ScheduleType = Literal["income", "expense"]
+BillingCycle = Literal["weekly", "monthly", "quarterly", "yearly"]
+RecurringInvoiceStatus = Literal["unpaid", "paid", "cancelled"]
+
+
+def _reject_float_money(value: object) -> object:
+    if isinstance(value, (bool, float)):
+        raise ValueError("Nominal uang wajib berupa angka desimal presisi/string, bukan float.")
+    return value
+
+
+class CustomerCreate(BaseModel):
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    name: str = Field(..., min_length=2, max_length=120)
+    company_name: Optional[str] = Field(default=None, max_length=120)
+    whatsapp: Optional[str] = Field(default=None, max_length=30)
+    email: Optional[str] = Field(default=None, max_length=150)
+    address: Optional[str] = Field(default=None, max_length=1000)
+    city: Optional[str] = Field(default=None, max_length=80)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class CustomerUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    company_name: Optional[str] = Field(default=None, max_length=120)
+    whatsapp: Optional[str] = Field(default=None, max_length=30)
+    email: Optional[str] = Field(default=None, max_length=150)
+    address: Optional[str] = Field(default=None, max_length=1000)
+    city: Optional[str] = Field(default=None, max_length=80)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    is_active: Optional[bool] = None
+
+
+class CustomerResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    public_id: str
+    branch_id: str
+    name: str
+    company_name: Optional[str]
+    whatsapp: Optional[str]
+    email: Optional[str]
+    address: Optional[str]
+    city: Optional[str]
+    notes: Optional[str]
+    is_active: bool
+    active_recurring_count: int = 0
+    unpaid_recurring_total: Decimal = Decimal("0.00")
+    created_at: datetime
+    updated_at: datetime
+
+
+class CustomerListResponse(BaseModel):
+    items: List[CustomerResponse]
+    total: int
+    page: int
+    page_size: int
+
+
+class CustomerSummaryStats(BaseModel):
+    total_pos_spent: Decimal
+    pos_transaction_count: int
+    active_recurring_count: int
+    unpaid_recurring_count: int
+    unpaid_recurring_total: Decimal
+
+
+class CustomerPosSaleHistoryItem(BaseModel):
+    public_id: str
+    invoice_number: str
+    sale_date: datetime
+    grand_total: Decimal
+    paid_amount: Decimal
+    remaining_debt: Decimal
+    payment_status: str
+
+
+class RecurringScheduleCreate(BaseModel):
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    schedule_type: ScheduleType
+    customer_public_id: Optional[str] = Field(default=None, max_length=36)
+    counterparty_name: Optional[str] = Field(default=None, max_length=120)
+    title: str = Field(..., min_length=2, max_length=150)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    category_account_code: str = Field(..., min_length=4, max_length=20)
+    amount: Decimal = Field(..., gt=Decimal("0.00"))
+    apply_tax_if_pkp: bool = True
+    billing_cycle: BillingCycle = "monthly"
+    billing_day: int = Field(default=1, ge=1, le=28)
+    due_days: int = Field(default=7, ge=0, le=90)
+    start_date: Optional[date] = None
+    next_run_date: Optional[date] = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+
+class RecurringScheduleUpdate(BaseModel):
+    customer_public_id: Optional[str] = Field(default=None, max_length=36)
+    counterparty_name: Optional[str] = Field(default=None, max_length=120)
+    title: Optional[str] = Field(default=None, min_length=2, max_length=150)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    category_account_code: Optional[str] = Field(default=None, min_length=4, max_length=20)
+    amount: Optional[Decimal] = Field(default=None, gt=Decimal("0.00"))
+    apply_tax_if_pkp: Optional[bool] = None
+    billing_cycle: Optional[BillingCycle] = None
+    billing_day: Optional[int] = Field(default=None, ge=1, le=28)
+    due_days: Optional[int] = Field(default=None, ge=0, le=90)
+    next_run_date: Optional[date] = None
+    is_active: Optional[bool] = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        if value is None:
+            return value
+        return _reject_float_money(value)
+
+
+class RecurringScheduleResponse(BaseModel):
+    public_id: str
+    branch_id: str
+    schedule_type: ScheduleType
+    customer_public_id: Optional[str] = None
+    customer_name: Optional[str] = None
+    counterparty_name: Optional[str] = None
+    title: str
+    description: Optional[str] = None
+    category_account_code: str
+    category_name: Optional[str] = None
+    amount: Decimal
+    apply_tax_if_pkp: bool
+    billing_cycle: BillingCycle
+    billing_day: int
+    due_days: int
+    start_date: date
+    next_run_date: date
+    last_run_date: Optional[date] = None
+    is_active: bool
+    created_at: datetime
+
+
+class RecurringUnpaidSummary(BaseModel):
+    unpaid_income_count: int
+    unpaid_income_total: Decimal
+    unpaid_expense_count: int
+    unpaid_expense_total: Decimal
+    newly_generated_count: int = 0
+
+
+class RecurringScheduleListResponse(BaseModel):
+    items: List[RecurringScheduleResponse]
+    unpaid_summary: RecurringUnpaidSummary
+
+
+class RecurringInvoiceResponse(BaseModel):
+    public_id: str
+    branch_id: str
+    schedule_public_id: str
+    customer_public_id: Optional[str] = None
+    invoice_type: ScheduleType
+    invoice_number: str
+    period_key: str
+    period_label: str
+    counterparty_name: str
+    title: str
+    description: Optional[str] = None
+    category_account_code: str
+    category_name: Optional[str] = None
+    issue_date: date
+    due_date: date
+    subtotal_amount: Decimal
+    is_pkp_applied: bool
+    tax_percent: Decimal
+    tax_amount: Decimal
+    grand_total: Decimal
+    status: RecurringInvoiceStatus
+    paid_at: Optional[datetime] = None
+    payment_method: Optional[CashPaymentMethod] = None
+    payment_account_id: Optional[int] = None
+    payment_notes: Optional[str] = None
+    created_at: datetime
+
+
+class RecurringInvoiceListResponse(BaseModel):
+    items: List[RecurringInvoiceResponse]
+    total_unpaid: Decimal
+    total_paid: Decimal
+    total_count: int
+
+
+class DocumentCompanyInfo(BaseModel):
+    farm_name: str
+    logo_url: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    whatsapp: Optional[str] = None
+    npwp_number: Optional[str] = None
+    is_pkp: bool = False
+    receipt_header_note: Optional[str] = None
+    receipt_footer_note: Optional[str] = None
+
+
+class DocumentPaymentAccountItem(BaseModel):
+    public_id: str
+    bank_name: str
+    account_number: str
+    account_holder: str
+
+
+class RecurringInvoiceDocumentResponse(BaseModel):
+    invoice: RecurringInvoiceResponse
+    company: DocumentCompanyInfo
+    customer: Optional[CustomerResponse] = None
+    payment_accounts: List[DocumentPaymentAccountItem]
+
+
+class RecurringInvoicePayPayload(BaseModel):
+    client_request_id: Optional[str] = Field(default=None, min_length=8, max_length=36)
+    payment_date: Optional[date] = None
+    payment_method: CashPaymentMethod = "transfer"
+    payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_account_id: Optional[int] = Field(default=None, ge=1)
+    payment_notes: Optional[str] = Field(default=None, max_length=255)
+
+
+class CustomerDetailResponse(BaseModel):
+    customer: CustomerResponse
+    summary: CustomerSummaryStats
+    recurring_schedules: List[RecurringScheduleResponse]
+    recurring_invoices: List[RecurringInvoiceResponse]
+    pos_sales: List[CustomerPosSaleHistoryItem]

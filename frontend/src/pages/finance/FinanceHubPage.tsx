@@ -106,6 +106,27 @@ export function FinanceHubPage() {
       visible: canViewFinance,
     },
     {
+      to: '/app/customers',
+      badge: 'Pelanggan',
+      title: 'Pelanggan',
+      desc: 'Profil pembeli, langganan & riwayat tagihan',
+      visible: canViewFinance || canAccess('pos', 'view'),
+    },
+    {
+      to: '/app/finance/recurring-incomes',
+      badge: 'Rutin +',
+      title: 'Pemasukan Tetap',
+      desc: 'Tagihan kolam rutin & jasa berlangganan otomatis',
+      visible: canViewFinance,
+    },
+    {
+      to: '/app/finance/recurring-expenses',
+      badge: 'Rutin -',
+      title: 'Pengeluaran Tetap',
+      desc: 'Sewa tempat, aplikasi, internet, & biaya tetap bulanan',
+      visible: canViewFinance,
+    },
+    {
       to: '/app/finance/tax',
       badge: 'Pajak',
       title: 'Laporan Pajak',
