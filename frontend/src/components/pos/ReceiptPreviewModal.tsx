@@ -129,6 +129,17 @@ export function ReceiptPreviewModal({
       onClose={onClose}
     >
       <div className="flex flex-col gap-3">
+        {sale.offline_queued && (
+          <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#063A5E] px-3 py-2 text-white">
+            <span className="pond-meta font-bold">
+              Tersimpan Offline — Menunggu Sinkron
+            </span>
+            <span className="pond-chip pond-meta bg-white/15 px-2 py-0.5 font-semibold text-white">
+              Antrean HP
+            </span>
+          </div>
+        )}
+
         {/* Pratinjau Struk Thermal */}
         <div className="rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-3">
           <div

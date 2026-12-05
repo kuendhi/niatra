@@ -1,5 +1,13 @@
 import { apiDownloadBlob, apiRequest } from './api'
 import { generateClientRequestId } from './posService'
+import {
+  enqueueAndroidOfflineAction,
+  isAndroidHybridApp,
+  isDeviceOffline,
+  isNetworkDisconnectError,
+  showNiatraToast,
+} from '../utils/androidBridge'
+import { formatRupiah } from '../utils/formatters'
 
 export type CashPaymentMethod = 'cash' | 'transfer' | 'qris'
 export type ReportExportType =
@@ -17,6 +25,7 @@ export interface ReceivablePaymentHistoryDto {
   payment_account_id: number | null
   notes: string | null
   created_at: string
+  offline_queued?: boolean
 }
 
 export interface ReceivableItemDto {
@@ -32,6 +41,7 @@ export interface ReceivableItemDto {
   payment_status: 'partial' | 'unpaid' | 'paid'
   is_overdue: boolean
   payments: ReceivablePaymentHistoryDto[]
+  offline_queued?: boolean
 }
 
 export interface ReceivableListResponseDto {
@@ -63,6 +73,7 @@ export interface OperationalExpenseDto {
   payment_account_id: number | null
   notes: string | null
   created_at: string
+  offline_queued?: boolean
 }
 
 export interface OperationalExpenseListResponseDto {
@@ -294,17 +305,57 @@ export async function payReceivable(
   salePublicId: string,
   payload: ReceivablePaymentCreatePayload,
 ): Promise<ReceivableItemDto> {
+  const clientRequestId = payload.client_request_id || generateClientRequestId()
   const finalPayload: ReceivablePaymentCreatePayload = {
     ...payload,
-    client_request_id: payload.client_request_id || generateClientRequestId(),
+    client_request_id: clientRequestId,
   }
-  return apiRequest<ReceivableItemDto>(
-    `/v1/finance/receivables/${encodeURIComponent(salePublicId)}/pay`,
-    {
-      method: 'POST',
-      body: JSON.stringify(finalPayload),
-    },
-  )
+
+  const enqueueOffline = (): ReceivableItemDto => {
+    enqueueAndroidOfflineAction({
+      clientRequestId,
+      actionType: 'receivable_payment',
+      endpointPath: `/api/v1/finance/receivables/${encodeURIComponent(salePublicId)}/pay`,
+      httpMethod: 'POST',
+      payload: finalPayload as unknown as Record<string, unknown>,
+      summaryLabel: `Bayar Piutang ${formatRupiah(finalPayload.amount)}`,
+    })
+    showNiatraToast('Pembayaran disimpan offline & akan otomatis disinkronkan', 'info')
+    return {
+      sale_public_id: salePublicId,
+      invoice_number: `OFFLINE-${clientRequestId.slice(0, 6).toUpperCase()}`,
+      sale_date: new Date().toISOString(),
+      customer_name: 'Pelanggan',
+      customer_whatsapp: null,
+      grand_total: finalPayload.amount,
+      paid_amount: finalPayload.amount,
+      remaining_debt: '0.00',
+      due_date: null,
+      payment_status: 'paid',
+      is_overdue: false,
+      payments: [],
+      offline_queued: true,
+    }
+  }
+
+  if (isAndroidHybridApp() && isDeviceOffline()) {
+    return enqueueOffline()
+  }
+
+  try {
+    return await apiRequest<ReceivableItemDto>(
+      `/v1/finance/receivables/${encodeURIComponent(salePublicId)}/pay`,
+      {
+        method: 'POST',
+        body: JSON.stringify(finalPayload),
+      },
+    )
+  } catch (err) {
+    if (isAndroidHybridApp() && isNetworkDisconnectError(err)) {
+      return enqueueOffline()
+    }
+    throw err
+  }
 }
 
 export async function getExpenses(params?: {
@@ -321,14 +372,54 @@ export async function getExpenses(params?: {
 export async function createExpense(
   payload: OperationalExpenseCreatePayload,
 ): Promise<OperationalExpenseDto> {
+  const clientRequestId = payload.client_request_id || generateClientRequestId()
   const finalPayload: OperationalExpenseCreatePayload = {
     ...payload,
-    client_request_id: payload.client_request_id || generateClientRequestId(),
+    client_request_id: clientRequestId,
   }
-  return apiRequest<OperationalExpenseDto>('/v1/finance/expenses', {
-    method: 'POST',
-    body: JSON.stringify(finalPayload),
-  })
+
+  const enqueueOffline = (): OperationalExpenseDto => {
+    enqueueAndroidOfflineAction({
+      clientRequestId,
+      actionType: 'operational_expense',
+      endpointPath: '/api/v1/finance/expenses',
+      httpMethod: 'POST',
+      payload: finalPayload as unknown as Record<string, unknown>,
+      summaryLabel: `Biaya ${finalPayload.title} ${formatRupiah(finalPayload.amount)}`,
+    })
+    showNiatraToast('Biaya disimpan offline & akan otomatis disinkronkan', 'info')
+    return {
+      public_id: `offline-${clientRequestId}`,
+      branch_id: finalPayload.branch_public_id || '',
+      client_request_id: clientRequestId,
+      expense_date: finalPayload.expense_date || new Date().toISOString().slice(0, 10),
+      category_account_code: finalPayload.category_account_code,
+      category_account_name: null,
+      title: finalPayload.title,
+      amount: finalPayload.amount,
+      payment_method: finalPayload.payment_method,
+      payment_account_id: null,
+      notes: finalPayload.notes ?? null,
+      created_at: new Date().toISOString(),
+      offline_queued: true,
+    }
+  }
+
+  if (isAndroidHybridApp() && isDeviceOffline()) {
+    return enqueueOffline()
+  }
+
+  try {
+    return await apiRequest<OperationalExpenseDto>('/v1/finance/expenses', {
+      method: 'POST',
+      body: JSON.stringify(finalPayload),
+    })
+  } catch (err) {
+    if (isAndroidHybridApp() && isNetworkDisconnectError(err)) {
+      return enqueueOffline()
+    }
+    throw err
+  }
 }
 
 export async function getProfitLoss(params?: {

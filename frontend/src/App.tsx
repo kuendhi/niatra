@@ -10,6 +10,7 @@ import { MarketplacePage } from './pages/MarketplacePage'
 import { PondsPage } from './pages/PondsPage'
 import { PosCashierPage } from './pages/PosCashierPage'
 import { SuperAdminPage } from './pages/SuperAdminPage'
+import { SyncQueuePage } from './pages/SyncQueuePage'
 import { SettingsAddonsPage } from './pages/settings/SettingsAddonsPage'
 import { SettingsBackupPage } from './pages/settings/SettingsBackupPage'
 import { SettingsBranchesPage } from './pages/settings/SettingsBranchesPage'
@@ -36,11 +37,13 @@ import { ReceivablePayPage } from './pages/finance/ReceivablePayPage'
 import { ReceivablesPage } from './pages/finance/ReceivablesPage'
 import { TaxReportPage } from './pages/finance/TaxReportPage'
 import { AuthProvider } from './stores/authStore'
+import { SyncProvider } from './stores/syncStore'
 
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <SyncProvider>
+        <BrowserRouter basename={import.meta.env.BASE_URL}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
@@ -309,9 +312,18 @@ export function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/app/sync-queue"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <SyncQueuePage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
+      </SyncProvider>
     </AuthProvider>
   )
 }

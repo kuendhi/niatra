@@ -82,7 +82,9 @@ export function ExpenseCreatePage() {
       navigate('/app/finance/expenses', {
         replace: true,
         state: {
-          successMessage: `Pengeluaran '${created.title}' (${created.category_account_code}) tersimpan & dijurnal otomatis.`,
+          successMessage: created.offline_queued
+            ? 'Biaya disimpan offline & akan otomatis disinkronkan.'
+            : `Pengeluaran '${created.title}' (${created.category_account_code}) tersimpan & dijurnal otomatis.`,
         },
       })
     } catch (err) {

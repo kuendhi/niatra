@@ -104,7 +104,9 @@ export function ReceivablePayPage() {
       navigate('/app/finance/receivables', {
         replace: true,
         state: {
-          successMessage: `Pembayaran ${formatRupiah(numAmount)} untuk ${updated.invoice_number} tersimpan & dijurnal otomatis.`,
+          successMessage: updated.offline_queued
+            ? 'Pembayaran disimpan offline & akan otomatis disinkronkan.'
+            : `Pembayaran ${formatRupiah(numAmount)} untuk ${updated.invoice_number} tersimpan & dijurnal otomatis.`,
         },
       })
     } catch (err) {

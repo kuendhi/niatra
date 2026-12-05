@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../stores/authStore'
+import { useSyncStatus } from '../stores/syncStore'
 import { checkCanAccess, checkHasAddon } from '../utils/access'
 import { resolveMediaUrl } from '../utils/media'
 
@@ -96,8 +97,17 @@ function ShieldIcon() {
 
 export function AppShell({ title, subtitle, children }: AppShellProps) {
   const { user, logout } = useAuth()
+  const { isHybrid, isOnline, pendingCount, authRequiredCount } = useSyncStatus()
   const location = useLocation()
   const navigate = useNavigate()
+
+  const showSyncBadge = isHybrid && (pendingCount > 0 || !isOnline)
+  const syncBadgeClass =
+    authRequiredCount > 0
+      ? 'bg-[#F59E0B] text-[#0B2A3F]'
+      : !isOnline
+        ? 'bg-[#063A5E] text-white'
+        : 'bg-[#0A6EBD] text-white'
 
   const isSuperAdmin = user?.role === 'superadmin'
   const logoSrc = resolveMediaUrl(user?.tenant?.logo_url)
@@ -222,13 +232,27 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             )}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleLogout()}
-          className="inline-flex h-[32px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
-        >
-          Keluar
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {showSyncBadge && (
+            <Link
+              to="/app/sync-queue"
+              aria-label={`Antrean Sinkronisasi (${pendingCount})`}
+              className={`inline-flex h-[28px] shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold ${syncBadgeClass}`}
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 0 1-.88-7.9A5.5 5.5 0 0 1 17 9h.5a3.5 3.5 0 0 1 0 7H7Z" />
+              </svg>
+              <span className="tabular-nums">{pendingCount}</span>
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="inline-flex h-[32px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+          >
+            Keluar
+          </button>
+        </div>
       </header>
 
       {/* Navigasi Tunggal: Fixed Bottom Bar 52px (HP < 1024px) & Fixed Left Sidebar 248px (PC 1024px+) */}
@@ -258,6 +282,21 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               </p>
             </div>
           </div>
+
+          {showSyncBadge && (
+            <Link
+              to="/app/sync-queue"
+              className={`mb-2 hidden h-[28px] items-center justify-between rounded-full px-3 text-[11.5px] font-bold lg:flex ${syncBadgeClass}`}
+            >
+              <span className="flex items-center gap-1.5">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 0 1-.88-7.9A5.5 5.5 0 0 1 17 9h.5a3.5 3.5 0 0 1 0 7H7Z" />
+                </svg>
+                <span>{!isOnline ? 'Antrean Offline' : 'Sinkron Antrean'}</span>
+              </span>
+              <span className="tabular-nums">{pendingCount}</span>
+            </Link>
+          )}
 
           {mainNavItems.map((item) => {
             const isActive =

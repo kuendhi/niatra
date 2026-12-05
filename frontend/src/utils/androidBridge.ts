@@ -1,3 +1,5 @@
+import { ApiError } from '../services/api'
+
 export interface ReceiptSaleItemPayload {
   item_name: string
   qty: number
@@ -67,6 +69,43 @@ interface RawConnectedPrinterInfo {
   paired_thermal_count?: number
 }
 
+export type OfflineSyncActionType =
+  | 'pos_sale'
+  | 'receivable_payment'
+  | 'operational_expense'
+
+export type OfflineSyncItemStatus =
+  | 'PENDING'
+  | 'SYNCING'
+  | 'AUTH_REQUIRED'
+  | 'FAILED'
+
+export interface OfflineSyncQueueItem {
+  client_request_id: string
+  action_type: string
+  summary_label: string
+  status: OfflineSyncItemStatus | string
+  retry_count: number
+  last_error: string | null
+  created_at: number
+}
+
+export interface EnqueueOfflineResult {
+  success: boolean
+  client_request_id: string
+  pending_count: number
+  message?: string
+}
+
+export interface SyncStatusEventDetail {
+  pending_count: number
+  auth_required_count?: number
+  syncing: boolean
+  synced_ids?: string[]
+  auth_required?: boolean
+  last_error?: string | null
+}
+
 declare global {
   interface Window {
     NiatraBridge?: {
@@ -75,6 +114,11 @@ declare global {
       getConnectedPrinterInfo?: () => string
       testThermalPrinter?: (paperSize: string) => void
       printReceipt?: (jsonPayload: string) => void
+      enqueueOfflineAction?: (actionJson: string) => string
+      getPendingSyncCount?: () => number
+      getPendingSyncList?: () => string
+      triggerManualSync?: () => boolean
+      retryFailedSyncItem?: (clientRequestId: string) => boolean
     }
     onNiatraPrinterResult?: (result: RawAndroidPrinterResult) => void
   }
@@ -92,6 +136,46 @@ export function isAndroidHybridApp(): boolean {
   }
 }
 
+export function isDeviceOffline(): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return true
+  }
+  if (isAndroidHybridApp()) {
+    try {
+      const bridgeStatus = window.NiatraBridge?.getNetworkStatus?.()
+      if (bridgeStatus === 'offline') {
+        return true
+      }
+    } catch {
+      // Abaikan error membaca status bridge
+    }
+  }
+  return false
+}
+
+export function isNetworkDisconnectError(err: unknown): boolean {
+  if (isDeviceOffline()) return true
+  if (err instanceof ApiError) {
+    return false
+  }
+  if (err && typeof err === 'object') {
+    const record = err as { response?: unknown; message?: unknown; name?: unknown }
+    if (record.response !== undefined && record.response !== null) {
+      return false
+    }
+    const msg = String(record.message || '')
+    const name = String(record.name || '')
+    if (
+      /failed to fetch|networkerror|network request failed|load failed|err_internet_disconnected|network error|timeout/i.test(
+        `${name} ${msg}`,
+      )
+    ) {
+      return true
+    }
+  }
+  return err instanceof TypeError
+}
+
 export function getAndroidPrinterInfo(): AndroidPrinterInfo | null {
   if (!isAndroidHybridApp()) return null
   try {
@@ -107,6 +191,108 @@ export function getAndroidPrinterInfo(): AndroidPrinterInfo | null {
     }
   } catch {
     return null
+  }
+}
+
+function validateOfficialApiEndpoint(endpointPath: string): string {
+  const clean = endpointPath.trim()
+  if (!clean.startsWith('/api/v1/')) {
+    throw new Error('Endpoint sinkronisasi offline wajib diawali /api/v1/.')
+  }
+  if (clean.includes('..') || clean.includes('://') || clean.includes('\\')) {
+    throw new Error('Path endpoint sinkronisasi tidak valid.')
+  }
+  return clean
+}
+
+export function getAndroidPendingSyncCount(): number {
+  if (!isAndroidHybridApp()) return 0
+  try {
+    const count = window.NiatraBridge?.getPendingSyncCount?.()
+    return typeof count === 'number' && Number.isFinite(count) ? count : 0
+  } catch {
+    return 0
+  }
+}
+
+export function getAndroidSyncQueue(): OfflineSyncQueueItem[] {
+  if (!isAndroidHybridApp()) return []
+  try {
+    const raw = window.NiatraBridge?.getPendingSyncList?.()
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as OfflineSyncQueueItem[]) : []
+  } catch {
+    return []
+  }
+}
+
+export function enqueueAndroidOfflineAction(params: {
+  clientRequestId: string
+  actionType: OfflineSyncActionType
+  endpointPath: string
+  httpMethod?: 'POST'
+  payload: Record<string, unknown>
+  summaryLabel: string
+}): EnqueueOfflineResult {
+  const safeEndpoint = validateOfficialApiEndpoint(params.endpointPath)
+  const cleanId = params.clientRequestId.trim()
+  if (!cleanId) {
+    throw new Error('clientRequestId wajib diisi untuk antrean offline idempoten.')
+  }
+
+  if (!isAndroidHybridApp() || typeof window.NiatraBridge?.enqueueOfflineAction !== 'function') {
+    throw new Error('Antrean offline hanya tersedia di Aplikasi Android Niatra.')
+  }
+
+  const payloadWithId: Record<string, unknown> = {
+    ...params.payload,
+    client_request_id: cleanId,
+  }
+
+  const rawResult = window.NiatraBridge.enqueueOfflineAction(
+    JSON.stringify({
+      client_request_id: cleanId,
+      action_type: params.actionType,
+      endpoint_path: safeEndpoint,
+      http_method: params.httpMethod || 'POST',
+      payload: payloadWithId,
+      summary_label: params.summaryLabel,
+    }),
+  )
+
+  const parsed = JSON.parse(rawResult) as EnqueueOfflineResult
+  if (!parsed.success) {
+    throw new Error(parsed.message || 'Gagal menyimpan transaksi ke antrean offline.')
+  }
+
+  window.dispatchEvent(
+    new CustomEvent<SyncStatusEventDetail>('niatra-sync-status', {
+      detail: {
+        pending_count: Number(parsed.pending_count || getAndroidPendingSyncCount()),
+        syncing: false,
+      },
+    }),
+  )
+
+  return parsed
+}
+
+export function triggerAndroidManualSync(): boolean {
+  if (!isAndroidHybridApp()) return false
+  try {
+    return Boolean(window.NiatraBridge?.triggerManualSync?.())
+  } catch {
+    return false
+  }
+}
+
+export function retryAndroidFailedSyncItem(clientRequestId: string): boolean {
+  if (!isAndroidHybridApp() || !clientRequestId.trim()) return false
+  try {
+    return Boolean(window.NiatraBridge?.retryFailedSyncItem?.(clientRequestId.trim()))
+  } catch {
+    return false
   }
 }
 
@@ -228,7 +414,10 @@ export function sendReceiptToAndroidPrinter(
   })
 }
 
-export function showAndroidPrinterToast(result: PrinterTestResult): void {
+export function showNiatraToast(
+  message: string,
+  variant: 'info' | 'warning' | 'error' = 'info',
+): void {
   if (typeof document === 'undefined') return
   const existing = document.getElementById(TOAST_ELEMENT_ID)
   if (existing) {
@@ -251,19 +440,20 @@ export function showAndroidPrinterToast(result: PrinterTestResult): void {
   toast.style.fontSize = '12.5px'
   toast.style.fontWeight = '700'
   toast.style.boxShadow = '0 8px 24px rgba(6, 58, 94, 0.16)'
+  toast.textContent = message
 
-  if (result.success) {
+  if (variant === 'info') {
     toast.style.backgroundColor = '#D9F0FB'
     toast.style.border = '1.5px solid #0A6EBD'
     toast.style.color = '#063A5E'
-    const printerLabel = result.printerName || 'Printer Thermal'
-    const pingPart = result.pingMs > 0 ? ` · Ping ${result.pingMs} ms` : ''
-    toast.textContent = `Cetak berhasil ke ${printerLabel}${pingPart}`
+  } else if (variant === 'warning') {
+    toast.style.backgroundColor = '#FEF3C7'
+    toast.style.border = '1.5px solid #F59E0B'
+    toast.style.color = '#0B2A3F'
   } else {
     toast.style.backgroundColor = '#FEE2E2'
     toast.style.border = '1.5px solid #EF4444'
     toast.style.color = '#EF4444'
-    toast.textContent = result.message
   }
 
   document.body.appendChild(toast)
@@ -272,4 +462,14 @@ export function showAndroidPrinterToast(result: PrinterTestResult): void {
       toast.remove()
     }
   }, 4500)
+}
+
+export function showAndroidPrinterToast(result: PrinterTestResult): void {
+  if (result.success) {
+    const printerLabel = result.printerName || 'Printer Thermal'
+    const pingPart = result.pingMs > 0 ? ` · Ping ${result.pingMs} ms` : ''
+    showNiatraToast(`Cetak berhasil ke ${printerLabel}${pingPart}`, 'info')
+  } else {
+    showNiatraToast(result.message, 'error')
+  }
 }

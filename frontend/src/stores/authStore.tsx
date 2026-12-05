@@ -26,6 +26,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshUser = useCallback(async (): Promise<UserProfile | null> => {
     try {
       const profile = await apiRequest<UserProfile>('/v1/auth/me')
+      if (profile.tenant?.public_id) {
+        try {
+          localStorage.setItem('niatra_active_tenant_id', profile.tenant.public_id)
+        } catch {
+          // Abaikan batasan storage
+        }
+      }
       setUser(profile)
       return profile
     } catch {
@@ -49,6 +56,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       false,
     )
+    if (profile.tenant?.public_id) {
+      try {
+        localStorage.setItem('niatra_active_tenant_id', profile.tenant.public_id)
+      } catch {
+        // Abaikan batasan storage
+      }
+    }
     setUser(profile)
     return profile
   }, [])

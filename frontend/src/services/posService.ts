@@ -1,11 +1,13 @@
 import { apiRequest } from './api'
 import {
+  enqueueAndroidOfflineAction,
   isAndroidHybridApp,
-  sendReceiptToAndroidPrinter,
-  showAndroidPrinterToast,
+  isDeviceOffline,
+  isNetworkDisconnectError,
   type PrinterTestResult,
   type ReceiptPrintPayload,
 } from '../utils/androidBridge'
+import { formatRupiah } from '../utils/formatters'
 
 export type SaleSourceMode = 'direct' | 'catalog'
 export type SalePaymentMethod = 'cash' | 'transfer' | 'qris' | 'tempo'
@@ -89,6 +91,7 @@ export interface PosSaleDto {
   can_view_cost: boolean
   items: PosSaleItemDto[]
   created_at: string
+  offline_queued?: boolean
 }
 
 export interface PosSaleListResponseDto {
@@ -176,6 +179,7 @@ export interface PosBootstrapDto {
   warehouses: PosBootstrapWarehouseItem[]
   default_branch_id: string
   can_view_cost: boolean
+  isCachedOffline?: boolean
 }
 
 export interface InventoryMovementDto {
@@ -253,6 +257,140 @@ export function centsToDecimalString(cents: number): string {
   return `${sign}${whole}.${frac}`
 }
 
+import { sendReceiptToAndroidPrinter, showAndroidPrinterToast } from '../utils/androidBridge'
+
+const POS_BOOTSTRAP_CACHE_PREFIX = 'niatra_pos_bootstrap_'
+
+function getPosBootstrapCacheKey(): string {
+  try {
+    const tenantId = localStorage.getItem('niatra_active_tenant_id') || 'default'
+    return `${POS_BOOTSTRAP_CACHE_PREFIX}${tenantId}`
+  } catch {
+    return `${POS_BOOTSTRAP_CACHE_PREFIX}default`
+  }
+}
+
+export function getCachedPosBootstrap(): PosBootstrapDto | null {
+  try {
+    const raw = localStorage.getItem(getPosBootstrapCacheKey())
+    if (!raw) return null
+    return JSON.parse(raw) as PosBootstrapDto
+  } catch {
+    return null
+  }
+}
+
+function saveCachedPosBootstrap(data: PosBootstrapDto): void {
+  try {
+    localStorage.setItem(getPosBootstrapCacheKey(), JSON.stringify(data))
+  } catch {
+    // Abaikan jika storage penuh
+  }
+}
+
+function buildOfflinePosSaleDto(
+  payload: PosSaleCreatePayload,
+  boot: PosBootstrapDto | null,
+): PosSaleDto {
+  const nowIso = new Date().toISOString()
+  const shortCode = payload.client_request_id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || '000001'
+  const invoiceNo = `OFFLINE-${shortCode}`
+
+  let subtotalCents = 0
+  const saleItems: PosSaleItemDto[] = payload.items.map((item, idx) => {
+    const catalogMatch =
+      item.source_mode === 'catalog' && item.koi_item_public_id
+        ? boot?.catalog_items.find((c) => c.public_id === item.koi_item_public_id)
+        : undefined
+    const unitPriceCents = toMoneyCents(item.unit_price)
+    const lineTotalCents = unitPriceCents * item.qty
+    subtotalCents += lineTotalCents
+
+    return {
+      id: idx + 1,
+      source_mode: item.source_mode,
+      koi_item_id: catalogMatch?.id ?? null,
+      warehouse_id: null,
+      item_name: item.item_name || catalogMatch?.name || 'Item Koi',
+      qty: item.qty,
+      unit_hpp: item.unit_hpp ?? null,
+      unit_price: centsToDecimalString(unitPriceCents),
+      subtotal_hpp: null,
+      subtotal_price: centsToDecimalString(lineTotalCents),
+    }
+  })
+
+  const discountCents = Math.min(toMoneyCents(payload.discount_amount), subtotalCents)
+  const packingCents = toMoneyCents(payload.packing_fee)
+  const shippingCents = toMoneyCents(payload.shipping_fee)
+  const dppCents = Math.max(0, subtotalCents - discountCents + packingCents)
+
+  const isPkp = Boolean(boot?.settings.is_pkp && boot?.settings.tax_enabled)
+  const taxPercentStr = isPkp ? String(boot?.settings.tax_percent || '0.00') : '0.00'
+  const taxRate = isPkp ? Number(taxPercentStr) || 0 : 0
+  const taxCents = isPkp ? Math.round((dppCents * taxRate) / 100) : 0
+  const grandTotalCents = dppCents + taxCents + shippingCents
+
+  const paidCents =
+    payload.payment_method === 'tempo'
+      ? Math.min(grandTotalCents, Math.max(0, toMoneyCents(payload.paid_amount)))
+      : grandTotalCents
+  const remainingCents = Math.max(0, grandTotalCents - paidCents)
+  const paymentStatus: SalePaymentStatus =
+    remainingCents === 0 ? 'paid' : paidCents > 0 ? 'partial' : 'unpaid'
+
+  const farmName = boot?.settings.farm_name || 'Niatra Farm'
+  const shippingInfo = payload.shipping_provider
+    ? `${payload.shipping_provider}${shippingCents > 0 ? ` (${formatRupiah(centsToDecimalString(shippingCents))})` : ''}`
+    : 'Ambil di Farm'
+  const templateRaw =
+    boot?.receipt_template_body ||
+    'Halo {{nama_pelanggan}}, nota {{no_nota}} dari {{nama_farm}} sebesar {{total}} ({{tanggal}}). Pengiriman: {{info_kirim}}.'
+  const waText = templateRaw
+    .replace(/\{\{nama_pelanggan\}\}/g, payload.customer_name || 'Pelanggan')
+    .replace(/\{\{nama_farm\}\}/g, farmName)
+    .replace(/\{\{no_nota\}\}/g, invoiceNo)
+    .replace(/\{\{total\}\}/g, formatRupiah(centsToDecimalString(grandTotalCents)))
+    .replace(/\{\{tanggal\}\}/g, new Date().toLocaleDateString('id-ID'))
+    .replace(/\{\{info_kirim\}\}/g, shippingInfo)
+
+  return {
+    public_id: `offline-${payload.client_request_id}`,
+    branch_id: payload.branch_public_id || boot?.default_branch_id || '',
+    client_request_id: payload.client_request_id,
+    invoice_number: invoiceNo,
+    sale_date: nowIso,
+    customer_name: payload.customer_name || 'Pelanggan Umum',
+    customer_whatsapp: payload.customer_whatsapp ?? null,
+    shipping_address: payload.shipping_address ?? null,
+    shipping_provider: payload.shipping_provider ?? null,
+    shipping_fee: centsToDecimalString(shippingCents),
+    packing_name: payload.packing_name ?? null,
+    packing_fee: centsToDecimalString(packingCents),
+    subtotal_sales: centsToDecimalString(subtotalCents),
+    discount_amount: centsToDecimalString(discountCents),
+    dpp_amount: centsToDecimalString(dppCents),
+    is_pkp_applied: isPkp,
+    tax_percent: taxPercentStr,
+    tax_amount: centsToDecimalString(taxCents),
+    grand_total: centsToDecimalString(grandTotalCents),
+    total_hpp: null,
+    gross_profit: null,
+    payment_method: payload.payment_method,
+    payment_account_id: null,
+    paid_amount: centsToDecimalString(paidCents),
+    remaining_debt: centsToDecimalString(remainingCents),
+    due_date: payload.due_date ?? null,
+    payment_status: paymentStatus,
+    notes: payload.notes ?? null,
+    whatsapp_receipt_text: waText,
+    can_view_cost: Boolean(boot?.can_view_cost),
+    items: saleItems,
+    created_at: nowIso,
+    offline_queued: true,
+  }
+}
+
 export function triggerReceiptPrint(
   receiptData: ThermalReceiptBridgePayload,
   onAndroidResult?: (result: PrinterTestResult) => void,
@@ -269,14 +407,62 @@ export function triggerReceiptPrint(
 }
 
 export async function getPosBootstrap(): Promise<PosBootstrapDto> {
-  return apiRequest<PosBootstrapDto>('/v1/pos/bootstrap')
+  if (isAndroidHybridApp() && isDeviceOffline()) {
+    const cached = getCachedPosBootstrap()
+    if (cached) {
+      return { ...cached, isCachedOffline: true }
+    }
+  }
+  try {
+    const data = await apiRequest<PosBootstrapDto>('/v1/pos/bootstrap')
+    saveCachedPosBootstrap(data)
+    return { ...data, isCachedOffline: false }
+  } catch (err) {
+    if (isAndroidHybridApp() && isNetworkDisconnectError(err)) {
+      const cached = getCachedPosBootstrap()
+      if (cached) {
+        return { ...cached, isCachedOffline: true }
+      }
+    }
+    throw err
+  }
 }
 
 export async function createPosSale(payload: PosSaleCreatePayload): Promise<PosSaleDto> {
-  return apiRequest<PosSaleDto>('/v1/pos/sales', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  })
+  const finalPayload: PosSaleCreatePayload = {
+    ...payload,
+    client_request_id: payload.client_request_id || generateClientRequestId(),
+  }
+
+  const enqueueOffline = (): PosSaleDto => {
+    const boot = getCachedPosBootstrap()
+    const offlineSale = buildOfflinePosSaleDto(finalPayload, boot)
+    enqueueAndroidOfflineAction({
+      clientRequestId: finalPayload.client_request_id,
+      actionType: 'pos_sale',
+      endpointPath: '/api/v1/pos/sales',
+      httpMethod: 'POST',
+      payload: finalPayload as unknown as Record<string, unknown>,
+      summaryLabel: `POS ${formatRupiah(offlineSale.grand_total)} — ${offlineSale.customer_name}`,
+    })
+    return offlineSale
+  }
+
+  if (isAndroidHybridApp() && isDeviceOffline()) {
+    return enqueueOffline()
+  }
+
+  try {
+    return await apiRequest<PosSaleDto>('/v1/pos/sales', {
+      method: 'POST',
+      body: JSON.stringify(finalPayload),
+    })
+  } catch (err) {
+    if (isAndroidHybridApp() && isNetworkDisconnectError(err)) {
+      return enqueueOffline()
+    }
+    throw err
+  }
 }
 
 export async function getPosSales(params?: {

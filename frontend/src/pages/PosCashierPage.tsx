@@ -381,8 +381,15 @@ export function PosCashierPage() {
       setMobilePaySheetOpen(false)
       setReceiptPrimaryAction('new')
       setActiveReceiptSale(created)
-      setSuccessMsg(`Nota ${created.invoice_number} tersimpan dan dijurnal otomatis ke SAK.`)
-      await loadBootstrap()
+      if (created.offline_queued) {
+        resetTransactionForm()
+        setSuccessMsg(
+          `Nota ${created.invoice_number} tersimpan offline di HP & siap dicetak thermal. Akan disinkronkan saat online.`,
+        )
+      } else {
+        setSuccessMsg(`Nota ${created.invoice_number} tersimpan dan dijurnal otomatis ke SAK.`)
+        await loadBootstrap()
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -686,6 +693,12 @@ export function PosCashierPage() {
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
           {/* Header & Tab Switcher */}
+          {bootstrap?.isCachedOffline && (
+            <div className="rounded-[12px] bg-[#063A5E] px-3 py-2 text-[11.5px] font-semibold text-white">
+              Mode Offline — memakai data katalog &amp; pengaturan terakhir yang tersimpan di HP.
+            </div>
+          )}
+
           <div className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
             <div className="min-w-0">
               <h1 className="pond-h1 text-[var(--blue-navy-text)]">Kasir POS Penjualan</h1>
