@@ -1,4 +1,5 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api'
+const APP_BASE = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
+const API_BASE = import.meta.env.VITE_API_BASE_URL || `${APP_BASE}/api`
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 let refreshPromise: Promise<boolean> | null = null

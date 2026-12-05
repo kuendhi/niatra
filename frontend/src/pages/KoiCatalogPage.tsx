@@ -12,15 +12,9 @@ import type {
   PondWarehouseItem,
 } from '../types/niatra'
 import { formatRupiah } from '../utils/formatters'
+import { resolveMediaUrl } from '../utils/media'
 
 const VARIETY_CHIPS = ['Semua', 'Kohaku', 'Showa', 'Sanke', 'Shiro', 'Tancho']
-const MEDIA_BASE = import.meta.env.VITE_MEDIA_BASE_URL || ''
-
-function resolveMediaUrl(url: string): string {
-  if (!url) return ''
-  if (url.startsWith('http://') || url.startsWith('https://')) return url
-  return `${MEDIA_BASE}${url}`
-}
 
 export function KoiCatalogPage() {
   const { user, refreshUser } = useAuth()

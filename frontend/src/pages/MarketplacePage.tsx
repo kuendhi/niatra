@@ -10,16 +10,10 @@ import {
   extractYouTubeEmbedUrl,
   formatRupiah,
 } from '../utils/formatters'
+import { resolveMediaUrl } from '../utils/media'
 
 const CATEGORY_CHIPS = ['Semua', 'Kohaku', 'Showa', 'Sanke', 'Shiro', 'Lainnya'] as const
 const MAIN_VARIETIES = new Set(['kohaku', 'showa', 'sanke', 'shiro'])
-const MEDIA_BASE = import.meta.env.VITE_MEDIA_BASE_URL || ''
-
-function resolveMediaUrl(url: string | null | undefined): string {
-  if (!url) return ''
-  if (url.startsWith('http://') || url.startsWith('https://')) return url
-  return `${MEDIA_BASE}${url}`
-}
 
 export function MarketplacePage() {
   const { user } = useAuth()

@@ -8,6 +8,16 @@ export default defineConfig(({ mode }) => ({
   server: {
     port: 5173,
     proxy: {
+      '/niatra/api': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/niatra/, ''),
+      },
+      '/niatra/uploads': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/niatra/, ''),
+      },
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,

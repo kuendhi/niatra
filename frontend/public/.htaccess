@@ -1,0 +1,14 @@
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /niatra/
+
+  # Kecualikan jalur API, backend Python, dan folder unggahan dari fallback SPA
+  RewriteRule ^api(/|$) - [L]
+  RewriteRule ^backend(/|$) - [L]
+  RewriteRule ^uploads(/|$) - [L]
+
+  # Teruskan rute React Router (/niatra/login, /niatra/app, /niatra/marketplace, dll) ke index.html
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /niatra/index.html [L]
+</IfModule>

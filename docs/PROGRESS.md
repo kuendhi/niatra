@@ -15,6 +15,7 @@
 - **TASK_04E:** SELESAI — Frontend Tab 6 **Integrasi** pada `/app/settings` (4 Sub-Pill: `AI (LLM)`, `Email (SMTP)`, `Payment Gateway`, `WhatsApp` lengkap dengan tombol Tester) & auto-deploy ke Shared Hosting.
 - **TASK_04F:** SELESAI — Backend Operasional Pengaturan (`tenant_message_templates`, `tenant_shipping_rates`, `tenant_packing_fees` `DECIMAL(18,2)`, & Backup Ekspor CSV aman anti-formula injection).
 - **TASK_04G:** SELESAI — Frontend Tab **Operasional** pada `/app/settings` (3 Sub-Pill: `Template Pesan` + chip variabel & pratinjau, `Ekspedisi & Packing`, `Backup Data` CSV mandiri) & auto-deploy ke Shared Hosting.
+- **HOTFIX Subpath Live (`nuhago.id/niatra`):** Perbaikan `API_BASE` (`/niatra/api`) di `api.ts`, `resolveMediaUrl` di `media.ts`, fallback SPA `.htaccess`, & inisialisasi `a2wsgi` fork-safe per-PID + normalisasi `SCRIPT_NAME` di `passenger_wsgi.py`.
 
 ## Tabel Database Aktif (`niatra_db`)
 - `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), profil (`farm_address`, `logo_path`), dan saklar marketplace Lapis 1 (`is_public_marketplace`, `store_slug`, `store_whatsapp`, `store_city`).
@@ -78,7 +79,7 @@
   - `backend/app/services/{security_utils,audit_service,media_service,integration_tester}.py`
   - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond,koi,settings,integrations,operations,marketplace_public}_controller.py`
   - `backend/tests/{verify_task_02,verify_task_03b,verify_task_04b,verify_task_04d,verify_task_04f}.py`
-- **Frontend (`frontend/src/`):**
+- **Frontend (`frontend/`):** `public/.htaccess`, `vite.config.ts`, `index.html`
   - `main.tsx`, `App.tsx`, `index.css`, `vite-env.d.ts`
   - `utils/{securityShield,formatters,media}.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/{ProtectedRoute,AppShell,BottomSheetModal}.tsx`, `components/settings/{ProfileSettingsTab,BranchPondSettingsTab,PosReceiptSettingsTab,PaymentCashSettingsTab,TeamAccessSettingsTab,IntegrationsTab,OperationsTab}.tsx`, `components/settings/integrations/{IntegrationShared,AiIntegrationsPanel,EmailIntegrationPanel,PaymentGatewaysPanel,WhatsappGatewaysPanel}.tsx`, `components/settings/operations/{MessageTemplatesPanel,ShippingPackingPanel,BackupExportPanel}.tsx`
   - `pages/{HomePage,LoginPage,SuperAdminPage,DashboardPage,TenantSettingsPage,BranchesPage,PondsPage,KoiCatalogPage,MarketplacePage}.tsx`
