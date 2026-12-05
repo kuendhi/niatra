@@ -4,6 +4,7 @@ from fastapi.staticfiles import StaticFiles
 from app.controllers.auth_controller import router as auth_router
 from app.controllers.branch_controller import router as branch_router
 from app.controllers.health_controller import router as health_router
+from app.controllers.integrations_controller import router as integrations_router
 from app.controllers.koi_controller import router as koi_router
 from app.controllers.marketplace_public_controller import router as marketplace_public_router
 from app.controllers.pond_controller import router as pond_router
@@ -33,6 +34,7 @@ app.include_router(branch_router)
 app.include_router(pond_router)
 app.include_router(koi_router)
 app.include_router(settings_router)
+app.include_router(integrations_router)
 app.include_router(marketplace_public_router)
 
 UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)

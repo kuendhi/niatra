@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import { useSearchParams } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { BranchPondSettingsTab } from '../components/settings/BranchPondSettingsTab'
+import { IntegrationsTab } from '../components/settings/IntegrationsTab'
 import { PaymentCashSettingsTab } from '../components/settings/PaymentCashSettingsTab'
 import { PosReceiptSettingsTab } from '../components/settings/PosReceiptSettingsTab'
 import { ProfileSettingsTab } from '../components/settings/ProfileSettingsTab'
@@ -10,7 +11,7 @@ import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { PaymentAccountItem, PosSettings, ProfileSettings } from '../types/niatra'
 
-type SettingsTabId = 'profile' | 'branches' | 'pos' | 'payments' | 'team'
+type SettingsTabId = 'profile' | 'branches' | 'pos' | 'payments' | 'team' | 'integrations'
 
 const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
   { id: 'profile', label: 'Profil & Marketplace' },
@@ -18,6 +19,7 @@ const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
   { id: 'pos', label: 'Kasir & Struk' },
   { id: 'payments', label: 'Pembayaran & Kas' },
   { id: 'team', label: 'Tim & Akses' },
+  { id: 'integrations', label: 'Integrasi' },
 ]
 
 export function TenantSettingsPage() {
@@ -45,6 +47,7 @@ export function TenantSettingsPage() {
     pos: null,
     payments: null,
     team: null,
+    integrations: null,
   })
 
   const showFeedback = useCallback((type: 'ok' | 'err', text: string) => {
@@ -228,6 +231,10 @@ export function TenantSettingsPage() {
 
             {activeTab === 'team' && (
               <TeamAccessSettingsTab isOwner={isOwner} onFeedback={showFeedback} />
+            )}
+
+            {activeTab === 'integrations' && (
+              <IntegrationsTab isOwner={isOwner} onFeedback={showFeedback} />
             )}
           </div>
         )}

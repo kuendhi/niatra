@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Optional
+from typing import List, Optional
 from urllib.parse import quote_plus
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     DB_NAME: str = "niatra_db"
 
     JWT_SECRET_KEY: str
+    SECRET_KEY: Optional[str] = None
+    INTEGRATION_ENCRYPTION_KEY: Optional[str] = None
     JWT_ACCESS_MINUTES: int = 15
     JWT_REFRESH_DAYS: int = 7
     CORS_ORIGINS: str = "https://nuhago.id,http://localhost:5173"
@@ -45,7 +47,7 @@ class Settings(BaseSettings):
         )
 
     @property
-    def cors_origin_list(self) -> list[str]:
+    def cors_origin_list(self) -> List[str]:
         """Daftar origin CORS eksplisit yang diizinkan."""
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
 

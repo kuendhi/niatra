@@ -11,11 +11,17 @@
 - **TASK_04A:** SELESAI — Perampingan font `Barlow` (`400–800`) dan skala HP Ultra-Compact (`8px` padding, `46px` header, `52px` bottom nav, `6px` gap) di seluruh UI serta dokumentasi `THEME_BIRU_KOLAM.md` & `GEMINI.md`.
 - **TASK_04B:** SELESAI — Backend Halaman Pengaturan (`tenant_settings`, `payment_accounts`, upload Logo & QRIS WebP `< 150 KB`, pajak `Decimal`, multi-rekening, & manajemen tim RBAC).
 - **TASK_04C:** SELESAI — Frontend Halaman Pengaturan terpadu (`/app/settings`) dengan 5 Tab Horizontal Sticky (`Profil & Marketplace`, `Cabang & Kolam`, `Kasir & Struk` + Live Mini Receipt Preview, `Pembayaran & Kas`, `Tim & Akses`) & auto-deploy ke Shared Hosting.
+- **TASK_04D:** SELESAI — Backend Integrasi Vendor (`crypto_vault.py` Fernet + masking, 4 tabel integrasi terenkripsi, 6 preset LLM AI, SMTP Email, 4 Payment Gateway Indonesia, 3 WA Gateway Indonesia, anti-SSRF whitelist, & tester koneksi).
+- **TASK_04E:** SELESAI — Frontend Tab 6 **Integrasi** pada `/app/settings` (4 Sub-Pill: `AI (LLM)`, `Email (SMTP)`, `Payment Gateway`, `WhatsApp` lengkap dengan tombol Tester) & auto-deploy ke Shared Hosting.
 
 ## Tabel Database Aktif (`niatra_db`)
 - `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), profil (`farm_address`, `logo_path`), dan saklar marketplace Lapis 1 (`is_public_marketplace`, `store_slug`, `store_whatsapp`, `store_city`).
 - `tenant_settings` — Pengaturan kasir, pajak (`Decimal(5,2)`), kertas struk (`58mm`/`80mm`), catatan DOA, metode bayar, dan `qris_image_path`.
 - `payment_accounts` — Multi-rekening bank tujuan transfer milik tenant (`public_id`, `bank_name`, `account_number`, `account_holder`, `is_active`).
+- `tenant_ai_providers` — Multi-provider LLM AI per tenant (`gemini`, `openai`, `anthropic`, `groq`, `deepseek`, `openrouter`) dengan `api_key_enc` Fernet.
+- `tenant_email_settings` — Konfigurasi SMTP email per tenant dengan `smtp_password_enc` Fernet.
+- `tenant_payment_gateways` — Payment Gateway Indonesia (`midtrans`, `xendit`, `duitku`, `tripay`) dengan `api_key_enc`, `client_key_enc`, & `webhook_secret_enc` Fernet.
+- `tenant_whatsapp_gateways` — WhatsApp Gateway Indonesia (`fonnte`, `wablas`, `starsender`) dengan `api_token_enc` & `secret_key_enc` Fernet.
 - `koi_items` — Katalog ikan koi per tenant/cabang/kolam (`cost_price` privat, `sell_price`, `promo_price`, `Decimal(18,2)`, `is_listed_online` Lapis 2, `video_url`).
 - `koi_media` — Foto koi terkompresi WebP `< 150 KB` (maks 4 foto/ikan).
 - `branches` — Cabang farm milik tenant (`tenant_id`, `is_main`).
@@ -44,22 +50,26 @@
 - `GET/PUT /api/v1/settings/pos`, `POST /api/v1/settings/qris` — Pengaturan pajak `Decimal`, struk (`58mm`/`80mm`), metode bayar, & upload QRIS WebP `< 150 KB`.
 - `GET/POST /api/v1/settings/bank-accounts`, `PUT/DELETE /api/v1/settings/bank-accounts/{public_id}` — CRUD multi-rekening bank tenant.
 - `GET/POST /api/v1/settings/team`, `PATCH /api/v1/settings/team/{public_id}` — Manajemen staf & RBAC (`owner`/`superadmin`).
+- `GET/PUT/POST /api/v1/settings/integrations/ai` (+ `/{provider_code}`, `/{provider_code}/test`) — Multi-LLM AI vendor dengan enkripsi Fernet & tes koneksi anti-SSRF.
+- `GET/PUT/POST /api/v1/settings/integrations/email` (+ `/test`) — Konfigurasi SMTP vendor & tes kirim email.
+- `GET/PUT/POST /api/v1/settings/integrations/payment` (+ `/{provider_code}`, `/{provider_code}/test`) — Payment Gateway Indonesia (`midtrans`, `xendit`, `duitku`, `tripay`) + `callback_url`.
+- `GET/PUT/POST /api/v1/settings/integrations/whatsapp` (+ `/{provider_code}`, `/{provider_code}/test`) — WhatsApp Gateway Indonesia (`fonnte`, `wablas`, `starsender`) & tes kirim WA.
 - `GET /api/public/marketplace/items`, `GET /api/public/marketplace/items/{public_id}` — API Publik Marketplace (tanpa login, filter mutlak Lapis 1 + Lapis 2 + stok tersedia, tanpa `cost_price`).
 
 ## Daftar File Aktif
 - **Root & CI/CD:** `GEMINI.md`, `.gitignore`, `.github/workflows/deploy.yml`
-- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`, `docs/tasks/TASK_04A_font_barlow_ultra_compact.md`, `docs/tasks/TASK_04B_pengaturan_backend.md`, `docs/tasks/TASK_04C_pengaturan_frontend_deploy.md`
+- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`, `docs/tasks/TASK_04A_font_barlow_ultra_compact.md`, `docs/tasks/TASK_04B_pengaturan_backend.md`, `docs/tasks/TASK_04C_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04D_integrasi_vendor_backend.md`, `docs/tasks/TASK_04E_integrasi_vendor_frontend_deploy.md`
 - **Backend (`backend/`):**
   - `backend/requirements.txt`, `backend/.env.example`, `backend/passenger_wsgi.py`
   - `backend/app/main.py`
-  - `backend/app/core/config.py`, `backend/app/core/database.py`, `backend/app/core/init_db.py`
-  - `backend/app/models/{tenant,tenant_setting,payment_account,branch,pond_warehouse,koi_item,koi_media,user,refresh_token,audit_log}.py`
-  - `backend/app/schemas/{auth_schema,superadmin_schema,tenant_schema,branch_schema,pond_schema,koi_schema,marketplace_schema,settings_schema}.py`
+  - `backend/app/core/config.py`, `backend/app/core/crypto_vault.py`, `backend/app/core/database.py`, `backend/app/core/init_db.py`
+  - `backend/app/models/{tenant,tenant_setting,tenant_integration,payment_account,branch,pond_warehouse,koi_item,koi_media,user,refresh_token,audit_log}.py`
+  - `backend/app/schemas/{auth_schema,superadmin_schema,tenant_schema,branch_schema,pond_schema,koi_schema,marketplace_schema,settings_schema,integrations_schema}.py`
   - `backend/app/middlewares/{security,auth_guard}.py`
-  - `backend/app/services/{security_utils,audit_service,media_service}.py`
-  - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond,koi,settings,marketplace_public}_controller.py`
-  - `backend/tests/{verify_task_02,verify_task_03b,verify_task_04b}.py`
+  - `backend/app/services/{security_utils,audit_service,media_service,integration_tester}.py`
+  - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond,koi,settings,integrations,marketplace_public}_controller.py`
+  - `backend/tests/{verify_task_02,verify_task_03b,verify_task_04b,verify_task_04d}.py`
 - **Frontend (`frontend/src/`):**
   - `main.tsx`, `App.tsx`, `index.css`, `vite-env.d.ts`
-  - `utils/{securityShield,formatters,media}.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/{ProtectedRoute,AppShell,BottomSheetModal}.tsx`, `components/settings/{ProfileSettingsTab,BranchPondSettingsTab,PosReceiptSettingsTab,PaymentCashSettingsTab,TeamAccessSettingsTab}.tsx`
+  - `utils/{securityShield,formatters,media}.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/{ProtectedRoute,AppShell,BottomSheetModal}.tsx`, `components/settings/{ProfileSettingsTab,BranchPondSettingsTab,PosReceiptSettingsTab,PaymentCashSettingsTab,TeamAccessSettingsTab,IntegrationsTab}.tsx`, `components/settings/integrations/{IntegrationShared,AiIntegrationsPanel,EmailIntegrationPanel,PaymentGatewaysPanel,WhatsappGatewaysPanel}.tsx`
   - `pages/{HomePage,LoginPage,SuperAdminPage,DashboardPage,TenantSettingsPage,BranchesPage,PondsPage,KoiCatalogPage,MarketplacePage}.tsx`

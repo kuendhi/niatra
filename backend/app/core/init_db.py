@@ -18,7 +18,11 @@ from app.models import (
     PaymentAccount,
     PondWarehouse,
     Tenant,
+    TenantAiProvider,
+    TenantEmailSetting,
+    TenantPaymentGateway,
     TenantSetting,
+    TenantWhatsappGateway,
     User,
 )
 from app.services.security_utils import hash_password, utcnow

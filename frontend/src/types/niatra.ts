@@ -224,3 +224,83 @@ export interface TeamMemberItem {
   last_login_at: string | null
   created_at: string
 }
+
+export interface AiProviderItem {
+  public_id: string | null
+  provider_code: string
+  display_name: string
+  model_name: string
+  api_key_masked: string
+  has_api_key: boolean
+  base_url: string | null
+  is_active: boolean
+  is_primary: boolean
+  priority_order: number
+  last_test_status: string | null
+  last_test_message: string | null
+  last_tested_at: string | null
+  updated_at: string | null
+}
+
+export interface EmailSettingItem {
+  smtp_host: string
+  smtp_port: number
+  encryption: 'tls' | 'ssl' | 'none'
+  smtp_username: string
+  smtp_password_masked: string
+  has_password: boolean
+  from_name: string
+  from_email: string
+  is_active: boolean
+  last_test_status: string | null
+  last_test_message: string | null
+  last_tested_at: string | null
+  updated_at: string | null
+}
+
+export interface PaymentGatewayItem {
+  public_id: string | null
+  provider_code: string
+  display_name: string
+  environment: 'sandbox' | 'production'
+  merchant_code: string | null
+  api_key_masked: string
+  has_api_key: boolean
+  client_key_masked: string
+  has_client_key: boolean
+  webhook_secret_masked: string
+  has_webhook_secret: boolean
+  callback_url: string
+  is_active: boolean
+  is_primary: boolean
+  last_test_status: string | null
+  last_test_message: string | null
+  last_tested_at: string | null
+  updated_at: string | null
+}
+
+export interface WhatsappGatewayItem {
+  public_id: string | null
+  provider_code: string
+  display_name: string
+  api_token_masked: string
+  has_api_token: boolean
+  secret_key_masked: string
+  has_secret_key: boolean
+  sender_number: string | null
+  base_url: string | null
+  is_active: boolean
+  is_primary: boolean
+  last_test_status: string | null
+  last_test_message: string | null
+  last_tested_at: string | null
+  updated_at: string | null
+}
+
+export interface IntegrationTestResult {
+  provider_code: string
+  status: 'success' | 'failed'
+  message: string
+  latency_ms: number
+  tested_at: string
+}
