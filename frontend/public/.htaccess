@@ -1,10 +1,15 @@
+<IfModule mod_mime.c>
+  AddType application/vnd.android.package-archive .apk
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /niatra/
 
-  # Kecualikan jalur API, backend Python, dan folder unggahan dari fallback SPA
+  # Kecualikan jalur API, backend Python, unduhan APK, dan folder unggahan dari fallback SPA
   RewriteRule ^api(/|$) - [L]
   RewriteRule ^backend(/|$) - [L]
+  RewriteRule ^downloads(/|$) - [L]
   RewriteRule ^uploads(/|$) - [L]
 
   # Teruskan rute React Router (/niatra/login, /niatra/app, /niatra/marketplace, dll) ke index.html

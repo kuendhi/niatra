@@ -26,3 +26,6 @@ backend/tmp/restart.txt
 *.log
 .DS_Store
 Thumbs.db
+
+# Distribusi APK Beta Niatra (wajib ikut GitHub Actions build & deploy)
+!frontend/public/downloads/*.apk

@@ -136,6 +136,34 @@ export function isAndroidHybridApp(): boolean {
   }
 }
 
+export function isRunningInsideNiatraApp(): boolean {
+  if (isAndroidHybridApp()) return true
+  if (typeof navigator === 'undefined') return false
+  try {
+    return /NiatraAndroidHybrid/i.test(navigator.userAgent || '')
+  } catch {
+    return false
+  }
+}
+
+export function isBrowserVisitor(): boolean {
+  return !isRunningInsideNiatraApp()
+}
+
+export function getBrowserPlatformInfo(): {
+  isAndroidBrowser: boolean
+  isChromeBrowser: boolean
+} {
+  if (typeof navigator === 'undefined') {
+    return { isAndroidBrowser: false, isChromeBrowser: false }
+  }
+  const ua = navigator.userAgent || ''
+  return {
+    isAndroidBrowser: /Android/i.test(ua),
+    isChromeBrowser: /Chrome\//i.test(ua) && !/Edg\//i.test(ua) && !/OPR\//i.test(ua),
+  }
+}
+
 export function isDeviceOffline(): boolean {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return true
