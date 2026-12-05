@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "Niatra"
     APP_ENV: str = "local"
     APP_URL: str = "https://nuhago.id/niatra"
+    AUTO_MIGRATE_ON_STARTUP: bool = True
 
     DB_HOST: str = "127.0.0.1"
     DB_PORT: int = 3306

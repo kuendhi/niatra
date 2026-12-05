@@ -1,4 +1,6 @@
+from contextlib import asynccontextmanager
 import mimetypes
+from typing import AsyncIterator
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -15,15 +17,25 @@ from app.controllers.rbac_addons_controller import rbac_router, superadmin_addon
 from app.controllers.settings_controller import router as settings_router
 from app.controllers.superadmin_controller import router as superadmin_router
 from app.controllers.tenant_controller import router as tenant_router
+from app.core.auto_migrate import run_safe_startup_migration
 from app.core.config import get_settings
 from app.middlewares.security import configure_security
 from app.services.media_service import UPLOADS_ROOT, resolve_upload_file
 
 settings = get_settings()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Jalankan auto-migrate startup aman berbasis MySQL lock saat aplikasi hidup."""
+    run_safe_startup_migration()
+    yield
+
+
 app = FastAPI(
     title="Niatra API",
     version="0.3.0",
+    lifespan=lifespan,
     docs_url=None if settings.is_production else "/api/docs",
     redoc_url=None,
     openapi_url=None if settings.is_production else "/api/openapi.json",

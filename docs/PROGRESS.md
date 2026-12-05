@@ -19,6 +19,7 @@
 - **TASK_04H:** SELESAI — Audit & perbaikan broken image WebP (Logo Farm, QRIS, Foto Koi): `UPLOAD_ROOT` absolut berbasis `Path(__file__).resolve()`, route media aman `/api/uploads/{filepath:path}` & `/uploads/{filepath:path}` (`Content-Type: image/webp`), `resolveMediaUrl()` tunggal berbasis `getApiBaseUrl()` (`/niatra/api`), Logo Farm di Header/Sidebar, & cache-buster pasca-upload.
 - **TASK_04I:** SELESAI — Backend Fondasi Paket/Add-On (`tenant_addons`), Custom RBAC Auto-Save (`tenant_roles`, `tenant_role_permissions`, `users.custom_role_id`), Switch PKP/Non-PKP (`tenant_settings`), Gudang Fallback (`is_default_warehouse`), middleware `require_addon`/`require_permission`, & update `/me`.
 - **TASK_04J:** SELESAI — Frontend Custom RBAC Auto-Save (`Peran & Akses` debounce ~500ms + `Menyimpan...`/`Tersimpan`), Switch PKP/Non-PKP + UMKM Final, Menu Dinamis sesuai `active_addons` & `effective_permissions`, Info Paket/Add-On, & kontrol Add-On Super Admin (`/superadmin`).
+- **TASK_04K:** SELESAI — Auto-Migrate startup aman multi-worker berbasis MySQL Advisory Lock (`backend/app/core/auto_migrate.py`) & auto-restart CloudLinux Passenger via `backend/tmp/restart.txt` pada GitHub Actions FTP (`deploy.yml`).
 
 ## Tabel Database Aktif (`niatra_db`)
 - `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), profil (`farm_address`, `logo_path`), dan saklar marketplace Lapis 1 (`is_public_marketplace`, `store_slug`, `store_whatsapp`, `store_city`).
@@ -76,11 +77,11 @@
 
 ## Daftar File Aktif
 - **Root & CI/CD:** `GEMINI.md`, `.gitignore`, `.github/workflows/deploy.yml`
-- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`, `docs/tasks/TASK_04A_font_barlow_ultra_compact.md`, `docs/tasks/TASK_04B_pengaturan_backend.md`, `docs/tasks/TASK_04C_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04D_integrasi_vendor_backend.md`, `docs/tasks/TASK_04E_integrasi_vendor_frontend_deploy.md`, `docs/tasks/TASK_04F_operasional_pengaturan_backend.md`, `docs/tasks/TASK_04G_operasional_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04H_audit_broken_image.md`, `docs/tasks/TASK_04I_paket_rbac_pkp_backend.md`, `docs/tasks/TASK_04J_paket_rbac_pkp_frontend_deploy.md`
+- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`, `docs/tasks/TASK_04A_font_barlow_ultra_compact.md`, `docs/tasks/TASK_04B_pengaturan_backend.md`, `docs/tasks/TASK_04C_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04D_integrasi_vendor_backend.md`, `docs/tasks/TASK_04E_integrasi_vendor_frontend_deploy.md`, `docs/tasks/TASK_04F_operasional_pengaturan_backend.md`, `docs/tasks/TASK_04G_operasional_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04H_audit_broken_image.md`, `docs/tasks/TASK_04I_paket_rbac_pkp_backend.md`, `docs/tasks/TASK_04J_paket_rbac_pkp_frontend_deploy.md`, `docs/tasks/TASK_04K_auto_migrate_dan_restart_passenger.md`
 - **Backend (`backend/`):**
   - `backend/requirements.txt`, `backend/.env.example`, `backend/passenger_wsgi.py`
   - `backend/app/main.py`
-  - `backend/app/core/config.py`, `backend/app/core/crypto_vault.py`, `backend/app/core/database.py`, `backend/app/core/init_db.py`
+  - `backend/app/core/{config,crypto_vault,database,init_db,auto_migrate}.py`
   - `backend/app/models/{tenant,tenant_setting,tenant_integration,tenant_operation,tenant_entitlement,payment_account,branch,pond_warehouse,koi_item,koi_media,user,refresh_token,audit_log}.py`
   - `backend/app/schemas/{auth_schema,superadmin_schema,tenant_schema,branch_schema,pond_schema,koi_schema,marketplace_schema,settings_schema,integrations_schema,operations_schema,rbac_addons_schema}.py`
   - `backend/app/middlewares/{security,auth_guard}.py`

@@ -52,6 +52,8 @@ jobs:
 
       - name: Prepare backend source without secrets or venv
         run: |
+          mkdir -p backend/tmp
+          printf "deploy=%s\nsha=%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${{ github.sha }}" > backend/tmp/restart.txt
           mkdir -p deploy_package/backend
           rsync -av \
             --exclude='.env' \
@@ -61,6 +63,8 @@ jobs:
             --exclude='*.pyc' \
             --exclude='*.log' \
             backend/ deploy_package/backend/
+          mkdir -p deploy_package/backend/tmp
+          cp backend/tmp/restart.txt deploy_package/backend/tmp/restart.txt
 
       - name: Deploy via FTP to Shared Hosting
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5

@@ -12,6 +12,7 @@ if str(BASE_DIR) not in sys.path:
 
 os.chdir(BASE_DIR)
 
+from app.core.auto_migrate import run_safe_startup_migration  # noqa: E402
 from app.main import app as asgi_app  # noqa: E402
 
 _middleware_lock = threading.Lock()
@@ -26,6 +27,7 @@ def _get_middleware() -> ASGIMiddleware:
     if _middleware_instance is None or _middleware_pid != current_pid:
         with _middleware_lock:
             if _middleware_instance is None or _middleware_pid != current_pid:
+                run_safe_startup_migration()
                 _middleware_instance = ASGIMiddleware(asgi_app)
                 _middleware_pid = current_pid
     return _middleware_instance

@@ -22,6 +22,7 @@ dist/
 
 # Logs, Uploads & OS Files
 backend/uploads/
+backend/tmp/restart.txt
 *.log
 .DS_Store
 Thumbs.db
