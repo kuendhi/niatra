@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BranchPondSettingsTab } from '../components/settings/BranchPondSettingsTab'
 import { IntegrationsTab } from '../components/settings/IntegrationsTab'
@@ -11,6 +12,7 @@ import { TeamAccessSettingsTab } from '../components/settings/TeamAccessSettings
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { PaymentAccountItem, PosSettings, ProfileSettings } from '../types/niatra'
+import { useAccess } from '../utils/access'
 
 type SettingsTabId =
   | 'profile'
@@ -33,10 +35,12 @@ const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
 
 export function TenantSettingsPage() {
   const { user, refreshUser } = useAuth()
+  const { canAccess, maxBranches: effectiveMaxBranches } = useAccess()
   const [searchParams, setSearchParams] = useSearchParams()
   const isOwner = user?.role === 'owner'
-  const canEditPos = user?.role === 'owner' || user?.role === 'branch_admin'
-  const maxBranches = user?.tenant?.max_branches ?? 1
+  const canViewSettings = canAccess('settings', 'view')
+  const canEditPos = canAccess('settings', 'create_edit') || user?.role === 'branch_admin'
+  const maxBranches = effectiveMaxBranches || user?.tenant?.max_branches || 1
 
   const initialParam = searchParams.get('tab') as SettingsTabId | null
   const validInitial =
@@ -129,6 +133,18 @@ export function TenantSettingsPage() {
     const nextTab = SETTINGS_TABS[targetIndex].id
     selectTab(nextTab)
     tabRefs.current[nextTab]?.focus()
+  }
+
+  if (!canViewSettings) {
+    return (
+      <AppShell title="Pengaturan Farm">
+        <AccessGuardNotice
+          badgeText="Akses Terbatas"
+          title="Pengaturan Farm Terkunci"
+          message="Peran Anda belum memiliki izin untuk membuka halaman Pengaturan Farm."
+        />
+      </AppShell>
+    )
   }
 
   return (

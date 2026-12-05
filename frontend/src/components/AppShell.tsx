@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../stores/authStore'
+import { checkCanAccess, checkHasAddon } from '../utils/access'
 import { resolveMediaUrl } from '../utils/media'
 
 interface NavItem {
   to: string
   label: string
   icon: ReactNode
+  moduleCode?: string
+  addonCode?: string
 }
 
 interface AppShellProps {
@@ -79,12 +82,28 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         { to: '/', label: 'Status', icon: <HomeIcon /> },
       ]
     : [
-        { to: '/app', label: 'Beranda', icon: <HomeIcon /> },
-        { to: '/app/koi', label: 'Koi', icon: <KoiIcon /> },
-        { to: '/app/branches', label: 'Cabang', icon: <BranchIcon /> },
-        { to: '/app/ponds', label: 'Kolam', icon: <PondIcon /> },
-        { to: '/app/settings', label: 'Pengaturan', icon: <SettingsIcon /> },
-      ]
+        { to: '/app', label: 'Beranda', icon: <HomeIcon />, moduleCode: 'dashboard' },
+        { to: '/app/koi', label: 'Koi', icon: <KoiIcon />, moduleCode: 'inventory' },
+        {
+          to: '/app/branches',
+          label: 'Cabang',
+          icon: <BranchIcon />,
+          moduleCode: 'branches',
+          addonCode: 'multi_branch',
+        },
+        {
+          to: '/app/ponds',
+          label: 'Kolam',
+          icon: <PondIcon />,
+          moduleCode: 'ponds',
+          addonCode: 'pond_management',
+        },
+        { to: '/app/settings', label: 'Pengaturan', icon: <SettingsIcon />, moduleCode: 'settings' },
+      ].filter(
+        (item) =>
+          (!item.moduleCode || checkCanAccess(user, item.moduleCode, 'view')) &&
+          (!item.addonCode || checkHasAddon(user, item.addonCode)),
+      )
 
   async function handleLogout() {
     await logout()
@@ -146,7 +165,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                 {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || 'Farm Koi'}
               </p>
               <p className="mt-0.5 truncate text-[11.5px] text-[var(--aqua-soft)]">
-                {user?.full_name} ({user?.role})
+                {user?.full_name} ({user?.custom_role_name || user?.role})
               </p>
             </div>
           </div>

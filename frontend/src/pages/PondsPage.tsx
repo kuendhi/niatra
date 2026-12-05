@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { ApiError, apiRequest } from '../services/api'
@@ -9,10 +10,14 @@ import type {
   PondWarehouseStatus,
   PondWarehouseType,
 } from '../types/niatra'
+import { useAccess } from '../utils/access'
 
 export function PondsPage() {
   const { user } = useAuth()
-  const canEdit = user?.role === 'owner' || user?.role === 'branch_admin'
+  const { canAccess, hasAddon } = useAccess()
+  const pondAddonActive = hasAddon('pond_management')
+  const canViewPonds = canAccess('ponds', 'view')
+  const canEdit = canAccess('ponds', 'create_edit') || user?.role === 'owner'
 
   const [branches, setBranches] = useState<BranchItem[]>([])
   const [items, setItems] = useState<PondWarehouseItem[]>([])
@@ -115,6 +120,22 @@ export function PondsPage() {
   const branchNameMap = new Map(branches.map((b) => [b.public_id, b.name]))
   const pondCount = items.filter((i) => i.type === 'KOLAM').length
   const warehouseCount = items.filter((i) => i.type === 'GUDANG').length
+
+  if (!pondAddonActive || !canViewPonds) {
+    return (
+      <AppShell title="Kolam & Gudang">
+        <AccessGuardNotice
+          badgeText={!pondAddonActive ? 'Add-On Diperlukan' : 'Akses Terbatas'}
+          title={!pondAddonActive ? 'Add-On Manajemen Kolam Belum Aktif' : 'Akses Kolam Terbatas'}
+          message={
+            !pondAddonActive
+              ? 'Modul Manajemen Kolam & Budidaya merupakan Add-On berbayar. Pengelolaan gudang fallback POS tetap tersedia di Pengaturan.'
+              : 'Peran Anda belum memiliki izin untuk melihat halaman Kolam & Gudang.'
+          }
+        />
+      </AppShell>
+    )
+  }
 
   return (
     <AppShell title="Kolam & Gudang" subtitle={`${pondCount} Kolam • ${warehouseCount} Gudang`}>

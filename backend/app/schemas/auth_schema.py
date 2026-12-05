@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -33,3 +33,8 @@ class UserProfileResponse(BaseModel):
     is_active: bool
     last_login_at: Optional[datetime] = None
     tenant: Optional[TenantSummary] = None
+    active_addons: List[str] = Field(default_factory=list)
+    effective_max_branches: int = 1
+    custom_role_id: Optional[int] = None
+    custom_role_name: Optional[str] = None
+    effective_permissions: Dict[str, Dict[str, bool]] = Field(default_factory=dict)

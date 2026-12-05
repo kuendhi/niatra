@@ -21,6 +21,7 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.auth_schema import LoginRequest, TenantSummary, UserProfileResponse
 from app.services.audit_service import log_audit
+from app.services.entitlement_service import get_active_addons_summary, get_effective_permissions
 from app.services.security_utils import (
     create_access_token,
     ensure_utc,
@@ -43,11 +44,14 @@ def _client_ip(request: Request) -> Optional[str]:
 
 def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
     tenant_summary: Optional[TenantSummary] = None
+    active_addons = ["core_erp"]
+    effective_max_branches = 1
     if user.tenant_id:
         tenant = db.execute(
             select(Tenant).where(Tenant.public_id == user.tenant_id)
         ).scalar_one_or_none()
         if tenant is not None:
+            active_addons, effective_max_branches, _ = get_active_addons_summary(db, tenant)
             tenant_summary = TenantSummary(
                 public_id=tenant.public_id,
                 name=tenant.name,
@@ -56,10 +60,12 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
                 subscription_status=tenant.subscription_status,
                 subscription_expires_at=ensure_utc(tenant.subscription_expires_at),
                 days_remaining=compute_days_remaining(tenant.subscription_expires_at),
-                max_branches=tenant.max_branches,
+                max_branches=effective_max_branches,
                 is_public_marketplace=tenant.is_public_marketplace,
                 logo_url=f"/{tenant.logo_path.lstrip('/')}" if tenant.logo_path else None,
             )
+
+    effective_permissions, custom_role_name = get_effective_permissions(db, user)
 
     return UserProfileResponse(
         public_id=user.public_id,
@@ -71,6 +77,11 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
         is_active=user.is_active,
         last_login_at=ensure_utc(user.last_login_at),
         tenant=tenant_summary,
+        active_addons=active_addons,
+        effective_max_branches=effective_max_branches,
+        custom_role_id=user.custom_role_id,
+        custom_role_name=custom_role_name,
+        effective_permissions=effective_permissions,
     )
 
 
@@ -270,6 +281,17 @@ def logout(
 
 @router.get("/me", response_model=UserProfileResponse)
 def get_me(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    return _build_user_profile(db, current_user)
+
+
+v1_auth_router = APIRouter(prefix="/api/v1/auth", tags=["AuthV1"])
+
+
+@v1_auth_router.get("/me", response_model=UserProfileResponse)
+def get_me_v1(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:

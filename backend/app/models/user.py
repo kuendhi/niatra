@@ -28,6 +28,9 @@ class User(Base):
         Enum("superadmin", "owner", "branch_admin", "staff", name="user_role_enum"),
         nullable=False,
     )
+    custom_role_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("tenant_roles.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

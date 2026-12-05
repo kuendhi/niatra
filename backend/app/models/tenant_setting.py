@@ -30,6 +30,12 @@ class TenantSetting(Base):
     tax_percent: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), nullable=False, default=Decimal("0.00")
     )
+    is_pkp: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    npwp_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    umkm_final_tax_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    umkm_final_tax_percent: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("0.50")
+    )
 
     receipt_paper_size: Mapped[str] = mapped_column(
         Enum("58mm", "80mm", name="receipt_paper_size_enum"),

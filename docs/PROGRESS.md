@@ -17,6 +17,8 @@
 - **TASK_04G:** SELESAI — Frontend Tab **Operasional** pada `/app/settings` (3 Sub-Pill: `Template Pesan` + chip variabel & pratinjau, `Ekspedisi & Packing`, `Backup Data` CSV mandiri) & auto-deploy ke Shared Hosting.
 - **HOTFIX Subpath Live (`nuhago.id/niatra`):** Perbaikan `API_BASE` (`/niatra/api`) di `api.ts`, `resolveMediaUrl` di `media.ts`, fallback SPA `.htaccess`, & inisialisasi `a2wsgi` fork-safe per-PID + normalisasi `SCRIPT_NAME` di `passenger_wsgi.py`.
 - **TASK_04H:** SELESAI — Audit & perbaikan broken image WebP (Logo Farm, QRIS, Foto Koi): `UPLOAD_ROOT` absolut berbasis `Path(__file__).resolve()`, route media aman `/api/uploads/{filepath:path}` & `/uploads/{filepath:path}` (`Content-Type: image/webp`), `resolveMediaUrl()` tunggal berbasis `getApiBaseUrl()` (`/niatra/api`), Logo Farm di Header/Sidebar, & cache-buster pasca-upload.
+- **TASK_04I:** SELESAI — Backend Fondasi Paket/Add-On (`tenant_addons`), Custom RBAC Auto-Save (`tenant_roles`, `tenant_role_permissions`, `users.custom_role_id`), Switch PKP/Non-PKP (`tenant_settings`), Gudang Fallback (`is_default_warehouse`), middleware `require_addon`/`require_permission`, & update `/me`.
+- **TASK_04J:** SELESAI — Frontend Custom RBAC Auto-Save (`Peran & Akses` debounce ~500ms + `Menyimpan...`/`Tersimpan`), Switch PKP/Non-PKP + UMKM Final, Menu Dinamis sesuai `active_addons` & `effective_permissions`, Info Paket/Add-On, & kontrol Add-On Super Admin (`/superadmin`).
 
 ## Tabel Database Aktif (`niatra_db`)
 - `tenants` — Data farm/vendor, kontrol masa sewa (`subscription_plan`, `subscription_status`, `subscription_start_at`, `subscription_expires_at`, `max_branches`), profil (`farm_address`, `logo_path`), dan saklar marketplace Lapis 1 (`is_public_marketplace`, `store_slug`, `store_whatsapp`, `store_city`).
@@ -29,6 +31,8 @@
 - `tenant_message_templates` — Template pesan WA/Email otomatis per tenant (`receipt_paid`, `debt_reminder`, `shipping_info`, `order_confirm`).
 - `tenant_shipping_rates` — Tarif dasar ekspedisi pengiriman koi (`bus`, `kereta`, `kargo_udara`, `kurir_lokal`, `ambil_farm`, `DECIMAL(18,2)`).
 - `tenant_packing_fees` — Biaya paket box styrofoam & oksigen (`DECIMAL(18,2)`).
+- `tenant_addons` — Entitlement Paket Utama (`core_erp`) & Add-On (`multi_branch`, `pond_management`, `public_marketplace`, `ai_assistant`).
+- `tenant_roles` & `tenant_role_permissions` — Role kustom per vendor & matriks izin per modul termasuk `can_view_cost`.
 - `koi_items` — Katalog ikan koi per tenant/cabang/kolam (`cost_price` privat, `sell_price`, `promo_price`, `Decimal(18,2)`, `is_listed_online` Lapis 2, `video_url`).
 - `koi_media` — Foto koi terkompresi WebP `< 150 KB` (maks 4 foto/ikan).
 - `branches` — Cabang farm milik tenant (`tenant_id`, `is_main`).
@@ -65,22 +69,25 @@
 - `GET/POST/PUT/DELETE /api/v1/settings/operations/shipping` (+ `/{public_id}`) — CRUD ekspedisi koi & tarif dasar `Decimal`.
 - `GET/POST/PUT/DELETE /api/v1/settings/operations/packing` (+ `/{public_id}`) — CRUD biaya packing styrofoam & oksigen `Decimal`.
 - `GET /api/v1/settings/operations/export/{dataset}` — Backup CSV mandiri (`koi`, `branches_ponds`, `shipping_packing`, `transactions`) khusus `owner` dengan UTF-8 BOM & anti-CSV Formula Injection.
+- `GET/POST/PATCH/DELETE /api/v1/settings/rbac/roles` — Custom RBAC Auto-Save per vendor (`Owner` terkunci, `Accounting`, `Seller`, & role kustom).
+- `GET /api/v1/settings/addons` & `PUT /api/v1/superadmin/tenants/{public_id}/addons` — Manajemen entitlement Core vs Add-On.
+- `GET /api/auth/me` (+ alias `/api/v1/auth/me`) — Tambahan `active_addons`, `effective_max_branches`, `custom_role_id`, & `effective_permissions`.
 - `GET /api/public/marketplace/items`, `GET /api/public/marketplace/items/{public_id}` — API Publik Marketplace (tanpa login, filter mutlak Lapis 1 + Lapis 2 + stok tersedia, tanpa `cost_price`).
 
 ## Daftar File Aktif
 - **Root & CI/CD:** `GEMINI.md`, `.gitignore`, `.github/workflows/deploy.yml`
-- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`, `docs/tasks/TASK_04A_font_barlow_ultra_compact.md`, `docs/tasks/TASK_04B_pengaturan_backend.md`, `docs/tasks/TASK_04C_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04D_integrasi_vendor_backend.md`, `docs/tasks/TASK_04E_integrasi_vendor_frontend_deploy.md`, `docs/tasks/TASK_04F_operasional_pengaturan_backend.md`, `docs/tasks/TASK_04G_operasional_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04H_audit_broken_image.md`
+- **Dokumentasi:** `docs/PROGRESS.md`, `docs/THEME_BIRU_KOLAM.md`, `docs/tasks/TASK_01_setup_base_dan_deploy.md`, `docs/tasks/TASK_02_auth_superadmin_tenant_kolam.md`, `docs/tasks/TASK_03A_tema_biru_kolam.md`, `docs/tasks/TASK_03B_katalog_koi_marketplace_api.md`, `docs/tasks/TASK_03C_katalog_koi_frontend_marketplace_deploy.md`, `docs/tasks/TASK_04A_font_barlow_ultra_compact.md`, `docs/tasks/TASK_04B_pengaturan_backend.md`, `docs/tasks/TASK_04C_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04D_integrasi_vendor_backend.md`, `docs/tasks/TASK_04E_integrasi_vendor_frontend_deploy.md`, `docs/tasks/TASK_04F_operasional_pengaturan_backend.md`, `docs/tasks/TASK_04G_operasional_pengaturan_frontend_deploy.md`, `docs/tasks/TASK_04H_audit_broken_image.md`, `docs/tasks/TASK_04I_paket_rbac_pkp_backend.md`, `docs/tasks/TASK_04J_paket_rbac_pkp_frontend_deploy.md`
 - **Backend (`backend/`):**
   - `backend/requirements.txt`, `backend/.env.example`, `backend/passenger_wsgi.py`
   - `backend/app/main.py`
   - `backend/app/core/config.py`, `backend/app/core/crypto_vault.py`, `backend/app/core/database.py`, `backend/app/core/init_db.py`
-  - `backend/app/models/{tenant,tenant_setting,tenant_integration,tenant_operation,payment_account,branch,pond_warehouse,koi_item,koi_media,user,refresh_token,audit_log}.py`
-  - `backend/app/schemas/{auth_schema,superadmin_schema,tenant_schema,branch_schema,pond_schema,koi_schema,marketplace_schema,settings_schema,integrations_schema,operations_schema}.py`
+  - `backend/app/models/{tenant,tenant_setting,tenant_integration,tenant_operation,tenant_entitlement,payment_account,branch,pond_warehouse,koi_item,koi_media,user,refresh_token,audit_log}.py`
+  - `backend/app/schemas/{auth_schema,superadmin_schema,tenant_schema,branch_schema,pond_schema,koi_schema,marketplace_schema,settings_schema,integrations_schema,operations_schema,rbac_addons_schema}.py`
   - `backend/app/middlewares/{security,auth_guard}.py`
-  - `backend/app/services/{security_utils,audit_service,media_service,integration_tester}.py`
-  - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond,koi,settings,integrations,operations,marketplace_public}_controller.py`
-  - `backend/tests/{verify_task_02,verify_task_03b,verify_task_04b,verify_task_04d,verify_task_04f,verify_task_04h}.py`
+  - `backend/app/services/{security_utils,audit_service,media_service,integration_tester,entitlement_service,inventory_service}.py`
+  - `backend/app/controllers/{health,auth,superadmin,tenant,branch,pond,koi,settings,integrations,operations,rbac_addons,marketplace_public}_controller.py`
+  - `backend/tests/{verify_task_02,verify_task_03b,verify_task_04b,verify_task_04d,verify_task_04f,verify_task_04h,verify_task_04i}.py`
 - **Frontend (`frontend/`):** `public/.htaccess`, `vite.config.ts`, `index.html`
   - `main.tsx`, `App.tsx`, `index.css`, `vite-env.d.ts`
-  - `utils/{securityShield,formatters,media}.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/{ProtectedRoute,AppShell,BottomSheetModal}.tsx`, `components/settings/{ProfileSettingsTab,BranchPondSettingsTab,PosReceiptSettingsTab,PaymentCashSettingsTab,TeamAccessSettingsTab,IntegrationsTab,OperationsTab}.tsx`, `components/settings/integrations/{IntegrationShared,AiIntegrationsPanel,EmailIntegrationPanel,PaymentGatewaysPanel,WhatsappGatewaysPanel}.tsx`, `components/settings/operations/{MessageTemplatesPanel,ShippingPackingPanel,BackupExportPanel}.tsx`
+  - `utils/{securityShield,formatters,media,access}.ts`, `types/niatra.ts`, `services/api.ts`, `stores/authStore.tsx`, `components/{ProtectedRoute,AppShell,BottomSheetModal,AccessGuardNotice}.tsx`, `components/settings/{ProfileSettingsTab,BranchPondSettingsTab,PosReceiptSettingsTab,PaymentCashSettingsTab,TeamAccessSettingsTab,RbacAutoSavePanel,IntegrationsTab,OperationsTab}.tsx`, `components/settings/integrations/{IntegrationShared,AiIntegrationsPanel,EmailIntegrationPanel,PaymentGatewaysPanel,WhatsappGatewaysPanel}.tsx`, `components/settings/operations/{MessageTemplatesPanel,ShippingPackingPanel,BackupExportPanel}.tsx`
   - `pages/{HomePage,LoginPage,SuperAdminPage,DashboardPage,TenantSettingsPage,BranchesPage,PondsPage,KoiCatalogPage,MarketplacePage}.tsx`

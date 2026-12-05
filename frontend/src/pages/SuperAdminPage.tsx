@@ -3,7 +3,7 @@ import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
-import type { SuperAdminTenant } from '../types/niatra'
+import type { SuperAdminTenant, TenantAddonsSummary } from '../types/niatra'
 
 export function SuperAdminPage() {
   const { user } = useAuth()
@@ -29,6 +29,13 @@ export function SuperAdminPage() {
   // State Reset Sandi Bottom-Sheet
   const [resetTarget, setResetTarget] = useState<SuperAdminTenant | null>(null)
   const [newOwnerPassword, setNewOwnerPassword] = useState('')
+
+  // State Paket & Add-On Bottom-Sheet
+  const [addonTarget, setAddonTarget] = useState<SuperAdminTenant | null>(null)
+  const [addonLoading, setAddonLoading] = useState(false)
+  const [addonFlags, setAddonFlags] = useState<Record<string, boolean>>({})
+  const [addonMaxBranches, setAddonMaxBranches] = useState('1')
+  const [addonItems, setAddonItems] = useState<TenantAddonsSummary['addons']>([])
 
   const loadTenants = useCallback(async () => {
     setLoading(true)
@@ -168,6 +175,68 @@ export function SuperAdminPage() {
     }
   }
 
+  async function openAddonManager(tenant: SuperAdminTenant) {
+    setAddonTarget(tenant)
+    setAddonLoading(true)
+    setFeedback(null)
+    try {
+      const summaryData = await apiRequest<TenantAddonsSummary>(
+        `/v1/settings/addons?tenant_id=${encodeURIComponent(tenant.public_id)}`,
+      )
+      setAddonItems(summaryData.addons)
+      const map: Record<string, boolean> = {}
+      summaryData.addons.forEach((a) => {
+        map[a.addon_code] = a.is_enabled
+      })
+      setAddonFlags(map)
+      setAddonMaxBranches(String(summaryData.effective_max_branches || tenant.max_branches || 1))
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : 'Gagal memuat paket add-on vendor.',
+      })
+      setAddonTarget(null)
+    } finally {
+      setAddonLoading(false)
+    }
+  }
+
+  async function handleSaveAddons(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!addonTarget || submitting) return
+    setSubmitting(true)
+    setFeedback(null)
+    try {
+      const maxB = Math.max(1, Number(addonMaxBranches || 1))
+      await apiRequest<TenantAddonsSummary>(
+        `/v1/superadmin/tenants/${addonTarget.public_id}/addons`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            addons: addonItems.map((item) => ({
+              addon_code: item.addon_code,
+              is_enabled: item.is_core ? true : Boolean(addonFlags[item.addon_code]),
+              max_branches: item.addon_code === 'multi_branch' ? maxB : item.max_branches,
+            })),
+          }),
+        },
+      )
+      setFeedback({
+        type: 'ok',
+        text: `Paket & Add-On "${addonTarget.name}" berhasil diperbarui.`,
+      })
+      setAddonTarget(null)
+      await loadTenants()
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : 'Gagal memperbarui add-on vendor.',
+      })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <AppShell title="Panel Super Admin" subtitle={user?.full_name || 'Pemilik SaaS Niatra'}>
       <div className="flex flex-col gap-[8px] lg:gap-4">
@@ -288,18 +357,25 @@ export function SuperAdminPage() {
                       </div>
                     </div>
 
-                    <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                       <button
                         type="button"
                         onClick={() => void handleExtend30Days(tenant)}
-                        className="pond-btn-primary min-h-[38px] px-2 py-1.5 text-[11px] lg:text-[13px]"
+                        className="pond-btn-primary min-h-[38px] px-2 py-1.5 text-[11px] lg:text-[12.5px]"
                       >
                         +30 Hari
                       </button>
                       <button
                         type="button"
+                        onClick={() => void openAddonManager(tenant)}
+                        className="min-h-[38px] rounded-[12px] border border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] px-2 py-1.5 text-[11px] font-bold text-[var(--blue-pond)] hover:brightness-95 lg:text-[12.5px]"
+                      >
+                        Paket &amp; Add-On
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleToggleSuspend(tenant)}
-                        className={`min-h-[38px] rounded-[12px] px-2 py-1.5 text-[11px] font-bold lg:text-[13px] ${
+                        className={`min-h-[38px] rounded-[12px] px-2 py-1.5 text-[11px] font-bold lg:text-[12.5px] ${
                           tenant.subscription_status === 'AKTIF' && tenant.is_active
                             ? 'bg-[var(--danger-bg)] text-[var(--danger)] hover:brightness-95'
                             : 'bg-[var(--aqua-soft)] text-[var(--blue-pond)] hover:brightness-95'
@@ -315,7 +391,7 @@ export function SuperAdminPage() {
                           setResetTarget(tenant)
                           setNewOwnerPassword('')
                         }}
-                        className="pond-btn-secondary min-h-[38px] px-2 py-1.5 text-[11px] lg:text-[13px]"
+                        className="pond-btn-secondary min-h-[38px] px-2 py-1.5 text-[11px] lg:text-[12.5px]"
                       >
                         Reset Sandi
                       </button>
@@ -526,6 +602,78 @@ export function SuperAdminPage() {
             {submitting ? 'Menyimpan...' : 'Simpan Sandi Baru'}
           </button>
         </form>
+      </BottomSheetModal>
+
+      {/* Bottom-Sheet Kontrol Paket & Add-On Vendor */}
+      <BottomSheetModal
+        open={Boolean(addonTarget)}
+        title={`Paket & Add-On: ${addonTarget?.name || ''}`}
+        onClose={() => setAddonTarget(null)}
+      >
+        {addonLoading ? (
+          <p className="pond-body py-4 text-[var(--text-muted)]">Memuat daftar Add-On...</p>
+        ) : (
+          <form onSubmit={(e) => void handleSaveAddons(e)} className="space-y-3">
+            <div className="space-y-2">
+              {addonItems.map((item) => {
+                const enabled = item.is_core ? true : Boolean(addonFlags[item.addon_code])
+                return (
+                  <div
+                    key={item.addon_code}
+                    className="flex items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold text-[var(--blue-navy-text)]">
+                        {item.name}
+                      </p>
+                      <p className="pond-meta text-[var(--text-muted)]">{item.description}</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      disabled={item.is_core}
+                      checked={enabled}
+                      onChange={(e) =>
+                        setAddonFlags((prev) => ({
+                          ...prev,
+                          [item.addon_code]: e.target.checked,
+                        }))
+                      }
+                      className="h-5 w-5 shrink-0 accent-[var(--blue-pond)]"
+                    />
+                  </div>
+                )
+              })}
+            </div>
+
+            {Boolean(addonFlags.multi_branch) && (
+              <div>
+                <label
+                  htmlFor="addon-max-branches"
+                  className="mb-1 block text-[12.5px] font-bold text-[var(--blue-navy-text)]"
+                >
+                  Batas Kuota Cabang Maksimal
+                </label>
+                <input
+                  id="addon-max-branches"
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={addonMaxBranches}
+                  onChange={(e) => setAddonMaxBranches(e.target.value)}
+                  className="pond-input w-full px-3 text-[14px] font-bold"
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="pond-btn-primary w-full text-[14px] disabled:opacity-60"
+            >
+              {submitting ? 'Menyimpan...' : 'Simpan Paket & Add-On'}
+            </button>
+          </form>
+        )}
       </BottomSheetModal>
     </AppShell>
   )

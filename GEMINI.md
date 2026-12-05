@@ -81,3 +81,13 @@ Setiap kali pengguna meminta melanjutkan proyek, menambah fitur, atau memperbaik
 ### Langkah D — Git Push (Hanya di Akhir Grup MD)
 1. Jangan melakukan `git push` di setiap sub-langkah kecil.
 2. Setelah seluruh checklist verifikasi lokal pada grup `TASK_XX.md` lulus 100%, jalankan `git status`, pastikan `.env` tidak ikut ter-track, lalu lakukan `git add .`, `git commit -m "feat(niatra): selesaikan TASK_XX - <ringkasan>"`, dan `git push origin main` agar GitHub Actions otomatis men-deploy ke Shared Hosting.
+
+## 6. Arsitektur Modular Layanan, POS Sales-First & Custom RBAC
+1. **Pembagian Layanan Modular (Core vs Add-On):**
+   - **Paket Utama (Core — `core_erp`):** Manajemen Pelaporan Keuangan SAK, POS Sales-First (penjualan langsung HPP/HET/ongkir + jual Koi/produk), Penggudangan (otomatis & opsional), 1 Cabang Utama (*include*), dan Laporan Pajak (Switch PKP / Non-PKP).
+   - **Add-On Berbayar (Feature-Flagged):** Multi-Cabang (`multi_branch` — cabang ke-2 dst.), Manajemen Kolam & Budidaya Koi (`pond_management`), Marketplace Publik (`public_marketplace`), dan AI Assistant Petani (`ai_assistant`).
+2. **Alur POS Sales-First & Gudang Fallback:**
+   - User dapat langsung menginput penjualan (item terjual, HPP, HET, tujuan, ongkir) tanpa wajib input gudang dulu; sistem otomatis membukukan pergerakan barang ke **Gudang Default (Fallback Warehouse)** dan langsung menjurnal ke SAK. Input stok gudang konvensional tetap didukung secara opsional.
+3. **Custom RBAC Auto-Save per Vendor:**
+   - Setiap vendor bebas membuat peran kustom (misal `Accounting`, `Seller`, `Admin Kolam`) dan mengatur akses per halaman serta izin khusus melihat HPP (`can_view_cost`) secara auto-save.
+

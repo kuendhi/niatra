@@ -6,6 +6,7 @@ import type {
   PondWarehouseStatus,
   PondWarehouseType,
 } from '../../types/niatra'
+import { useAccess } from '../../utils/access'
 import { BottomSheetModal } from '../BottomSheetModal'
 
 interface BranchPondSettingsTabProps {
@@ -18,9 +19,12 @@ interface BranchPondSettingsTabProps {
 export function BranchPondSettingsTab({
   isOwner,
   canEditPonds,
-  maxBranches,
+  maxBranches: propMaxBranches,
   onFeedback,
 }: BranchPondSettingsTabProps) {
+  const { hasAddon, maxBranches: accessMaxBranches } = useAccess()
+  const multiBranchActive = hasAddon('multi_branch')
+  const maxBranches = accessMaxBranches || propMaxBranches
   const [branches, setBranches] = useState<BranchItem[]>([])
   const [ponds, setPonds] = useState<PondWarehouseItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -224,7 +228,7 @@ export function BranchPondSettingsTab({
     if (selectedTypeFilter && item.type !== selectedTypeFilter) return false
     return true
   })
-  const quotaFull = branches.length >= maxBranches
+  const quotaFull = branches.length >= maxBranches || (!multiBranchActive && branches.length >= 1)
 
   if (loading) {
     return (
@@ -240,9 +244,16 @@ export function BranchPondSettingsTab({
       <section className="pond-card p-3 lg:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="pond-h2 text-[var(--blue-navy-text)]">Cabang Farm</h2>
-            <p className="pond-meta text-[var(--text-muted)]">
-              Terpakai {branches.length} / {maxBranches} kuota cabang
+            <div className="flex items-center gap-1.5">
+              <h2 className="pond-h2 text-[var(--blue-navy-text)]">Cabang Farm</h2>
+              <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                {branches.length} / {maxBranches} Cabang
+              </span>
+            </div>
+            <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+              {multiBranchActive
+                ? `Add-On Multi-Cabang aktif (${branches.length} dari ${maxBranches} kuota).`
+                : 'Paket Utama termasuk 1 Cabang Utama. Cabang ke-2 dst. memerlukan Add-On Multi-Cabang.'}
             </p>
           </div>
           {isOwner && (
@@ -250,9 +261,14 @@ export function BranchPondSettingsTab({
               type="button"
               disabled={quotaFull}
               onClick={openAddBranch}
+              title={!multiBranchActive ? 'Memerlukan Add-On Multi-Cabang' : undefined}
               className="pond-btn-primary px-3 text-[12.5px] disabled:opacity-50"
             >
-              {quotaFull ? 'Kuota Penuh' : '+ Tambah Cabang'}
+              {quotaFull
+                ? multiBranchActive
+                  ? 'Kuota Penuh'
+                  : 'Butuh Add-On Multi-Cabang'
+                : '+ Tambah Cabang'}
             </button>
           )}
         </div>

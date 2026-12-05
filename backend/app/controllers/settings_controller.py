@@ -10,6 +10,7 @@ from app.models.branch import Branch
 from app.models.payment_account import PaymentAccount
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
+from app.models.tenant_entitlement import TenantRole
 from app.models.tenant_setting import DEFAULT_RECEIPT_FOOTER, TenantSetting
 from app.models.user import User
 from app.schemas.settings_schema import (
@@ -80,6 +81,10 @@ def _to_pos_response(setting: TenantSetting) -> PosSettingsResponse:
     return PosSettingsResponse(
         tax_enabled=setting.tax_enabled,
         tax_percent=setting.tax_percent,
+        is_pkp=setting.is_pkp,
+        npwp_number=setting.npwp_number,
+        umkm_final_tax_enabled=setting.umkm_final_tax_enabled,
+        umkm_final_tax_percent=setting.umkm_final_tax_percent,
         receipt_paper_size=setting.receipt_paper_size,
         receipt_show_logo=setting.receipt_show_logo,
         receipt_show_whatsapp=setting.receipt_show_whatsapp,
@@ -123,8 +128,11 @@ def _resolve_team_tenant_id(
 
 
 def _to_team_response(
-    user: User, branch_name_map: dict
+    user: User,
+    branch_name_map: dict,
+    role_name_map: Optional[dict] = None,
 ) -> TeamMemberResponse:
+    r_map = role_name_map or {}
     return TeamMemberResponse(
         public_id=user.public_id,
         full_name=user.full_name,
@@ -132,10 +140,34 @@ def _to_team_response(
         role=user.role,
         branch_id=user.branch_id,
         branch_name=branch_name_map.get(user.branch_id) if user.branch_id else None,
+        custom_role_id=user.custom_role_id,
+        custom_role_name=r_map.get(user.custom_role_id) if user.custom_role_id else None,
         is_active=user.is_active,
         last_login_at=ensure_utc(user.last_login_at),
         created_at=ensure_utc(user.created_at),
     )
+
+
+def _validate_custom_role(
+    db: Session, tenant_id: str, custom_role_id: int
+) -> TenantRole:
+    role_row = db.execute(
+        select(TenantRole).where(
+            TenantRole.id == custom_role_id,
+            TenantRole.tenant_id == tenant_id,
+        )
+    ).scalar_one_or_none()
+    if role_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Peran kustom tidak ditemukan pada farm ini.",
+        )
+    if role_row.is_system_owner:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Peran Owner terkunci tidak dapat diberikan ke akun staf.",
+        )
+    return role_row
 
 
 # --- 1. Profil Farm, Marketplace & Logo ---
@@ -290,6 +322,10 @@ def update_pos_settings(
     before_data = {
         "tax_enabled": setting.tax_enabled,
         "tax_percent": setting.tax_percent,
+        "is_pkp": setting.is_pkp,
+        "npwp_number": setting.npwp_number,
+        "umkm_final_tax_enabled": setting.umkm_final_tax_enabled,
+        "umkm_final_tax_percent": setting.umkm_final_tax_percent,
         "receipt_paper_size": setting.receipt_paper_size,
         "receipt_show_logo": setting.receipt_show_logo,
         "receipt_show_whatsapp": setting.receipt_show_whatsapp,
@@ -305,6 +341,14 @@ def update_pos_settings(
         setting.tax_enabled = payload.tax_enabled
     if payload.tax_percent is not None:
         setting.tax_percent = payload.tax_percent
+    if payload.is_pkp is not None:
+        setting.is_pkp = payload.is_pkp
+    if payload.npwp_number is not None:
+        setting.npwp_number = payload.npwp_number.strip() or None
+    if payload.umkm_final_tax_enabled is not None:
+        setting.umkm_final_tax_enabled = payload.umkm_final_tax_enabled
+    if payload.umkm_final_tax_percent is not None:
+        setting.umkm_final_tax_percent = payload.umkm_final_tax_percent
     if payload.receipt_paper_size is not None:
         setting.receipt_paper_size = payload.receipt_paper_size
     if payload.receipt_show_logo is not None:
@@ -327,6 +371,10 @@ def update_pos_settings(
     after_data = {
         "tax_enabled": setting.tax_enabled,
         "tax_percent": setting.tax_percent,
+        "is_pkp": setting.is_pkp,
+        "npwp_number": setting.npwp_number,
+        "umkm_final_tax_enabled": setting.umkm_final_tax_enabled,
+        "umkm_final_tax_percent": setting.umkm_final_tax_percent,
         "receipt_paper_size": setting.receipt_paper_size,
         "receipt_show_logo": setting.receipt_show_logo,
         "receipt_show_whatsapp": setting.receipt_show_whatsapp,
@@ -547,13 +595,17 @@ def list_team_members(
         select(Branch).where(Branch.tenant_id == target_tenant_id)
     ).scalars().all()
     branch_name_map = {b.public_id: b.name for b in branches}
+    custom_roles = db.execute(
+        select(TenantRole).where(TenantRole.tenant_id == target_tenant_id)
+    ).scalars().all()
+    role_name_map = {r.id: r.name for r in custom_roles}
 
     members = db.execute(
         select(User)
         .where(User.tenant_id == target_tenant_id, User.role.in_(["branch_admin", "staff"]))
         .order_by(User.created_at.desc())
     ).scalars().all()
-    return [_to_team_response(m, branch_name_map) for m in members]
+    return [_to_team_response(m, branch_name_map, role_name_map) for m in members]
 
 
 @router.post("/team", response_model=TeamMemberResponse, status_code=status.HTTP_201_CREATED)
@@ -586,6 +638,11 @@ def create_team_member(
             )
         branch_name = branch.name
 
+    custom_role_name = None
+    if payload.custom_role_id is not None:
+        crole = _validate_custom_role(db, target_tenant_id, payload.custom_role_id)
+        custom_role_name = crole.name
+
     member = User(
         tenant_id=target_tenant_id,
         branch_id=payload.branch_id,
@@ -593,6 +650,7 @@ def create_team_member(
         identifier=identifier_clean,
         password_hash=hash_password(payload.password),
         role=payload.role,
+        custom_role_id=payload.custom_role_id,
         is_active=True,
     )
     db.add(member)
@@ -609,13 +667,18 @@ def create_team_member(
             "full_name": member.full_name,
             "identifier": member.identifier,
             "role": member.role,
+            "custom_role_id": member.custom_role_id,
             "branch_id": member.branch_id,
         },
         ip_address=_client_ip(request),
     )
     db.commit()
     db.refresh(member)
-    return _to_team_response(member, {member.branch_id: branch_name} if member.branch_id else {})
+    return _to_team_response(
+        member,
+        {member.branch_id: branch_name} if member.branch_id else {},
+        {member.custom_role_id: custom_role_name} if member.custom_role_id else {},
+    )
 
 
 @router.patch("/team/{public_id}", response_model=TeamMemberResponse)
@@ -655,6 +718,7 @@ def update_team_member(
     before_data = {
         "full_name": member.full_name,
         "role": member.role,
+        "custom_role_id": member.custom_role_id,
         "branch_id": member.branch_id,
         "is_active": member.is_active,
     }
@@ -663,6 +727,12 @@ def update_team_member(
         member.full_name = payload.full_name.strip()
     if payload.role is not None:
         member.role = payload.role
+    if payload.custom_role_id is not None:
+        if payload.custom_role_id == 0:
+            member.custom_role_id = None
+        else:
+            _validate_custom_role(db, target_tenant_id, payload.custom_role_id)
+            member.custom_role_id = payload.custom_role_id
     if payload.branch_id is not None:
         cleaned_branch = payload.branch_id.strip()
         if cleaned_branch == "":
@@ -717,4 +787,8 @@ def update_team_member(
         select(Branch).where(Branch.tenant_id == target_tenant_id)
     ).scalars().all()
     branch_name_map = {b.public_id: b.name for b in branches}
-    return _to_team_response(member, branch_name_map)
+    custom_roles = db.execute(
+        select(TenantRole).where(TenantRole.tenant_id == target_tenant_id)
+    ).scalars().all()
+    role_name_map = {r.id: r.name for r in custom_roles}
+    return _to_team_response(member, branch_name_map, role_name_map)

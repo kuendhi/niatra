@@ -18,6 +18,15 @@ export interface TenantSummary {
   logo_url?: string | null
 }
 
+export interface ModulePermissionSet {
+  can_view: boolean
+  can_create_edit: boolean
+  can_delete: boolean
+  can_view_cost: boolean
+}
+
+export type EffectivePermissionsMap = Record<string, ModulePermissionSet>
+
 export interface UserProfile {
   public_id: string
   full_name: string
@@ -28,6 +37,11 @@ export interface UserProfile {
   is_active: boolean
   last_login_at: string | null
   tenant: TenantSummary | null
+  active_addons?: string[]
+  effective_max_branches?: number
+  custom_role_id?: number | null
+  custom_role_name?: string | null
+  effective_permissions?: EffectivePermissionsMap
 }
 
 export interface SuperAdminTenant {
@@ -188,6 +202,10 @@ export interface ProfileSettings {
 export interface PosSettings {
   tax_enabled: boolean
   tax_percent: string
+  is_pkp: boolean
+  npwp_number: string | null
+  umkm_final_tax_enabled: boolean
+  umkm_final_tax_percent: string
   receipt_paper_size: '58mm' | '80mm'
   receipt_show_logo: boolean
   receipt_show_whatsapp: boolean
@@ -222,9 +240,63 @@ export interface TeamMemberItem {
   role: TeamRole
   branch_id: string | null
   branch_name: string | null
+  custom_role_id?: number | null
+  custom_role_name?: string | null
   is_active: boolean
   last_login_at: string | null
   created_at: string
+}
+
+export interface RoleModuleMeta {
+  module_code: string
+  label: string
+  addon_code: string | null
+  addon_active: boolean
+}
+
+export interface RolePermissionItem {
+  module_code: string
+  can_view: boolean
+  can_create_edit: boolean
+  can_delete: boolean
+  can_view_cost: boolean
+}
+
+export interface RbacRoleItem {
+  public_id: string
+  id: number
+  name: string
+  slug: string
+  is_system_owner: boolean
+  is_active: boolean
+  permissions: RolePermissionItem[]
+  created_at: string
+  updated_at: string
+  saved_at?: string | null
+}
+
+export interface RbacMatrixResponse {
+  roles: RbacRoleItem[]
+  modules: RoleModuleMeta[]
+}
+
+export interface TenantAddonItem {
+  addon_code: string
+  name: string
+  description: string
+  is_core: boolean
+  is_enabled: boolean
+  max_branches: number
+  expires_at: string | null
+  is_effectively_active: boolean
+  updated_at: string | null
+}
+
+export interface TenantAddonsSummary {
+  tenant_public_id: string
+  effective_max_branches: number
+  active_branch_count: number
+  addons: TenantAddonItem[]
 }
 
 export interface AiProviderItem {

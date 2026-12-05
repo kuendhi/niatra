@@ -29,6 +29,10 @@ class ProfileSettingsUpdateRequest(BaseModel):
 class PosSettingsResponse(BaseModel):
     tax_enabled: bool
     tax_percent: Decimal
+    is_pkp: bool
+    npwp_number: Optional[str]
+    umkm_final_tax_enabled: bool
+    umkm_final_tax_percent: Decimal
     receipt_paper_size: Literal["58mm", "80mm"]
     receipt_show_logo: bool
     receipt_show_whatsapp: bool
@@ -46,6 +50,12 @@ class PosSettingsResponse(BaseModel):
 class PosSettingsUpdateRequest(BaseModel):
     tax_enabled: Optional[bool] = None
     tax_percent: Optional[Decimal] = Field(
+        default=None, ge=Decimal("0.00"), le=Decimal("100.00")
+    )
+    is_pkp: Optional[bool] = None
+    npwp_number: Optional[str] = Field(default=None, max_length=40)
+    umkm_final_tax_enabled: Optional[bool] = None
+    umkm_final_tax_percent: Optional[Decimal] = Field(
         default=None, ge=Decimal("0.00"), le=Decimal("100.00")
     )
     receipt_paper_size: Optional[Literal["58mm", "80mm"]] = None
@@ -97,12 +107,14 @@ class TeamMemberCreateRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     role: TeamRole = "staff"
     branch_id: Optional[str] = Field(default=None, min_length=36, max_length=36)
+    custom_role_id: Optional[int] = Field(default=None, ge=1)
 
 
 class TeamMemberUpdateRequest(BaseModel):
     full_name: Optional[str] = Field(default=None, min_length=2, max_length=150)
     role: Optional[TeamRole] = None
     branch_id: Optional[str] = Field(default=None, max_length=36)
+    custom_role_id: Optional[int] = Field(default=None, ge=0)
     password: Optional[str] = Field(default=None, min_length=8, max_length=128)
     is_active: Optional[bool] = None
 
@@ -114,6 +126,8 @@ class TeamMemberResponse(BaseModel):
     role: str
     branch_id: Optional[str]
     branch_name: Optional[str]
+    custom_role_id: Optional[int] = None
+    custom_role_name: Optional[str] = None
     is_active: bool
     last_login_at: Optional[datetime]
     created_at: datetime

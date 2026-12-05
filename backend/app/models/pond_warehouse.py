@@ -1,6 +1,6 @@
 from typing import Optional
 
-from sqlalchemy import Enum, ForeignKey, ForeignKeyConstraint, Integer, String, Text
+from sqlalchemy import Boolean, Enum, ForeignKey, ForeignKeyConstraint, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TenantMixin
@@ -33,3 +33,4 @@ class PondWarehouse(TenantMixin, Base):
         nullable=False,
         default="AKTIF",
     )
+    is_default_warehouse: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

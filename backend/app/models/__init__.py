@@ -6,6 +6,11 @@ from app.models.payment_account import PaymentAccount
 from app.models.pond_warehouse import PondWarehouse
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
+from app.models.tenant_entitlement import (
+    TenantAddon,
+    TenantRole,
+    TenantRolePermission,
+)
 from app.models.tenant_integration import (
     TenantAiProvider,
     TenantEmailSetting,
@@ -29,11 +34,14 @@ __all__ = [
     "PondWarehouse",
     "RefreshToken",
     "Tenant",
+    "TenantAddon",
     "TenantAiProvider",
     "TenantEmailSetting",
     "TenantMessageTemplate",
     "TenantPackingFee",
     "TenantPaymentGateway",
+    "TenantRole",
+    "TenantRolePermission",
     "TenantSetting",
     "TenantShippingRate",
     "TenantWhatsappGateway",

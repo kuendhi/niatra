@@ -26,8 +26,12 @@ export function PosReceiptSettingsTab({
   onPosUpdated,
   onFeedback,
 }: PosReceiptSettingsTabProps) {
+  const [isPkp, setIsPkp] = useState(false)
+  const [npwpNumber, setNpwpNumber] = useState('')
+  const [umkmTaxEnabled, setUmkmTaxEnabled] = useState(false)
+  const [umkmTaxPercent, setUmkmTaxPercent] = useState('0.50')
   const [taxEnabled, setTaxEnabled] = useState(false)
-  const [taxPercent, setTaxPercent] = useState('0.00')
+  const [taxPercent, setTaxPercent] = useState('11.00')
   const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>('58mm')
   const [showLogo, setShowLogo] = useState(true)
   const [showWhatsapp, setShowWhatsapp] = useState(true)
@@ -37,8 +41,14 @@ export function PosReceiptSettingsTab({
 
   useEffect(() => {
     if (!posSettings) return
+    setIsPkp(Boolean(posSettings.is_pkp))
+    setNpwpNumber(posSettings.npwp_number || '')
+    setUmkmTaxEnabled(Boolean(posSettings.umkm_final_tax_enabled))
+    setUmkmTaxPercent(String(posSettings.umkm_final_tax_percent ?? '0.50'))
     setTaxEnabled(posSettings.tax_enabled)
-    setTaxPercent(String(posSettings.tax_percent ?? '0.00'))
+    setTaxPercent(
+      Number(posSettings.tax_percent || 0) > 0 ? String(posSettings.tax_percent) : '11.00',
+    )
     setPaperSize(posSettings.receipt_paper_size || '58mm')
     setShowLogo(posSettings.receipt_show_logo)
     setShowWhatsapp(posSettings.receipt_show_whatsapp)
@@ -51,18 +61,31 @@ export function PosReceiptSettingsTab({
     if (!canEdit || saving) return
 
     const parsedTax = Number(taxPercent || '0')
-    if (Number.isNaN(parsedTax) || parsedTax < 0 || parsedTax > 100) {
+    const parsedUmkm = Number(umkmTaxPercent || '0.5')
+    if (
+      Number.isNaN(parsedTax) ||
+      parsedTax < 0 ||
+      parsedTax > 100 ||
+      Number.isNaN(parsedUmkm) ||
+      parsedUmkm < 0 ||
+      parsedUmkm > 100
+    ) {
       onFeedback('err', 'Persentase pajak harus antara 0% sampai 100%.')
       return
     }
 
+    const effectiveTaxOn = isPkp && taxEnabled
     setSaving(true)
     try {
       const updated = await apiRequest<PosSettings>('/v1/settings/pos', {
         method: 'PUT',
         body: JSON.stringify({
-          tax_enabled: taxEnabled,
-          tax_percent: taxEnabled ? parsedTax.toFixed(2) : '0.00',
+          is_pkp: isPkp,
+          npwp_number: isPkp ? npwpNumber.trim() || null : null,
+          tax_enabled: effectiveTaxOn,
+          tax_percent: effectiveTaxOn ? parsedTax.toFixed(2) : '0.00',
+          umkm_final_tax_enabled: !isPkp && umkmTaxEnabled,
+          umkm_final_tax_percent: parsedUmkm.toFixed(2),
           receipt_paper_size: paperSize,
           receipt_show_logo: showLogo,
           receipt_show_whatsapp: showWhatsapp,
@@ -71,7 +94,7 @@ export function PosReceiptSettingsTab({
         }),
       })
       onPosUpdated(updated)
-      onFeedback('ok', 'Pengaturan Kasir, Pajak, & Struk berhasil disimpan.')
+      onFeedback('ok', 'Pengaturan Status Pajak, Kasir, & Struk berhasil disimpan.')
     } catch (err) {
       onFeedback(
         'err',
@@ -83,7 +106,8 @@ export function PosReceiptSettingsTab({
   }
 
   const sampleSubtotal = 1500000
-  const effectiveTaxRate = taxEnabled ? Math.min(100, Math.max(0, Number(taxPercent || 0))) : 0
+  const effectiveTaxRate =
+    isPkp && taxEnabled ? Math.min(100, Math.max(0, Number(taxPercent || 0))) : 0
   const sampleTaxAmount = (sampleSubtotal * effectiveTaxRate) / 100
   const sampleGrandTotal = sampleSubtotal + sampleTaxAmount
   const logoSrc = resolveMediaUrl(profile?.logo_url)
@@ -99,56 +123,151 @@ export function PosReceiptSettingsTab({
           </div>
         )}
 
-        {/* Pajak / PPN */}
+        {/* Status Pajak Usaha (PKP / Non-PKP) & PPN / UMKM */}
         <section className="pond-card p-3 lg:p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="pond-h2 text-[var(--blue-navy-text)]">Pajak / PPN Penjualan</h2>
+              <div className="flex items-center gap-1.5">
+                <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                  {isPkp ? 'PKP' : 'Non-PKP'}
+                </span>
+                <h2 className="pond-h2 text-[var(--blue-navy-text)]">
+                  Status Pajak Usaha (PKP / Non-PKP)
+                </h2>
+              </div>
               <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                Bawaan mati (OFF). Aktifkan jika farm memungut PPN pada nota kasir.
+                Aktifkan PKP bila Farm memungut PPN; biarkan Non-PKP untuk rekap PPh Final UMKM.
               </p>
             </div>
             <button
               type="button"
               role="switch"
-              aria-checked={taxEnabled}
-              aria-label="Aktifkan Pajak PPN"
+              aria-checked={isPkp}
+              aria-label="Status PKP Pengusaha Kena Pajak"
               disabled={!canEdit}
-              onClick={() => setTaxEnabled((prev) => !prev)}
+              onClick={() => {
+                const next = !isPkp
+                setIsPkp(next)
+                if (!next) {
+                  setTaxEnabled(false)
+                } else {
+                  setTaxEnabled(true)
+                }
+              }}
               className={`relative mt-0.5 inline-flex h-[32px] w-[58px] shrink-0 items-center rounded-full border p-0.5 transition disabled:opacity-60 ${
-                taxEnabled
+                isPkp
                   ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)]'
                   : 'border-[var(--border)] bg-[var(--blue-water-bg)]'
               }`}
             >
               <span
                 className={`inline-block h-[24px] w-[24px] rounded-full bg-white shadow transition-transform ${
-                  taxEnabled ? 'translate-x-[26px]' : 'translate-x-0'
+                  isPkp ? 'translate-x-[26px]' : 'translate-x-0'
                 }`}
               />
             </button>
           </div>
 
-          {taxEnabled && (
-            <div className="mt-3 max-w-[220px]">
-              <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
-                Persentase Pajak (%)
-              </label>
-              <div className="relative">
+          {isPkp ? (
+            <div className="mt-3 space-y-2.5 border-t border-[var(--border-soft)] pt-3">
+              <div>
+                <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+                  Nomor NPWP Usaha
+                </label>
                 <input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max="100"
+                  type="text"
+                  maxLength={40}
                   disabled={!canEdit}
-                  value={taxPercent}
-                  onChange={(e) => setTaxPercent(e.target.value)}
-                  className="pond-input w-full pr-8 pl-3 text-[14px] font-bold"
+                  value={npwpNumber}
+                  onChange={(e) => setNpwpNumber(e.target.value)}
+                  placeholder="01.234.567.8-901.000"
+                  className="pond-input w-full px-3 text-[13.5px] font-semibold"
                 />
-                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[13px] font-bold text-[var(--text-muted)]">
-                  %
-                </span>
               </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 py-2">
+                <div>
+                  <p className="text-[12.5px] font-bold text-[var(--blue-navy-text)]">
+                    Pungut PPN pada Nota Kasir
+                  </p>
+                  <p className="pond-meta text-[var(--text-muted)]">
+                    Tarif PPN otomatis ditambahkan di struk pelanggan.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={!canEdit}
+                  checked={taxEnabled}
+                  onChange={(e) => setTaxEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-[var(--blue-pond)]"
+                />
+              </div>
+
+              {taxEnabled && (
+                <div className="max-w-[220px]">
+                  <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+                    Persentase PPN (%)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      disabled={!canEdit}
+                      value={taxPercent}
+                      onChange={(e) => setTaxPercent(e.target.value)}
+                      className="pond-input w-full pr-8 pl-3 text-[14px] font-bold"
+                    />
+                    <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[13px] font-bold text-[var(--text-muted)]">
+                      %
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="mt-3 space-y-2.5 border-t border-[var(--border-soft)] pt-3">
+              <div className="flex items-center justify-between gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 py-2">
+                <div>
+                  <p className="text-[12.5px] font-bold text-[var(--blue-navy-text)]">
+                    Rekap Pajak UMKM Final (PP 55/23)
+                  </p>
+                  <p className="pond-meta text-[var(--text-muted)]">
+                    Tidak memungut PPN di nota pembeli; hanya hitung estimasi rekap omzet internal.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={!canEdit}
+                  checked={umkmTaxEnabled}
+                  onChange={(e) => setUmkmTaxEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-[var(--blue-pond)]"
+                />
+              </div>
+
+              {umkmTaxEnabled && (
+                <div className="max-w-[220px]">
+                  <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+                    Tarif PPh Final UMKM (%)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      step="0.05"
+                      min="0"
+                      max="100"
+                      disabled={!canEdit}
+                      value={umkmTaxPercent}
+                      onChange={(e) => setUmkmTaxPercent(e.target.value)}
+                      className="pond-input w-full pr-8 pl-3 text-[14px] font-bold"
+                    />
+                    <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[13px] font-bold text-[var(--text-muted)]">
+                      %
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -316,7 +435,7 @@ export function PosReceiptSettingsTab({
                 <span>Subtotal</span>
                 <span>{formatRupiah(sampleSubtotal)}</span>
               </div>
-              {taxEnabled && (
+              {isPkp && taxEnabled && (
                 <div className="flex justify-between">
                   <span>PPN ({effectiveTaxRate.toFixed(1)}%)</span>
                   <span>{formatRupiah(sampleTaxAmount)}</span>

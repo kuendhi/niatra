@@ -10,6 +10,7 @@ from app.middlewares.auth_guard import compute_days_remaining, require_roles
 from app.models.branch import Branch
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
+from app.models.tenant_entitlement import TenantAddon
 from app.models.user import User
 from app.schemas.superadmin_schema import (
     CreateVendorRequest,
@@ -18,6 +19,8 @@ from app.schemas.superadmin_schema import (
     UpdateVendorSubscriptionRequest,
 )
 from app.services.audit_service import log_audit
+from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
+from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.security_utils import ensure_utc, hash_password, slugify_name, utcnow
 
 router = APIRouter(prefix="/api/superadmin", tags=["SuperAdmin"])
@@ -146,6 +149,10 @@ def create_vendor_tenant(
     )
     db.add(owner)
 
+    ensure_tenant_addons(db, tenant)
+    ensure_default_roles(db, tenant.public_id)
+    get_or_create_default_warehouse(db, tenant.public_id, main_branch.public_id)
+
     log_audit(
         db,
         user_id=admin.id,
@@ -209,6 +216,16 @@ def update_vendor_subscription(
             tenant.subscription_status = "AKTIF"
     if payload.max_branches is not None:
         tenant.max_branches = payload.max_branches
+        ensure_tenant_addons(db, tenant)
+        mb_addon = db.execute(
+            select(TenantAddon).where(
+                TenantAddon.tenant_id == tenant.public_id,
+                TenantAddon.addon_code == "multi_branch",
+            )
+        ).scalar_one_or_none()
+        if mb_addon is not None:
+            mb_addon.is_enabled = payload.max_branches > 1
+            mb_addon.max_branches = max(1, payload.max_branches)
     if payload.is_active is not None:
         tenant.is_active = payload.is_active
     if payload.notes is not None:

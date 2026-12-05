@@ -18,16 +18,21 @@ from app.models import (
     PaymentAccount,
     PondWarehouse,
     Tenant,
+    TenantAddon,
     TenantAiProvider,
     TenantEmailSetting,
     TenantMessageTemplate,
     TenantPackingFee,
     TenantPaymentGateway,
+    TenantRole,
+    TenantRolePermission,
     TenantSetting,
     TenantShippingRate,
     TenantWhatsappGateway,
     User,
 )
+from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
+from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.security_utils import hash_password, utcnow
 
 
@@ -84,10 +89,66 @@ def _ensure_tenant_marketplace_columns() -> None:
         )
 
 
+def _ensure_phase4i_columns() -> None:
+    """Tambahkan kolom PKP/Non-PKP, custom_role_id, dan is_default_warehouse secara idempoten."""
+    inspector = inspect(engine)
+
+    statements = []
+    if inspector.has_table("tenant_settings"):
+        ts_cols = {c["name"] for c in inspector.get_columns("tenant_settings")}
+        if "is_pkp" not in ts_cols:
+            statements.append(
+                "ALTER TABLE tenant_settings ADD COLUMN is_pkp BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+        if "npwp_number" not in ts_cols:
+            statements.append(
+                "ALTER TABLE tenant_settings ADD COLUMN npwp_number VARCHAR(40) NULL"
+            )
+        if "umkm_final_tax_enabled" not in ts_cols:
+            statements.append(
+                "ALTER TABLE tenant_settings ADD COLUMN umkm_final_tax_enabled BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+        if "umkm_final_tax_percent" not in ts_cols:
+            statements.append(
+                "ALTER TABLE tenant_settings ADD COLUMN umkm_final_tax_percent DECIMAL(5,2) NOT NULL DEFAULT 0.50"
+            )
+
+    if inspector.has_table("ponds_warehouses"):
+        pw_cols = {c["name"] for c in inspector.get_columns("ponds_warehouses")}
+        if "is_default_warehouse" not in pw_cols:
+            statements.append(
+                "ALTER TABLE ponds_warehouses ADD COLUMN is_default_warehouse BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+
+    if inspector.has_table("users"):
+        u_cols = {c["name"] for c in inspector.get_columns("users")}
+        u_indexes = {idx["name"] for idx in inspector.get_indexes("users")}
+        u_fks = {fk.get("name") for fk in inspector.get_foreign_keys("users")}
+        if "custom_role_id" not in u_cols:
+            statements.append(
+                "ALTER TABLE users ADD COLUMN custom_role_id INT NULL"
+            )
+        if "ix_users_custom_role_id" not in u_indexes:
+            statements.append(
+                "CREATE INDEX ix_users_custom_role_id ON users (custom_role_id)"
+            )
+        if "fk_users_custom_role_id" not in u_fks and inspector.has_table("tenant_roles"):
+            statements.append(
+                "ALTER TABLE users ADD CONSTRAINT fk_users_custom_role_id "
+                "FOREIGN KEY (custom_role_id) REFERENCES tenant_roles(id) ON DELETE SET NULL"
+            )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
     _ensure_tenant_marketplace_columns()
+    _ensure_phase4i_columns()
 
 
 def seed_initial_data(db: Session) -> None:
@@ -183,6 +244,19 @@ def seed_initial_data(db: Session) -> None:
                     status="AKTIF",
                 )
             )
+
+    # Pastikan seluruh tenant existing memiliki entitlement core_erp, 3 role awal, & gudang default
+    all_tenants = db.execute(select(Tenant)).scalars().all()
+    for tenant in all_tenants:
+        ensure_tenant_addons(db, tenant)
+        ensure_default_roles(db, tenant.public_id)
+        main_branch = db.execute(
+            select(Branch)
+            .where(Branch.tenant_id == tenant.public_id)
+            .order_by(Branch.is_main.desc(), Branch.id.asc())
+        ).scalars().first()
+        if main_branch is not None:
+            get_or_create_default_warehouse(db, tenant.public_id, main_branch.public_id)
 
     db.commit()
 

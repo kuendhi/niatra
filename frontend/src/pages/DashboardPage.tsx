@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { useAuth } from '../stores/authStore'
+import { useAccess } from '../utils/access'
 
 export function DashboardPage() {
   const { user } = useAuth()
+  const { canAccess, hasAddon, maxBranches } = useAccess()
   const tenant = user?.tenant
 
   return (
@@ -23,7 +25,7 @@ export function DashboardPage() {
                 {tenant?.name || 'Farm Koi'}
               </h1>
               <p className="pond-meta mt-0.5 text-[var(--aqua-soft)]">
-                {user?.full_name} ({user?.role})
+                {user?.full_name} ({user?.custom_role_name || user?.role})
               </p>
             </div>
             {tenant && (
@@ -68,65 +70,73 @@ export function DashboardPage() {
 
         {/* Menu Aksi Utama: 2 Kolom Rapat di HP, 4 Kolom di PC */}
         <section aria-label="Menu Utama Farm" className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
-          <Link
-            to="/app/koi"
-            className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
-          >
-            <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
-              Katalog &amp; Online
-            </span>
-            <div className="mt-1.5">
-              <p className="pond-h2 text-[var(--blue-navy-text)]">Katalog Koi</p>
-              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                Foto WebP &amp; tampil online
-              </p>
-            </div>
-          </Link>
+          {canAccess('inventory', 'view') && (
+            <Link
+              to="/app/koi"
+              className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
+            >
+              <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                Katalog &amp; Online
+              </span>
+              <div className="mt-1.5">
+                <p className="pond-h2 text-[var(--blue-navy-text)]">Katalog Koi</p>
+                <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                  Foto WebP &amp; tampil online
+                </p>
+              </div>
+            </Link>
+          )}
 
-          <Link
-            to="/app/ponds"
-            className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
-          >
-            <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
-              Operasional
-            </span>
-            <div className="mt-1.5">
-              <p className="pond-h2 text-[var(--blue-navy-text)]">Kolam &amp; Gudang</p>
-              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                Kolam koi &amp; gudang pakan
-              </p>
-            </div>
-          </Link>
+          {canAccess('ponds', 'view') && hasAddon('pond_management') && (
+            <Link
+              to="/app/ponds"
+              className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
+            >
+              <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                Add-On Kolam
+              </span>
+              <div className="mt-1.5">
+                <p className="pond-h2 text-[var(--blue-navy-text)]">Kolam &amp; Gudang</p>
+                <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                  Kolam koi &amp; gudang pakan
+                </p>
+              </div>
+            </Link>
+          )}
 
-          <Link
-            to="/app/branches"
-            className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
-          >
-            <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
-              Lokasi Farm
-            </span>
-            <div className="mt-1.5">
-              <p className="pond-h2 text-[var(--blue-navy-text)]">Cabang Farm</p>
-              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                Kuota {tenant?.max_branches ?? 1} cabang
-              </p>
-            </div>
-          </Link>
+          {canAccess('branches', 'view') && hasAddon('multi_branch') && (
+            <Link
+              to="/app/branches"
+              className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
+            >
+              <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                Add-On Cabang
+              </span>
+              <div className="mt-1.5">
+                <p className="pond-h2 text-[var(--blue-navy-text)]">Cabang Farm</p>
+                <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                  Kuota {maxBranches} cabang
+                </p>
+              </div>
+            </Link>
+          )}
 
-          <Link
-            to="/app/settings"
-            className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
-          >
-            <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
-              5 Tab Pengaturan
-            </span>
-            <div className="mt-1.5">
-              <p className="pond-h2 text-[var(--blue-navy-text)]">Pengaturan Farm</p>
-              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                Profil, struk, pajak, bank, &amp; tim
-              </p>
-            </div>
-          </Link>
+          {canAccess('settings', 'view') && (
+            <Link
+              to="/app/settings"
+              className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:min-h-[104px] lg:p-4"
+            >
+              <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                Pengaturan Farm
+              </span>
+              <div className="mt-1.5">
+                <p className="pond-h2 text-[var(--blue-navy-text)]">Pengaturan Farm</p>
+                <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                  Profil, pajak PKP, RBAC &amp; integrasi
+                </p>
+              </div>
+            </Link>
+          )}
         </section>
       </div>
     </AppShell>

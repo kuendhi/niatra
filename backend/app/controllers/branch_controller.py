@@ -11,6 +11,8 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.branch_schema import BranchCreateRequest, BranchResponse, BranchUpdateRequest
 from app.services.audit_service import log_audit
+from app.services.entitlement_service import get_active_addons_summary
+from app.services.inventory_service import get_or_create_default_warehouse
 
 router = APIRouter(prefix="/api/branches", tags=["Branches"])
 
@@ -49,10 +51,17 @@ def create_branch(
     branch_count = db.execute(
         select(func.count(Branch.id)).where(Branch.tenant_id == current_user.tenant_id)
     ).scalar_one()
-    if int(branch_count or 0) >= tenant.max_branches:
+    active_addons, effective_max_branches, _ = get_active_addons_summary(db, tenant)
+    current_count = int(branch_count or 0)
+    if current_count >= 1 and "multi_branch" not in active_addons:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Kuota maksimal cabang ({tenant.max_branches}) sudah penuh. Hubungi Admin Niatra.",
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Penambahan cabang ke-2 dst. memerlukan Add-On Multi-Cabang aktif.",
+        )
+    if current_count >= effective_max_branches:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Kuota maksimal cabang ({effective_max_branches}) sudah penuh. Aktifkan/perbesar Add-On Multi-Cabang.",
         )
 
     branch = Branch(
@@ -65,6 +74,7 @@ def create_branch(
     )
     db.add(branch)
     db.flush()
+    get_or_create_default_warehouse(db, current_user.tenant_id, branch.public_id)
 
     log_audit(
         db,

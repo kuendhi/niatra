@@ -25,7 +25,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async (): Promise<UserProfile | null> => {
     try {
-      const profile = await apiRequest<UserProfile>('/auth/me')
+      const profile = await apiRequest<UserProfile>('/v1/auth/me')
       setUser(profile)
       return profile
     } catch {

@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { BranchItem } from '../types/niatra'
+import { useAccess } from '../utils/access'
 
 export function BranchesPage() {
   const { user } = useAuth()
+  const { canAccess, hasAddon, maxBranches: effectiveMaxBranches } = useAccess()
   const isOwner = user?.role === 'owner'
-  const maxBranches = user?.tenant?.max_branches ?? 1
+  const canViewBranches = canAccess('branches', 'view')
+  const multiBranchActive = hasAddon('multi_branch')
+  const maxBranches = effectiveMaxBranches || user?.tenant?.max_branches || 1
 
   const [branches, setBranches] = useState<BranchItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -39,7 +44,7 @@ export function BranchesPage() {
     void loadBranches()
   }, [loadBranches])
 
-  const quotaFull = branches.length >= maxBranches
+  const quotaFull = branches.length >= maxBranches || (!multiBranchActive && branches.length >= 1)
 
   async function handleCreateBranch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -88,6 +93,18 @@ export function BranchesPage() {
     }
   }
 
+  if (!canViewBranches) {
+    return (
+      <AppShell title="Cabang Farm">
+        <AccessGuardNotice
+          badgeText="Akses Terbatas"
+          title="Halaman Cabang Terbatas"
+          message="Peran Anda belum memiliki izin untuk melihat daftar cabang farm."
+        />
+      </AppShell>
+    )
+  }
+
   return (
     <AppShell title="Cabang Farm" subtitle={`Kuota ${branches.length}/${maxBranches} cabang`}>
       <div className="flex flex-col gap-[8px] lg:gap-4">
@@ -101,15 +118,24 @@ export function BranchesPage() {
             <p className="pond-h1 mt-0.5 text-[var(--blue-navy-text)]">{maxBranches}</p>
           </div>
           {isOwner && (
-            <div className="col-span-2 flex items-center lg:col-span-1">
+            <div className="col-span-2 flex flex-col justify-center gap-1 lg:col-span-1">
               <button
                 type="button"
                 disabled={quotaFull}
                 onClick={() => setShowModal(true)}
                 className="pond-btn-primary flex w-full items-center justify-center px-4 text-[13px] disabled:opacity-50 lg:text-[14px]"
               >
-                {quotaFull ? 'Kuota Cabang Penuh' : '+ Tambah Cabang'}
+                {quotaFull
+                  ? multiBranchActive
+                    ? 'Kuota Cabang Penuh'
+                    : 'Butuh Add-On Multi-Cabang'
+                  : '+ Tambah Cabang'}
               </button>
+              {!multiBranchActive && (
+                <p className="pond-meta text-center text-[var(--text-muted)]">
+                  Cabang ke-2 dst. memerlukan Add-On Multi-Cabang.
+                </p>
+              )}
             </div>
           )}
         </section>

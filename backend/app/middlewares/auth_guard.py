@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.services.entitlement_service import get_effective_permissions, is_addon_enabled
 from app.services.security_utils import decode_access_token, ensure_utc, generate_opaque_token, utcnow
 
 settings = get_settings()
@@ -214,3 +215,47 @@ def require_tenant_user(
         return current_user
 
     return checker
+
+
+def require_addon(addon_code: str) -> Callable[..., User]:
+    """Pastikan tenant memiliki add-on aktif (superadmin & core_erp selalu lolos)."""
+
+    def addon_checker(
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> User:
+        if current_user.role == "superadmin" or addon_code == "core_erp":
+            return current_user
+        if not current_user.tenant_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Akun tidak terhubung ke tenant farm mana pun.",
+            )
+        enabled, msg = is_addon_enabled(db, current_user.tenant_id, addon_code)
+        if not enabled:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        return current_user
+
+    return addon_checker
+
+
+def require_permission(module_code: str, action: str) -> Callable[..., User]:
+    """Pastikan user memiliki izin untuk modul & aksi (view, create_edit, delete, view_cost)."""
+    action_key = f"can_{action}" if not action.startswith("can_") else action
+
+    def perm_checker(
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> User:
+        if current_user.role in ("superadmin", "owner"):
+            return current_user
+        perms, _ = get_effective_permissions(db, current_user)
+        mod_perm = perms.get(module_code, {})
+        if not mod_perm.get(action_key, False):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Peran Anda tidak memiliki izin untuk melakukan tindakan ini.",
+            )
+        return current_user
+
+    return perm_checker

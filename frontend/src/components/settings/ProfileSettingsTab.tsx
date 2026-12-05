@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, apiRequest } from '../../services/api'
-import type { ProfileSettings } from '../../types/niatra'
+import type { ProfileSettings, TenantAddonsSummary } from '../../types/niatra'
 import { resolveMediaUrl } from '../../utils/media'
 
 const MARKETPLACE_PUBLIC_URL = 'https://nuhago.id/niatra/marketplace'
@@ -30,6 +30,22 @@ export function ProfileSettingsTab({
   const [saving, setSaving] = useState(false)
   const [uploadingLogo, setUploadingLogo] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [addonsSummary, setAddonsSummary] = useState<TenantAddonsSummary | null>(null)
+
+  useEffect(() => {
+    if (!isOwner) return
+    let active = true
+    void apiRequest<TenantAddonsSummary>('/v1/settings/addons')
+      .then((res) => {
+        if (active) setAddonsSummary(res)
+      })
+      .catch(() => {
+        // Abaikan bila belum dimuat
+      })
+    return () => {
+      active = false
+    }
+  }, [isOwner])
 
   useEffect(() => {
     if (!profile) return
@@ -304,6 +320,47 @@ export function ProfileSettingsTab({
           </div>
         </div>
       </section>
+
+      {isOwner && addonsSummary && (
+        <section className="pond-card p-3 lg:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="pond-h2 text-[var(--blue-navy-text)]">Paket Utama &amp; Add-On Farm</h2>
+              <p className="pond-meta text-[var(--text-muted)]">
+                Kuota cabang: {addonsSummary.active_branch_count} / {addonsSummary.effective_max_branches} cabang
+              </p>
+            </div>
+            <span className="pond-chip pond-meta bg-[var(--blue-pond)] px-2.5 py-0.5 font-bold text-white">
+              Core ERP Aktif
+            </span>
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:gap-2.5">
+            {addonsSummary.addons.map((addon) => (
+              <div
+                key={addon.addon_code}
+                className="flex items-start justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-bold text-[var(--blue-navy-text)]">{addon.name}</p>
+                  <p className="pond-meta mt-0.5 line-clamp-2 text-[var(--text-muted)]">
+                    {addon.description}
+                  </p>
+                </div>
+                <span
+                  className={`pond-chip pond-meta shrink-0 px-2 py-0.5 font-bold ${
+                    addon.is_effectively_active
+                      ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
+                      : 'bg-white text-[var(--text-muted)] border border-[var(--border)]'
+                  }`}
+                >
+                  {addon.is_effectively_active ? 'Aktif' : 'Belum Aktif'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {isOwner && (
         <button

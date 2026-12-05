@@ -1,0 +1,440 @@
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.database import get_db
+from app.middlewares.auth_guard import require_roles
+from app.models.branch import Branch
+from app.models.tenant import Tenant
+from app.models.tenant_entitlement import TenantAddon, TenantRole, TenantRolePermission
+from app.models.user import User
+from app.schemas.rbac_addons_schema import (
+    ModuleMetaItem,
+    RbacMatrixResponse,
+    RolePermissionItem,
+    SuperAdminAddonsUpdateRequest,
+    TenantAddonItemResponse,
+    TenantAddonsSummaryResponse,
+    TenantRoleAutoSaveRequest,
+    TenantRoleCreateRequest,
+    TenantRoleResponse,
+)
+from app.services.audit_service import log_audit
+from app.services.entitlement_service import (
+    ADDON_CATALOG,
+    ALL_MODULE_CODES,
+    MODULE_DEFINITIONS,
+    create_role_with_preset,
+    ensure_default_roles,
+    ensure_tenant_addons,
+    get_active_addons_summary,
+)
+from app.services.security_utils import ensure_utc, slugify_name, utcnow
+
+rbac_router = APIRouter(prefix="/api/v1/settings", tags=["RBACAndAddons"])
+superadmin_addons_router = APIRouter(tags=["SuperAdminAddons"])
+
+
+def _client_ip(request: Request) -> Optional[str]:
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        return forwarded.split(",")[0].strip()[:45]
+    return request.client.host[:45] if request.client else None
+
+
+def _resolve_target_tenant(
+    db: Session, current_user: User, tenant_id_param: Optional[str]
+) -> Tenant:
+    target_id = current_user.tenant_id
+    if current_user.role == "superadmin":
+        if not tenant_id_param:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Parameter tenant_id wajib diisi untuk Super Admin.",
+            )
+        target_id = tenant_id_param
+    if not target_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akun tidak terhubung ke tenant farm mana pun.",
+        )
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == target_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant tidak ditemukan.")
+    return tenant
+
+
+def _serialize_role(role: TenantRole, saved_at=None) -> TenantRoleResponse:
+    perm_map = {p.module_code: p for p in role.permissions}
+    ordered_perms: List[RolePermissionItem] = []
+    for mod in ALL_MODULE_CODES:
+        row = perm_map.get(mod)
+        if row is not None:
+            ordered_perms.append(
+                RolePermissionItem(
+                    module_code=row.module_code,
+                    can_view=row.can_view,
+                    can_create_edit=row.can_create_edit,
+                    can_delete=row.can_delete,
+                    can_view_cost=row.can_view_cost,
+                )
+            )
+        else:
+            ordered_perms.append(RolePermissionItem(module_code=mod))
+
+    return TenantRoleResponse(
+        public_id=role.public_id,
+        id=role.id,
+        name=role.name,
+        slug=role.slug,
+        is_system_owner=role.is_system_owner,
+        is_active=role.is_active,
+        permissions=ordered_perms,
+        created_at=ensure_utc(role.created_at),
+        updated_at=ensure_utc(role.updated_at),
+        saved_at=ensure_utc(saved_at) if saved_at else None,
+    )
+
+
+def _serialize_addons_summary(db: Session, tenant: Tenant) -> TenantAddonsSummaryResponse:
+    active_codes, effective_max_branches, addon_rows = get_active_addons_summary(db, tenant)
+    db.commit()
+    row_map = {r.addon_code: r for r in addon_rows}
+    branch_count = int(
+        db.execute(
+            select(func.count(Branch.id)).where(Branch.tenant_id == tenant.public_id)
+        ).scalar_one()
+        or 0
+    )
+
+    items: List[TenantAddonItemResponse] = []
+    for spec in ADDON_CATALOG:
+        code = str(spec["addon_code"])
+        row = row_map.get(code)
+        items.append(
+            TenantAddonItemResponse(
+                addon_code=code,
+                name=str(spec["name"]),
+                description=str(spec["description"]),
+                is_core=bool(spec["is_core"]),
+                is_enabled=bool(row.is_enabled) if row else bool(spec["is_core"]),
+                max_branches=int(row.max_branches) if row else 1,
+                expires_at=ensure_utc(row.expires_at) if row else None,
+                is_effectively_active=code in active_codes,
+                updated_at=ensure_utc(row.updated_at) if row else None,
+            )
+        )
+
+    return TenantAddonsSummaryResponse(
+        tenant_public_id=tenant.public_id,
+        effective_max_branches=effective_max_branches,
+        active_branch_count=branch_count,
+        addons=items,
+    )
+
+
+# ==================== CUSTOM RBAC AUTO-SAVE ====================
+
+
+@rbac_router.get("/rbac/roles", response_model=RbacMatrixResponse)
+def list_rbac_roles(
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> RbacMatrixResponse:
+    tenant = _resolve_target_tenant(db, current_user, tenant_id)
+    active_addons, _, _ = get_active_addons_summary(db, tenant)
+    roles = ensure_default_roles(db, tenant.public_id)
+    db.commit()
+
+    modules = [
+        ModuleMetaItem(
+            module_code=str(m["module_code"]),
+            label=str(m["label"]),
+            addon_code=m["addon_code"],
+            addon_active=(m["addon_code"] is None) or (str(m["addon_code"]) in active_addons),
+        )
+        for m in MODULE_DEFINITIONS
+    ]
+    return RbacMatrixResponse(
+        roles=[_serialize_role(r) for r in roles],
+        modules=modules,
+    )
+
+
+@rbac_router.post(
+    "/rbac/roles",
+    response_model=TenantRoleResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_rbac_role(
+    payload: TenantRoleCreateRequest,
+    request: Request,
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> TenantRoleResponse:
+    tenant = _resolve_target_tenant(db, current_user, tenant_id)
+    ensure_default_roles(db, tenant.public_id)
+    role = create_role_with_preset(
+        db,
+        tenant_id=tenant.public_id,
+        name=payload.name,
+        preset=payload.preset,
+        is_system_owner=False,
+    )
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant.public_id,
+        action="RBAC_ROLE_CREATE",
+        entity_type="tenant_role",
+        entity_public_id=role.public_id,
+        after_data={"name": role.name, "preset": payload.preset},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    loaded = db.execute(
+        select(TenantRole)
+        .options(selectinload(TenantRole.permissions))
+        .where(TenantRole.id == role.id)
+    ).scalar_one()
+    return _serialize_role(loaded, saved_at=utcnow())
+
+
+@rbac_router.patch("/rbac/roles/{public_id}", response_model=TenantRoleResponse)
+def autosave_rbac_role(
+    public_id: str,
+    payload: TenantRoleAutoSaveRequest,
+    request: Request,
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> TenantRoleResponse:
+    tenant = _resolve_target_tenant(db, current_user, tenant_id)
+    role = db.execute(
+        select(TenantRole)
+        .options(selectinload(TenantRole.permissions))
+        .where(
+            TenantRole.public_id == public_id,
+            TenantRole.tenant_id == tenant.public_id,
+        )
+    ).scalar_one_or_none()
+    if role is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Peran kustom tidak ditemukan pada farm ini.",
+        )
+    if role.is_system_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Peran Owner sistem terkunci penuh dan tidak dapat diubah.",
+        )
+
+    before_data = {"name": role.name, "is_active": role.is_active}
+    if payload.name is not None:
+        role.name = payload.name.strip()
+        role.slug = slugify_name(payload.name)[:70]
+    if payload.is_active is not None:
+        role.is_active = payload.is_active
+
+    changed_modules = []
+    if payload.permissions:
+        perm_map = {p.module_code: p for p in role.permissions}
+        for patch in payload.permissions:
+            if patch.module_code not in ALL_MODULE_CODES:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Modul '{patch.module_code}' tidak dikenal.",
+                )
+            perm_row = perm_map.get(patch.module_code)
+            if perm_row is None:
+                perm_row = TenantRolePermission(
+                    tenant_id=tenant.public_id,
+                    role_id=role.id,
+                    module_code=patch.module_code,
+                )
+                db.add(perm_row)
+                perm_map[patch.module_code] = perm_row
+            if patch.can_view is not None:
+                perm_row.can_view = patch.can_view
+            if patch.can_create_edit is not None:
+                perm_row.can_create_edit = patch.can_create_edit
+            if patch.can_delete is not None:
+                perm_row.can_delete = patch.can_delete
+            if patch.can_view_cost is not None:
+                perm_row.can_view_cost = patch.can_view_cost
+            changed_modules.append(patch.module_code)
+
+    now = utcnow()
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant.public_id,
+        action="RBAC_ROLE_AUTOSAVE",
+        entity_type="tenant_role",
+        entity_public_id=role.public_id,
+        before_data=before_data,
+        after_data={
+            "name": role.name,
+            "is_active": role.is_active,
+            "changed_modules": changed_modules,
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    loaded = db.execute(
+        select(TenantRole)
+        .options(selectinload(TenantRole.permissions))
+        .where(TenantRole.id == role.id)
+    ).scalar_one()
+    return _serialize_role(loaded, saved_at=now)
+
+
+@rbac_router.delete("/rbac/roles/{public_id}")
+def delete_rbac_role(
+    public_id: str,
+    request: Request,
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> dict:
+    tenant = _resolve_target_tenant(db, current_user, tenant_id)
+    role = db.execute(
+        select(TenantRole).where(
+            TenantRole.public_id == public_id,
+            TenantRole.tenant_id == tenant.public_id,
+        )
+    ).scalar_one_or_none()
+    if role is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Peran kustom tidak ditemukan pada farm ini.",
+        )
+    if role.is_system_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Peran Owner sistem tidak dapat dihapus.",
+        )
+
+    assigned_active = db.execute(
+        select(func.count(User.id)).where(
+            User.tenant_id == tenant.public_id,
+            User.custom_role_id == role.id,
+            User.is_active.is_(True),
+        )
+    ).scalar_one()
+    if int(assigned_active or 0) > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Peran masih dipakai oleh anggota tim aktif. Pindahkan dulu perannya sebelum menghapus.",
+        )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant.public_id,
+        action="RBAC_ROLE_DELETE",
+        entity_type="tenant_role",
+        entity_public_id=role.public_id,
+        before_data={"name": role.name},
+        ip_address=_client_ip(request),
+    )
+    db.delete(role)
+    db.commit()
+    return {"status": "ok"}
+
+
+# ==================== ADD-ONS (OWNER READ + SUPERADMIN CONTROL) ====================
+
+
+@rbac_router.get("/addons", response_model=TenantAddonsSummaryResponse)
+def get_tenant_addons(
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> TenantAddonsSummaryResponse:
+    tenant = _resolve_target_tenant(db, current_user, tenant_id)
+    return _serialize_addons_summary(db, tenant)
+
+
+def _update_tenant_addons_impl(
+    public_id: str,
+    payload: SuperAdminAddonsUpdateRequest,
+    request: Request,
+    admin: User,
+    db: Session,
+) -> TenantAddonsSummaryResponse:
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == public_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant tidak ditemukan.")
+
+    rows = ensure_tenant_addons(db, tenant)
+    row_map = {r.addon_code: r for r in rows}
+    changes = []
+
+    for entry in payload.addons:
+        row = row_map.get(entry.addon_code)
+        if row is None:
+            continue
+        if entry.addon_code == "core_erp":
+            row.is_enabled = True
+        else:
+            row.is_enabled = entry.is_enabled
+        if entry.max_branches is not None:
+            row.max_branches = entry.max_branches
+            if entry.addon_code == "multi_branch":
+                tenant.max_branches = entry.max_branches if row.is_enabled else 1
+        elif entry.addon_code == "multi_branch" and not row.is_enabled:
+            tenant.max_branches = 1
+        row.expires_at = ensure_utc(entry.expires_at) if entry.expires_at else None
+        changes.append(
+            {
+                "addon_code": row.addon_code,
+                "is_enabled": row.is_enabled,
+                "max_branches": row.max_branches,
+            }
+        )
+
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=tenant.public_id,
+        action="SUPERADMIN_UPDATE_ADDONS",
+        entity_type="tenant_addon",
+        entity_public_id=tenant.public_id,
+        after_data={"changes": changes, "tenant_max_branches": tenant.max_branches},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return _serialize_addons_summary(db, tenant)
+
+
+@superadmin_addons_router.put(
+    "/api/superadmin/tenants/{public_id}/addons",
+    response_model=TenantAddonsSummaryResponse,
+)
+def superadmin_update_tenant_addons(
+    public_id: str,
+    payload: SuperAdminAddonsUpdateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> TenantAddonsSummaryResponse:
+    return _update_tenant_addons_impl(public_id, payload, request, admin, db)
+
+
+@superadmin_addons_router.put(
+    "/api/v1/superadmin/tenants/{public_id}/addons",
+    response_model=TenantAddonsSummaryResponse,
+)
+def superadmin_update_tenant_addons_v1(
+    public_id: str,
+    payload: SuperAdminAddonsUpdateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> TenantAddonsSummaryResponse:
+    return _update_tenant_addons_impl(public_id, payload, request, admin, db)

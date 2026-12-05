@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
+import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { ApiError, apiRequest } from '../services/api'
@@ -11,6 +12,7 @@ import type {
   MarketplaceSettings,
   PondWarehouseItem,
 } from '../types/niatra'
+import { useAccess } from '../utils/access'
 import { formatRupiah } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
 
@@ -18,8 +20,11 @@ const VARIETY_CHIPS = ['Semua', 'Kohaku', 'Showa', 'Sanke', 'Shiro', 'Tancho']
 
 export function KoiCatalogPage() {
   const { user, refreshUser } = useAuth()
+  const { canAccess } = useAccess()
   const isOwner = user?.role === 'owner'
-  const canEdit = user?.role === 'owner' || user?.role === 'branch_admin'
+  const canViewInventory = canAccess('inventory', 'view')
+  const canEdit = canAccess('inventory', 'create_edit')
+  const canViewCost = canAccess('inventory', 'view_cost')
 
   const [items, setItems] = useState<KoiPrivateItem[]>([])
   const [branches, setBranches] = useState<BranchItem[]>([])
@@ -381,6 +386,18 @@ export function KoiCatalogPage() {
     [ponds],
   )
 
+  if (!canViewInventory) {
+    return (
+      <AppShell title="Katalog Koi">
+        <AccessGuardNotice
+          badgeText="Akses Terbatas"
+          title="Akses Katalog Koi Terbatas"
+          message="Peran Anda belum memiliki izin melihat Katalog Koi & Gudang."
+        />
+      </AppShell>
+    )
+  }
+
   return (
     <AppShell title="Katalog Koi" subtitle={`${items.length} Ikan Koi`}>
       <div className="flex flex-col gap-[8px] lg:gap-4">
@@ -592,9 +609,11 @@ export function KoiCatalogPage() {
                               {formatRupiah(item.sell_price)}
                             </p>
                           )}
-                          <p className="pond-meta font-medium text-[var(--text-muted)]">
-                            Modal: {formatRupiah(item.cost_price)}
-                          </p>
+                          {canViewCost && (
+                            <p className="pond-meta font-medium text-[var(--text-muted)]">
+                              Modal: {formatRupiah(item.cost_price)}
+                            </p>
+                          )}
                         </div>
                       </div>
 
