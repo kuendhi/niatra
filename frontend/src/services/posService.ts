@@ -28,12 +28,22 @@ export interface PosSaleItemCreatePayload {
   attachment_url?: string | null
 }
 
+export interface PosVendorInfoDto {
+  name: string
+  address: string | null
+  phone: string | null
+  whatsapp: string | null
+  logo_url: string | null
+}
+
 export interface PosSaleCreatePayload {
   client_request_id: string
   branch_public_id?: string | null
   customer_public_id?: string | null
   customer_name: string
   customer_whatsapp?: string | null
+  shipping_recipient_name?: string | null
+  shipping_recipient_phone?: string | null
   shipping_address?: string | null
   shipping_provider?: string | null
   shipping_fee: string
@@ -76,11 +86,17 @@ export interface PosSaleDto {
   branch_id: string
   client_request_id: string
   invoice_number: string
+  invoice_no?: string
+  transaction_code?: string
   sale_date: string
   customer_public_id?: string | null
   customer_name: string
+  customer_company_name?: string | null
   customer_whatsapp: string | null
+  shipping_recipient_name?: string | null
+  shipping_recipient_phone?: string | null
   shipping_address: string | null
+  vendor_info?: PosVendorInfoDto | null
   shipping_provider: string | null
   shipping_fee: string
   packing_name: string | null
@@ -395,10 +411,27 @@ function buildOfflinePosSaleDto(
     branch_id: payload.branch_public_id || boot?.default_branch_id || '',
     client_request_id: payload.client_request_id,
     invoice_number: invoiceNo,
+    invoice_no: invoiceNo,
+    transaction_code: invoiceNo,
     sale_date: nowIso,
+    customer_public_id: payload.customer_public_id ?? null,
     customer_name: payload.customer_name || 'Pelanggan Umum',
+    customer_company_name: null,
     customer_whatsapp: payload.customer_whatsapp ?? null,
-    shipping_address: payload.shipping_address ?? null,
+    shipping_recipient_name: hasShipping
+      ? (payload.shipping_recipient_name || payload.customer_name || 'Pelanggan Umum')
+      : null,
+    shipping_recipient_phone: hasShipping
+      ? (payload.shipping_recipient_phone || payload.customer_whatsapp || null)
+      : null,
+    shipping_address: hasShipping ? (payload.shipping_address ?? null) : null,
+    vendor_info: {
+      name: boot?.settings.farm_name || 'Niatra Farm',
+      address: boot?.settings.farm_address ?? null,
+      phone: boot?.settings.store_whatsapp ?? null,
+      whatsapp: boot?.settings.store_whatsapp ?? null,
+      logo_url: boot?.settings.logo_url ?? null,
+    },
     shipping_provider: hasShipping ? (payload.shipping_provider ?? null) : null,
     shipping_fee: centsToDecimalString(shippingCents),
     packing_name: hasShipping ? (payload.packing_name ?? null) : null,

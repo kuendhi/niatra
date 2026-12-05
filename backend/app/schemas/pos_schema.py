@@ -53,6 +53,8 @@ class PosSaleCreate(BaseModel):
     customer_id: Optional[str] = Field(default=None, max_length=36)
     customer_name: str = Field(default="Pelanggan Umum", min_length=1, max_length=120)
     customer_whatsapp: Optional[str] = Field(default=None, max_length=30)
+    shipping_recipient_name: Optional[str] = Field(default=None, max_length=150)
+    shipping_recipient_phone: Optional[str] = Field(default=None, max_length=30)
     shipping_address: Optional[str] = Field(default=None, max_length=1000)
     shipping_provider: Optional[str] = Field(default=None, max_length=100)
     shipping_fee: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
@@ -116,16 +118,30 @@ class PosSaleItemResponse(BaseModel):
     attachment_url: Optional[str] = None
 
 
+class PosVendorInfo(BaseModel):
+    name: str
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    whatsapp: Optional[str] = None
+    logo_url: Optional[str] = None
+
+
 class PosSaleResponse(BaseModel):
     public_id: str
     branch_id: str
     client_request_id: str
     invoice_number: str
+    invoice_no: str = ""
+    transaction_code: str = ""
     sale_date: datetime
     customer_public_id: Optional[str] = None
     customer_name: str
+    customer_company_name: Optional[str] = None
     customer_whatsapp: Optional[str]
+    shipping_recipient_name: Optional[str] = None
+    shipping_recipient_phone: Optional[str] = None
     shipping_address: Optional[str]
+    vendor_info: Optional[PosVendorInfo] = None
     shipping_provider: Optional[str]
     shipping_fee: Decimal
     packing_name: Optional[str]

@@ -135,6 +135,7 @@ def get_customer_suggestions(
                 company_name=c.company_name,
                 phone=c.whatsapp,
                 whatsapp=c.whatsapp,
+                address=c.address,
             )
             for c in rows
         ]
@@ -620,6 +621,9 @@ def get_customer_detail(
             paid_amount=s.paid_amount,
             remaining_debt=s.remaining_debt,
             payment_status=s.payment_status,
+            has_shipping=bool(getattr(s, "has_shipping", False)),
+            shipping_provider=getattr(s, "shipping_provider", None),
+            shipping_date=getattr(s, "shipping_date", None),
         )
         for s in pos_rows
     ]

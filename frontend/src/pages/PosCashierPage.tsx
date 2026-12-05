@@ -9,6 +9,7 @@ import {
   getTodayLocalIsoDate,
   isArrivalDateBeforeShipping,
 } from '../components/SaleShippingSection'
+import { ShippingLabelA5Print } from '../components/ShippingLabelA5Print'
 import { SmartCustomerNameInput } from '../components/SmartCustomerNameInput'
 import { SmartItemNameInput } from '../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../components/TransactionImagePicker'
@@ -120,6 +121,7 @@ export function PosCashierPage() {
   const [mobilePaySheetOpen, setMobilePaySheetOpen] = useState(false)
   const [qrisModalOpen, setQrisModalOpen] = useState(false)
   const [activeReceiptSale, setActiveReceiptSale] = useState<PosSaleDto | null>(null)
+  const [shippingLabelSale, setShippingLabelSale] = useState<PosSaleDto | null>(null)
   const [receiptPrimaryAction, setReceiptPrimaryAction] = useState<'new' | 'close'>('new')
   const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
@@ -482,7 +484,13 @@ export function PosCashierPage() {
         customer_public_id: customerPublicId,
         customer_name: customerName.trim() || 'Pelanggan Umum',
         customer_whatsapp: customerWhatsapp.trim() || null,
-        shipping_address: shippingAddress.trim() || null,
+        shipping_recipient_name: hasShipping
+          ? customerName.trim() || 'Pelanggan Umum'
+          : null,
+        shipping_recipient_phone: hasShipping
+          ? customerWhatsapp.trim() || null
+          : null,
+        shipping_address: hasShipping ? shippingAddress.trim() || null : null,
         has_shipping: hasShipping,
         shipping_provider: hasShipping ? shippingProvider.trim() || null : null,
         shipping_fee: centsToDecimalString(cartTotals.rawShippingCents),
@@ -560,6 +568,18 @@ export function PosCashierPage() {
       setActiveReceiptSale(detail)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal membuka detail nota.')
+    }
+  }
+
+  async function openHistoryShippingLabel(publicId: string) {
+    setErrorMsg('')
+    try {
+      const detail = await getPosSaleDetail(publicId)
+      setShippingLabelSale(detail)
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memuat resi pengiriman A5.',
+      )
     }
   }
 
@@ -1264,6 +1284,9 @@ export function PosCashierPage() {
                               if (pickedWa && !customerWhatsapp.trim()) {
                                 setCustomerWhatsapp(pickedWa)
                               }
+                              if (pickedItem.address && !shippingAddress.trim()) {
+                                setShippingAddress(pickedItem.address)
+                              }
                             }
                           }}
                           className="pond-input mt-0.5 w-full px-2.5"
@@ -1318,6 +1341,10 @@ export function PosCashierPage() {
                     onEstimatedArrivalDateChange={setEstimatedArrivalDate}
                     shippingReceiptUrl={shippingReceiptUrl}
                     onShippingReceiptUrlChange={setShippingReceiptUrl}
+                    shippingRecipientPhone={customerWhatsapp}
+                    onShippingRecipientPhoneChange={setCustomerWhatsapp}
+                    shippingAddress={shippingAddress}
+                    onShippingAddressChange={setShippingAddress}
                     onImageBusyChange={setShippingImageBusy}
                     shippingRates={bootstrap?.shipping_rates ?? []}
                     packingFees={bootstrap?.packing_fees ?? []}
@@ -1507,6 +1534,31 @@ export function PosCashierPage() {
                                   : ''}
                               </p>
                             )}
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  void openHistoryReceipt(sale.public_id)
+                                }}
+                                className="rounded-[8px] border border-[var(--border)] bg-[#EFF8FD] px-2.5 py-1 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                              >
+                                Detail / Kwitansi
+                              </button>
+                              {sale.has_shipping && (
+                                <button
+                                  type="button"
+                                  data-testid="history-print-a5-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    void openHistoryShippingLabel(sale.public_id)
+                                  }}
+                                  className="rounded-[8px] border border-[#0A6EBD] bg-[#0A6EBD] px-2.5 py-1 text-[10.5px] font-extrabold text-white hover:bg-[#085A9C]"
+                                >
+                                  Cetak Resi (A5)
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                         <div className="shrink-0 text-right">
@@ -1550,12 +1602,20 @@ export function PosCashierPage() {
             settings={bootstrap?.settings ?? null}
             primaryActionLabel={receiptPrimaryAction === 'new' ? 'Transaksi Baru' : 'Tutup'}
             onClose={() => setActiveReceiptSale(null)}
+            onOpenShippingLabel={(s) => setShippingLabelSale(s)}
             onPrimaryAction={() => {
               setActiveReceiptSale(null)
               if (receiptPrimaryAction === 'new') {
                 resetTransactionForm()
               }
             }}
+          />
+
+          <ShippingLabelA5Print
+            open={shippingLabelSale !== null}
+            sale={shippingLabelSale}
+            settings={bootstrap?.settings ?? null}
+            onClose={() => setShippingLabelSale(null)}
           />
 
           <ImagePreviewLightbox

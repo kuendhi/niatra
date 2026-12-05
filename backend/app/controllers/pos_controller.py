@@ -34,6 +34,7 @@ from app.schemas.pos_schema import (
     PosSaleItemResponse,
     PosSaleListResponse,
     PosSaleResponse,
+    PosVendorInfo,
     SalePaymentMethod,
 )
 from app.services.accounting_service import (
@@ -168,6 +169,41 @@ def _resolve_warehouse_for_tenant(
     return wh
 
 
+def _build_vendor_info(
+    tenant: Optional[Tenant],
+    branch: Optional[Branch] = None,
+) -> Optional[PosVendorInfo]:
+    if tenant is None:
+        return None
+    vendor_name = (
+        f"{tenant.name} — {branch.name}"
+        if branch is not None and not branch.is_main and branch.name
+        else tenant.name
+    )
+    vendor_address = (
+        (branch.address.strip() if branch and branch.address and branch.address.strip() else None)
+        or (
+            tenant.farm_address.strip()
+            if tenant.farm_address and tenant.farm_address.strip()
+            else None
+        )
+        or (tenant.address.strip() if tenant.address and tenant.address.strip() else None)
+    )
+    vendor_phone = (
+        (tenant.store_whatsapp.strip() if tenant.store_whatsapp and tenant.store_whatsapp.strip() else None)
+        or (branch.phone.strip() if branch and branch.phone and branch.phone.strip() else None)
+        or (tenant.phone_wa.strip() if tenant.phone_wa and tenant.phone_wa.strip() else None)
+    )
+    logo_url = f"/{tenant.logo_path}" if tenant.logo_path else None
+    return PosVendorInfo(
+        name=vendor_name,
+        address=vendor_address,
+        phone=vendor_phone,
+        whatsapp=vendor_phone,
+        logo_url=logo_url,
+    )
+
+
 def _to_sale_response(
     sale: SalesTransaction,
     *,
@@ -175,6 +211,9 @@ def _to_sale_response(
     template_body: str,
     can_view_cost: bool,
     customer_public_id: Optional[str] = None,
+    tenant: Optional[Tenant] = None,
+    branch: Optional[Branch] = None,
+    customer: Optional[Customer] = None,
 ) -> PosSaleResponse:
     sale_dt = ensure_utc(sale.sale_date) or utcnow()
     created_dt = ensure_utc(sale.created_at) or sale_dt
@@ -229,11 +268,17 @@ def _to_sale_response(
         branch_id=sale.branch_id,
         client_request_id=sale.client_request_id,
         invoice_number=sale.invoice_number,
+        invoice_no=sale.invoice_number,
+        transaction_code=sale.invoice_number,
         sale_date=sale_dt,
-        customer_public_id=customer_public_id,
+        customer_public_id=customer_public_id or (customer.public_id if customer is not None else None),
         customer_name=sale.customer_name,
+        customer_company_name=customer.company_name if customer is not None else None,
         customer_whatsapp=sale.customer_whatsapp,
+        shipping_recipient_name=getattr(sale, "shipping_recipient_name", None),
+        shipping_recipient_phone=getattr(sale, "shipping_recipient_phone", None),
         shipping_address=sale.shipping_address,
+        vendor_info=_build_vendor_info(tenant, branch),
         shipping_provider=sale.shipping_provider,
         shipping_fee=sale.shipping_fee,
         packing_name=sale.packing_name,
@@ -444,11 +489,30 @@ def create_pos_sale(
         ).scalar_one_or_none()
         if existing_sale is not None:
             response.status_code = status.HTTP_200_OK
+            existing_branch = db.execute(
+                select(Branch).where(
+                    Branch.tenant_id == tenant_id,
+                    Branch.public_id == existing_sale.branch_id,
+                )
+            ).scalar_one_or_none()
+            existing_customer = (
+                db.execute(
+                    select(Customer).where(
+                        Customer.tenant_id == tenant_id,
+                        Customer.id == existing_sale.customer_id,
+                    )
+                ).scalar_one_or_none()
+                if existing_sale.customer_id is not None
+                else None
+            )
             return _to_sale_response(
                 existing_sale,
                 farm_name=tenant.name,
                 template_body=template_body,
                 can_view_cost=can_view_cost,
+                tenant=tenant,
+                branch=existing_branch,
+                customer=existing_customer,
             )
 
     branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_public_id)
@@ -583,6 +647,9 @@ def create_pos_sale(
         or raw_packing_fee > ZERO_MONEY
         or (payload.shipping_provider and payload.shipping_provider.strip())
         or (payload.packing_name and payload.packing_name.strip())
+        or (payload.shipping_address and payload.shipping_address.strip())
+        or (payload.shipping_recipient_phone and payload.shipping_recipient_phone.strip())
+        or (payload.shipping_recipient_name and payload.shipping_recipient_name.strip())
         or payload.estimated_shipping_days is not None
         or payload.shipping_date is not None
         or payload.estimated_arrival_date is not None
@@ -706,6 +773,64 @@ def create_pos_sale(
         ip_address=client_ip(request),
     )
 
+    customer_wa_val = (
+        payload.customer_whatsapp.strip()
+        if payload.customer_whatsapp and payload.customer_whatsapp.strip()
+        else None
+    )
+    if has_shipping:
+        req_rec_name = (
+            payload.shipping_recipient_name.strip()
+            if payload.shipping_recipient_name and payload.shipping_recipient_name.strip()
+            else None
+        )
+        req_rec_phone = (
+            payload.shipping_recipient_phone.strip()
+            if payload.shipping_recipient_phone and payload.shipping_recipient_phone.strip()
+            else customer_wa_val
+        )
+        req_ship_addr = (
+            payload.shipping_address.strip()
+            if payload.shipping_address and payload.shipping_address.strip()
+            else None
+        )
+
+        shipping_recipient_name_val: Optional[str] = req_rec_name or resolved_customer_name
+        shipping_recipient_phone_val: Optional[str] = req_rec_phone
+        shipping_address_val: Optional[str] = req_ship_addr
+
+        if resolved_customer is not None:
+            if (
+                shipping_address_val is None
+                and resolved_customer.address
+                and resolved_customer.address.strip()
+            ):
+                shipping_address_val = resolved_customer.address.strip()
+            if (
+                shipping_recipient_phone_val is None
+                and resolved_customer.whatsapp
+                and resolved_customer.whatsapp.strip()
+            ):
+                shipping_recipient_phone_val = resolved_customer.whatsapp.strip()
+
+            if (
+                shipping_address_val
+                and not (resolved_customer.address and resolved_customer.address.strip())
+            ):
+                resolved_customer.address = shipping_address_val
+            if (
+                shipping_recipient_phone_val
+                and not (resolved_customer.whatsapp and resolved_customer.whatsapp.strip())
+            ):
+                resolved_customer.whatsapp = shipping_recipient_phone_val
+
+        if customer_wa_val is None and shipping_recipient_phone_val:
+            customer_wa_val = shipping_recipient_phone_val
+    else:
+        shipping_recipient_name_val = None
+        shipping_recipient_phone_val = None
+        shipping_address_val = None
+
     sale = SalesTransaction(
         tenant_id=tenant_id,
         branch_id=branch.public_id,
@@ -714,8 +839,10 @@ def create_pos_sale(
         sale_date=sale_dt,
         customer_id=resolved_customer.id if resolved_customer is not None else None,
         customer_name=resolved_customer_name,
-        customer_whatsapp=payload.customer_whatsapp.strip() if payload.customer_whatsapp else None,
-        shipping_address=payload.shipping_address.strip() if payload.shipping_address else None,
+        customer_whatsapp=customer_wa_val,
+        shipping_recipient_name=shipping_recipient_name_val,
+        shipping_recipient_phone=shipping_recipient_phone_val,
+        shipping_address=shipping_address_val,
         shipping_provider=shipping_provider_clean,
         shipping_fee=shipping_fee,
         packing_name=packing_name_clean,
@@ -799,6 +926,9 @@ def create_pos_sale(
         template_body=template_body,
         can_view_cost=can_view_cost,
         customer_public_id=resolved_customer.public_id if resolved_customer is not None else None,
+        tenant=tenant,
+        branch=branch,
+        customer=resolved_customer,
     )
 
 
@@ -856,6 +986,31 @@ def list_pos_sales(
         .all()
     )
 
+    branch_map: Dict[str, Branch] = {
+        b.public_id: b
+        for b in db.execute(
+            select(Branch).where(Branch.tenant_id == tenant_id)
+        )
+        .scalars()
+        .all()
+    }
+    cust_ids = list({r.customer_id for r in rows if r.customer_id is not None})
+    cust_map: Dict[int, Customer] = (
+        {
+            c.id: c
+            for c in db.execute(
+                select(Customer).where(
+                    Customer.tenant_id == tenant_id,
+                    Customer.id.in_(cust_ids),
+                )
+            )
+            .scalars()
+            .all()
+        }
+        if cust_ids
+        else {}
+    )
+
     return PosSaleListResponse(
         items=[
             _to_sale_response(
@@ -863,6 +1018,9 @@ def list_pos_sales(
                 farm_name=farm_name,
                 template_body=template_body,
                 can_view_cost=can_view_cost,
+                tenant=tenant,
+                branch=branch_map.get(r.branch_id),
+                customer=cust_map.get(r.customer_id) if r.customer_id is not None else None,
             )
             for r in rows
         ],
@@ -897,11 +1055,30 @@ def get_pos_sale_detail(
     farm_name = tenant.name if tenant else "Niatra Farm"
     can_view_cost = get_user_can_view_cost(db, current_user, "pos")
     template_body = get_receipt_template_body(db, tenant_id)
+    branch = db.execute(
+        select(Branch).where(
+            Branch.tenant_id == tenant_id,
+            Branch.public_id == sale.branch_id,
+        )
+    ).scalar_one_or_none()
+    customer = (
+        db.execute(
+            select(Customer).where(
+                Customer.tenant_id == tenant_id,
+                Customer.id == sale.customer_id,
+            )
+        ).scalar_one_or_none()
+        if sale.customer_id is not None
+        else None
+    )
     return _to_sale_response(
         sale,
         farm_name=farm_name,
         template_body=template_body,
         can_view_cost=can_view_cost,
+        tenant=tenant,
+        branch=branch,
+        customer=customer,
     )
 
 

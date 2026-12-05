@@ -78,6 +78,10 @@ export interface SaleShippingSectionProps {
   onEstimatedArrivalDateChange: (next: string) => void
   shippingReceiptUrl: string | null
   onShippingReceiptUrlChange: (next: string | null) => void
+  shippingRecipientPhone?: string
+  onShippingRecipientPhoneChange?: (next: string) => void
+  shippingAddress?: string
+  onShippingAddressChange?: (next: string) => void
   onImageBusyChange?: (busy: boolean) => void
   shippingRates?: PosBootstrapShippingRate[]
   packingFees?: PosBootstrapPackingFee[]
@@ -107,6 +111,10 @@ export function SaleShippingSection({
   onEstimatedArrivalDateChange,
   shippingReceiptUrl,
   onShippingReceiptUrlChange,
+  shippingRecipientPhone = '',
+  onShippingRecipientPhoneChange,
+  shippingAddress = '',
+  onShippingAddressChange,
   onImageBusyChange,
   shippingRates = [],
   packingFees = [],
@@ -437,6 +445,42 @@ export function SaleShippingSection({
               </div>
             )}
           </div>
+
+          {/* Snapshot Alamat Tujuan & Kontak Penerima */}
+          {(onShippingAddressChange || onShippingRecipientPhoneChange) && (
+            <div className="space-y-1.5 border-t border-[var(--border-soft)] pt-2">
+              {onShippingRecipientPhoneChange && (
+                <div>
+                  <label className="pond-meta font-bold text-[#0B2A3F]">
+                    No. HP/WA Penerima Tujuan (Opsional)
+                  </label>
+                  <input
+                    type="tel"
+                    data-testid={`${testIdPrefix}-recipient-phone`}
+                    value={shippingRecipientPhone}
+                    onChange={(e) => onShippingRecipientPhoneChange(e.target.value)}
+                    placeholder="0812xxxxxxxx"
+                    className="pond-input mt-0.5 min-h-[42px] w-full px-2.5"
+                  />
+                </div>
+              )}
+              {onShippingAddressChange && (
+                <div>
+                  <label className="pond-meta font-bold text-[#0B2A3F]">
+                    Alamat Lengkap Tujuan Pengiriman
+                  </label>
+                  <textarea
+                    rows={2}
+                    data-testid={`${testIdPrefix}-address`}
+                    value={shippingAddress}
+                    onChange={(e) => onShippingAddressChange(e.target.value)}
+                    placeholder="Contoh: Jl. Merdeka No. 10, Kec..., Kota..., / Stasiun Tujuan"
+                    className="pond-input mt-0.5 w-full p-2.5"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Lampiran Resi <= 200 KB */}
           <div className="border-t border-[var(--border-soft)] pt-2">

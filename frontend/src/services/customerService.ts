@@ -31,6 +31,7 @@ export interface CustomerSuggestionDto {
   company_name: string | null
   phone: string | null
   whatsapp: string | null
+  address?: string | null
 }
 
 export interface CustomerListResponseDto {
@@ -64,6 +65,9 @@ export interface CustomerPosSaleHistoryDto {
   paid_amount: string
   remaining_debt: string
   payment_status: string
+  has_shipping?: boolean
+  shipping_provider?: string | null
+  shipping_date?: string | null
 }
 
 export interface CustomerDetailDto {

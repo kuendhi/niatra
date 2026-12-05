@@ -53,6 +53,7 @@ interface ReceiptPreviewModalProps {
   primaryActionLabel?: string
   onClose: () => void
   onPrimaryAction?: () => void
+  onOpenShippingLabel?: (sale: PosSaleDto) => void
 }
 
 export function ReceiptPreviewModal({
@@ -62,15 +63,36 @@ export function ReceiptPreviewModal({
   primaryActionLabel = 'Transaksi Baru',
   onClose,
   onPrimaryAction,
+  onOpenShippingLabel,
 }: ReceiptPreviewModalProps) {
   const [waNotice, setWaNotice] = useState('')
   const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
-  if (!sale || !settings) return null
+  if (!sale) return null
+
+  const effectiveSettings: PosBootstrapReceiptSettings = settings ?? {
+    farm_name: sale.vendor_info?.name || 'Niatra Farm',
+    farm_address: sale.vendor_info?.address ?? null,
+    store_whatsapp: sale.vendor_info?.whatsapp ?? sale.vendor_info?.phone ?? null,
+    logo_url: sale.vendor_info?.logo_url ?? null,
+    is_pkp: sale.is_pkp_applied,
+    tax_enabled: sale.is_pkp_applied,
+    tax_percent: sale.tax_percent,
+    umkm_final_tax_enabled: false,
+    umkm_final_tax_percent: '0.50',
+    receipt_paper_size: '58mm',
+    receipt_show_logo: Boolean(sale.vendor_info?.logo_url),
+    receipt_show_whatsapp: Boolean(sale.vendor_info?.whatsapp || sale.vendor_info?.phone),
+    receipt_header_note: null,
+    receipt_footer_note: null,
+    qris_image_url: null,
+  }
 
   const paperWidthClass =
-    settings.receipt_paper_size === '80mm' ? 'max-w-[320px]' : 'max-w-[260px]'
-  const logoSrc = settings.receipt_show_logo ? resolveMediaUrl(settings.logo_url) : ''
+    effectiveSettings.receipt_paper_size === '80mm' ? 'max-w-[320px]' : 'max-w-[260px]'
+  const logoSrc = effectiveSettings.receipt_show_logo
+    ? resolveMediaUrl(effectiveSettings.logo_url)
+    : ''
   const statusBadge = paymentStatusMeta(sale.payment_status)
   const saleDateText = new Date(sale.sale_date).toLocaleString('id-ID', {
     day: '2-digit',
@@ -81,16 +103,16 @@ export function ReceiptPreviewModal({
   })
 
   function handlePrint() {
-    if (!sale || !settings) return
+    if (!sale) return
     const target = triggerReceiptPrint(
       {
-        paperSize: settings.receipt_paper_size,
-        farmName: settings.farm_name,
-        farmAddress: settings.farm_address,
-        storeWhatsapp: settings.store_whatsapp,
-        show_whatsapp: settings.receipt_show_whatsapp,
-        headerNote: settings.receipt_header_note,
-        footerNote: settings.receipt_footer_note,
+        paperSize: effectiveSettings.receipt_paper_size,
+        farmName: effectiveSettings.farm_name,
+        farmAddress: effectiveSettings.farm_address,
+        storeWhatsapp: effectiveSettings.store_whatsapp,
+        show_whatsapp: effectiveSettings.receipt_show_whatsapp,
+        headerNote: effectiveSettings.receipt_header_note,
+        footerNote: effectiveSettings.receipt_footer_note,
         sale,
       },
       (result) => {
@@ -152,26 +174,26 @@ export function ReceiptPreviewModal({
               {logoSrc && (
                 <img
                   src={logoSrc}
-                  alt={settings.farm_name}
+                  alt={effectiveSettings.farm_name}
                   className="mb-1.5 h-10 w-10 rounded-[8px] border border-[var(--border)] object-cover"
                 />
               )}
               <p className="text-[13px] font-extrabold uppercase tracking-wide text-[#063A5E]">
-                {settings.farm_name}
+                {effectiveSettings.farm_name}
               </p>
-              {settings.farm_address && (
+              {effectiveSettings.farm_address && (
                 <p className="mt-0.5 text-[10px] leading-tight text-[#5B7A8C]">
-                  {settings.farm_address}
+                  {effectiveSettings.farm_address}
                 </p>
               )}
-              {settings.receipt_show_whatsapp && settings.store_whatsapp && (
+              {effectiveSettings.receipt_show_whatsapp && effectiveSettings.store_whatsapp && (
                 <p className="mt-0.5 text-[10px] font-semibold text-[#0A6EBD]">
-                  WA: {settings.store_whatsapp}
+                  WA: {effectiveSettings.store_whatsapp}
                 </p>
               )}
-              {settings.receipt_header_note && (
+              {effectiveSettings.receipt_header_note && (
                 <p className="mt-1 text-[10px] italic text-[#5B7A8C]">
-                  {settings.receipt_header_note}
+                  {effectiveSettings.receipt_header_note}
                 </p>
               )}
             </div>
@@ -316,35 +338,102 @@ export function ReceiptPreviewModal({
                       </span>
                     </div>
                   )}
+                  {sale.shipping_recipient_name && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#5B7A8C]">Penerima</span>
+                      <span className="truncate font-semibold text-[#063A5E]">
+                        {sale.shipping_recipient_name}
+                      </span>
+                    </div>
+                  )}
+                  {(sale.shipping_recipient_phone || sale.customer_whatsapp) && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#5B7A8C]">Telp Tujuan</span>
+                      <span>
+                        {sale.shipping_recipient_phone || sale.customer_whatsapp}
+                      </span>
+                    </div>
+                  )}
+                  {sale.shipping_address && (
+                    <div className="pt-0.5">
+                      <span className="block text-[#5B7A8C]">Alamat Tujuan:</span>
+                      <span className="block font-semibold leading-snug text-[#0B2A3F]">
+                        {sale.shipping_address}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            {settings.receipt_footer_note && (
+            {effectiveSettings.receipt_footer_note && (
               <>
                 <div className="my-2 border-t border-dashed border-[#9CC5DE]" />
                 <p className="text-center text-[10px] leading-snug text-[#5B7A8C]">
-                  {settings.receipt_footer_note}
+                  {effectiveSettings.receipt_footer_note}
                 </p>
               </>
             )}
           </div>
 
-          {sale.shipping_receipt_url && (
-            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-white px-2.5 py-2 print:hidden">
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold text-[#063A5E]">
-                  Lampiran Resi Pengiriman
-                </p>
-                <p className="text-[10px] text-[#5B7A8C]">
-                  Ketuk foto resi di samping untuk memperbesar.
-                </p>
-              </div>
-              <AttachmentThumbnail
-                url={sale.shipping_receipt_url}
-                label={`Resi ${sale.invoice_number}`}
-                onOpen={(url, title) => setPreviewImg({ url, title })}
-              />
+          {(sale.shipping_receipt_url ||
+            sale.attachment_url ||
+            sale.items.some((it) => Boolean(it.attachment_url))) && (
+            <div className="mt-2.5 flex flex-col gap-1.5 print:hidden">
+              {sale.shipping_receipt_url && (
+                <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-white px-2.5 py-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-[#063A5E]">
+                      Lampiran Resi Pengiriman
+                    </p>
+                    <p className="text-[10px] text-[#5B7A8C]">
+                      Ketuk foto resi di samping untuk memperbesar.
+                    </p>
+                  </div>
+                  <AttachmentThumbnail
+                    url={sale.shipping_receipt_url}
+                    label={`Resi ${sale.invoice_number}`}
+                    onOpen={(url, title) => setPreviewImg({ url, title })}
+                  />
+                </div>
+              )}
+
+              {(sale.attachment_url ||
+                sale.items.some((it) => Boolean(it.attachment_url))) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-white px-2.5 py-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-[#063A5E]">
+                      Foto Barang / Bukti Nota
+                    </p>
+                    <p className="text-[10px] text-[#5B7A8C]">
+                      Ketuk foto untuk memperbesar.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {sale.attachment_url && (
+                      <AttachmentThumbnail
+                        url={sale.attachment_url}
+                        label={`Nota ${sale.invoice_number}`}
+                        onOpen={(url, title) => setPreviewImg({ url, title })}
+                      />
+                    )}
+                    {sale.items
+                      .filter(
+                        (it) =>
+                          Boolean(it.attachment_url) &&
+                          it.attachment_url !== sale.attachment_url,
+                      )
+                      .map((it) => (
+                        <AttachmentThumbnail
+                          key={it.id}
+                          url={it.attachment_url || null}
+                          label={it.item_name}
+                          onOpen={(url, title) => setPreviewImg({ url, title })}
+                        />
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -353,6 +442,17 @@ export function ReceiptPreviewModal({
           <p className="rounded-[10px] bg-[var(--aqua-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--blue-deep)]">
             {waNotice}
           </p>
+        )}
+
+        {sale.has_shipping && onOpenShippingLabel && (
+          <button
+            type="button"
+            data-testid="receipt-print-shipping-a5-btn"
+            onClick={() => onOpenShippingLabel(sale)}
+            className="flex min-h-[44px] w-full items-center justify-center rounded-[14px] border-2 border-[#063A5E] bg-[#EFF8FD] px-3 text-[13px] font-extrabold text-[#063A5E] shadow-sm transition hover:bg-[#D9F0FB] print:hidden"
+          >
+            Cetak Resi Pengiriman (A5 Landscape)
+          </button>
         )}
 
         {/* 3 Tombol Aksi */}

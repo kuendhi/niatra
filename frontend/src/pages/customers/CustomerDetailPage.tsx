@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { ShippingLabelA5Print } from '../../components/ShippingLabelA5Print'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
+import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
 import {
   deleteCustomer,
   getCustomerDetail,
@@ -10,6 +12,7 @@ import {
   updateCustomer,
   type CustomerDetailDto,
 } from '../../services/customerService'
+import { getPosSaleDetail, type PosSaleDto } from '../../services/posService'
 import { billingCycleLabel } from '../../services/recurringService'
 import { useAccess } from '../../utils/access'
 import { formatRupiah } from '../../utils/formatters'
@@ -37,6 +40,8 @@ export function CustomerDetailPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [receiptSale, setReceiptSale] = useState<PosSaleDto | null>(null)
+  const [shippingLabelSale, setShippingLabelSale] = useState<PosSaleDto | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState(flashSuccess)
 
@@ -110,6 +115,22 @@ export function CustomerDetailPage() {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan profil pelanggan.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleOpenSaleDetail(salePublicId: string, openShippingLabel: boolean) {
+    setErrorMsg('')
+    try {
+      const fullSale = await getPosSaleDetail(salePublicId)
+      if (openShippingLabel) {
+        setShippingLabelSale(fullSale)
+      } else {
+        setReceiptSale(fullSale)
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memuat detail transaksi penjualan.',
+      )
     }
   }
 
@@ -513,19 +534,40 @@ export function CustomerDetailPage() {
                     {detail.pos_sales.map((sale) => (
                       <div
                         key={sale.public_id}
-                        className="flex items-center justify-between gap-2 py-2 text-[12.5px]"
+                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12.5px]"
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="font-bold text-[var(--blue-navy-text)]">
                             {sale.invoice_number}
                           </p>
                           <p className="pond-meta text-[var(--text-muted)]">
                             {sale.sale_date.slice(0, 10)} · Status: {sale.payment_status}
+                            {sale.has_shipping
+                              ? ` · Kirim: ${sale.shipping_provider || 'Ekspedisi'}`
+                              : ''}
                           </p>
                         </div>
-                        <p className="shrink-0 font-extrabold text-[#0A6EBD]">
-                          {formatRupiah(sale.grand_total)}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="mr-1 shrink-0 font-extrabold text-[#0A6EBD]">
+                            {formatRupiah(sale.grand_total)}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenSaleDetail(sale.public_id, false)}
+                            className="min-h-[34px] rounded-[8px] border border-[var(--border)] bg-[#EFF8FD] px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                          >
+                            Kwitansi / Detail
+                          </button>
+                          {sale.has_shipping && (
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenSaleDetail(sale.public_id, true)}
+                              className="min-h-[34px] rounded-[8px] bg-[#0A6EBD] px-2.5 text-[11px] font-extrabold text-white hover:bg-[#085A9C]"
+                            >
+                              Resi A5
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -535,6 +577,22 @@ export function CustomerDetailPage() {
           )}
         </div>
       )}
+
+      <ReceiptPreviewModal
+        open={receiptSale !== null}
+        sale={receiptSale}
+        settings={null}
+        primaryActionLabel="Tutup"
+        onClose={() => setReceiptSale(null)}
+        onOpenShippingLabel={(s) => setShippingLabelSale(s)}
+      />
+
+      <ShippingLabelA5Print
+        open={shippingLabelSale !== null}
+        sale={shippingLabelSale}
+        settings={null}
+        onClose={() => setShippingLabelSale(null)}
+      />
     </AppShell>
   )
 }

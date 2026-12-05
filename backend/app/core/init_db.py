@@ -362,6 +362,33 @@ def _ensure_phase11b_columns() -> None:
                 )
 
 
+def _ensure_phase11c_columns() -> None:
+    """Tambahkan kolom snapshot penerima & alamat pengiriman pada sales_transactions secara idempoten (TASK_11C)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("sales_transactions"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("sales_transactions")}
+    statements = []
+    if "shipping_recipient_name" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN shipping_recipient_name VARCHAR(150) NULL"
+        )
+    if "shipping_recipient_phone" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN shipping_recipient_phone VARCHAR(30) NULL"
+        )
+    if "shipping_address" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN shipping_address TEXT NULL"
+        )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -373,6 +400,7 @@ def run_migrations() -> None:
     _ensure_phase9f_columns()
     _ensure_phase11a_columns()
     _ensure_phase11b_columns()
+    _ensure_phase11c_columns()
     _ensure_all_tenants_coa()
 
 

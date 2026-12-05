@@ -8,6 +8,7 @@ import {
   getTodayLocalIsoDate,
   isArrivalDateBeforeShipping,
 } from '../../components/SaleShippingSection'
+import { ShippingLabelA5Print } from '../../components/ShippingLabelA5Print'
 import { SmartCustomerNameInput } from '../../components/SmartCustomerNameInput'
 import { SmartItemNameInput } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
@@ -105,6 +106,7 @@ export function SaleWizardPage() {
   const [imageBusyCount, setImageBusyCount] = useState(0)
   const [errorMsg, setErrorMsg] = useState('')
   const [createdSale, setCreatedSale] = useState<PosSaleDto | null>(null)
+  const [shippingLabelSale, setShippingLabelSale] = useState<PosSaleDto | null>(null)
   const [printFeedback, setPrintFeedback] = useState('')
   const [receiptModalOpen, setReceiptModalOpen] = useState(false)
   const [clientRequestId, setClientRequestId] = useState(() => generateClientRequestId())
@@ -245,7 +247,12 @@ export function SaleWizardPage() {
             ? customerName.trim()
             : customerName.trim() || 'Pembeli Langsung',
         customer_whatsapp:
-          deliveryMode === 'delivery' && customerWa.trim() ? customerWa.trim() : null,
+          hasShipping && customerWa.trim() ? customerWa.trim() : null,
+        shipping_recipient_name: hasShipping
+          ? customerName.trim() || 'Pembeli Langsung'
+          : null,
+        shipping_recipient_phone:
+          hasShipping && customerWa.trim() ? customerWa.trim() : null,
         shipping_address:
           hasShipping && shippingAddress.trim()
             ? shippingAddress.trim()
@@ -493,6 +500,23 @@ export function SaleWizardPage() {
             >
               Kirim Nota ke WA
             </button>
+            <button
+              type="button"
+              onClick={() => setReceiptModalOpen(true)}
+              className="min-h-[44px] rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-4 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB] sm:col-span-2"
+            >
+              Lihat / Cetak Data Lengkap Nota
+            </button>
+            {createdSale.has_shipping && (
+              <button
+                type="button"
+                data-testid="wizard-print-shipping-a5-btn"
+                onClick={() => setShippingLabelSale(createdSale)}
+                className="min-h-[48px] rounded-[14px] border-2 border-[#063A5E] bg-[#0A6EBD] px-4 text-[13.5px] font-extrabold text-white shadow-sm hover:bg-[#085A9C] sm:col-span-2"
+              >
+                Cetak Resi Pengiriman (A5 Landscape)
+              </button>
+            )}
           </div>
 
           <div className="grid w-full grid-cols-2 gap-[6px] pt-1">
@@ -740,6 +764,9 @@ export function SaleWizardPage() {
                   if (pickedWa && !customerWa.trim()) {
                     setCustomerWa(pickedWa)
                   }
+                  if (pickedItem.address && !shippingAddress.trim()) {
+                    setShippingAddress(pickedItem.address)
+                  }
                 }
               }}
               placeholder="Contoh: Pak Budi / Pembeli Umum"
@@ -770,36 +797,15 @@ export function SaleWizardPage() {
             onEstimatedArrivalDateChange={setEstimatedArrivalDate}
             shippingReceiptUrl={shippingReceiptUrl}
             onShippingReceiptUrlChange={setShippingReceiptUrl}
+            shippingRecipientPhone={customerWa}
+            onShippingRecipientPhoneChange={setCustomerWa}
+            shippingAddress={shippingAddress}
+            onShippingAddressChange={setShippingAddress}
             onImageBusyChange={setShippingImageBusy}
             shippingRates={boot?.shipping_rates ?? []}
             packingFees={boot?.packing_fees ?? []}
             testIdPrefix="wizard-shipping"
           />
-
-          {hasShipping && (
-            <div className="space-y-2 border-t border-[#EAF4FA] pt-2.5">
-              <div>
-                <label className="pond-meta font-bold text-[#0B2A3F]">No. WhatsApp Pembeli</label>
-                <input
-                  type="tel"
-                  value={customerWa}
-                  onChange={(e) => setCustomerWa(e.target.value)}
-                  placeholder="0812xxxxxxxx"
-                  className="pond-input mt-0.5 w-full px-3"
-                />
-              </div>
-              <div>
-                <label className="pond-meta font-bold text-[#0B2A3F]">Alamat Tujuan</label>
-                <textarea
-                  rows={2}
-                  value={shippingAddress}
-                  onChange={(e) => setShippingAddress(e.target.value)}
-                  placeholder="Alamat pengiriman pembeli / stasiun tujuan"
-                  className="pond-input mt-0.5 w-full p-2.5"
-                />
-              </div>
-            </div>
-          )}
 
           <button
             type="button"
@@ -1039,10 +1045,18 @@ export function SaleWizardPage() {
         settings={boot?.settings || null}
         primaryActionLabel="Catat Penjualan Lagi"
         onClose={() => setReceiptModalOpen(false)}
+        onOpenShippingLabel={(s) => setShippingLabelSale(s)}
         onPrimaryAction={() => {
           setReceiptModalOpen(false)
           handleResetWizard()
         }}
+      />
+
+      <ShippingLabelA5Print
+        open={shippingLabelSale !== null}
+        sale={shippingLabelSale}
+        settings={boot?.settings || null}
+        onClose={() => setShippingLabelSale(null)}
       />
     </WizardShell>
   )

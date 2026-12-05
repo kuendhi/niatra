@@ -98,6 +98,8 @@ class SalesTransaction(TenantMixin, Base):
         String(120), nullable=False, default="Pelanggan Umum"
     )
     customer_whatsapp: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    shipping_recipient_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    shipping_recipient_phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     shipping_address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     shipping_provider: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)

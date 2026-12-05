@@ -71,6 +71,7 @@ class CustomerSuggestionItem(BaseModel):
     company_name: Optional[str] = None
     phone: Optional[str] = None
     whatsapp: Optional[str] = None
+    address: Optional[str] = None
 
 
 class CustomerSuggestionListResponse(BaseModel):
@@ -123,6 +124,9 @@ class CustomerPosSaleHistoryItem(BaseModel):
     paid_amount: Decimal
     remaining_debt: Decimal
     payment_status: str
+    has_shipping: bool = False
+    shipping_provider: Optional[str] = None
+    shipping_date: Optional[date] = None
 
 
 class RecurringScheduleCreate(BaseModel):
