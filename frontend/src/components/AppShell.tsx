@@ -4,6 +4,7 @@ import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import { checkCanAccess, checkHasAddon } from '../utils/access'
 import { resolveMediaUrl } from '../utils/media'
+import { MobileBottomNavModal } from './MobileBottomNavModal'
 
 interface NavItem {
   to: string
@@ -255,12 +256,15 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         </div>
       </header>
 
-      {/* Navigasi Tunggal: Fixed Bottom Bar 52px (HP < 1024px) & Fixed Left Sidebar 248px (PC 1024px+) */}
+      {/* Navigasi Mobile (< 1024px): Icon-Only Bottom Nav + Tombol Menyolok + Modal Grid 5 Kolom */}
+      <MobileBottomNavModal />
+
+      {/* Sidebar PC Fixed (1024px+): Zero-Regression */}
       <nav
         aria-label="Navigasi Utama"
-        className="fixed inset-x-0 bottom-0 z-40 flex h-[52px] items-stretch justify-around border-t border-[var(--border)] bg-[var(--white)] shadow-[var(--shadow-sticky)] lg:inset-y-0 lg:right-auto lg:h-dvh lg:w-[248px] lg:flex-col lg:justify-between lg:border-t-0 lg:border-r lg:shadow-none"
+        className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:h-dvh lg:w-[248px] lg:flex-col lg:justify-between lg:border-r lg:border-[var(--border)] lg:bg-[var(--white)]"
       >
-        <div className="flex w-full items-stretch justify-around overflow-x-auto no-scrollbar lg:min-h-0 lg:flex-1 lg:flex-col lg:justify-start lg:gap-1 lg:overflow-y-auto lg:overscroll-contain lg:p-3.5">
+        <div className="flex min-h-0 flex-1 flex-col justify-start gap-1 overflow-y-auto overscroll-contain p-3.5">
           {/* Identitas Brand Sidebar PC */}
           <div className="mb-3 hidden rounded-[14px] p-3.5 text-white lg:flex lg:items-center lg:gap-2.5 pond-hero">
             {logoSrc && (
