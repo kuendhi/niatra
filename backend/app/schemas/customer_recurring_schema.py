@@ -12,6 +12,7 @@ EMAIL_SIMPLE_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 ScheduleType = Literal["income", "expense"]
 BillingCycle = Literal["weekly", "monthly", "quarterly", "yearly"]
 RecurringInvoiceStatus = Literal["unpaid", "paid", "cancelled"]
+CreditLevel = Literal["recommended", "normal", "warning", "danger", "critical"]
 
 
 def _reject_float_money(value: object) -> object:
@@ -72,6 +73,16 @@ class CustomerSuggestionItem(BaseModel):
     phone: Optional[str] = None
     whatsapp: Optional[str] = None
     address: Optional[str] = None
+    total_orders: int = 0
+    total_debt: Decimal = Decimal("0.00")
+    unpaid_orders_count: int = 0
+    nearest_due_date: Optional[date] = None
+    max_overdue_days: int = 0
+    days_until_due: Optional[int] = None
+    credit_status: str = "NEW"
+    credit_badge: str = "Pelanggan Baru"
+    credit_label: str = "PELANGGAN BARU"
+    credit_level: CreditLevel = "normal"
 
 
 class CustomerSuggestionListResponse(BaseModel):
@@ -94,6 +105,16 @@ class CustomerResponse(BaseModel):
     is_active: bool
     total_orders: int = 0
     total_spent: Decimal = Decimal("0.00")
+    total_paid: Decimal = Decimal("0.00")
+    total_debt: Decimal = Decimal("0.00")
+    unpaid_orders_count: int = 0
+    nearest_due_date: Optional[date] = None
+    max_overdue_days: int = 0
+    days_until_due: Optional[int] = None
+    credit_status: str = "NEW"
+    credit_badge: str = "Pelanggan Baru"
+    credit_label: str = "PELANGGAN BARU"
+    credit_level: CreditLevel = "normal"
     is_incomplete: bool = False
     active_recurring_count: int = 0
     unpaid_recurring_total: Decimal = Decimal("0.00")
@@ -110,6 +131,16 @@ class CustomerListResponse(BaseModel):
 
 class CustomerSummaryStats(BaseModel):
     total_pos_spent: Decimal
+    total_pos_paid: Decimal = Decimal("0.00")
+    total_pos_debt: Decimal = Decimal("0.00")
+    unpaid_orders_count: int = 0
+    nearest_due_date: Optional[date] = None
+    max_overdue_days: int = 0
+    days_until_due: Optional[int] = None
+    credit_status: str = "NEW"
+    credit_badge: str = "Pelanggan Baru"
+    credit_label: str = "PELANGGAN BARU"
+    credit_level: CreditLevel = "normal"
     pos_transaction_count: int
     active_recurring_count: int
     unpaid_recurring_count: int
@@ -123,6 +154,8 @@ class CustomerPosSaleHistoryItem(BaseModel):
     grand_total: Decimal
     paid_amount: Decimal
     remaining_debt: Decimal
+    due_date: Optional[date] = None
+    overdue_days: int = 0
     payment_status: str
     has_shipping: bool = False
     shipping_provider: Optional[str] = None
@@ -286,3 +319,4 @@ class CustomerDetailResponse(BaseModel):
     recurring_schedules: List[RecurringScheduleResponse]
     recurring_invoices: List[RecurringInvoiceResponse]
     pos_sales: List[CustomerPosSaleHistoryItem]
+    unpaid_pos_sales: List[CustomerPosSaleHistoryItem] = []

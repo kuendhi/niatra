@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CustomerCreditBanner } from '../../components/CustomerCreditBanner'
 import { RupiahInput } from '../../components/RupiahInput'
 import {
   SaleShippingSection,
@@ -14,6 +15,7 @@ import { SmartItemNameInput } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
 import { WizardShell } from '../../components/wizard/WizardShell'
+import { type CustomerSuggestionDto } from '../../services/customerService'
 import { getDatePresetRange } from '../../services/financeService'
 import {
   centsToDecimalString,
@@ -76,6 +78,8 @@ export function SaleWizardPage() {
   const [deliveryMode, setDeliveryMode] = useState<'pickup' | 'delivery'>('pickup')
   const [customerPublicId, setCustomerPublicId] = useState<string | null>(null)
   const [customerName, setCustomerName] = useState('')
+  const [matchedCustomerCredit, setMatchedCustomerCredit] =
+    useState<CustomerSuggestionDto | null>(null)
   const [customerWa, setCustomerWa] = useState('')
   const [shippingAddress, setShippingAddress] = useState('')
   const [shippingProvider, setShippingProvider] = useState('')
@@ -316,6 +320,7 @@ export function SaleWizardPage() {
     setDeliveryMode('pickup')
     setCustomerPublicId(null)
     setCustomerName('')
+    setMatchedCustomerCredit(null)
     setCustomerWa('')
     setShippingAddress('')
     setShippingProvider('')
@@ -756,6 +761,7 @@ export function SaleWizardPage() {
               testId="wizard-sale-customer-name"
               value={customerName}
               customerPublicId={customerPublicId}
+              onCreditMatchChange={setMatchedCustomerCredit}
               onChange={(nextName, pickedId, pickedItem) => {
                 setCustomerName(nextName)
                 setCustomerPublicId(pickedId)
@@ -771,6 +777,11 @@ export function SaleWizardPage() {
               }}
               placeholder="Contoh: Pak Budi / Pembeli Umum"
               className="pond-input mt-0.5 min-h-[44px] w-full px-3"
+            />
+            <CustomerCreditBanner
+              credit={matchedCustomerCredit}
+              customerName={matchedCustomerCredit?.name || customerName}
+              testId="wizard-customer-credit-banner"
             />
           </div>
 
@@ -821,6 +832,11 @@ export function SaleWizardPage() {
         </section>
       ) : (
         <section className="pond-card flex flex-col gap-3 p-[8px] sm:p-3 lg:p-4">
+          <CustomerCreditBanner
+            credit={matchedCustomerCredit}
+            customerName={matchedCustomerCredit?.name || customerName}
+            testId="wizard-step3-credit-banner"
+          />
           {/* Ringkasan Angka Besar */}
           <div className="rounded-[14px] border border-[#2EC5E6] bg-[#EFF8FD] p-3">
             <div className="flex justify-between text-[12.5px] text-[#5B7A8C]">

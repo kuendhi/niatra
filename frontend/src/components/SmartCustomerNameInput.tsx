@@ -5,6 +5,8 @@ import {
   readCachedCustomerSuggestions,
   type CustomerSuggestionDto,
 } from '../services/customerService'
+import { formatRupiah } from '../utils/formatters'
+import { CustomerCreditBadge } from './CustomerCreditBanner'
 
 interface SmartCustomerNameInputProps {
   id?: string
@@ -12,6 +14,7 @@ interface SmartCustomerNameInputProps {
   value: string
   customerPublicId?: string | null
   onChange: (name: string, customerPublicId: string | null, picked?: CustomerSuggestionDto) => void
+  onCreditMatchChange?: (matched: CustomerSuggestionDto | null) => void
   placeholder?: string
   className?: string
   disabled?: boolean
@@ -108,6 +111,7 @@ export function SmartCustomerNameInput({
   value,
   customerPublicId = null,
   onChange,
+  onCreditMatchChange,
   placeholder = 'Ketik nama pembeli (contoh: Pak Budi)',
   className = 'pond-input mt-0.5 w-full px-2.5',
   disabled = false,
@@ -153,6 +157,17 @@ export function SmartCustomerNameInput({
       ) || null,
     [normalizedInput, suggestions],
   )
+  const matchedCustomer = useMemo(
+    () =>
+      (customerPublicId
+        ? suggestions.find((c) => c.public_id === customerPublicId) || null
+        : null) || exactExisting,
+    [customerPublicId, exactExisting, suggestions],
+  )
+
+  useEffect(() => {
+    onCreditMatchChange?.(matchedCustomer)
+  }, [matchedCustomer, onCreditMatchChange])
 
   const showDropdown = isOpen && !disabled && trimmed.length >= 2 && matches.length > 0
   const showAutoMemberHint =
@@ -274,16 +289,24 @@ export function SmartCustomerNameInput({
                     }
                   }}
                   onMouseEnter={() => setActiveIndex(idx)}
-                  className={`flex min-h-[40px] w-full flex-col items-start justify-center rounded-[8px] px-2.5 py-1.5 text-left transition-colors ${
+                  className={`flex min-h-[44px] w-full flex-col items-start justify-center rounded-[8px] px-2.5 py-1.5 text-left transition-colors ${
                     highlighted ? 'bg-[#E6F4FB]' : 'hover:bg-[#E6F4FB]'
                   }`}
                 >
-                  <span className="truncate text-[12.5px] font-bold text-[#0B2A3F]">
-                    {highlightText(cust.name, value)}
-                  </span>
-                  {sub && (
-                    <span className="truncate text-[10.5px] font-semibold text-[#5B7A8C]">
-                      {sub}
+                  <div className="flex w-full items-center justify-between gap-1.5">
+                    <span className="truncate text-[12.5px] font-bold text-[#0B2A3F]">
+                      {highlightText(cust.name, value)}
+                    </span>
+                    <CustomerCreditBadge credit={cust} compact />
+                  </div>
+                  {(sub || Number(cust.total_debt || 0) > 0) && (
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-[10.5px] font-semibold text-[#5B7A8C]">
+                      {sub && <span>{sub}</span>}
+                      {Number(cust.total_debt || 0) > 0 && (
+                        <span className="font-extrabold text-[#DC2626]">
+                          Hutang {formatRupiah(cust.total_debt || '0')}
+                        </span>
+                      )}
                     </span>
                   )}
                 </button>

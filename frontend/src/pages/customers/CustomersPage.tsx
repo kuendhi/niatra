@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import {
+  CustomerCreditBadge,
+  formatDueStatusText,
+} from '../../components/CustomerCreditBanner'
 import { getCustomers, type CustomerDto } from '../../services/customerService'
 import { useAccess } from '../../utils/access'
 import { formatRupiah } from '../../utils/formatters'
@@ -22,7 +26,9 @@ export function CustomersPage() {
   const flashSuccess = (location.state as { successMessage?: string } | null)?.successMessage || ''
 
   const [search, setSearch] = useState('')
-  const [filterMode, setFilterMode] = useState<'all' | 'incomplete'>('all')
+  const [filterMode, setFilterMode] = useState<
+    'all' | 'has_debt' | 'overdue' | 'recommended' | 'incomplete'
+  >('all')
   const [items, setItems] = useState<CustomerDto[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -36,6 +42,9 @@ export function CustomersPage() {
       const res = await getCustomers({
         q: search.trim() || undefined,
         incomplete_only: filterMode === 'incomplete' ? true : undefined,
+        has_debt: filterMode === 'has_debt' ? true : undefined,
+        overdue_only: filterMode === 'overdue' ? true : undefined,
+        recommended_only: filterMode === 'recommended' ? true : undefined,
         page_size: 100,
       })
       setItems(res.items)
@@ -92,12 +101,12 @@ export function CustomersPage() {
                 aria-label="Cari pelanggan"
                 className="pond-input min-h-[40px] flex-1 px-3 text-[12.5px]"
               />
-              <div className="flex shrink-0 gap-[6px]">
+              <div className="flex flex-wrap gap-[6px]">
                 <button
                   type="button"
                   data-testid="customers-filter-all"
                   onClick={() => setFilterMode('all')}
-                  className={`pond-chip min-h-[38px] border px-3 text-[11.5px] font-bold transition ${
+                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
                     filterMode === 'all'
                       ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                       : 'border-[var(--border)] bg-white text-[#0B2A3F]'
@@ -107,11 +116,47 @@ export function CustomersPage() {
                 </button>
                 <button
                   type="button"
+                  data-testid="customers-filter-debt"
+                  onClick={() => setFilterMode('has_debt')}
+                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
+                    filterMode === 'has_debt'
+                      ? 'border-[#D97706] bg-[#D97706] text-white'
+                      : 'border-[#D97706]/40 bg-[#FEF3C7] text-[#B45309]'
+                  }`}
+                >
+                  Ada Hutang/DP
+                </button>
+                <button
+                  type="button"
+                  data-testid="customers-filter-overdue"
+                  onClick={() => setFilterMode('overdue')}
+                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
+                    filterMode === 'overdue'
+                      ? 'border-[#DC2626] bg-[#DC2626] text-white'
+                      : 'border-[#DC2626]/40 bg-[#FEE2E2] text-[#DC2626]'
+                  }`}
+                >
+                  Tunggakan (KOL 1–5)
+                </button>
+                <button
+                  type="button"
+                  data-testid="customers-filter-recommended"
+                  onClick={() => setFilterMode('recommended')}
+                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
+                    filterMode === 'recommended'
+                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                      : 'border-[#0A6EBD]/35 bg-[#E6F4FB] text-[#0A6EBD]'
+                  }`}
+                >
+                  Direkomendasikan
+                </button>
+                <button
+                  type="button"
                   data-testid="customers-filter-incomplete"
                   onClick={() => setFilterMode('incomplete')}
-                  className={`pond-chip min-h-[38px] border px-3 text-[11.5px] font-bold transition ${
+                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
                     filterMode === 'incomplete'
-                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                      ? 'border-[#063A5E] bg-[#063A5E] text-white'
                       : 'border-[var(--border)] bg-[#EFF8FD] text-[#063A5E]'
                   }`}
                 >
@@ -147,21 +192,26 @@ export function CustomersPage() {
             <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
               {items.map((cust) => {
                 const unpaidNum = Number(cust.unpaid_recurring_total || 0)
+                const debtNum = Number(cust.total_debt || 0)
                 const waNumber = cust.whatsapp || cust.phone || null
                 const waHref = formatWaHref(waNumber)
                 const ordersCount = cust.total_orders ?? 0
                 const totalSpent = cust.total_spent ?? '0.00'
+                const overdueDays = cust.max_overdue_days ?? 0
                 return (
                   <div
                     key={cust.public_id}
                     data-testid={`customer-card-${cust.public_id}`}
-                    className="pond-card flex flex-col justify-between gap-2 p-[8px] transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:p-3.5"
+                    className={`pond-card flex flex-col justify-between gap-2 p-[8px] transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:p-3.5 ${
+                      overdueDays > 21 ? 'border-[#DC2626]/50' : ''
+                    }`}
                   >
                     <Link
                       to={`/app/customers/${cust.public_id}`}
                       className="block min-w-0 flex-1"
                     >
                       <div className="flex flex-wrap items-center gap-1">
+                        <CustomerCreditBadge credit={cust} />
                         {cust.company_name && (
                           <span className="pond-chip bg-[#D9F0FB] px-2 py-0.5 text-[10px] font-bold text-[#063A5E]">
                             {cust.company_name}
@@ -178,8 +228,8 @@ export function CustomersPage() {
                           </span>
                         )}
                         {unpaidNum > 0 && (
-                          <span className="pond-chip bg-[var(--danger-bg)] px-2 py-0.5 text-[10px] font-bold text-[#EF4444]">
-                            Tagihan: {formatRupiah(cust.unpaid_recurring_total)}
+                          <span className="pond-chip bg-[var(--danger-bg)] px-2 py-0.5 text-[10px] font-bold text-[#DC2626]">
+                            Rutin: {formatRupiah(cust.unpaid_recurring_total)}
                           </span>
                         )}
                       </div>
@@ -192,6 +242,25 @@ export function CustomersPage() {
                         {ordersCount} transaksi · Belanja{' '}
                         <strong className="text-[#063A5E]">{formatRupiah(totalSpent)}</strong>
                       </p>
+
+                      {debtNum > 0 && (
+                        <div className="mt-1 rounded-[8px] border border-[#DC2626]/25 bg-[#FEE2E2]/65 px-2 py-1 text-[11px]">
+                          <p className="font-extrabold text-[#DC2626]">
+                            Sisa Hutang: {formatRupiah(cust.total_debt || '0')}
+                          </p>
+                          <p
+                            className={`text-[10.5px] font-semibold ${
+                              overdueDays > 0 ? 'text-[#991B1B]' : 'text-[#B45309]'
+                            }`}
+                          >
+                            {formatDueStatusText(
+                              cust.nearest_due_date,
+                              overdueDays,
+                              cust.days_until_due,
+                            )}
+                          </p>
+                        </div>
+                      )}
 
                       {(waNumber || cust.city) && (
                         <p className="pond-meta mt-0.5 truncate text-[var(--text-muted)]">

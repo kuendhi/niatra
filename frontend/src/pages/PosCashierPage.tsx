@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { CustomerCreditBanner } from '../components/CustomerCreditBanner'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../components/ImagePreviewLightbox'
 import { RupiahInput } from '../components/RupiahInput'
 import {
@@ -13,6 +14,7 @@ import { ShippingLabelA5Print } from '../components/ShippingLabelA5Print'
 import { SmartCustomerNameInput } from '../components/SmartCustomerNameInput'
 import { SmartItemNameInput } from '../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../components/TransactionImagePicker'
+import { type CustomerSuggestionDto } from '../services/customerService'
 import {
   QrisDisplayModal,
   ReceiptPreviewModal,
@@ -92,6 +94,8 @@ export function PosCashierPage() {
   const [showBuyerEditor, setShowBuyerEditor] = useState(false)
   const [customerPublicId, setCustomerPublicId] = useState<string | null>(null)
   const [customerName, setCustomerName] = useState('Pelanggan Umum')
+  const [matchedCustomerCredit, setMatchedCustomerCredit] =
+    useState<CustomerSuggestionDto | null>(null)
   const [customerWhatsapp, setCustomerWhatsapp] = useState('')
   const [shippingAddress, setShippingAddress] = useState('')
 
@@ -424,6 +428,7 @@ export function PosCashierPage() {
     setClientRequestId(generateClientRequestId())
     setCustomerPublicId(null)
     setCustomerName('Pelanggan Umum')
+    setMatchedCustomerCredit(null)
     setCustomerWhatsapp('')
     setShippingAddress('')
     setShowBuyerEditor(false)
@@ -1276,6 +1281,7 @@ export function PosCashierPage() {
                           testId="pos-customer-name-input"
                           value={customerName}
                           customerPublicId={customerPublicId}
+                          onCreditMatchChange={setMatchedCustomerCredit}
                           onChange={(nextName, pickedId, pickedItem) => {
                             setCustomerName(nextName)
                             setCustomerPublicId(pickedId)
@@ -1314,6 +1320,12 @@ export function PosCashierPage() {
                       </div>
                     </div>
                   )}
+
+                  <CustomerCreditBanner
+                    credit={matchedCustomerCredit}
+                    customerName={matchedCustomerCredit?.name || customerName}
+                    testId="pos-customer-credit-banner"
+                  />
                 </section>
 
                 {/* Opsi Pengiriman, Ongkir/Packing (Pembeli vs Vendor), Estimasi, Resi & Diskon */}

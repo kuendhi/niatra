@@ -757,6 +757,8 @@ def create_pos_sale(
         remaining_debt = ZERO_MONEY
         payment_status = "paid"
 
+    sale_due_date: Optional[date] = payload.due_date if remaining_debt > ZERO_MONEY else None
+
     sale_dt = ensure_utc(payload.sale_date) or utcnow()
     invoice_number = _next_invoice_number(db, tenant_id, sale_dt.date())
     sale_attachment = payload.attachment_url or next(
@@ -866,7 +868,7 @@ def create_pos_sale(
         payment_account_id=pay_account.id if pay_account is not None else None,
         paid_amount=paid_amount,
         remaining_debt=remaining_debt,
-        due_date=payload.due_date,
+        due_date=sale_due_date,
         payment_status=payment_status,
         notes=payload.notes.strip() if payload.notes else None,
         attachment_url=sale_attachment,

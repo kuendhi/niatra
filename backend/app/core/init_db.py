@@ -389,6 +389,37 @@ def _ensure_phase11c_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase11d_columns() -> None:
+    """Pastikan kolom tracking piutang & jatuh tempo pada sales_transactions tersedia idempoten (TASK_11D)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("sales_transactions"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("sales_transactions")}
+    statements = []
+    if "paid_amount" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN paid_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00"
+        )
+    if "remaining_debt" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN remaining_debt DECIMAL(18,2) NOT NULL DEFAULT 0.00"
+        )
+    if "due_date" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN due_date DATE NULL"
+        )
+    if "payment_status" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN payment_status VARCHAR(20) NOT NULL DEFAULT 'paid'"
+        )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -401,6 +432,7 @@ def run_migrations() -> None:
     _ensure_phase11a_columns()
     _ensure_phase11b_columns()
     _ensure_phase11c_columns()
+    _ensure_phase11d_columns()
     _ensure_all_tenants_coa()
 
 

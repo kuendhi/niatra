@@ -4,6 +4,8 @@ import type {
   RecurringScheduleDto,
 } from './recurringService'
 
+export type CreditLevel = 'recommended' | 'normal' | 'warning' | 'danger' | 'critical'
+
 export interface CustomerDto {
   public_id: string
   branch_id: string
@@ -18,6 +20,16 @@ export interface CustomerDto {
   is_active: boolean
   total_orders?: number
   total_spent?: string
+  total_paid?: string
+  total_debt?: string
+  unpaid_orders_count?: number
+  nearest_due_date?: string | null
+  max_overdue_days?: number
+  days_until_due?: number | null
+  credit_status?: string
+  credit_badge?: string
+  credit_label?: string
+  credit_level?: CreditLevel
   is_incomplete?: boolean
   active_recurring_count: number
   unpaid_recurring_total: string
@@ -32,6 +44,16 @@ export interface CustomerSuggestionDto {
   phone: string | null
   whatsapp: string | null
   address?: string | null
+  total_orders?: number
+  total_debt?: string
+  unpaid_orders_count?: number
+  nearest_due_date?: string | null
+  max_overdue_days?: number
+  days_until_due?: number | null
+  credit_status?: string
+  credit_badge?: string
+  credit_label?: string
+  credit_level?: CreditLevel
 }
 
 export interface CustomerListResponseDto {
@@ -64,6 +86,8 @@ export interface CustomerPosSaleHistoryDto {
   grand_total: string
   paid_amount: string
   remaining_debt: string
+  due_date?: string | null
+  overdue_days?: number
   payment_status: string
   has_shipping?: boolean
   shipping_provider?: string | null
@@ -74,6 +98,16 @@ export interface CustomerDetailDto {
   customer: CustomerDto
   summary: {
     total_pos_spent: string
+    total_pos_paid?: string
+    total_pos_debt?: string
+    unpaid_orders_count?: number
+    nearest_due_date?: string | null
+    max_overdue_days?: number
+    days_until_due?: number | null
+    credit_status?: string
+    credit_badge?: string
+    credit_label?: string
+    credit_level?: CreditLevel
     pos_transaction_count: number
     active_recurring_count: number
     unpaid_recurring_count: number
@@ -82,6 +116,7 @@ export interface CustomerDetailDto {
   recurring_schedules: RecurringScheduleDto[]
   recurring_invoices: RecurringInvoiceDto[]
   pos_sales: CustomerPosSaleHistoryDto[]
+  unpaid_pos_sales?: CustomerPosSaleHistoryDto[]
 }
 
 const CUSTOMER_CACHE_PREFIX = 'niatra_customers_cache_'
@@ -152,6 +187,9 @@ export async function getCustomers(params?: {
   q?: string
   search?: string
   incomplete_only?: boolean
+  has_debt?: boolean
+  overdue_only?: boolean
+  recommended_only?: boolean
   include_inactive?: boolean
   page?: number
   page_size?: number

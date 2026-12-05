@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Callable, Dict, List, Optional
 
@@ -25,6 +26,12 @@ from app.schemas.customer_recurring_schema import (
 )
 from app.services.accounting_service import ZERO_MONEY, ensure_tenant_coa
 from app.services.audit_service import log_audit
+from app.services.customer_credit_service import (
+    CustomerCreditMetrics,
+    compute_credit_from_sales,
+    evaluate_customer_credit_status,
+    evaluate_customers_credit_bulk,
+)
 from app.services.customer_service import (
     clean_customer_display_name,
     is_customer_profile_incomplete,
@@ -69,9 +76,25 @@ def serialize_customer(
     *,
     total_orders: int = 0,
     total_spent: Decimal = ZERO_MONEY,
+    credit: Optional[CustomerCreditMetrics] = None,
     active_recurring_count: int = 0,
     unpaid_recurring_total: Decimal = ZERO_MONEY,
 ) -> CustomerResponse:
+    resolved_orders = credit.total_orders if credit is not None else total_orders
+    resolved_spent = credit.total_spent if credit is not None else total_spent.quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    resolved_paid = credit.total_paid if credit is not None else ZERO_MONEY
+    resolved_debt = credit.total_debt if credit is not None else ZERO_MONEY
+    resolved_unpaid_cnt = credit.unpaid_orders_count if credit is not None else 0
+    resolved_due = credit.nearest_due_date if credit is not None else None
+    resolved_overdue = credit.max_overdue_days if credit is not None else 0
+    resolved_until_due = credit.days_until_due if credit is not None else None
+    resolved_status = credit.credit_status if credit is not None else "NEW"
+    resolved_badge = credit.credit_badge if credit is not None else "Pelanggan Baru"
+    resolved_label = credit.credit_label if credit is not None else "PELANGGAN BARU"
+    resolved_level = credit.credit_level if credit is not None else "normal"
+
     return CustomerResponse(
         public_id=cust.public_id,
         branch_id=cust.branch_id,
@@ -84,8 +107,18 @@ def serialize_customer(
         city=cust.city,
         notes=cust.notes,
         is_active=cust.is_active,
-        total_orders=total_orders,
-        total_spent=total_spent.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        total_orders=resolved_orders,
+        total_spent=resolved_spent,
+        total_paid=resolved_paid,
+        total_debt=resolved_debt,
+        unpaid_orders_count=resolved_unpaid_cnt,
+        nearest_due_date=resolved_due,
+        max_overdue_days=resolved_overdue,
+        days_until_due=resolved_until_due,
+        credit_status=resolved_status,
+        credit_badge=resolved_badge,
+        credit_label=resolved_label,
+        credit_level=resolved_level,  # type: ignore[arg-type]
         is_incomplete=is_customer_profile_incomplete(cust),
         active_recurring_count=active_recurring_count,
         unpaid_recurring_total=unpaid_recurring_total.quantize(
@@ -127,8 +160,11 @@ def get_customer_suggestions(
         .scalars()
         .all()
     )
-    return CustomerSuggestionListResponse(
-        items=[
+    credit_map = evaluate_customers_credit_bulk(db, tenant_id, [c.id for c in rows])
+    items: List[CustomerSuggestionItem] = []
+    for c in rows:
+        cr = credit_map.get(c.id)
+        items.append(
             CustomerSuggestionItem(
                 public_id=c.public_id,
                 name=c.name,
@@ -136,10 +172,19 @@ def get_customer_suggestions(
                 phone=c.whatsapp,
                 whatsapp=c.whatsapp,
                 address=c.address,
+                total_orders=cr.total_orders if cr is not None else 0,
+                total_debt=cr.total_debt if cr is not None else ZERO_MONEY,
+                unpaid_orders_count=cr.unpaid_orders_count if cr is not None else 0,
+                nearest_due_date=cr.nearest_due_date if cr is not None else None,
+                max_overdue_days=cr.max_overdue_days if cr is not None else 0,
+                days_until_due=cr.days_until_due if cr is not None else None,
+                credit_status=cr.credit_status if cr is not None else "NEW",
+                credit_badge=cr.credit_badge if cr is not None else "Pelanggan Baru",
+                credit_label=cr.credit_label if cr is not None else "PELANGGAN BARU",
+                credit_level=cr.credit_level if cr is not None else "normal",  # type: ignore[arg-type]
             )
-            for c in rows
-        ]
-    )
+        )
+    return CustomerSuggestionListResponse(items=items)
 
 
 @router.get("", response_model=CustomerListResponse)
@@ -147,13 +192,16 @@ def list_customers(
     q: Optional[str] = Query(default=None, max_length=100),
     search: Optional[str] = Query(default=None, max_length=100),
     incomplete_only: bool = Query(default=False),
+    has_debt: bool = Query(default=False),
+    overdue_only: bool = Query(default=False),
+    recommended_only: bool = Query(default=False),
     include_inactive: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     current_user: User = Depends(_require_customer_permission("view")),
     db: Session = Depends(get_db),
 ) -> CustomerListResponse:
-    """Daftar pelanggan milik tenant beserta ringkasan transaksi POS & jadwal rutin aktif."""
+    """Daftar pelanggan milik tenant beserta ringkasan piutang, jatuh tempo, status KOL, & jadwal rutin."""
     tenant_id = require_user_tenant_id(current_user)
 
     filters = [Customer.tenant_id == tenant_id]
@@ -182,24 +230,63 @@ def list_customers(
             )
         )
 
-    total = int(db.execute(select(func.count(Customer.id)).where(*filters)).scalar_one() or 0)
-    rows = (
-        db.execute(
-            select(Customer)
-            .where(*filters)
-            .order_by(Customer.is_active.desc(), Customer.name.asc(), Customer.id.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
+    need_credit_filter = has_debt or overdue_only or recommended_only
+    if need_credit_filter:
+        all_rows = (
+            db.execute(
+                select(Customer)
+                .where(*filters)
+                .order_by(Customer.is_active.desc(), Customer.name.asc(), Customer.id.desc())
+            )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    )
+        all_credit_map = evaluate_customers_credit_bulk(
+            db, tenant_id, [c.id for c in all_rows]
+        )
+        filtered_rows: List[Customer] = []
+        for c in all_rows:
+            cr = all_credit_map.get(c.id)
+            if cr is None:
+                continue
+            if overdue_only and not (cr.total_debt > ZERO_MONEY and cr.max_overdue_days > 0):
+                continue
+            if has_debt and not (cr.total_debt > ZERO_MONEY):
+                continue
+            if recommended_only and cr.credit_status != "RECOMMENDED":
+                continue
+            filtered_rows.append(c)
+
+        if overdue_only or has_debt:
+            filtered_rows.sort(
+                key=lambda c: (
+                    -(all_credit_map[c.id].max_overdue_days),
+                    -all_credit_map[c.id].total_debt,
+                    c.name.lower(),
+                )
+            )
+        total = len(filtered_rows)
+        start_idx = (page - 1) * page_size
+        rows = filtered_rows[start_idx : start_idx + page_size]
+        credit_map = {c.id: all_credit_map[c.id] for c in rows}
+    else:
+        total = int(db.execute(select(func.count(Customer.id)).where(*filters)).scalar_one() or 0)
+        rows = (
+            db.execute(
+                select(Customer)
+                .where(*filters)
+                .order_by(Customer.is_active.desc(), Customer.name.asc(), Customer.id.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+            .scalars()
+            .all()
+        )
+        credit_map = evaluate_customers_credit_bulk(db, tenant_id, [c.id for c in rows])
 
     cust_ids = [c.id for c in rows]
     sched_counts: Dict[int, int] = {}
     unpaid_totals: Dict[int, Decimal] = {}
-    pos_order_counts: Dict[int, int] = {}
-    pos_order_totals: Dict[int, Decimal] = {}
 
     if cust_ids:
         sched_rows = db.execute(
@@ -233,30 +320,10 @@ def list_customers(
                     Decimal("0.01"), rounding=ROUND_HALF_UP
                 )
 
-        pos_agg_rows = db.execute(
-            select(
-                SalesTransaction.customer_id,
-                func.count(SalesTransaction.id),
-                func.coalesce(func.sum(SalesTransaction.grand_total), 0),
-            )
-            .where(
-                SalesTransaction.tenant_id == tenant_id,
-                SalesTransaction.customer_id.in_(cust_ids),
-            )
-            .group_by(SalesTransaction.customer_id)
-        ).all()
-        for cid, cnt, amt in pos_agg_rows:
-            if cid is not None:
-                pos_order_counts[int(cid)] = int(cnt or 0)
-                pos_order_totals[int(cid)] = Decimal(str(amt or 0)).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
-
     items = [
         serialize_customer(
             c,
-            total_orders=pos_order_counts.get(c.id, 0),
-            total_spent=pos_order_totals.get(c.id, ZERO_MONEY),
+            credit=credit_map.get(c.id),
             active_recurring_count=sched_counts.get(c.id, 0),
             unpaid_recurring_total=unpaid_totals.get(c.id, ZERO_MONEY),
         )
@@ -533,9 +600,10 @@ def get_customer_detail(
         .all()
     )
 
-    total_pos_spent = sum((s.grand_total for s in pos_rows), ZERO_MONEY).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
+    credit_metrics = evaluate_customer_credit_status(db, tenant_id, customer.id)
+    if credit_metrics.total_orders == 0 and pos_rows:
+        credit_metrics = compute_credit_from_sales(pos_rows)
+
     active_sched_count = sum(1 for s in schedules if s.is_active)
     unpaid_invs = [i for i in invoices if i.status == "unpaid"]
     unpaid_total = sum((i.grand_total for i in unpaid_invs), ZERO_MONEY).quantize(
@@ -544,8 +612,7 @@ def get_customer_detail(
 
     cust_resp = serialize_customer(
         customer,
-        total_orders=len(pos_rows),
-        total_spent=total_pos_spent,
+        credit=credit_metrics,
         active_recurring_count=active_sched_count,
         unpaid_recurring_total=unpaid_total,
     )
@@ -612,6 +679,7 @@ def get_customer_detail(
         for inv in invoices
     ]
 
+    wib_today = datetime.now(timezone(timedelta(hours=7))).date()
     pos_items = [
         CustomerPosSaleHistoryItem(
             public_id=s.public_id,
@@ -620,6 +688,10 @@ def get_customer_detail(
             grand_total=s.grand_total,
             paid_amount=s.paid_amount,
             remaining_debt=s.remaining_debt,
+            due_date=s.due_date,
+            overdue_days=max((wib_today - s.due_date).days, 0)
+            if (s.remaining_debt > ZERO_MONEY and s.due_date is not None)
+            else 0,
             payment_status=s.payment_status,
             has_shipping=bool(getattr(s, "has_shipping", False)),
             shipping_provider=getattr(s, "shipping_provider", None),
@@ -627,12 +699,23 @@ def get_customer_detail(
         )
         for s in pos_rows
     ]
+    unpaid_pos_items = [it for it in pos_items if it.remaining_debt > ZERO_MONEY]
 
     return CustomerDetailResponse(
         customer=cust_resp,
         summary=CustomerSummaryStats(
-            total_pos_spent=total_pos_spent,
-            pos_transaction_count=len(pos_rows),
+            total_pos_spent=credit_metrics.total_spent,
+            total_pos_paid=credit_metrics.total_paid,
+            total_pos_debt=credit_metrics.total_debt,
+            unpaid_orders_count=credit_metrics.unpaid_orders_count,
+            nearest_due_date=credit_metrics.nearest_due_date,
+            max_overdue_days=credit_metrics.max_overdue_days,
+            days_until_due=credit_metrics.days_until_due,
+            credit_status=credit_metrics.credit_status,
+            credit_badge=credit_metrics.credit_badge,
+            credit_label=credit_metrics.credit_label,
+            credit_level=credit_metrics.credit_level,  # type: ignore[arg-type]
+            pos_transaction_count=credit_metrics.total_orders,
             active_recurring_count=active_sched_count,
             unpaid_recurring_count=len(unpaid_invs),
             unpaid_recurring_total=unpaid_total,
@@ -640,4 +723,5 @@ def get_customer_detail(
         recurring_schedules=schedule_items,
         recurring_invoices=invoice_items,
         pos_sales=pos_items,
+        unpaid_pos_sales=unpaid_pos_items,
     )

@@ -355,3 +355,68 @@ p, li {
 .niatra-tap-ripple {
   animation: niatraTapRipple 0.75s ease-out forwards;
 }
+
+/* Animasi Peringatan Kolektibilitas KOL 1-5 & Rekomendasi (TASK_11D) */
+@keyframes niatraAlertPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35);
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-2px);
+  }
+  40% {
+    transform: translateX(2px);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(220, 38, 38, 0);
+    transform: translateX(0);
+  }
+}
+
+@keyframes niatraWarningPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(217, 119, 6, 0);
+  }
+}
+
+@keyframes niatraRecommendedShimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.niatra-kol-alert-danger {
+  animation: niatraAlertPulse 2s ease-in-out infinite;
+}
+
+.niatra-kol-alert-warning {
+  animation: niatraWarningPulse 2.4s ease-in-out infinite;
+}
+
+.niatra-kol-alert-recommended {
+  background: linear-gradient(120deg, #E6F4FB 0%, #D9F0FB 45%, #F4FAFF 55%, #E6F4FB 100%);
+  background-size: 200% 200%;
+  animation: niatraRecommendedShimmer 4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .niatra-kol-alert-danger,
+  .niatra-kol-alert-warning,
+  .niatra-kol-alert-recommended,
+  .niatra-ripple-1,
+  .niatra-ripple-2,
+  .niatra-ripple-3,
+  .niatra-koi-swim {
+    animation: none !important;
+  }
+}

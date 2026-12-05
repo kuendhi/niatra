@@ -2,6 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import {
+  CustomerCreditBadge,
+  CustomerCreditBanner,
+  formatDueDateShort,
+  formatDueStatusText,
+} from '../../components/CustomerCreditBanner'
 import { ShippingLabelA5Print } from '../../components/ShippingLabelA5Print'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
@@ -209,33 +215,108 @@ export function CustomerDetailPage() {
             </div>
           ) : (
             <>
-              {/* Ringkasan Transaksi & Tagihan */}
-              <section className="grid grid-cols-2 gap-[6px] sm:grid-cols-4 lg:gap-3">
+              {/* Banner Status Kolektibilitas & Rekomendasi */}
+              <CustomerCreditBanner
+                credit={detail.summary}
+                customerName={cust.name}
+                testId="customer-detail-credit-banner"
+              />
+
+              {/* Ringkasan Keuangan, Piutang, Jatuh Tempo & Kolektibilitas */}
+              <section className="grid grid-cols-2 gap-[6px] sm:grid-cols-3 lg:grid-cols-5 lg:gap-3">
                 <div className="pond-card p-[8px] lg:p-3.5">
-                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Jumlah Transaksi</p>
-                  <p className="mt-0.5 text-[14px] font-extrabold text-[#063A5E] lg:text-[18px]">
-                    {detail.summary.pos_transaction_count} Nota POS
-                  </p>
-                </div>
-                <div className="pond-card p-[8px] lg:p-3.5">
-                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Belanja</p>
-                  <p className="mt-0.5 text-[14px] font-extrabold text-[#0A6EBD] lg:text-[18px]">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Transaksi</p>
+                  <p className="mt-0.5 text-[14px] font-extrabold text-[#063A5E] lg:text-[17px]">
+                    {detail.summary.pos_transaction_count} Nota ·{' '}
                     {formatRupiah(detail.summary.total_pos_spent)}
                   </p>
                 </div>
                 <div className="pond-card p-[8px] lg:p-3.5">
-                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Langganan Aktif</p>
-                  <p className="mt-0.5 text-[14px] font-extrabold text-[#0A6EBD] lg:text-[18px]">
-                    {detail.summary.active_recurring_count} Jadwal
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Sudah Dibayar</p>
+                  <p className="mt-0.5 text-[14px] font-extrabold text-[#0A6EBD] lg:text-[17px]">
+                    {formatRupiah(
+                      detail.summary.total_pos_paid ?? detail.summary.total_pos_spent,
+                    )}
                   </p>
                 </div>
                 <div className="pond-card p-[8px] lg:p-3.5">
-                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Tagihan Aktif</p>
-                  <p className="mt-0.5 text-[14px] font-extrabold text-[#EF4444] lg:text-[18px]">
-                    {formatRupiah(detail.summary.unpaid_recurring_total)}
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">
+                    Sisa Hutang / Piutang
+                  </p>
+                  <p
+                    className={`mt-0.5 text-[14px] font-extrabold lg:text-[17px] ${
+                      Number(detail.summary.total_pos_debt || 0) > 0
+                        ? 'text-[#DC2626]'
+                        : 'text-[#0A6EBD]'
+                    }`}
+                  >
+                    {formatRupiah(detail.summary.total_pos_debt || '0.00')}
                   </p>
                 </div>
+                <div className="pond-card p-[8px] lg:p-3.5">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">
+                    Jatuh Tempo Terdekat
+                  </p>
+                  <p className="mt-0.5 text-[13px] font-extrabold text-[#063A5E] lg:text-[15px]">
+                    {formatDueDateShort(detail.summary.nearest_due_date)}
+                  </p>
+                  {(detail.summary.max_overdue_days ?? 0) > 0 && (
+                    <p className="text-[10.5px] font-bold text-[#DC2626]">
+                      Lewat {detail.summary.max_overdue_days} hari
+                    </p>
+                  )}
+                </div>
+                <div className="pond-card col-span-2 p-[8px] sm:col-span-1 lg:p-3.5">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">
+                    Status Kolektibilitas
+                  </p>
+                  <div className="mt-1">
+                    <CustomerCreditBadge credit={detail.summary} />
+                  </div>
+                </div>
               </section>
+
+              {(detail.unpaid_pos_sales?.length ?? 0) > 0 && (
+                <section className="pond-card flex flex-col gap-2 border-[#DC2626]/35 p-[8px] sm:p-3 lg:p-4">
+                  <h2 className="pond-h2 text-[#DC2626]">
+                    Nota Belum Lunas / DP ({detail.unpaid_pos_sales?.length})
+                  </h2>
+                  <div className="divide-y divide-[var(--border-soft)]">
+                    {detail.unpaid_pos_sales?.map((inv) => (
+                      <div
+                        key={inv.public_id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12px]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-extrabold text-[#063A5E]">{inv.invoice_number}</p>
+                          <p className="pond-meta text-[var(--text-muted)]">
+                            Total {formatRupiah(inv.grand_total)} · Dibayar{' '}
+                            {formatRupiah(inv.paid_amount)}
+                          </p>
+                          <p
+                            className={`text-[11px] font-bold ${
+                              (inv.overdue_days ?? 0) > 0 ? 'text-[#DC2626]' : 'text-[#D97706]'
+                            }`}
+                          >
+                            Sisa {formatRupiah(inv.remaining_debt)} ·{' '}
+                            {formatDueStatusText(inv.due_date, inv.overdue_days ?? 0)}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {canCreateFinance && (
+                            <Link
+                              to={`/app/finance/receivables/${inv.public_id}/pay`}
+                              className="pond-btn-primary inline-flex min-h-[34px] items-center px-3 text-[11px]"
+                            >
+                              Bayar Piutang
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* Form Penuh Lengkapi / Perbarui Profil Pelanggan */}
               <section className="pond-card p-[8px] sm:p-3 lg:p-4">
@@ -542,6 +623,10 @@ export function CustomerDetailPage() {
                           </p>
                           <p className="pond-meta text-[var(--text-muted)]">
                             {sale.sale_date.slice(0, 10)} · Status: {sale.payment_status}
+                            {Number(sale.remaining_debt) > 0
+                              ? ` · Sisa ${formatRupiah(sale.remaining_debt)}`
+                              : ' · Lunas'}
+                            {sale.due_date ? ` (Tempo ${formatDueDateShort(sale.due_date)})` : ''}
                             {sale.has_shipping
                               ? ` · Kirim: ${sale.shipping_provider || 'Ekspedisi'}`
                               : ''}
