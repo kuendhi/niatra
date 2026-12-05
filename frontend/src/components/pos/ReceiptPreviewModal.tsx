@@ -242,11 +242,15 @@ export function ReceiptPreviewModal({
                 </div>
               )}
               {Number(sale.packing_fee) > 0 && (
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span className="text-[#5B7A8C]">
                     Packing{sale.packing_name ? ` (${sale.packing_name})` : ''}
                   </span>
-                  <span>{formatRupiah(sale.packing_fee)}</span>
+                  <span>
+                    {sale.packing_payer === 'vendor'
+                      ? `Ditanggung Toko (${formatRupiah(sale.packing_fee)})`
+                      : formatRupiah(sale.packing_fee)}
+                  </span>
                 </div>
               )}
               {sale.is_pkp_applied && Number(sale.tax_amount) > 0 && (
@@ -256,11 +260,15 @@ export function ReceiptPreviewModal({
                 </div>
               )}
               {Number(sale.shipping_fee) > 0 && (
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span className="text-[#5B7A8C]">
-                    Titipan Ongkir{sale.shipping_provider ? ` (${sale.shipping_provider})` : ''}
+                    Ongkir{sale.shipping_provider ? ` (${sale.shipping_provider})` : ''}
                   </span>
-                  <span>{formatRupiah(sale.shipping_fee)}</span>
+                  <span>
+                    {sale.shipping_payer === 'vendor'
+                      ? `Ditanggung Toko (${formatRupiah(sale.shipping_fee)})`
+                      : formatRupiah(sale.shipping_fee)}
+                  </span>
                 </div>
               )}
               <div className="mt-1 flex justify-between border-t border-[#D6EBF7] pt-1 text-[13px] font-extrabold text-[#063A5E]">
@@ -283,6 +291,33 @@ export function ReceiptPreviewModal({
                   <span>{sale.due_date}</span>
                 </div>
               )}
+              {sale.has_shipping && (
+                <div className="mt-1.5 space-y-0.5 border-t border-dashed border-[#D6EBF7] pt-1 text-[10px] text-[#5B7A8C]">
+                  <div className="flex justify-between gap-2">
+                    <span>Pengiriman</span>
+                    <span className="font-semibold text-[#063A5E]">
+                      {sale.shipping_provider || 'Ekspedisi'}
+                    </span>
+                  </div>
+                  {sale.shipping_date && (
+                    <div className="flex justify-between gap-2">
+                      <span>Tgl Dikirim</span>
+                      <span>{sale.shipping_date}</span>
+                    </div>
+                  )}
+                  {sale.estimated_arrival_date && (
+                    <div className="flex justify-between gap-2">
+                      <span>Est. Sampai</span>
+                      <span>
+                        {sale.estimated_arrival_date}
+                        {typeof sale.estimated_shipping_days === 'number'
+                          ? ` (${sale.estimated_shipping_days} hr)`
+                          : ''}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {settings.receipt_footer_note && (
@@ -294,6 +329,24 @@ export function ReceiptPreviewModal({
               </>
             )}
           </div>
+
+          {sale.shipping_receipt_url && (
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-white px-2.5 py-2 print:hidden">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-[#063A5E]">
+                  Lampiran Resi Pengiriman
+                </p>
+                <p className="text-[10px] text-[#5B7A8C]">
+                  Ketuk foto resi di samping untuk memperbesar.
+                </p>
+              </div>
+              <AttachmentThumbnail
+                url={sale.shipping_receipt_url}
+                label={`Resi ${sale.invoice_number}`}
+                onOpen={(url, title) => setPreviewImg({ url, title })}
+              />
+            </div>
+          )}
         </div>
 
         {waNotice && (

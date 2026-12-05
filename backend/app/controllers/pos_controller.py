@@ -178,8 +178,17 @@ def _to_sale_response(
 ) -> PosSaleResponse:
     sale_dt = ensure_utc(sale.sale_date) or utcnow()
     created_dt = ensure_utc(sale.created_at) or sale_dt
+    shipping_payer_val = getattr(sale, "shipping_payer", "buyer") or "buyer"
+    packing_payer_val = getattr(sale, "packing_payer", "buyer") or "buyer"
+    has_shipping_val = bool(getattr(sale, "has_shipping", False))
+    buyer_packing_fee = (
+        sale.packing_fee if packing_payer_val == "buyer" else ZERO_MONEY
+    )
+    buyer_shipping_fee = (
+        sale.shipping_fee if shipping_payer_val == "buyer" else ZERO_MONEY
+    )
     dpp_sales = (sale.subtotal_sales - sale.discount_amount).quantize(Decimal("0.01"))
-    revenue_ex_tax_ship = (dpp_sales + sale.packing_fee).quantize(Decimal("0.01"))
+    revenue_ex_tax_ship = (dpp_sales + buyer_packing_fee).quantize(Decimal("0.01"))
     gross_profit: Optional[Decimal] = (
         (revenue_ex_tax_ship - sale.total_hpp).quantize(Decimal("0.01"))
         if can_view_cost
@@ -211,8 +220,8 @@ def _to_sale_response(
         invoice_number=sale.invoice_number,
         grand_total=sale.grand_total,
         sale_date=sale_dt,
-        shipping_provider=sale.shipping_provider,
-        shipping_fee=sale.shipping_fee,
+        shipping_provider=sale.shipping_provider if has_shipping_val else None,
+        shipping_fee=buyer_shipping_fee,
     )
 
     return PosSaleResponse(
@@ -229,6 +238,13 @@ def _to_sale_response(
         shipping_fee=sale.shipping_fee,
         packing_name=sale.packing_name,
         packing_fee=sale.packing_fee,
+        has_shipping=has_shipping_val,
+        shipping_payer=shipping_payer_val,  # type: ignore[arg-type]
+        packing_payer=packing_payer_val,  # type: ignore[arg-type]
+        estimated_shipping_days=getattr(sale, "estimated_shipping_days", None),
+        shipping_date=getattr(sale, "shipping_date", None),
+        estimated_arrival_date=getattr(sale, "estimated_arrival_date", None),
+        shipping_receipt_url=getattr(sale, "shipping_receipt_url", None),
         subtotal_sales=sale.subtotal_sales,
         discount_amount=sale.discount_amount,
         dpp_amount=sale.dpp_amount,
@@ -560,10 +576,81 @@ def create_pos_sale(
         can_view_cost=can_view_cost,
     )
 
-    packing_fee = to_decimal(payload.packing_fee)
-    shipping_fee = to_decimal(payload.shipping_fee)
+    raw_packing_fee = to_decimal(payload.packing_fee)
+    raw_shipping_fee = to_decimal(payload.shipping_fee)
+    has_any_shipping_input = bool(
+        raw_shipping_fee > ZERO_MONEY
+        or raw_packing_fee > ZERO_MONEY
+        or (payload.shipping_provider and payload.shipping_provider.strip())
+        or (payload.packing_name and payload.packing_name.strip())
+        or payload.estimated_shipping_days is not None
+        or payload.shipping_date is not None
+        or payload.estimated_arrival_date is not None
+        or payload.shipping_receipt_url
+    )
+    has_shipping = (
+        bool(payload.has_shipping)
+        if payload.has_shipping is not None
+        else has_any_shipping_input
+    )
+
+    if not has_shipping:
+        packing_fee = ZERO_MONEY
+        shipping_fee = ZERO_MONEY
+        shipping_payer = "buyer"
+        packing_payer = "buyer"
+        shipping_provider_clean: Optional[str] = None
+        packing_name_clean: Optional[str] = None
+        estimated_shipping_days_val: Optional[int] = None
+        shipping_date_val: Optional[date] = None
+        estimated_arrival_date_val: Optional[date] = None
+        shipping_receipt_url_val: Optional[str] = None
+    else:
+        packing_fee = raw_packing_fee
+        shipping_fee = raw_shipping_fee
+        shipping_payer = payload.shipping_payer
+        packing_payer = payload.packing_payer
+        shipping_provider_clean = (
+            payload.shipping_provider.strip()
+            if payload.shipping_provider and payload.shipping_provider.strip()
+            else None
+        )
+        packing_name_clean = (
+            payload.packing_name.strip()
+            if payload.packing_name and payload.packing_name.strip()
+            else None
+        )
+        wib_today = datetime.now(timezone(timedelta(hours=7))).date()
+        shipping_date_val = payload.shipping_date or wib_today
+        estimated_shipping_days_val = payload.estimated_shipping_days
+        if payload.estimated_arrival_date is not None:
+            if payload.estimated_arrival_date < shipping_date_val:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Perkiraan tanggal sampai tidak boleh lebih awal dari tanggal pengiriman.",
+                )
+            estimated_arrival_date_val = payload.estimated_arrival_date
+            if estimated_shipping_days_val is None:
+                estimated_shipping_days_val = (
+                    estimated_arrival_date_val - shipping_date_val
+                ).days
+        elif estimated_shipping_days_val is not None:
+            estimated_arrival_date_val = shipping_date_val + timedelta(
+                days=estimated_shipping_days_val
+            )
+        else:
+            estimated_arrival_date_val = None
+        shipping_receipt_url_val = payload.shipping_receipt_url
+
+    buyer_packing_fee = (
+        packing_fee if (has_shipping and packing_payer == "buyer") else ZERO_MONEY
+    )
+    buyer_shipping_fee = (
+        shipping_fee if (has_shipping and shipping_payer == "buyer") else ZERO_MONEY
+    )
+
     dpp_sales = (subtotal_sales - discount_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    dpp_amount = (dpp_sales + packing_fee).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    dpp_amount = (dpp_sales + buyer_packing_fee).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     is_pkp_applied = bool(
         setting.is_pkp and setting.tax_enabled and to_decimal(setting.tax_percent) > ZERO_MONEY
@@ -576,7 +663,7 @@ def create_pos_sale(
         if is_pkp_applied
         else ZERO_MONEY
     )
-    grand_total = (dpp_amount + tax_amount + shipping_fee).quantize(
+    grand_total = (dpp_amount + tax_amount + buyer_shipping_fee).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
     if grand_total <= ZERO_MONEY:
@@ -629,10 +716,17 @@ def create_pos_sale(
         customer_name=resolved_customer_name,
         customer_whatsapp=payload.customer_whatsapp.strip() if payload.customer_whatsapp else None,
         shipping_address=payload.shipping_address.strip() if payload.shipping_address else None,
-        shipping_provider=payload.shipping_provider.strip() if payload.shipping_provider else None,
+        shipping_provider=shipping_provider_clean,
         shipping_fee=shipping_fee,
-        packing_name=payload.packing_name.strip() if payload.packing_name else None,
+        packing_name=packing_name_clean,
         packing_fee=packing_fee,
+        has_shipping=has_shipping,
+        shipping_payer=shipping_payer,
+        packing_payer=packing_payer,
+        estimated_shipping_days=estimated_shipping_days_val,
+        shipping_date=shipping_date_val,
+        estimated_arrival_date=estimated_arrival_date_val,
+        shipping_receipt_url=shipping_receipt_url_val,
         subtotal_sales=subtotal_sales,
         discount_amount=discount_amount,
         dpp_amount=dpp_amount,

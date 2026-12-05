@@ -3,6 +3,11 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { RupiahInput } from '../../components/RupiahInput'
+import {
+  SaleShippingSection,
+  getTodayLocalIsoDate,
+  isArrivalDateBeforeShipping,
+} from '../../components/SaleShippingSection'
 import { SmartCustomerNameInput } from '../../components/SmartCustomerNameInput'
 import { SmartItemNameInput } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
@@ -20,6 +25,7 @@ import {
   type PosSaleDto,
   type SaleDpChannel,
   type SalePaymentMethod,
+  type ShippingPayer,
 } from '../../services/posService'
 import { useAccess } from '../../utils/access'
 import {
@@ -73,8 +79,15 @@ export function SaleWizardPage() {
   const [shippingAddress, setShippingAddress] = useState('')
   const [shippingProvider, setShippingProvider] = useState('')
   const [shippingFeeInput, setShippingFeeInput] = useState('')
+  const [shippingPayer, setShippingPayer] = useState<ShippingPayer>('buyer')
   const [packingName, setPackingName] = useState('')
   const [packingFeeInput, setPackingFeeInput] = useState('')
+  const [packingPayer, setPackingPayer] = useState<ShippingPayer>('buyer')
+  const [estimatedShippingDays, setEstimatedShippingDays] = useState('')
+  const [shippingDate, setShippingDate] = useState(() => getTodayLocalIsoDate())
+  const [estimatedArrivalDate, setEstimatedArrivalDate] = useState('')
+  const [shippingReceiptUrl, setShippingReceiptUrl] = useState<string | null>(null)
+  const [shippingImageBusy, setShippingImageBusy] = useState(false)
   const [discountInput, setDiscountInput] = useState('')
 
   const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>('cash')
@@ -122,10 +135,18 @@ export function SaleWizardPage() {
   )
   const discountCents = Math.min(Math.max(0, toMoneyCents(discountInput)), subtotalCents)
   const dppSalesCents = subtotalCents - discountCents
-  const shippingCents =
-    deliveryMode === 'delivery' ? Math.max(0, toMoneyCents(shippingFeeInput)) : 0
-  const packingCents =
-    deliveryMode === 'delivery' ? Math.max(0, toMoneyCents(packingFeeInput)) : 0
+  const hasShipping = deliveryMode === 'delivery'
+  const hasInvalidShippingDate = isArrivalDateBeforeShipping(
+    hasShipping,
+    shippingDate,
+    estimatedArrivalDate,
+  )
+  const rawShippingCents = hasShipping ? Math.max(0, toMoneyCents(shippingFeeInput)) : 0
+  const rawPackingCents = hasShipping ? Math.max(0, toMoneyCents(packingFeeInput)) : 0
+  const shippingCents = shippingPayer === 'buyer' ? rawShippingCents : 0
+  const packingCents = packingPayer === 'buyer' ? rawPackingCents : 0
+  const vendorShippingCents = shippingPayer === 'vendor' ? rawShippingCents : 0
+  const vendorPackingCents = packingPayer === 'vendor' ? rawPackingCents : 0
   const dppCents = dppSalesCents + packingCents
   const isPkpActive = Boolean(boot?.settings.is_pkp && boot?.settings.tax_enabled)
   const taxRate = isPkpActive ? Number(boot?.settings.tax_percent || 0) : 0
@@ -197,6 +218,14 @@ export function SaleWizardPage() {
       setErrorMsg(buildSaleAntiLossMessage(saleAntiLoss.minTotalSales, canViewCost))
       return
     }
+    if (hasInvalidShippingDate) {
+      setErrorMsg('Perkiraan tanggal sampai tidak boleh lebih awal dari tanggal pengiriman.')
+      return
+    }
+    if (shippingImageBusy) {
+      setErrorMsg('Tunggu proses kompresi foto resi selesai.')
+      return
+    }
 
     const activeBranchId = boot?.default_branch_id || null
     const needAccount =
@@ -218,17 +247,28 @@ export function SaleWizardPage() {
         customer_whatsapp:
           deliveryMode === 'delivery' && customerWa.trim() ? customerWa.trim() : null,
         shipping_address:
-          deliveryMode === 'delivery' && shippingAddress.trim()
+          hasShipping && shippingAddress.trim()
             ? shippingAddress.trim()
             : null,
+        has_shipping: hasShipping,
         shipping_provider:
-          deliveryMode === 'delivery' && shippingProvider.trim()
+          hasShipping && shippingProvider.trim()
             ? shippingProvider.trim()
             : null,
-        shipping_fee: centsToDecimalString(shippingCents),
+        shipping_fee: centsToDecimalString(rawShippingCents),
+        shipping_payer: shippingPayer,
         packing_name:
-          deliveryMode === 'delivery' && packingName.trim() ? packingName.trim() : null,
-        packing_fee: centsToDecimalString(packingCents),
+          hasShipping && packingName.trim() ? packingName.trim() : null,
+        packing_fee: centsToDecimalString(rawPackingCents),
+        packing_payer: packingPayer,
+        estimated_shipping_days:
+          hasShipping && estimatedShippingDays.trim() !== ''
+            ? Number(estimatedShippingDays)
+            : null,
+        shipping_date: hasShipping && shippingDate ? shippingDate : null,
+        estimated_arrival_date:
+          hasShipping && estimatedArrivalDate ? estimatedArrivalDate : null,
+        shipping_receipt_url: hasShipping ? shippingReceiptUrl : null,
         discount_amount: centsToDecimalString(discountCents),
         payment_method: paymentMethod,
         dp_payment_channel: paymentMethod === 'tempo' ? dpChannel : null,
@@ -273,8 +313,14 @@ export function SaleWizardPage() {
     setShippingAddress('')
     setShippingProvider('')
     setShippingFeeInput('')
+    setShippingPayer('buyer')
     setPackingName('')
     setPackingFeeInput('')
+    setPackingPayer('buyer')
+    setEstimatedShippingDays('')
+    setShippingDate(getTodayLocalIsoDate())
+    setEstimatedArrivalDate('')
+    setShippingReceiptUrl(null)
     setDiscountInput('')
     setPaymentMethod(boot?.active_payment_methods[0] || 'cash')
     setDpAmountInput('')
@@ -678,46 +724,6 @@ export function SaleWizardPage() {
         </section>
       ) : step === 2 ? (
         <section className="pond-card flex flex-col gap-3 p-[8px] sm:p-3 lg:p-4">
-          <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => setDeliveryMode('pickup')}
-              className={`min-h-[56px] rounded-[14px] border p-3 text-left transition ${
-                deliveryMode === 'pickup'
-                  ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white shadow-sm'
-                  : 'border-[var(--border)] bg-[#EFF8FD] text-[#0B2A3F]'
-              }`}
-            >
-              <p className="text-[14px] font-extrabold">Ambil di Tempat (Langsung)</p>
-              <p
-                className={`mt-0.5 text-[11px] ${
-                  deliveryMode === 'pickup' ? 'text-[#D9F0FB]' : 'text-[#5B7A8C]'
-                }`}
-              >
-                Pembeli langsung bawa pulang, tanpa ongkir
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDeliveryMode('delivery')}
-              className={`min-h-[56px] rounded-[14px] border p-3 text-left transition ${
-                deliveryMode === 'delivery'
-                  ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white shadow-sm'
-                  : 'border-[var(--border)] bg-[#EFF8FD] text-[#0B2A3F]'
-              }`}
-            >
-              <p className="text-[14px] font-extrabold">Dikirim ke Pembeli</p>
-              <p
-                className={`mt-0.5 text-[11px] ${
-                  deliveryMode === 'delivery' ? 'text-[#D9F0FB]' : 'text-[#5B7A8C]'
-                }`}
-              >
-                Isi nama, WhatsApp, alamat &amp; ongkos kirim
-              </p>
-            </button>
-          </div>
-
           <div>
             <label className="pond-meta font-bold text-[#0B2A3F]">
               Nama Pembeli {deliveryMode === 'pickup' ? '(Opsional)' : ''}
@@ -741,98 +747,54 @@ export function SaleWizardPage() {
             />
           </div>
 
-          {deliveryMode === 'delivery' && (
-            <div className="space-y-2.5 border-t border-[#EAF4FA] pt-2.5">
-              <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2">
-                <div>
-                  <label className="pond-meta font-bold text-[#0B2A3F]">No. WhatsApp</label>
-                  <input
-                    type="tel"
-                    value={customerWa}
-                    onChange={(e) => setCustomerWa(e.target.value)}
-                    placeholder="0812xxxxxxxx"
-                    className="pond-input mt-0.5 w-full px-3"
-                  />
-                </div>
-                <div>
-                  <label className="pond-meta font-bold text-[#0B2A3F]">Kurir / Ekspedisi</label>
-                  <input
-                    type="text"
-                    value={shippingProvider}
-                    onChange={(e) => setShippingProvider(e.target.value)}
-                    placeholder="Contoh: Bus Herona / Kereta"
-                    className="pond-input mt-0.5 w-full px-3"
-                  />
-                </div>
+          <SaleShippingSection
+            hasShipping={hasShipping}
+            onHasShippingChange={(next) => setDeliveryMode(next ? 'delivery' : 'pickup')}
+            shippingProvider={shippingProvider}
+            onShippingProviderChange={setShippingProvider}
+            shippingFeeInput={shippingFeeInput}
+            onShippingFeeChange={setShippingFeeInput}
+            shippingPayer={shippingPayer}
+            onShippingPayerChange={setShippingPayer}
+            packingName={packingName}
+            onPackingNameChange={setPackingName}
+            packingFeeInput={packingFeeInput}
+            onPackingFeeChange={setPackingFeeInput}
+            packingPayer={packingPayer}
+            onPackingPayerChange={setPackingPayer}
+            estimatedShippingDays={estimatedShippingDays}
+            onEstimatedShippingDaysChange={setEstimatedShippingDays}
+            shippingDate={shippingDate}
+            onShippingDateChange={setShippingDate}
+            estimatedArrivalDate={estimatedArrivalDate}
+            onEstimatedArrivalDateChange={setEstimatedArrivalDate}
+            shippingReceiptUrl={shippingReceiptUrl}
+            onShippingReceiptUrlChange={setShippingReceiptUrl}
+            onImageBusyChange={setShippingImageBusy}
+            shippingRates={boot?.shipping_rates ?? []}
+            packingFees={boot?.packing_fees ?? []}
+            testIdPrefix="wizard-shipping"
+          />
+
+          {hasShipping && (
+            <div className="space-y-2 border-t border-[#EAF4FA] pt-2.5">
+              <div>
+                <label className="pond-meta font-bold text-[#0B2A3F]">No. WhatsApp Pembeli</label>
+                <input
+                  type="tel"
+                  value={customerWa}
+                  onChange={(e) => setCustomerWa(e.target.value)}
+                  placeholder="0812xxxxxxxx"
+                  className="pond-input mt-0.5 w-full px-3"
+                />
               </div>
-
-              {boot && boot.shipping_rates.length > 0 && (
-                <div>
-                  <p className="pond-meta font-bold text-[#5B7A8C]">Pilih Cepat Tarif Ongkir:</p>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {boot.shipping_rates.map((r) => (
-                      <button
-                        key={r.public_id}
-                        type="button"
-                        onClick={() => {
-                          setShippingProvider(r.provider_name)
-                          setShippingFeeInput(String(Math.round(Number(r.base_fee))))
-                        }}
-                        className="pond-chip border border-[var(--border)] bg-[#EFF8FD] px-2.5 py-1 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
-                      >
-                        {r.provider_name} · {formatRupiah(r.base_fee)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-[6px]">
-                <div>
-                  <label className="pond-meta font-bold text-[#0B2A3F]">Ongkos Kirim</label>
-                  <RupiahInput
-                    value={shippingFeeInput}
-                    onChange={setShippingFeeInput}
-                    placeholder="0"
-                    className="mt-0.5 min-h-[42px]"
-                  />
-                </div>
-                <div>
-                  <label className="pond-meta font-bold text-[#0B2A3F]">Biaya Packing</label>
-                  <RupiahInput
-                    value={packingFeeInput}
-                    onChange={setPackingFeeInput}
-                    placeholder="0"
-                    className="mt-0.5 min-h-[42px]"
-                  />
-                </div>
-              </div>
-
-              {boot && boot.packing_fees.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {boot.packing_fees.map((p) => (
-                    <button
-                      key={p.public_id}
-                      type="button"
-                      onClick={() => {
-                        setPackingName(p.pack_name)
-                        setPackingFeeInput(String(Math.round(Number(p.fee_amount))))
-                      }}
-                      className="pond-chip border border-[var(--border)] bg-[#EFF8FD] px-2.5 py-1 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
-                    >
-                      {p.pack_name} · {formatRupiah(p.fee_amount)}
-                    </button>
-                  ))}
-                </div>
-              )}
-
               <div>
                 <label className="pond-meta font-bold text-[#0B2A3F]">Alamat Tujuan</label>
                 <textarea
                   rows={2}
                   value={shippingAddress}
                   onChange={(e) => setShippingAddress(e.target.value)}
-                  placeholder="Alamat pengiriman pembeli"
+                  placeholder="Alamat pengiriman pembeli / stasiun tujuan"
                   className="pond-input mt-0.5 w-full p-2.5"
                 />
               </div>
@@ -841,10 +803,14 @@ export function SaleWizardPage() {
 
           <button
             type="button"
+            data-testid="wizard-sale-next-2-btn"
+            disabled={hasInvalidShippingDate || shippingImageBusy}
             onClick={() => setStep(3)}
-            className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[14.5px]"
+            className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[14.5px] disabled:cursor-not-allowed disabled:opacity-55"
           >
-            Lanjut ke Pembayaran &rarr;
+            {shippingImageBusy
+              ? 'Memproses Foto Resi...'
+              : 'Lanjut ke Pembayaran \u2192'}
           </button>
         </section>
       ) : (
@@ -867,9 +833,19 @@ export function SaleWizardPage() {
             )}
             {(shippingCents > 0 || packingCents > 0) && (
               <div className="mt-1 flex justify-between text-[12.5px] text-[#5B7A8C]">
-                <span>Ongkir &amp; Packing</span>
+                <span>Ongkir &amp; Packing (Pembeli)</span>
                 <span className="font-bold text-[#0B2A3F]">
                   {formatRupiah(centsToDecimalString(shippingCents + packingCents))}
+                </span>
+              </div>
+            )}
+            {(vendorShippingCents > 0 || vendorPackingCents > 0) && (
+              <div className="mt-1 flex justify-between text-[12px] text-[#0A6EBD]">
+                <span>Ditanggung Vendor (Non-Tagihan)</span>
+                <span className="font-bold">
+                  {formatRupiah(
+                    centsToDecimalString(vendorShippingCents + vendorPackingCents),
+                  )}
                 </span>
               </div>
             )}
@@ -1042,7 +1018,13 @@ export function SaleWizardPage() {
           <button
             type="button"
             data-testid="wizard-sale-submit-btn"
-            disabled={submitting || saleAntiLoss.isLoss || hasAnyRowAntiLoss}
+            disabled={
+              submitting ||
+              saleAntiLoss.isLoss ||
+              hasAnyRowAntiLoss ||
+              hasInvalidShippingDate ||
+              shippingImageBusy
+            }
             onClick={() => void handleSaveSale()}
             className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[15px] disabled:cursor-not-allowed disabled:opacity-55"
           >

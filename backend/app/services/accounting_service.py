@@ -375,6 +375,12 @@ def post_pos_sale_journal(
     discount_amount = to_decimal(sale.discount_amount)
     packing_fee = to_decimal(sale.packing_fee)
     shipping_fee = to_decimal(sale.shipping_fee)
+    shipping_payer = getattr(sale, "shipping_payer", "buyer") or "buyer"
+    packing_payer = getattr(sale, "packing_payer", "buyer") or "buyer"
+    buyer_packing_fee = packing_fee if packing_payer == "buyer" else ZERO_MONEY
+    vendor_packing_fee = packing_fee if packing_payer == "vendor" else ZERO_MONEY
+    buyer_shipping_fee = shipping_fee if shipping_payer == "buyer" else ZERO_MONEY
+    vendor_shipping_fee = shipping_fee if shipping_payer == "vendor" else ZERO_MONEY
     tax_amount = to_decimal(sale.tax_amount)
     paid_amount = to_decimal(sale.paid_amount)
     remaining_debt = to_decimal(sale.remaining_debt)
@@ -384,9 +390,9 @@ def post_pos_sale_journal(
     if dpp_sales < ZERO_MONEY:
         raise ValueError("Diskon tidak boleh melebihi subtotal penjualan.")
 
-    expected_grand_total = (dpp_sales + packing_fee + shipping_fee + tax_amount).quantize(
-        MONEY_QUANT, rounding=ROUND_HALF_UP
-    )
+    expected_grand_total = (
+        dpp_sales + buyer_packing_fee + buyer_shipping_fee + tax_amount
+    ).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
     if expected_grand_total != grand_total:
         raise ValueError(
             f"Grand total tidak konsisten ({grand_total} != {expected_grand_total})."
@@ -421,7 +427,7 @@ def post_pos_sale_journal(
             }
         )
 
-    # B. Pendapatan Penjualan, Packing, Titipan Ongkir (Opsi A), & Utang PPN
+    # B. Pendapatan Penjualan, Packing, Titipan Ongkir (Pembeli) & Beban Pengiriman/Packing (Vendor)
     if dpp_sales > ZERO_MONEY:
         journal_lines.append(
             {
@@ -431,24 +437,64 @@ def post_pos_sale_journal(
                 "memo": f"Pendapatan penjualan bersih {sale.invoice_number}",
             }
         )
-    if packing_fee > ZERO_MONEY:
+    if buyer_packing_fee > ZERO_MONEY:
         journal_lines.append(
             {
                 "account_code": "4102",
                 "debit": ZERO_MONEY,
-                "credit": packing_fee,
+                "credit": buyer_packing_fee,
                 "memo": f"Pendapatan packing ({sale.packing_name or sale.invoice_number})",
             }
         )
-    if shipping_fee > ZERO_MONEY:
+    if buyer_shipping_fee > ZERO_MONEY:
         journal_lines.append(
             {
                 "account_code": "2103",
                 "debit": ZERO_MONEY,
-                "credit": shipping_fee,
+                "credit": buyer_shipping_fee,
                 "memo": f"Titipan ongkir pass-through ({sale.shipping_provider or 'Ekspedisi'})",
             }
         )
+    if vendor_packing_fee > ZERO_MONEY or vendor_shipping_fee > ZERO_MONEY:
+        vendor_payout_code = _resolve_cash_or_bank_code(
+            sale.payment_method,
+            payment_account_id=sale.payment_account_id,
+            dp_payment_channel=dp_payment_channel,
+        )
+        if vendor_packing_fee > ZERO_MONEY:
+            journal_lines.append(
+                {
+                    "account_code": "6104",
+                    "debit": vendor_packing_fee,
+                    "credit": ZERO_MONEY,
+                    "memo": f"Beban packing ditanggung vendor ({sale.packing_name or sale.invoice_number})",
+                }
+            )
+            journal_lines.append(
+                {
+                    "account_code": vendor_payout_code,
+                    "debit": ZERO_MONEY,
+                    "credit": vendor_packing_fee,
+                    "memo": f"Pembayaran beban packing vendor ({sale.invoice_number})",
+                }
+            )
+        if vendor_shipping_fee > ZERO_MONEY:
+            journal_lines.append(
+                {
+                    "account_code": "6105",
+                    "debit": vendor_shipping_fee,
+                    "credit": ZERO_MONEY,
+                    "memo": f"Beban ongkir ditanggung vendor ({sale.shipping_provider or sale.invoice_number})",
+                }
+            )
+            journal_lines.append(
+                {
+                    "account_code": vendor_payout_code,
+                    "debit": ZERO_MONEY,
+                    "credit": vendor_shipping_fee,
+                    "memo": f"Pembayaran ongkir ekspedisi vendor ({sale.invoice_number})",
+                }
+            )
     if tax_amount > ZERO_MONEY:
         journal_lines.append(
             {
@@ -586,9 +632,13 @@ def post_pos_sale_journal(
     sale_entry_date = (
         sale.sale_date.date() if isinstance(sale.sale_date, datetime) else sale.sale_date
     )
-    journal_attachment = sale.attachment_url or next(
-        (it.attachment_url for it in sale_items if getattr(it, "attachment_url", None)),
-        None,
+    journal_attachment = (
+        sale.attachment_url
+        or getattr(sale, "shipping_receipt_url", None)
+        or next(
+            (it.attachment_url for it in sale_items if getattr(it, "attachment_url", None)),
+            None,
+        )
     )
     return create_balanced_journal(
         db,

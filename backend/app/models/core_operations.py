@@ -108,6 +108,17 @@ class SalesTransaction(TenantMixin, Base):
     packing_fee: Mapped[Decimal] = mapped_column(
         Numeric(18, 2), nullable=False, default=Decimal("0.00")
     )
+    has_shipping: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    shipping_payer: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="buyer"
+    )
+    packing_payer: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="buyer"
+    )
+    estimated_shipping_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    shipping_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    estimated_arrival_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    shipping_receipt_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     subtotal_sales: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     discount_amount: Mapped[Decimal] = mapped_column(

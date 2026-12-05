@@ -4,6 +4,11 @@ import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../components/ImagePreviewLightbox'
 import { RupiahInput } from '../components/RupiahInput'
+import {
+  SaleShippingSection,
+  getTodayLocalIsoDate,
+  isArrivalDateBeforeShipping,
+} from '../components/SaleShippingSection'
 import { SmartCustomerNameInput } from '../components/SmartCustomerNameInput'
 import { SmartItemNameInput } from '../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../components/TransactionImagePicker'
@@ -27,6 +32,7 @@ import {
   type SaleDpChannel,
   type SalePaymentMethod,
   type SaleSourceMode,
+  type ShippingPayer,
 } from '../services/posService'
 import { useAccess } from '../utils/access'
 import {
@@ -88,10 +94,18 @@ export function PosCashierPage() {
   const [customerWhatsapp, setCustomerWhatsapp] = useState('')
   const [shippingAddress, setShippingAddress] = useState('')
 
+  const [hasShipping, setHasShipping] = useState(false)
   const [shippingProvider, setShippingProvider] = useState('')
   const [shippingFeeInput, setShippingFeeInput] = useState('0')
+  const [shippingPayer, setShippingPayer] = useState<ShippingPayer>('buyer')
   const [packingName, setPackingName] = useState('')
   const [packingFeeInput, setPackingFeeInput] = useState('0')
+  const [packingPayer, setPackingPayer] = useState<ShippingPayer>('buyer')
+  const [estimatedShippingDays, setEstimatedShippingDays] = useState('')
+  const [shippingDate, setShippingDate] = useState(() => getTodayLocalIsoDate())
+  const [estimatedArrivalDate, setEstimatedArrivalDate] = useState('')
+  const [shippingReceiptUrl, setShippingReceiptUrl] = useState<string | null>(null)
+  const [shippingImageBusy, setShippingImageBusy] = useState(false)
   const [discountInput, setDiscountInput] = useState('0')
 
   // Pembayaran & modal
@@ -192,13 +206,23 @@ export function PosCashierPage() {
     )
   }, [bootstrap, catalogSearch])
 
+  const hasInvalidShippingDate = isArrivalDateBeforeShipping(
+    hasShipping,
+    shippingDate,
+    estimatedArrivalDate,
+  )
+
   const cartTotals = useMemo(() => {
     const subtotalCents = cart.reduce((acc, item) => acc + item.unitPriceCents * item.qty, 0)
     const rawDiscount = Math.max(0, toMoneyCents(discountInput))
     const discountCents = Math.min(rawDiscount, subtotalCents)
     const dppSalesCents = subtotalCents - discountCents
-    const packingCents = Math.max(0, toMoneyCents(packingFeeInput))
-    const shippingCents = Math.max(0, toMoneyCents(shippingFeeInput))
+    const rawPackingCents = hasShipping ? Math.max(0, toMoneyCents(packingFeeInput)) : 0
+    const rawShippingCents = hasShipping ? Math.max(0, toMoneyCents(shippingFeeInput)) : 0
+    const packingCents = packingPayer === 'buyer' ? rawPackingCents : 0
+    const shippingCents = shippingPayer === 'buyer' ? rawShippingCents : 0
+    const vendorPackingCents = packingPayer === 'vendor' ? rawPackingCents : 0
+    const vendorShippingCents = shippingPayer === 'vendor' ? rawShippingCents : 0
     const dppCents = dppSalesCents + packingCents
 
     const pkpEnabled = Boolean(
@@ -221,8 +245,12 @@ export function PosCashierPage() {
     return {
       subtotalCents,
       discountCents,
+      rawPackingCents,
+      rawShippingCents,
       packingCents,
       shippingCents,
+      vendorPackingCents,
+      vendorShippingCents,
       dppCents,
       pkpEnabled,
       taxPercentLabel: bootstrap?.settings.tax_percent || '0',
@@ -233,7 +261,18 @@ export function PosCashierPage() {
       totalQty,
       totalHppCents,
     }
-  }, [bootstrap, cart, discountInput, packingFeeInput, paidAmountInput, paymentMethod, shippingFeeInput])
+  }, [
+    bootstrap,
+    cart,
+    discountInput,
+    hasShipping,
+    packingFeeInput,
+    packingPayer,
+    paidAmountInput,
+    paymentMethod,
+    shippingFeeInput,
+    shippingPayer,
+  ])
 
   const cartAntiLoss = useMemo(() => {
     const violatingLine = cart.find(
@@ -386,10 +425,17 @@ export function PosCashierPage() {
     setCustomerWhatsapp('')
     setShippingAddress('')
     setShowBuyerEditor(false)
+    setHasShipping(false)
     setShippingProvider('')
     setShippingFeeInput('0')
+    setShippingPayer('buyer')
     setPackingName('')
     setPackingFeeInput('0')
+    setPackingPayer('buyer')
+    setEstimatedShippingDays('')
+    setShippingDate(getTodayLocalIsoDate())
+    setEstimatedArrivalDate('')
+    setShippingReceiptUrl(null)
     setDiscountInput('0')
     setPaidAmountInput('0')
     setNotes('')
@@ -412,6 +458,14 @@ export function PosCashierPage() {
       setErrorMsg(cartAntiLoss.message || buildSaleAntiLossMessage(cartAntiLoss.minTotalSales, canViewCost))
       return
     }
+    if (hasInvalidShippingDate) {
+      setErrorMsg('Perkiraan tanggal sampai tidak boleh lebih awal dari tanggal pengiriman.')
+      return
+    }
+    if (shippingImageBusy) {
+      setErrorMsg('Tunggu proses kompresi foto resi selesai.')
+      return
+    }
     if (cartTotals.grandTotalCents <= 0) {
       setErrorMsg('Total transaksi wajib lebih besar dari Rp 0.')
       return
@@ -429,10 +483,21 @@ export function PosCashierPage() {
         customer_name: customerName.trim() || 'Pelanggan Umum',
         customer_whatsapp: customerWhatsapp.trim() || null,
         shipping_address: shippingAddress.trim() || null,
-        shipping_provider: shippingProvider.trim() || null,
-        shipping_fee: centsToDecimalString(cartTotals.shippingCents),
-        packing_name: packingName.trim() || null,
-        packing_fee: centsToDecimalString(cartTotals.packingCents),
+        has_shipping: hasShipping,
+        shipping_provider: hasShipping ? shippingProvider.trim() || null : null,
+        shipping_fee: centsToDecimalString(cartTotals.rawShippingCents),
+        shipping_payer: shippingPayer,
+        packing_name: hasShipping ? packingName.trim() || null : null,
+        packing_fee: centsToDecimalString(cartTotals.rawPackingCents),
+        packing_payer: packingPayer,
+        estimated_shipping_days:
+          hasShipping && estimatedShippingDays.trim() !== ''
+            ? Number(estimatedShippingDays)
+            : null,
+        shipping_date: hasShipping && shippingDate ? shippingDate : null,
+        estimated_arrival_date:
+          hasShipping && estimatedArrivalDate ? estimatedArrivalDate : null,
+        shipping_receipt_url: hasShipping ? shippingReceiptUrl : null,
         discount_amount: centsToDecimalString(cartTotals.discountCents),
         payment_method: paymentMethod,
         dp_payment_channel: paymentMethod === 'tempo' ? dpChannel : null,
@@ -646,8 +711,18 @@ export function PosCashierPage() {
           )}
           {cartTotals.shippingCents > 0 && (
             <div className="flex justify-between py-0.5 text-[var(--text-muted)]">
-              <span>Titipan Ongkir (Non-Pajak)</span>
+              <span>Titipan Ongkir (Pembeli)</span>
               <span>{formatRupiah(cartTotals.shippingCents / 100)}</span>
+            </div>
+          )}
+          {(cartTotals.vendorShippingCents > 0 || cartTotals.vendorPackingCents > 0) && (
+            <div className="flex justify-between py-0.5 text-[11px] font-semibold text-[#0A6EBD]">
+              <span>Ditanggung Vendor (Non-Tagihan)</span>
+              <span>
+                {formatRupiah(
+                  (cartTotals.vendorShippingCents + cartTotals.vendorPackingCents) / 100,
+                )}
+              </span>
             </div>
           )}
           <div className="mt-1.5 flex items-center justify-between border-t border-[var(--border)] pt-1.5">
@@ -794,7 +869,14 @@ export function PosCashierPage() {
           <button
             type="button"
             data-testid="pos-submit-sale-btn"
-            disabled={submittingSale || cart.length === 0 || !canCreateSale || cartAntiLoss.isLoss}
+            disabled={
+              submittingSale ||
+              cart.length === 0 ||
+              !canCreateSale ||
+              cartAntiLoss.isLoss ||
+              hasInvalidShippingDate ||
+              shippingImageBusy
+            }
             onClick={() => void handleSubmitSale()}
             className="pond-btn-primary w-full min-h-[44px] px-4 text-[13.5px] disabled:cursor-not-allowed disabled:opacity-55"
           >
@@ -1211,90 +1293,36 @@ export function PosCashierPage() {
                   )}
                 </section>
 
-                {/* Ongkir (Titipan Non-Pajak), Biaya Packing, & Diskon */}
+                {/* Opsi Pengiriman, Ongkir/Packing (Pembeli vs Vendor), Estimasi, Resi & Diskon */}
                 <section className="pond-card flex flex-col gap-2.5 p-2.5 lg:p-4">
-                  {/* Ongkos Kirim */}
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                        Ongkos Kirim Ekspedisi
-                      </label>
-                      <span className="pond-chip bg-[var(--aqua-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--blue-deep)]">
-                        Titipan ongkir — tidak kena pajak
-                      </span>
-                    </div>
-                    {(bootstrap?.shipping_rates.length ?? 0) > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {bootstrap?.shipping_rates.map((rate) => (
-                          <button
-                            key={rate.public_id}
-                            type="button"
-                            onClick={() => {
-                              setShippingProvider(rate.provider_name)
-                              setShippingFeeInput(String(Math.round(Number(rate.base_fee))))
-                            }}
-                            className="pond-chip border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 py-1 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
-                          >
-                            {rate.provider_name} · {formatRupiah(rate.base_fee)}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                      <input
-                        type="text"
-                        value={shippingProvider}
-                        onChange={(e) => setShippingProvider(e.target.value)}
-                        placeholder="Nama Ekspedisi (Bus/Kereta)"
-                        className="pond-input px-2.5"
-                      />
-                      <RupiahInput
-                        value={shippingFeeInput}
-                        onChange={setShippingFeeInput}
-                        placeholder="Ongkir"
-                        className="min-h-[40px]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Packing */}
-                  <div className="border-t border-[var(--border-soft)] pt-2">
-                    <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                      Biaya Packing &amp; Oksigen
-                    </label>
-                    {(bootstrap?.packing_fees.length ?? 0) > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {bootstrap?.packing_fees.map((pack) => (
-                          <button
-                            key={pack.public_id}
-                            type="button"
-                            onClick={() => {
-                              setPackingName(pack.pack_name)
-                              setPackingFeeInput(String(Math.round(Number(pack.fee_amount))))
-                            }}
-                            className="pond-chip border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 py-1 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
-                          >
-                            {pack.pack_name} · {formatRupiah(pack.fee_amount)}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                      <input
-                        type="text"
-                        value={packingName}
-                        onChange={(e) => setPackingName(e.target.value)}
-                        placeholder="Jenis Box/Packing"
-                        className="pond-input px-2.5"
-                      />
-                      <RupiahInput
-                        value={packingFeeInput}
-                        onChange={setPackingFeeInput}
-                        placeholder="Biaya Packing"
-                        className="min-h-[40px]"
-                      />
-                    </div>
-                  </div>
+                  <SaleShippingSection
+                    hasShipping={hasShipping}
+                    onHasShippingChange={setHasShipping}
+                    shippingProvider={shippingProvider}
+                    onShippingProviderChange={setShippingProvider}
+                    shippingFeeInput={shippingFeeInput}
+                    onShippingFeeChange={setShippingFeeInput}
+                    shippingPayer={shippingPayer}
+                    onShippingPayerChange={setShippingPayer}
+                    packingName={packingName}
+                    onPackingNameChange={setPackingName}
+                    packingFeeInput={packingFeeInput}
+                    onPackingFeeChange={setPackingFeeInput}
+                    packingPayer={packingPayer}
+                    onPackingPayerChange={setPackingPayer}
+                    estimatedShippingDays={estimatedShippingDays}
+                    onEstimatedShippingDaysChange={setEstimatedShippingDays}
+                    shippingDate={shippingDate}
+                    onShippingDateChange={setShippingDate}
+                    estimatedArrivalDate={estimatedArrivalDate}
+                    onEstimatedArrivalDateChange={setEstimatedArrivalDate}
+                    shippingReceiptUrl={shippingReceiptUrl}
+                    onShippingReceiptUrlChange={setShippingReceiptUrl}
+                    onImageBusyChange={setShippingImageBusy}
+                    shippingRates={bootstrap?.shipping_rates ?? []}
+                    packingFees={bootstrap?.packing_fees ?? []}
+                    testIdPrefix="pos-shipping"
+                  />
 
                   {/* Diskon */}
                   <div className="border-t border-[var(--border-soft)] pt-2">
@@ -1359,7 +1387,12 @@ export function PosCashierPage() {
                     type="button"
                     data-testid="pos-mobile-pay-btn"
                     onClick={() => setMobilePaySheetOpen(true)}
-                    disabled={cart.length === 0 || cartAntiLoss.isLoss}
+                    disabled={
+                      cart.length === 0 ||
+                      cartAntiLoss.isLoss ||
+                      hasInvalidShippingDate ||
+                      shippingImageBusy
+                    }
                     className="pond-btn-primary min-h-[42px] shrink-0 px-4 text-[13px] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Bayar Sekarang
@@ -1419,6 +1452,7 @@ export function PosCashierPage() {
                   {historyItems.map((sale) => {
                     const badge = paymentStatusMeta(sale.payment_status)
                     const thumbUrl =
+                      sale.shipping_receipt_url ||
                       sale.attachment_url ||
                       sale.items.find((it) => Boolean(it.attachment_url))?.attachment_url ||
                       null
@@ -1464,6 +1498,15 @@ export function PosCashierPage() {
                               })}{' '}
                               · {paymentMethodLabel(sale.payment_method)}
                             </p>
+                            {sale.has_shipping && (
+                              <p className="mt-0.5 truncate text-[10.5px] font-semibold text-[#0A6EBD]">
+                                Kirim: {sale.shipping_provider || 'Ekspedisi'}
+                                {sale.shipping_payer === 'vendor' ? ' · Ongkir Toko' : ''}
+                                {sale.estimated_arrival_date
+                                  ? ` · Est. ${sale.estimated_arrival_date}`
+                                  : ''}
+                              </p>
+                            )}
                           </div>
                         </div>
                         <div className="shrink-0 text-right">

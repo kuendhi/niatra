@@ -14,6 +14,7 @@ export type SaleSourceMode = 'direct' | 'catalog'
 export type SalePaymentMethod = 'cash' | 'transfer' | 'qris' | 'tempo'
 export type SaleDpChannel = 'cash' | 'transfer' | 'qris'
 export type SalePaymentStatus = 'paid' | 'partial' | 'unpaid'
+export type ShippingPayer = 'buyer' | 'vendor'
 export type InventoryMovementType = 'auto_in' | 'stock_in' | 'sale_out' | 'adjustment'
 
 export interface PosSaleItemCreatePayload {
@@ -38,6 +39,13 @@ export interface PosSaleCreatePayload {
   shipping_fee: string
   packing_name?: string | null
   packing_fee: string
+  has_shipping?: boolean
+  shipping_payer?: ShippingPayer
+  packing_payer?: ShippingPayer
+  estimated_shipping_days?: number | null
+  shipping_date?: string | null
+  estimated_arrival_date?: string | null
+  shipping_receipt_url?: string | null
   discount_amount: string
   payment_method: SalePaymentMethod
   dp_payment_channel?: SaleDpChannel | null
@@ -77,6 +85,13 @@ export interface PosSaleDto {
   shipping_fee: string
   packing_name: string | null
   packing_fee: string
+  has_shipping?: boolean
+  shipping_payer?: ShippingPayer
+  packing_payer?: ShippingPayer
+  estimated_shipping_days?: number | null
+  shipping_date?: string | null
+  estimated_arrival_date?: string | null
+  shipping_receipt_url?: string | null
   subtotal_sales: string
   discount_amount: string
   dpp_amount: string
@@ -329,15 +344,25 @@ function buildOfflinePosSaleDto(
   })
 
   const discountCents = Math.min(toMoneyCents(payload.discount_amount), subtotalCents)
-  const packingCents = toMoneyCents(payload.packing_fee)
-  const shippingCents = toMoneyCents(payload.shipping_fee)
-  const dppCents = Math.max(0, subtotalCents - discountCents + packingCents)
+  const hasShipping = Boolean(
+    payload.has_shipping ??
+      (toMoneyCents(payload.shipping_fee) > 0 ||
+        toMoneyCents(payload.packing_fee) > 0 ||
+        Boolean(payload.shipping_provider)),
+  )
+  const shippingPayer: ShippingPayer = payload.shipping_payer === 'vendor' ? 'vendor' : 'buyer'
+  const packingPayer: ShippingPayer = payload.packing_payer === 'vendor' ? 'vendor' : 'buyer'
+  const packingCents = hasShipping ? toMoneyCents(payload.packing_fee) : 0
+  const shippingCents = hasShipping ? toMoneyCents(payload.shipping_fee) : 0
+  const buyerPackingCents = packingPayer === 'buyer' ? packingCents : 0
+  const buyerShippingCents = shippingPayer === 'buyer' ? shippingCents : 0
+  const dppCents = Math.max(0, subtotalCents - discountCents + buyerPackingCents)
 
   const isPkp = Boolean(boot?.settings.is_pkp && boot?.settings.tax_enabled)
   const taxPercentStr = isPkp ? String(boot?.settings.tax_percent || '0.00') : '0.00'
   const taxRate = isPkp ? Number(taxPercentStr) || 0 : 0
   const taxCents = isPkp ? Math.round((dppCents * taxRate) / 100) : 0
-  const grandTotalCents = dppCents + taxCents + shippingCents
+  const grandTotalCents = dppCents + taxCents + buyerShippingCents
 
   const paidCents =
     payload.payment_method === 'tempo'
@@ -348,9 +373,12 @@ function buildOfflinePosSaleDto(
     remainingCents === 0 ? 'paid' : paidCents > 0 ? 'partial' : 'unpaid'
 
   const farmName = boot?.settings.farm_name || 'Niatra Farm'
-  const shippingInfo = payload.shipping_provider
-    ? `${payload.shipping_provider}${shippingCents > 0 ? ` (${formatRupiah(centsToDecimalString(shippingCents))})` : ''}`
-    : 'Ambil di Farm'
+  const shippingInfo =
+    hasShipping && payload.shipping_provider
+      ? `${payload.shipping_provider}${buyerShippingCents > 0 ? ` (${formatRupiah(centsToDecimalString(buyerShippingCents))})` : ' (Gratis Ongkir)'}`
+      : hasShipping
+        ? 'Dikirim ke Pembeli'
+        : 'Ambil di Farm'
   const templateRaw =
     boot?.receipt_template_body ||
     'Halo {{nama_pelanggan}}, nota {{no_nota}} dari {{nama_farm}} sebesar {{total}} ({{tanggal}}). Pengiriman: {{info_kirim}}.'
@@ -371,10 +399,17 @@ function buildOfflinePosSaleDto(
     customer_name: payload.customer_name || 'Pelanggan Umum',
     customer_whatsapp: payload.customer_whatsapp ?? null,
     shipping_address: payload.shipping_address ?? null,
-    shipping_provider: payload.shipping_provider ?? null,
+    shipping_provider: hasShipping ? (payload.shipping_provider ?? null) : null,
     shipping_fee: centsToDecimalString(shippingCents),
-    packing_name: payload.packing_name ?? null,
+    packing_name: hasShipping ? (payload.packing_name ?? null) : null,
     packing_fee: centsToDecimalString(packingCents),
+    has_shipping: hasShipping,
+    shipping_payer: shippingPayer,
+    packing_payer: packingPayer,
+    estimated_shipping_days: hasShipping ? (payload.estimated_shipping_days ?? null) : null,
+    shipping_date: hasShipping ? (payload.shipping_date ?? null) : null,
+    estimated_arrival_date: hasShipping ? (payload.estimated_arrival_date ?? null) : null,
+    shipping_receipt_url: hasShipping ? (payload.shipping_receipt_url ?? null) : null,
     subtotal_sales: centsToDecimalString(subtotalCents),
     discount_amount: centsToDecimalString(discountCents),
     dpp_amount: centsToDecimalString(dppCents),

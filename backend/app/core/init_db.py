@@ -308,6 +308,60 @@ def _ensure_phase11a_columns() -> None:
             )
 
 
+def _ensure_phase11b_columns() -> None:
+    """Tambahkan kolom opsi pengiriman, penanggung biaya, estimasi tanggal, & lampiran resi pada sales_transactions (TASK_11B)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("sales_transactions"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("sales_transactions")}
+    statements = []
+    added_has_shipping = False
+
+    if "has_shipping" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN has_shipping TINYINT(1) NOT NULL DEFAULT 0"
+        )
+        added_has_shipping = True
+    if "shipping_payer" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN shipping_payer VARCHAR(20) NOT NULL DEFAULT 'buyer'"
+        )
+    if "packing_payer" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN packing_payer VARCHAR(20) NOT NULL DEFAULT 'buyer'"
+        )
+    if "estimated_shipping_days" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN estimated_shipping_days INT NULL"
+        )
+    if "shipping_date" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN shipping_date DATE NULL"
+        )
+    if "estimated_arrival_date" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN estimated_arrival_date DATE NULL"
+        )
+    if "shipping_receipt_url" not in cols:
+        statements.append(
+            "ALTER TABLE sales_transactions ADD COLUMN shipping_receipt_url VARCHAR(255) NULL"
+        )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+            if added_has_shipping:
+                conn.execute(
+                    text(
+                        "UPDATE sales_transactions SET has_shipping = 1 "
+                        "WHERE shipping_fee > 0 OR packing_fee > 0 "
+                        "OR (shipping_provider IS NOT NULL AND TRIM(shipping_provider) <> '')"
+                    )
+                )
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -318,6 +372,7 @@ def run_migrations() -> None:
     _ensure_phase9c_columns()
     _ensure_phase9f_columns()
     _ensure_phase11a_columns()
+    _ensure_phase11b_columns()
     _ensure_all_tenants_coa()
 
 

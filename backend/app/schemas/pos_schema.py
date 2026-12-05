@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.services.media_service import sanitize_internal_attachment_url
 
@@ -10,6 +10,7 @@ SaleSourceMode = Literal["direct", "catalog"]
 SalePaymentMethod = Literal["cash", "transfer", "qris", "tempo"]
 SaleDpChannel = Literal["cash", "transfer", "qris"]
 SalePaymentStatus = Literal["paid", "partial", "unpaid"]
+ShippingPayer = Literal["buyer", "vendor"]
 InventoryMovementType = Literal["auto_in", "stock_in", "sale_out", "adjustment"]
 ManualStockMovementType = Literal["stock_in", "adjustment"]
 ManualStockCreditAccount = Literal["1101", "1102", "3102"]
@@ -57,6 +58,13 @@ class PosSaleCreate(BaseModel):
     shipping_fee: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
     packing_name: Optional[str] = Field(default=None, max_length=100)
     packing_fee: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    has_shipping: Optional[bool] = None
+    shipping_payer: ShippingPayer = "buyer"
+    packing_payer: ShippingPayer = "buyer"
+    estimated_shipping_days: Optional[int] = Field(default=None, ge=0, le=365)
+    shipping_date: Optional[date] = None
+    estimated_arrival_date: Optional[date] = None
+    shipping_receipt_url: Optional[str] = Field(default=None, max_length=255)
     discount_amount: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
     payment_method: SalePaymentMethod = "cash"
     dp_payment_channel: Optional[SaleDpChannel] = None
@@ -73,10 +81,23 @@ class PosSaleCreate(BaseModel):
     def check_no_float(cls, value: object) -> object:
         return _reject_float_money(value)
 
-    @field_validator("attachment_url", mode="before")
+    @field_validator("attachment_url", "shipping_receipt_url", mode="before")
     @classmethod
     def check_sale_attachment_url(cls, value: Optional[str]) -> Optional[str]:
         return sanitize_internal_attachment_url(value)
+
+    @model_validator(mode="after")
+    def validate_shipping_dates(self) -> "PosSaleCreate":
+        if (
+            self.has_shipping is not False
+            and self.shipping_date is not None
+            and self.estimated_arrival_date is not None
+            and self.estimated_arrival_date < self.shipping_date
+        ):
+            raise ValueError(
+                "Perkiraan tanggal sampai tidak boleh lebih awal dari tanggal pengiriman."
+            )
+        return self
 
 
 class PosSaleItemResponse(BaseModel):
@@ -109,6 +130,13 @@ class PosSaleResponse(BaseModel):
     shipping_fee: Decimal
     packing_name: Optional[str]
     packing_fee: Decimal
+    has_shipping: bool = False
+    shipping_payer: ShippingPayer = "buyer"
+    packing_payer: ShippingPayer = "buyer"
+    estimated_shipping_days: Optional[int] = None
+    shipping_date: Optional[date] = None
+    estimated_arrival_date: Optional[date] = None
+    shipping_receipt_url: Optional[str] = None
     subtotal_sales: Decimal
     discount_amount: Decimal
     dpp_amount: Decimal
