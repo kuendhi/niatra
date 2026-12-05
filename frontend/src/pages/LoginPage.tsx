@@ -1,33 +1,159 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../services/api'
 import { useAuth } from '../stores/authStore'
+import type { UserRole } from '../types/niatra'
+
+const LAST_LOGIN_STORAGE_KEY = 'niatra_last_login_identity'
+const REMEMBER_PREF_STORAGE_KEY = 'niatra_remember_pref'
+
+function readRememberPref(): boolean {
+  try {
+    return localStorage.getItem(REMEMBER_PREF_STORAGE_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+function writeRememberPref(enabled: boolean): void {
+  try {
+    localStorage.setItem(REMEMBER_PREF_STORAGE_KEY, enabled ? 'true' : 'false')
+  } catch {
+    // Abaikan batasan storage
+  }
+}
+
+function readLastLoginIdentity(): string {
+  try {
+    const raw = localStorage.getItem(LAST_LOGIN_STORAGE_KEY)
+    if (!raw) return ''
+    try {
+      const parsed = JSON.parse(raw) as { identifier?: unknown }
+      if (parsed && typeof parsed.identifier === 'string') {
+        return parsed.identifier.trim()
+      }
+    } catch {
+      // Fallback string polos bila ada data lama
+    }
+    return raw.trim()
+  } catch {
+    return ''
+  }
+}
+
+function saveLastLoginIdentity(identifier: string): void {
+  try {
+    // Simpan hanya identifier non-sensitif; dilarang menyimpan password di storage browser
+    localStorage.setItem(
+      LAST_LOGIN_STORAGE_KEY,
+      JSON.stringify({ identifier, remember_me: true }),
+    )
+    localStorage.setItem(REMEMBER_PREF_STORAGE_KEY, 'true')
+  } catch {
+    // Abaikan batasan storage
+  }
+}
+
+function removeLastLoginIdentity(keepPref?: boolean): void {
+  try {
+    localStorage.removeItem(LAST_LOGIN_STORAGE_KEY)
+    if (typeof keepPref === 'boolean') {
+      localStorage.setItem(REMEMBER_PREF_STORAGE_KEY, keepPref ? 'true' : 'false')
+    }
+  } catch {
+    // Abaikan batasan storage
+  }
+}
+
+function extractLocationFrom(state: unknown): string | null {
+  if (!state || typeof state !== 'object') return null
+  const from = (state as { from?: unknown }).from
+  if (typeof from === 'string') return from
+  if (from && typeof from === 'object') {
+    const pathname = (from as { pathname?: unknown }).pathname
+    const search = (from as { search?: unknown }).search
+    if (typeof pathname === 'string') {
+      return `${pathname}${typeof search === 'string' ? search : ''}`
+    }
+  }
+  return null
+}
+
+function resolveSafeRedirect(
+  redirectParam: string | null,
+  stateFrom: string | null,
+  role: UserRole,
+): string {
+  if (role === 'superadmin') {
+    return '/superadmin'
+  }
+  const candidate = (redirectParam || stateFrom || '').trim()
+  const isSafeAppPath =
+    candidate.length > 0 &&
+    (candidate === '/app' || candidate.startsWith('/app/')) &&
+    !candidate.startsWith('//') &&
+    !candidate.includes('\\') &&
+    !candidate.includes('://') &&
+    !candidate.includes('@') &&
+    !/[\r\n\t]/.test(candidate)
+
+  return isSafeAppPath ? candidate : '/app/dashboard'
+}
 
 export function LoginPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const [searchParams] = useSearchParams()
 
-  const [identifier, setIdentifier] = useState('')
+  const initialSavedIdentifier = readLastLoginIdentity()
+  const [identifier, setIdentifier] = useState(initialSavedIdentifier)
+  const [hasSavedIdentity, setHasSavedIdentity] = useState(Boolean(initialSavedIdentifier))
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [rememberMe, setRememberMe] = useState<boolean>(() => readRememberPref())
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
 
+  const redirectParam = searchParams.get('redirect')
+  const stateFrom = extractLocationFrom(location.state)
+
   useEffect(() => {
     if (user) {
-      navigate(user.role === 'superadmin' ? '/superadmin' : '/app', { replace: true })
+      navigate(resolveSafeRedirect(redirectParam, stateFrom, user.role), { replace: true })
     }
-  }, [user, navigate])
+  }, [user, navigate, redirectParam, stateFrom])
+
+  function handleRememberChange(checked: boolean) {
+    setRememberMe(checked)
+    writeRememberPref(checked)
+  }
+
+  function handleClearSavedIdentity() {
+    removeLastLoginIdentity()
+    setIdentifier('')
+    setPassword('')
+    setHasSavedIdentity(false)
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submitting) return
 
+    const cleanIdentifier = identifier.trim()
     setErrorMessage('')
     setSubmitting(true)
     try {
-      const profile = await login(identifier.trim(), password)
-      navigate(profile.role === 'superadmin' ? '/superadmin' : '/app', { replace: true })
+      const profile = await login(cleanIdentifier, password, rememberMe)
+      if (rememberMe && cleanIdentifier) {
+        saveLastLoginIdentity(cleanIdentifier)
+        setHasSavedIdentity(true)
+      } else {
+        removeLastLoginIdentity(false)
+        setHasSavedIdentity(false)
+      }
+      setPassword('')
+      navigate(resolveSafeRedirect(redirectParam, stateFrom, profile.role), { replace: true })
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMessage(err.message)
@@ -68,32 +194,58 @@ export function LoginPage() {
       {/* Panel Kanan PC (55%) / Kolom Penuh HP Ultra-Compact */}
       <section className="flex flex-1 flex-col justify-center px-[8px] py-[8px] lg:w-[55%] lg:px-14 lg:py-10">
         <div className="mx-auto flex w-full max-w-md flex-col gap-[8px]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2.5 py-0.5 font-extrabold text-[var(--blue-pond)]">
-              Niatra Koi ERP
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-[6px]">
+            <Link
+              to="/"
+              data-testid="login-back-home"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[var(--blue-deep)] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--blue-pond)] hover:text-[var(--blue-pond)] lg:text-[13px]"
+            >
+              <span aria-hidden="true">&larr;</span>
+              <span>Kembali ke Beranda</span>
+            </Link>
             <Link
               to="/marketplace"
-              className="inline-flex min-h-[36px] items-center rounded-[10px] px-2 text-[11.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)] lg:text-[13px]"
+              className="inline-flex min-h-[40px] items-center rounded-[12px] px-2.5 text-[11.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)] lg:text-[13px]"
             >
-              Lihat Marketplace tanpa login &rarr;
+              Marketplace &rarr;
             </Link>
           </div>
 
           <div className="pond-card-lg p-3 lg:p-7">
-            <h1 className="pond-h1 text-[var(--blue-navy-text)]">Masuk ke Niatra</h1>
+            <div className="flex items-center justify-between gap-2">
+              <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2.5 py-0.5 font-extrabold text-[var(--blue-pond)]">
+                Niatra Koi ERP
+              </span>
+              {hasSavedIdentity && (
+                <button
+                  type="button"
+                  data-testid="login-clear-saved"
+                  onClick={handleClearSavedIdentity}
+                  className="inline-flex min-h-[32px] items-center rounded-[10px] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+                >
+                  Ganti akun / Hapus tersimpan
+                </button>
+              )}
+            </div>
+
+            <h1 className="pond-h1 mt-2 text-[var(--blue-navy-text)]">Masuk ke Niatra</h1>
             <p className="pond-body mt-0.5 text-[var(--text-muted)]">
               Gunakan akun yang sudah didaftarkan oleh Admin Niatra.
             </p>
 
-            <form onSubmit={(e) => void handleSubmit(e)} method="POST" className="mt-3.5 space-y-3">
+            <form
+              onSubmit={(e) => void handleSubmit(e)}
+              method="post"
+              autoComplete="on"
+              className="mt-3.5 space-y-3"
+            >
               <div className="flex flex-col gap-1">
-                <label htmlFor="identifier" className="pond-body font-bold text-[var(--blue-navy-text)]">
-                  No. HP atau Email
+                <label htmlFor="username" className="pond-body font-bold text-[var(--blue-navy-text)]">
+                  No. HP / WA atau Email
                 </label>
                 <input
-                  id="identifier"
-                  name="identifier"
+                  id="username"
+                  name="username"
                   type="text"
                   autoComplete="username"
                   autoCorrect="off"
@@ -104,7 +256,7 @@ export function LoginPage() {
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="Contoh: 081234567890 atau email"
-                  className="pond-input w-full px-3 py-2"
+                  className="pond-input min-h-[40px] w-full px-3 py-2"
                 />
               </div>
 
@@ -115,9 +267,10 @@ export function LoginPage() {
                   </label>
                   <button
                     type="button"
+                    data-testid="login-toggle-password"
                     aria-pressed={showPassword}
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="inline-flex min-h-[32px] items-center rounded-lg px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+                    className="inline-flex min-h-[34px] items-center rounded-lg px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
                   >
                     {showPassword ? 'Sembunyikan' : 'Lihat Sandi'}
                   </button>
@@ -131,14 +284,32 @@ export function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="pond-input w-full px-3 py-2"
+                  className="pond-input min-h-[40px] w-full px-3 py-2"
                 />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <label
+                  htmlFor="remember_me"
+                  className="flex min-h-[40px] cursor-pointer items-center gap-2 text-[12px] font-semibold text-[var(--blue-navy-text)] lg:text-[13px]"
+                >
+                  <input
+                    id="remember_me"
+                    name="remember_me"
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => handleRememberChange(e.target.checked)}
+                    className="h-4 w-4 rounded border-[var(--border)] accent-[#0A6EBD]"
+                  />
+                  <span>Ingat akun saya (tetap masuk)</span>
+                </label>
               </div>
 
               {errorMessage && (
                 <div
                   role="alert"
                   aria-live="polite"
+                  data-testid="login-error-alert"
                   className="pond-body rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] p-2.5 font-semibold text-[var(--danger)]"
                 >
                   {errorMessage}
@@ -147,10 +318,17 @@ export function LoginPage() {
 
               <button
                 type="submit"
+                data-testid="login-submit-btn"
                 disabled={submitting}
-                className="pond-btn-primary flex w-full items-center justify-center px-4 text-[14px] disabled:opacity-60 lg:text-[15px]"
+                className="pond-btn-primary flex min-h-[44px] w-full items-center justify-center gap-2 px-4 text-[14px] disabled:opacity-60 lg:text-[15px]"
               >
-                {submitting ? 'Memproses...' : 'Masuk Sekarang'}
+                {submitting && (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                  />
+                )}
+                <span>{submitting ? 'Memeriksa...' : 'Masuk Sekarang'}</span>
               </button>
             </form>
           </div>

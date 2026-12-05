@@ -13,7 +13,7 @@ interface AuthContextValue {
   user: UserProfile | null
   loading: boolean
   refreshUser: () => Promise<UserProfile | null>
-  login: (identifier: string, password: string) => Promise<UserProfile>
+  login: (identifier: string, password: string, rememberMe?: boolean) => Promise<UserProfile>
   logout: () => Promise<void>
 }
 
@@ -47,12 +47,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refreshUser()
   }, [refreshUser])
 
-  const login = useCallback(async (identifier: string, password: string) => {
+  const login = useCallback(async (identifier: string, password: string, rememberMe = false) => {
     const profile = await apiRequest<UserProfile>(
       '/auth/login',
       {
         method: 'POST',
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({ identifier, password, remember_me: Boolean(rememberMe) }),
       },
       false,
     )

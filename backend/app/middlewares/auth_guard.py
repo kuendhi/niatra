@@ -57,10 +57,16 @@ def set_auth_cookies(
     access_token: str,
     refresh_token: str,
     csrf_token: Optional[str] = None,
+    refresh_max_age_seconds: Optional[int] = None,
 ) -> str:
     """Pasang cookie sesi HttpOnly + CSRF cookie."""
     secure_flag = settings.is_production
     token_csrf = csrf_token or generate_opaque_token()
+    refresh_max_age = (
+        int(refresh_max_age_seconds)
+        if refresh_max_age_seconds is not None
+        else settings.JWT_REFRESH_DAYS * 86400
+    )
 
     response.set_cookie(
         key=ACCESS_COOKIE_NAME,
@@ -78,7 +84,7 @@ def set_auth_cookies(
         secure=secure_flag,
         samesite="strict",
         path="/",
-        max_age=settings.JWT_REFRESH_DAYS * 86400,
+        max_age=refresh_max_age,
     )
     response.set_cookie(
         key=CSRF_COOKIE_NAME,
@@ -87,7 +93,7 @@ def set_auth_cookies(
         secure=secure_flag,
         samesite="strict",
         path="/",
-        max_age=settings.JWT_REFRESH_DAYS * 86400,
+        max_age=refresh_max_age,
     )
     return token_csrf
 

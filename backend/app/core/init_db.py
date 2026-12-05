@@ -195,12 +195,29 @@ def _ensure_phase8a_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase9b_columns() -> None:
+    """Tambahkan kolom remember_me pada refresh_tokens secara idempoten (TASK_09B)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("refresh_tokens"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("refresh_tokens")}
+    if "remember_me" not in cols:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE refresh_tokens ADD COLUMN remember_me BOOLEAN NOT NULL DEFAULT FALSE"
+                )
+            )
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
     _ensure_tenant_marketplace_columns()
     _ensure_phase4i_columns()
     _ensure_phase8a_columns()
+    _ensure_phase9b_columns()
     _ensure_all_tenants_coa()
 
 

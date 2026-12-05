@@ -1,8 +1,11 @@
 from datetime import timedelta
-from typing import Optional
+import math
+import threading
+import time
+from typing import Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -26,6 +29,7 @@ from app.services.security_utils import (
     create_access_token,
     ensure_utc,
     generate_opaque_token,
+    hash_password,
     hash_token,
     utcnow,
     verify_password,
@@ -33,6 +37,53 @@ from app.services.security_utils import (
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 settings = get_settings()
+
+REMEMBER_ME_REFRESH_DAYS = 30
+DEFAULT_REFRESH_DAYS = 1
+LOGIN_LOCKOUT_MAX_FAILS = 5
+LOGIN_LOCKOUT_WINDOW_SECONDS = 15 * 60
+GENERIC_LOGIN_FAILED_MSG = "Email/No. WA atau kata sandi salah."
+
+_DUMMY_PASSWORD_HASH: str = hash_password("NiatraDummyTimingGuard#2026!")
+_login_fail_lock = threading.Lock()
+_login_failures: Dict[Tuple[str, str], List[float]] = {}
+
+
+def _prune_failures_locked(key: Tuple[str, str], now_mono: float) -> List[float]:
+    cutoff = now_mono - LOGIN_LOCKOUT_WINDOW_SECONDS
+    recent = [ts for ts in _login_failures.get(key, []) if ts > cutoff]
+    if recent:
+        _login_failures[key] = recent
+    else:
+        _login_failures.pop(key, None)
+    return recent
+
+
+def _check_login_lockout(ip_key: str, normalized_identifier: str) -> Optional[int]:
+    """Kembalikan sisa detik lockout bila percobaan gagal >= 5 dalam 15 menit."""
+    key = (ip_key, normalized_identifier)
+    now_mono = time.monotonic()
+    with _login_fail_lock:
+        recent = _prune_failures_locked(key, now_mono)
+        if len(recent) >= LOGIN_LOCKOUT_MAX_FAILS:
+            retry_after = int(math.ceil(recent[0] + LOGIN_LOCKOUT_WINDOW_SECONDS - now_mono))
+            return max(1, retry_after)
+    return None
+
+
+def _record_login_failure(ip_key: str, normalized_identifier: str) -> None:
+    key = (ip_key, normalized_identifier)
+    now_mono = time.monotonic()
+    with _login_fail_lock:
+        recent = _prune_failures_locked(key, now_mono)
+        recent.append(now_mono)
+        _login_failures[key] = recent
+
+
+def _reset_login_failures(ip_key: str, normalized_identifier: str) -> None:
+    key = (ip_key, normalized_identifier)
+    with _login_fail_lock:
+        _login_failures.pop(key, None)
 
 
 def _client_ip(request: Request) -> Optional[str]:
@@ -86,25 +137,95 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
 
 
 @router.post("/login", response_model=UserProfileResponse)
-@limiter.limit("5/minute")
+@limiter.limit("60/minute")
 def login(
     payload: LoginRequest,
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:
-    identifier = payload.identifier.strip()
-    user = db.execute(
-        select(User).where(User.identifier == identifier)
-    ).scalar_one_or_none()
+    identifier_raw = payload.identifier.strip()
+    identifier_norm = identifier_raw.lower()
+    ip_addr = _client_ip(request)
+    ip_key = ip_addr or "unknown"
+    user_agent = (request.headers.get("User-Agent") or "")[:255] or None
 
-    if user is None or not verify_password(user.password_hash, payload.password):
+    retry_after = _check_login_lockout(ip_key, identifier_norm)
+    if retry_after is not None:
+        wait_minutes = max(1, int(math.ceil(retry_after / 60)))
+        log_audit(
+            db,
+            user_id=0,
+            tenant_id=None,
+            action="login_rate_limited",
+            entity_type="auth",
+            entity_public_id=None,
+            after_data={
+                "identifier": identifier_norm,
+                "user_agent": user_agent,
+                "retry_after_seconds": retry_after,
+            },
+            ip_address=ip_addr,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Terlalu banyak percobaan login. Silakan tunggu {wait_minutes} menit lagi.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    user = db.execute(
+        select(User).where(User.identifier == identifier_raw)
+    ).scalar_one_or_none()
+    if user is None and identifier_raw != identifier_norm:
+        user = db.execute(
+            select(User).where(func.lower(User.identifier) == identifier_norm)
+        ).scalar_one_or_none()
+
+    if user is None:
+        verify_password(_DUMMY_PASSWORD_HASH, payload.password)
+        password_ok = False
+    else:
+        password_ok = verify_password(user.password_hash, payload.password)
+
+    if not password_ok:
+        _record_login_failure(ip_key, identifier_norm)
+        log_audit(
+            db,
+            user_id=user.id if user is not None else 0,
+            tenant_id=user.tenant_id if user is not None else None,
+            action="login_failed",
+            entity_type="auth",
+            entity_public_id=user.public_id if user is not None else None,
+            after_data={
+                "identifier": identifier_norm,
+                "user_agent": user_agent,
+                "reason": "invalid_credentials",
+            },
+            ip_address=ip_addr,
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Email/HP atau kata sandi salah.",
+            detail=GENERIC_LOGIN_FAILED_MSG,
         )
 
     if not user.is_active:
+        log_audit(
+            db,
+            user_id=user.id,
+            tenant_id=user.tenant_id,
+            action="login_failed",
+            entity_type="auth",
+            entity_public_id=user.public_id,
+            after_data={
+                "identifier": identifier_norm,
+                "user_agent": user_agent,
+                "reason": "inactive_user",
+            },
+            ip_address=ip_addr,
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Akun dinonaktifkan. Hubungi Admin.",
@@ -113,11 +234,14 @@ def login(
     if user.role != "superadmin":
         assert_tenant_subscription_active(db, user.tenant_id)
 
+    _reset_login_failures(ip_key, identifier_norm)
+
     now = utcnow()
+    remember_me = bool(payload.remember_me)
+    refresh_days = REMEMBER_ME_REFRESH_DAYS if remember_me else DEFAULT_REFRESH_DAYS
+    refresh_max_age = refresh_days * 86400
     raw_refresh = generate_opaque_token()
     token_family = generate_uuid()
-    ip_addr = _client_ip(request)
-    user_agent = (request.headers.get("User-Agent") or "")[:255] or None
 
     db.add(
         RefreshToken(
@@ -125,7 +249,8 @@ def login(
             token_family=token_family,
             user_id=user.id,
             tenant_id=user.tenant_id,
-            expires_at=now + timedelta(days=settings.JWT_REFRESH_DAYS),
+            expires_at=now + timedelta(days=refresh_days),
+            remember_me=remember_me,
             ip_address=ip_addr,
             user_agent=user_agent,
         )
@@ -135,10 +260,15 @@ def login(
         db,
         user_id=user.id,
         tenant_id=user.tenant_id,
-        action="AUTH_LOGIN",
+        action="login_success",
         entity_type="user",
         entity_public_id=user.public_id,
-        after_data={"role": user.role},
+        after_data={
+            "role": user.role,
+            "identifier": identifier_norm,
+            "remember_me": remember_me,
+            "user_agent": user_agent,
+        },
         ip_address=ip_addr,
     )
     db.commit()
@@ -154,6 +284,7 @@ def login(
         response,
         access_token=access_token,
         refresh_token=raw_refresh,
+        refresh_max_age_seconds=refresh_max_age,
     )
     return _build_user_profile(db, user)
 
@@ -224,6 +355,9 @@ def refresh_session(
         assert_tenant_subscription_active(db, user.tenant_id)
 
     token_row.revoked_at = now
+    remember_me = bool(getattr(token_row, "remember_me", False))
+    refresh_days = REMEMBER_ME_REFRESH_DAYS if remember_me else DEFAULT_REFRESH_DAYS
+    refresh_max_age = refresh_days * 86400
     new_raw_refresh = generate_opaque_token()
     db.add(
         RefreshToken(
@@ -231,7 +365,8 @@ def refresh_session(
             token_family=token_row.token_family,
             user_id=user.id,
             tenant_id=user.tenant_id,
-            expires_at=now + timedelta(days=settings.JWT_REFRESH_DAYS),
+            expires_at=now + timedelta(days=refresh_days),
+            remember_me=remember_me,
             ip_address=_client_ip(request),
             user_agent=(request.headers.get("User-Agent") or "")[:255] or None,
         )
@@ -248,6 +383,7 @@ def refresh_session(
         response,
         access_token=access_token,
         refresh_token=new_raw_refresh,
+        refresh_max_age_seconds=refresh_max_age,
     )
     return _build_user_profile(db, user)
 
@@ -257,7 +393,7 @@ def logout(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
-) -> dict[str, str]:
+) -> Dict[str, str]:
     raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
     if raw_refresh:
         token_row = db.execute(
