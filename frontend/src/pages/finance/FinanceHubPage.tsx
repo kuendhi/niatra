@@ -1,0 +1,208 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AccessGuardNotice } from '../../components/AccessGuardNotice'
+import { AppShell } from '../../components/AppShell'
+import {
+  getCashFlow,
+  getDatePresetRange,
+  getProfitLoss,
+  getReceivables,
+} from '../../services/financeService'
+import { useAccess } from '../../utils/access'
+import { formatRupiah } from '../../utils/formatters'
+
+export function FinanceHubPage() {
+  const { canAccess } = useAccess()
+  const canViewFinance = canAccess('finance_sak', 'view')
+  const canViewTax = canAccess('tax_report', 'view')
+  const canViewCost = canAccess('finance_sak', 'view_cost')
+
+  const [monthRevenue, setMonthRevenue] = useState<string>('0')
+  const [monthNetProfit, setMonthNetProfit] = useState<string>('0')
+  const [outstandingDebt, setOutstandingDebt] = useState<string>('0')
+  const [cashClosing, setCashClosing] = useState<string>('0')
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (!canViewFinance) {
+      setLoading(false)
+      return
+    }
+    const { startDate, endDate } = getDatePresetRange('this_month')
+    let cancelled = false
+    setLoading(true)
+    Promise.all([
+      getProfitLoss({ start_date: startDate, end_date: endDate }),
+      getReceivables(),
+      getCashFlow({ start_date: startDate, end_date: endDate }),
+    ])
+      .then(([pl, recv, cf]) => {
+        if (cancelled) return
+        setMonthRevenue(pl.total_revenue)
+        setMonthNetProfit(pl.net_profit)
+        setOutstandingDebt(recv.total_outstanding_debt)
+        setCashClosing(cf.closing_balance)
+      })
+      .catch(() => {
+        // Biarkan nilai default jika data gagal dimuat sementara
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [canViewFinance])
+
+  const menuCards = [
+    {
+      to: '/app/finance/profit-loss',
+      badge: 'SAK',
+      title: 'Laba Rugi',
+      desc: 'Omzet, HPP, biaya & profit bersih',
+      visible: canViewFinance,
+    },
+    {
+      to: '/app/finance/balance-sheet',
+      badge: 'SAK',
+      title: 'Neraca',
+      desc: 'Aset, kewajiban, titipan ongkir & ekuitas',
+      visible: canViewFinance,
+    },
+    {
+      to: '/app/finance/cash-flow',
+      badge: 'Kas & Bank',
+      title: 'Arus Kas',
+      desc: 'Mutasi kas tunai (1101) & rekening (1102)',
+      visible: canViewFinance,
+    },
+    {
+      to: '/app/finance/general-ledger',
+      badge: 'Jurnal',
+      title: 'Buku Besar',
+      desc: 'Detail Debit & Kredit jurnal otomatis',
+      visible: canViewFinance,
+    },
+    {
+      to: '/app/finance/receivables',
+      badge: 'Kasbon',
+      title: 'Piutang / Kasbon',
+      desc: 'Tagihan tempo & catat cicilan lunas',
+      visible: canViewFinance,
+    },
+    {
+      to: '/app/finance/expenses',
+      badge: 'Keluar',
+      title: 'Biaya Harian',
+      desc: 'Operasional kolam, pakan, & setor ongkir',
+      visible: canViewFinance,
+    },
+    {
+      to: '/app/finance/tax',
+      badge: 'Pajak',
+      title: 'Laporan Pajak',
+      desc: 'Omzet DPP PKP / Non-PKP Final UMKM',
+      visible: canViewTax,
+    },
+  ].filter((c) => c.visible)
+
+  return (
+    <AppShell title="Keuangan & SAK" subtitle="Laporan, Piutang, Biaya & Pajak">
+      {!canViewFinance && !canViewTax ? (
+        <AccessGuardNotice
+          badgeText="Akses Terbatas"
+          title="Menu Keuangan Tidak Dibuka"
+          message="Peran akun Anda belum memiliki izin melihat Keuangan & SAK maupun Laporan Pajak."
+        />
+      ) : (
+        <div className="flex flex-col gap-[8px] lg:gap-4">
+          <section className="pond-hero rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
+                  Pusat Keuangan SAK Niatra
+                </p>
+                <h1 className="pond-h1 mt-0.5 text-white">Laporan &amp; Pembukuan Farm</h1>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {canAccess('finance_sak', 'create_edit') && (
+                  <Link
+                    to="/app/finance/expenses/new"
+                    className="inline-flex min-h-[38px] items-center rounded-[12px] bg-white px-3 text-[12px] font-bold text-[var(--blue-deep)] shadow-sm hover:bg-[var(--aqua-soft)]"
+                  >
+                    + Catat Biaya
+                  </Link>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {canViewFinance && (
+            <section
+              aria-label="Ringkasan Keuangan Bulan Ini"
+              className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4"
+            >
+              <div className="pond-card p-2.5 lg:p-4">
+                <p className="pond-meta font-semibold text-[var(--text-muted)]">Omzet Bulan Ini</p>
+                <p className="pond-price mt-0.5">
+                  {loading ? '...' : formatRupiah(monthRevenue)}
+                </p>
+              </div>
+              {canViewCost && (
+                <div className="pond-card p-2.5 lg:p-4">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">
+                    Laba Bersih Bulan Ini
+                  </p>
+                  <p
+                    className={`mt-0.5 text-[13px] font-extrabold lg:text-[15px] ${
+                      Number(monthNetProfit) < 0 ? 'text-[var(--danger)]' : 'text-[var(--blue-pond)]'
+                    }`}
+                  >
+                    {loading ? '...' : formatRupiah(monthNetProfit)}
+                  </p>
+                </div>
+              )}
+              <div className="pond-card p-2.5 lg:p-4">
+                <p className="pond-meta font-semibold text-[var(--text-muted)]">Piutang Aktif</p>
+                <p className="mt-0.5 text-[13px] font-extrabold text-[#B45309] lg:text-[15px]">
+                  {loading ? '...' : formatRupiah(outstandingDebt)}
+                </p>
+              </div>
+              <div className="pond-card p-2.5 lg:p-4">
+                <p className="pond-meta font-semibold text-[var(--text-muted)]">
+                  Saldo Kas &amp; Bank
+                </p>
+                <p className="pond-price mt-0.5">
+                  {loading ? '...' : formatRupiah(cashClosing)}
+                </p>
+              </div>
+            </section>
+          )}
+
+          {/* Grid Menu Keuangan (HP 2 kolom rapat, PC 4 kolom) */}
+          <section
+            aria-label="Daftar Halaman Keuangan"
+            className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4"
+          >
+            {menuCards.map((card) => (
+              <Link
+                key={card.to}
+                to={card.to}
+                className="pond-card flex min-h-[88px] flex-col justify-between p-2.5 transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[112px] lg:p-4"
+              >
+                <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                  {card.badge}
+                </span>
+                <div className="mt-1.5">
+                  <p className="pond-h2 text-[var(--blue-navy-text)]">{card.title}</p>
+                  <p className="pond-meta mt-0.5 text-[var(--text-muted)]">{card.desc}</p>
+                </div>
+              </Link>
+            ))}
+          </section>
+        </div>
+      )}
+    </AppShell>
+  )
+}

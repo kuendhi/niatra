@@ -1,0 +1,938 @@
+import uuid
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.database import TenantScopedRepository, get_db
+from app.middlewares.auth_guard import require_permission
+from app.models.branch import Branch
+from app.models.core_operations import InventoryMovement, SalesItem, SalesTransaction
+from app.models.koi_item import KoiItem
+from app.models.payment_account import PaymentAccount
+from app.models.pond_warehouse import PondWarehouse
+from app.models.tenant import Tenant
+from app.models.tenant_operation import TenantPackingFee, TenantShippingRate
+from app.models.user import User
+from app.schemas.pos_schema import (
+    InventoryMovementListResponse,
+    InventoryMovementResponse,
+    InventoryStockInCreate,
+    PosBootstrapBranchItem,
+    PosBootstrapCatalogItem,
+    PosBootstrapPackingFee,
+    PosBootstrapPaymentAccount,
+    PosBootstrapReceiptSettings,
+    PosBootstrapResponse,
+    PosBootstrapShippingRate,
+    PosBootstrapWarehouseItem,
+    PosSaleCreate,
+    PosSaleItemResponse,
+    PosSaleListResponse,
+    PosSaleResponse,
+    SalePaymentMethod,
+)
+from app.services.accounting_service import (
+    ZERO_MONEY,
+    create_balanced_journal,
+    post_pos_sale_journal,
+    to_decimal,
+)
+from app.services.audit_service import log_audit
+from app.services.inventory_service import get_or_create_default_warehouse
+from app.services.pos_finance_helpers import (
+    client_ip,
+    get_or_create_tenant_setting,
+    get_receipt_template_body,
+    get_user_can_view_cost,
+    render_whatsapp_receipt_text,
+    require_user_tenant_id,
+    resolve_payment_account,
+    resolve_tenant_branch,
+)
+from app.services.security_utils import ensure_utc, utcnow
+
+router = APIRouter(prefix="/api/v1", tags=["POSAndInventory"])
+
+
+def _next_invoice_number(db: Session, tenant_id: str, sale_day: date) -> str:
+    prefix = f"INV-{sale_day.strftime('%Y%m%d')}-"
+    last_number = db.execute(
+        select(SalesTransaction.invoice_number)
+        .where(
+            SalesTransaction.tenant_id == tenant_id,
+            SalesTransaction.invoice_number.like(f"{prefix}%"),
+        )
+        .order_by(SalesTransaction.invoice_number.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    next_seq = 1
+    if last_number and last_number.startswith(prefix):
+        tail = last_number[len(prefix) :]
+        if tail.isdigit():
+            next_seq = int(tail) + 1
+    return f"{prefix}{next_seq:04d}"
+
+
+def _resolve_warehouse_for_tenant(
+    db: Session,
+    tenant_id: str,
+    *,
+    warehouse_public_id: Optional[str] = None,
+    warehouse_id: Optional[int] = None,
+) -> Optional[PondWarehouse]:
+    if not warehouse_public_id and warehouse_id is None:
+        return None
+    stmt = select(PondWarehouse).where(PondWarehouse.tenant_id == tenant_id)
+    if warehouse_public_id:
+        stmt = stmt.where(PondWarehouse.public_id == warehouse_public_id)
+    else:
+        stmt = stmt.where(PondWarehouse.id == warehouse_id)
+    wh = db.execute(stmt).scalar_one_or_none()
+    if wh is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Gudang/kolam tidak ditemukan pada farm Anda.",
+        )
+    return wh
+
+
+def _to_sale_response(
+    sale: SalesTransaction,
+    *,
+    farm_name: str,
+    template_body: str,
+    can_view_cost: bool,
+) -> PosSaleResponse:
+    sale_dt = ensure_utc(sale.sale_date) or utcnow()
+    created_dt = ensure_utc(sale.created_at) or sale_dt
+    dpp_sales = (sale.subtotal_sales - sale.discount_amount).quantize(Decimal("0.01"))
+    revenue_ex_tax_ship = (dpp_sales + sale.packing_fee).quantize(Decimal("0.01"))
+    gross_profit: Optional[Decimal] = (
+        (revenue_ex_tax_ship - sale.total_hpp).quantize(Decimal("0.01"))
+        if can_view_cost
+        else None
+    )
+
+    items_resp: List[PosSaleItemResponse] = []
+    for item in sale.items:
+        items_resp.append(
+            PosSaleItemResponse(
+                id=item.id,
+                source_mode=item.source_mode,  # type: ignore[arg-type]
+                koi_item_id=item.koi_item_id,
+                warehouse_id=item.warehouse_id,
+                item_name=item.item_name,
+                qty=item.qty,
+                unit_hpp=item.unit_hpp if can_view_cost else None,
+                unit_price=item.unit_price,
+                subtotal_hpp=item.subtotal_hpp if can_view_cost else None,
+                subtotal_price=item.subtotal_price,
+            )
+        )
+
+    wa_text = render_whatsapp_receipt_text(
+        template_body=template_body,
+        customer_name=sale.customer_name,
+        farm_name=farm_name,
+        invoice_number=sale.invoice_number,
+        grand_total=sale.grand_total,
+        sale_date=sale_dt,
+        shipping_provider=sale.shipping_provider,
+        shipping_fee=sale.shipping_fee,
+    )
+
+    return PosSaleResponse(
+        public_id=sale.public_id,
+        branch_id=sale.branch_id,
+        client_request_id=sale.client_request_id,
+        invoice_number=sale.invoice_number,
+        sale_date=sale_dt,
+        customer_name=sale.customer_name,
+        customer_whatsapp=sale.customer_whatsapp,
+        shipping_address=sale.shipping_address,
+        shipping_provider=sale.shipping_provider,
+        shipping_fee=sale.shipping_fee,
+        packing_name=sale.packing_name,
+        packing_fee=sale.packing_fee,
+        subtotal_sales=sale.subtotal_sales,
+        discount_amount=sale.discount_amount,
+        dpp_amount=sale.dpp_amount,
+        is_pkp_applied=sale.is_pkp_applied,
+        tax_percent=sale.tax_percent,
+        tax_amount=sale.tax_amount,
+        grand_total=sale.grand_total,
+        total_hpp=sale.total_hpp if can_view_cost else None,
+        gross_profit=gross_profit,
+        payment_method=sale.payment_method,  # type: ignore[arg-type]
+        payment_account_id=sale.payment_account_id,
+        paid_amount=sale.paid_amount,
+        remaining_debt=sale.remaining_debt,
+        due_date=sale.due_date,
+        payment_status=sale.payment_status,  # type: ignore[arg-type]
+        notes=sale.notes,
+        whatsapp_receipt_text=wa_text,
+        can_view_cost=can_view_cost,
+        items=items_resp,
+        created_at=created_dt,
+    )
+
+
+@router.get("/pos/bootstrap", response_model=PosBootstrapResponse)
+def get_pos_bootstrap(
+    current_user: User = Depends(require_permission("pos", "view")),
+    db: Session = Depends(get_db),
+) -> PosBootstrapResponse:
+    """Ambil seluruh data awal layar Kasir POS dalam 1 request ringan."""
+    tenant_id = require_user_tenant_id(current_user)
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant tidak ditemukan.")
+
+    setting = get_or_create_tenant_setting(db, tenant_id)
+    can_view_cost = get_user_can_view_cost(db, current_user, "pos")
+    default_branch = resolve_tenant_branch(db, tenant_id, current_user)
+    get_or_create_default_warehouse(db, tenant_id, default_branch.public_id)
+
+    active_methods: List[SalePaymentMethod] = []
+    if setting.pay_cash_enabled:
+        active_methods.append("cash")
+    if setting.pay_transfer_enabled:
+        active_methods.append("transfer")
+    if setting.pay_qris_enabled:
+        active_methods.append("qris")
+    if setting.pay_tempo_enabled:
+        active_methods.append("tempo")
+    if not active_methods:
+        active_methods = ["cash"]
+
+    pay_accounts = (
+        db.execute(
+            select(PaymentAccount)
+            .where(PaymentAccount.tenant_id == tenant_id, PaymentAccount.is_active.is_(True))
+            .order_by(PaymentAccount.sort_order.asc(), PaymentAccount.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    shipping_rates = (
+        db.execute(
+            select(TenantShippingRate)
+            .where(TenantShippingRate.tenant_id == tenant_id, TenantShippingRate.is_active.is_(True))
+            .order_by(TenantShippingRate.sort_order.asc(), TenantShippingRate.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    packing_fees = (
+        db.execute(
+            select(TenantPackingFee)
+            .where(TenantPackingFee.tenant_id == tenant_id, TenantPackingFee.is_active.is_(True))
+            .order_by(TenantPackingFee.sort_order.asc(), TenantPackingFee.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    template_body = get_receipt_template_body(db, tenant_id)
+
+    koi_rows = (
+        db.execute(
+            select(KoiItem)
+            .options(selectinload(KoiItem.media))
+            .where(
+                KoiItem.tenant_id == tenant_id,
+                KoiItem.deleted_at.is_(None),
+                KoiItem.stock_qty > 0,
+                KoiItem.status.in_(("available", "reserved")),
+            )
+            .order_by(KoiItem.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    catalog_items: List[PosBootstrapCatalogItem] = []
+    for k in koi_rows:
+        ordered_media = sorted(k.media, key=lambda m: (not m.is_primary, m.sort_order, m.id))
+        primary_url = f"/{ordered_media[0].file_path}" if ordered_media else None
+        catalog_items.append(
+            PosBootstrapCatalogItem(
+                id=k.id,
+                public_id=k.public_id,
+                branch_id=k.branch_id,
+                pond_id=k.pond_id,
+                sku=k.sku,
+                name=k.name,
+                variety=k.variety,
+                size_cm=k.size_cm,
+                stock_qty=k.stock_qty,
+                sell_price=k.sell_price,
+                promo_price=k.promo_price,
+                cost_price=k.cost_price if can_view_cost else None,
+                primary_photo_url=primary_url,
+            )
+        )
+
+    branches = (
+        db.execute(
+            select(Branch)
+            .where(Branch.tenant_id == tenant_id, Branch.is_active.is_(True))
+            .order_by(Branch.is_main.desc(), Branch.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    warehouses = (
+        db.execute(
+            select(PondWarehouse)
+            .where(PondWarehouse.tenant_id == tenant_id, PondWarehouse.status == "AKTIF")
+            .order_by(PondWarehouse.is_default_warehouse.desc(), PondWarehouse.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    db.commit()
+
+    return PosBootstrapResponse(
+        settings=PosBootstrapReceiptSettings(
+            farm_name=tenant.name,
+            farm_address=tenant.farm_address or tenant.address,
+            store_whatsapp=tenant.store_whatsapp or tenant.phone_wa,
+            logo_url=f"/{tenant.logo_path}" if tenant.logo_path else None,
+            is_pkp=setting.is_pkp,
+            tax_enabled=setting.tax_enabled,
+            tax_percent=setting.tax_percent,
+            umkm_final_tax_enabled=setting.umkm_final_tax_enabled,
+            umkm_final_tax_percent=setting.umkm_final_tax_percent,
+            receipt_paper_size=setting.receipt_paper_size,  # type: ignore[arg-type]
+            receipt_show_logo=setting.receipt_show_logo,
+            receipt_show_whatsapp=setting.receipt_show_whatsapp,
+            receipt_header_note=setting.receipt_header_note,
+            receipt_footer_note=setting.receipt_footer_note,
+            qris_image_url=f"/{setting.qris_image_path}" if setting.qris_image_path else None,
+        ),
+        active_payment_methods=active_methods,
+        payment_accounts=[PosBootstrapPaymentAccount.model_validate(a) for a in pay_accounts],
+        shipping_rates=[PosBootstrapShippingRate.model_validate(r) for r in shipping_rates],
+        packing_fees=[PosBootstrapPackingFee.model_validate(p) for p in packing_fees],
+        receipt_template_body=template_body,
+        catalog_items=catalog_items,
+        branches=[PosBootstrapBranchItem.model_validate(b) for b in branches],
+        warehouses=[PosBootstrapWarehouseItem.model_validate(w) for w in warehouses],
+        default_branch_id=default_branch.public_id,
+        can_view_cost=can_view_cost,
+    )
+
+
+@router.post("/pos/sales", response_model=PosSaleResponse, status_code=status.HTTP_201_CREATED)
+def create_pos_sale(
+    payload: PosSaleCreate,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_permission("pos", "create_edit")),
+    db: Session = Depends(get_db),
+) -> PosSaleResponse:
+    """Simpan transaksi POS Sales-First, catat Gudang Fallback, & buat Jurnal SAK otomatis."""
+    tenant_id = require_user_tenant_id(current_user)
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant tidak ditemukan.")
+
+    can_view_cost = get_user_can_view_cost(db, current_user, "pos")
+    template_body = get_receipt_template_body(db, tenant_id)
+    client_req_id = payload.client_request_id.strip() if payload.client_request_id else str(uuid.uuid4())
+
+    # Idempotensi sinkronisasi offline Android
+    if payload.client_request_id:
+        existing_sale = db.execute(
+            select(SalesTransaction)
+            .options(selectinload(SalesTransaction.items))
+            .where(
+                SalesTransaction.tenant_id == tenant_id,
+                SalesTransaction.client_request_id == client_req_id,
+            )
+        ).scalar_one_or_none()
+        if existing_sale is not None:
+            response.status_code = status.HTTP_200_OK
+            return _to_sale_response(
+                existing_sale,
+                farm_name=tenant.name,
+                template_body=template_body,
+                can_view_cost=can_view_cost,
+            )
+
+    branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_public_id)
+    default_wh = get_or_create_default_warehouse(db, tenant_id, branch.public_id)
+    pay_account = resolve_payment_account(
+        db,
+        tenant_id,
+        payment_account_public_id=payload.payment_account_public_id,
+        payment_account_id=payload.payment_account_id,
+    )
+    setting = get_or_create_tenant_setting(db, tenant_id)
+
+    prepared_items: List[SalesItem] = []
+    subtotal_sales = ZERO_MONEY
+    total_hpp = ZERO_MONEY
+
+    for idx, item_in in enumerate(payload.items, start=1):
+        explicit_wh = _resolve_warehouse_for_tenant(
+            db,
+            tenant_id,
+            warehouse_public_id=item_in.warehouse_public_id,
+            warehouse_id=item_in.warehouse_id,
+        )
+
+        if item_in.source_mode == "direct":
+            item_name = (item_in.item_name or "").strip()
+            if not item_name:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Nama item pada baris ke-{idx} wajib diisi.",
+                )
+            if item_in.unit_price is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Harga jual item '{item_name}' wajib diisi.",
+                )
+            unit_price = to_decimal(item_in.unit_price)
+            unit_hpp = (
+                to_decimal(item_in.unit_hpp) if item_in.unit_hpp is not None else ZERO_MONEY
+            )
+            target_wh_id = explicit_wh.id if explicit_wh is not None else default_wh.id
+            koi_id: Optional[int] = None
+        else:
+            if not item_in.koi_item_public_id and item_in.koi_item_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"ID item katalog wajib dipilih pada baris ke-{idx}.",
+                )
+            koi_stmt = select(KoiItem).where(
+                KoiItem.tenant_id == tenant_id,
+                KoiItem.deleted_at.is_(None),
+            )
+            if item_in.koi_item_public_id:
+                koi_stmt = koi_stmt.where(KoiItem.public_id == item_in.koi_item_public_id)
+            else:
+                koi_stmt = koi_stmt.where(KoiItem.id == item_in.koi_item_id)
+            koi = db.execute(koi_stmt).scalar_one_or_none()
+            if koi is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Item katalog pada baris ke-{idx} tidak ditemukan.",
+                )
+            if koi.stock_qty < item_in.qty:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Stok '{koi.name}' tidak mencukupi (tersisa {koi.stock_qty}).",
+                )
+
+            item_name = (item_in.item_name or koi.name).strip()
+            default_sell = koi.promo_price if koi.promo_price is not None else koi.sell_price
+            unit_price = (
+                to_decimal(item_in.unit_price)
+                if item_in.unit_price is not None
+                else to_decimal(default_sell)
+            )
+            unit_hpp = (
+                to_decimal(item_in.unit_hpp)
+                if item_in.unit_hpp is not None
+                else to_decimal(koi.cost_price)
+            )
+            koi_id = koi.id
+            if explicit_wh is not None:
+                target_wh_id = explicit_wh.id
+            elif koi.pond_id:
+                pond_row = db.execute(
+                    select(PondWarehouse).where(
+                        PondWarehouse.tenant_id == tenant_id,
+                        PondWarehouse.public_id == koi.pond_id,
+                    )
+                ).scalar_one_or_none()
+                target_wh_id = pond_row.id if pond_row is not None else default_wh.id
+            else:
+                target_wh_id = default_wh.id
+
+        sub_price = (unit_price * item_in.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        sub_hpp = (unit_hpp * item_in.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        subtotal_sales += sub_price
+        total_hpp += sub_hpp
+
+        prepared_items.append(
+            SalesItem(
+                tenant_id=tenant_id,
+                source_mode=item_in.source_mode,
+                koi_item_id=koi_id,
+                warehouse_id=target_wh_id,
+                item_name=item_name,
+                qty=item_in.qty,
+                unit_hpp=unit_hpp,
+                unit_price=unit_price,
+                subtotal_hpp=sub_hpp,
+                subtotal_price=sub_price,
+            )
+        )
+
+    subtotal_sales = subtotal_sales.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_hpp = total_hpp.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    discount_amount = to_decimal(payload.discount_amount)
+    if discount_amount > subtotal_sales:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Diskon tidak boleh melebihi subtotal penjualan.",
+        )
+
+    packing_fee = to_decimal(payload.packing_fee)
+    shipping_fee = to_decimal(payload.shipping_fee)
+    dpp_sales = (subtotal_sales - discount_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    dpp_amount = (dpp_sales + packing_fee).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    is_pkp_applied = bool(
+        setting.is_pkp and setting.tax_enabled and to_decimal(setting.tax_percent) > ZERO_MONEY
+    )
+    tax_percent = to_decimal(setting.tax_percent) if is_pkp_applied else ZERO_MONEY
+    tax_amount = (
+        (dpp_amount * tax_percent / Decimal("100")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if is_pkp_applied
+        else ZERO_MONEY
+    )
+    grand_total = (dpp_amount + tax_amount + shipping_fee).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if grand_total <= ZERO_MONEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Total transaksi wajib lebih besar dari Rp 0.",
+        )
+
+    if payload.payment_method == "tempo":
+        paid_amount = (
+            to_decimal(payload.paid_amount) if payload.paid_amount is not None else ZERO_MONEY
+        )
+        if paid_amount < ZERO_MONEY or paid_amount >= grand_total:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Pembayaran tempo wajib memiliki DP lebih kecil dari total tagihan.",
+            )
+        remaining_debt = (grand_total - paid_amount).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        payment_status = "unpaid" if paid_amount == ZERO_MONEY else "partial"
+    else:
+        paid_amount = grand_total
+        remaining_debt = ZERO_MONEY
+        payment_status = "paid"
+
+    sale_dt = ensure_utc(payload.sale_date) or utcnow()
+    invoice_number = _next_invoice_number(db, tenant_id, sale_dt.date())
+
+    sale = SalesTransaction(
+        tenant_id=tenant_id,
+        branch_id=branch.public_id,
+        client_request_id=client_req_id,
+        invoice_number=invoice_number,
+        sale_date=sale_dt,
+        customer_name=payload.customer_name.strip() or "Pelanggan Umum",
+        customer_whatsapp=payload.customer_whatsapp.strip() if payload.customer_whatsapp else None,
+        shipping_address=payload.shipping_address.strip() if payload.shipping_address else None,
+        shipping_provider=payload.shipping_provider.strip() if payload.shipping_provider else None,
+        shipping_fee=shipping_fee,
+        packing_name=payload.packing_name.strip() if payload.packing_name else None,
+        packing_fee=packing_fee,
+        subtotal_sales=subtotal_sales,
+        discount_amount=discount_amount,
+        dpp_amount=dpp_amount,
+        is_pkp_applied=is_pkp_applied,
+        tax_percent=tax_percent,
+        tax_amount=tax_amount,
+        grand_total=grand_total,
+        total_hpp=total_hpp,
+        payment_method=payload.payment_method,
+        payment_account_id=pay_account.id if pay_account is not None else None,
+        paid_amount=paid_amount,
+        remaining_debt=remaining_debt,
+        due_date=payload.due_date,
+        payment_status=payment_status,
+        notes=payload.notes.strip() if payload.notes else None,
+        created_by=current_user.id,
+    )
+    db.add(sale)
+    db.flush()
+
+    for line_item in prepared_items:
+        line_item.sale_id = sale.id
+        db.add(line_item)
+    db.flush()
+
+    try:
+        post_pos_sale_journal(
+            db,
+            sale=sale,
+            items=prepared_items,
+            dp_payment_channel=payload.dp_payment_channel,
+            created_by=current_user.id,
+        )
+    except (ValueError, TypeError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="POS_SALE_CREATE",
+        entity_type="sales_transaction",
+        entity_public_id=sale.public_id,
+        after_data={
+            "invoice_number": sale.invoice_number,
+            "customer_name": sale.customer_name,
+            "grand_total": sale.grand_total,
+            "dpp_amount": sale.dpp_amount,
+            "shipping_fee": sale.shipping_fee,
+            "tax_amount": sale.tax_amount,
+            "payment_method": sale.payment_method,
+            "payment_status": sale.payment_status,
+        },
+        ip_address=client_ip(request),
+    )
+    db.commit()
+
+    saved_sale = db.execute(
+        select(SalesTransaction)
+        .options(selectinload(SalesTransaction.items))
+        .where(SalesTransaction.id == sale.id)
+    ).scalar_one()
+    response.status_code = status.HTTP_201_CREATED
+    return _to_sale_response(
+        saved_sale,
+        farm_name=tenant.name,
+        template_body=template_body,
+        can_view_cost=can_view_cost,
+    )
+
+
+@router.get("/pos/sales", response_model=PosSaleListResponse)
+def list_pos_sales(
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+    payment_status: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None, max_length=100),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(require_permission("pos", "view")),
+    db: Session = Depends(get_db),
+) -> PosSaleListResponse:
+    tenant_id = require_user_tenant_id(current_user)
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    farm_name = tenant.name if tenant else "Niatra Farm"
+    can_view_cost = get_user_can_view_cost(db, current_user, "pos")
+    template_body = get_receipt_template_body(db, tenant_id)
+
+    repo = TenantScopedRepository(db, SalesTransaction, tenant_id)
+    stmt = repo.base_query().options(selectinload(SalesTransaction.items))
+    count_stmt = select(func.count(SalesTransaction.id)).where(
+        SalesTransaction.tenant_id == tenant_id
+    )
+
+    if start_date is not None:
+        start_dt = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+        stmt = stmt.where(SalesTransaction.sale_date >= start_dt)
+        count_stmt = count_stmt.where(SalesTransaction.sale_date >= start_dt)
+    if end_date is not None:
+        end_next_dt = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=timezone.utc)
+        stmt = stmt.where(SalesTransaction.sale_date < end_next_dt)
+        count_stmt = count_stmt.where(SalesTransaction.sale_date < end_next_dt)
+    if payment_status in ("paid", "partial", "unpaid"):
+        stmt = stmt.where(SalesTransaction.payment_status == payment_status)
+        count_stmt = count_stmt.where(SalesTransaction.payment_status == payment_status)
+    if search and search.strip():
+        kw = f"%{search.strip()}%"
+        cond = or_(
+            SalesTransaction.invoice_number.ilike(kw),
+            SalesTransaction.customer_name.ilike(kw),
+        )
+        stmt = stmt.where(cond)
+        count_stmt = count_stmt.where(cond)
+
+    total = int(db.execute(count_stmt).scalar_one() or 0)
+    rows = (
+        db.execute(
+            stmt.order_by(SalesTransaction.sale_date.desc(), SalesTransaction.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        .scalars()
+        .all()
+    )
+
+    return PosSaleListResponse(
+        items=[
+            _to_sale_response(
+                r,
+                farm_name=farm_name,
+                template_body=template_body,
+                can_view_cost=can_view_cost,
+            )
+            for r in rows
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/pos/sales/{public_id}", response_model=PosSaleResponse)
+def get_pos_sale_detail(
+    public_id: str,
+    current_user: User = Depends(require_permission("pos", "view")),
+    db: Session = Depends(get_db),
+) -> PosSaleResponse:
+    tenant_id = require_user_tenant_id(current_user)
+    sale = db.execute(
+        select(SalesTransaction)
+        .options(selectinload(SalesTransaction.items))
+        .where(
+            SalesTransaction.tenant_id == tenant_id,
+            SalesTransaction.public_id == public_id,
+        )
+    ).scalar_one_or_none()
+    if sale is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Nota penjualan tidak ditemukan.",
+        )
+
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    farm_name = tenant.name if tenant else "Niatra Farm"
+    can_view_cost = get_user_can_view_cost(db, current_user, "pos")
+    template_body = get_receipt_template_body(db, tenant_id)
+    return _to_sale_response(
+        sale,
+        farm_name=farm_name,
+        template_body=template_body,
+        can_view_cost=can_view_cost,
+    )
+
+
+@router.get("/inventory/movements", response_model=InventoryMovementListResponse)
+def list_inventory_movements(
+    movement_type: Optional[str] = Query(default=None),
+    warehouse_public_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    current_user: User = Depends(require_permission("inventory", "view")),
+    db: Session = Depends(get_db),
+) -> InventoryMovementListResponse:
+    tenant_id = require_user_tenant_id(current_user)
+    can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+
+    stmt = select(InventoryMovement).where(InventoryMovement.tenant_id == tenant_id)
+    if movement_type in ("auto_in", "stock_in", "sale_out", "adjustment"):
+        stmt = stmt.where(InventoryMovement.movement_type == movement_type)
+    if warehouse_public_id:
+        wh = _resolve_warehouse_for_tenant(db, tenant_id, warehouse_public_id=warehouse_public_id)
+        if wh is not None:
+            stmt = stmt.where(InventoryMovement.warehouse_id == wh.id)
+
+    rows = (
+        db.execute(
+            stmt.order_by(InventoryMovement.created_at.desc(), InventoryMovement.id.desc()).limit(
+                limit
+            )
+        )
+        .scalars()
+        .all()
+    )
+    wh_rows = (
+        db.execute(select(PondWarehouse).where(PondWarehouse.tenant_id == tenant_id))
+        .scalars()
+        .all()
+    )
+    wh_names: Dict[int, str] = {w.id: w.name for w in wh_rows}
+
+    items = [
+        InventoryMovementResponse(
+            public_id=r.public_id,
+            branch_id=r.branch_id,
+            warehouse_id=r.warehouse_id,
+            warehouse_name=wh_names.get(r.warehouse_id),
+            koi_item_id=r.koi_item_id,
+            item_name=r.item_name,
+            movement_type=r.movement_type,  # type: ignore[arg-type]
+            qty=r.qty,
+            unit_cost=r.unit_cost if can_view_cost else None,
+            total_cost=r.total_cost if can_view_cost else None,
+            reference_type=r.reference_type,
+            reference_id=r.reference_id,
+            notes=r.notes,
+            created_at=ensure_utc(r.created_at) or utcnow(),
+        )
+        for r in rows
+    ]
+    return InventoryMovementListResponse(
+        items=items,
+        total=len(items),
+        can_view_cost=can_view_cost,
+    )
+
+
+@router.post(
+    "/inventory/stock-in",
+    response_model=InventoryMovementResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_manual_stock_in(
+    payload: InventoryStockInCreate,
+    request: Request,
+    current_user: User = Depends(require_permission("inventory", "create_edit")),
+    db: Session = Depends(get_db),
+) -> InventoryMovementResponse:
+    """Input stok masuk / penyesuaian gudang konvensional + jurnal SAK otomatis."""
+    tenant_id = require_user_tenant_id(current_user)
+    can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_public_id)
+    default_wh = get_or_create_default_warehouse(db, tenant_id, branch.public_id)
+
+    explicit_wh = _resolve_warehouse_for_tenant(
+        db,
+        tenant_id,
+        warehouse_public_id=payload.warehouse_public_id,
+        warehouse_id=payload.warehouse_id,
+    )
+
+    koi_row: Optional[KoiItem] = None
+    if payload.koi_item_public_id or payload.koi_item_id is not None:
+        koi_stmt = select(KoiItem).where(
+            KoiItem.tenant_id == tenant_id,
+            KoiItem.deleted_at.is_(None),
+        )
+        if payload.koi_item_public_id:
+            koi_stmt = koi_stmt.where(KoiItem.public_id == payload.koi_item_public_id)
+        else:
+            koi_stmt = koi_stmt.where(KoiItem.id == payload.koi_item_id)
+        koi_row = db.execute(koi_stmt).scalar_one_or_none()
+        if koi_row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Item katalog koi tidak ditemukan.",
+            )
+        koi_row.stock_qty += payload.qty
+        if koi_row.status == "sold" and koi_row.stock_qty > 0:
+            koi_row.status = "available"
+
+    item_name = (
+        payload.item_name.strip()
+        if payload.item_name
+        else (koi_row.name if koi_row is not None else "")
+    )
+    if not item_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nama barang atau item katalog wajib diisi.",
+        )
+
+    if explicit_wh is not None:
+        target_wh = explicit_wh
+    elif koi_row is not None and koi_row.pond_id:
+        pond_row = db.execute(
+            select(PondWarehouse).where(
+                PondWarehouse.tenant_id == tenant_id,
+                PondWarehouse.public_id == koi_row.pond_id,
+            )
+        ).scalar_one_or_none()
+        target_wh = pond_row if pond_row is not None else default_wh
+    else:
+        target_wh = default_wh
+
+    unit_cost = to_decimal(payload.unit_cost)
+    if unit_cost == ZERO_MONEY and koi_row is not None:
+        unit_cost = to_decimal(koi_row.cost_price)
+    total_cost = (unit_cost * payload.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    movement = InventoryMovement(
+        tenant_id=tenant_id,
+        branch_id=branch.public_id,
+        warehouse_id=target_wh.id,
+        koi_item_id=koi_row.id if koi_row is not None else None,
+        item_name=item_name,
+        movement_type=payload.movement_type,
+        qty=payload.qty,
+        unit_cost=unit_cost,
+        total_cost=total_cost,
+        reference_type="manual_stock",
+        reference_id=None,
+        notes=payload.notes.strip() if payload.notes else None,
+    )
+    db.add(movement)
+    db.flush()
+    movement.reference_id = movement.public_id
+
+    if total_cost > ZERO_MONEY:
+        try:
+            create_balanced_journal(
+                db,
+                tenant_id=tenant_id,
+                branch_id=branch.public_id,
+                entry_date=utcnow().date(),
+                reference_type="manual_stock",
+                reference_id=movement.public_id,
+                description=f"Stok masuk manual: {item_name} ({payload.qty} unit)",
+                lines=[
+                    {
+                        "account_code": "1104",
+                        "debit": total_cost,
+                        "credit": ZERO_MONEY,
+                        "memo": f"Penambahan stok {item_name}",
+                    },
+                    {
+                        "account_code": payload.credit_account_code,
+                        "debit": ZERO_MONEY,
+                        "credit": total_cost,
+                        "memo": f"Sumber pengadaan stok {item_name}",
+                    },
+                ],
+                created_by=current_user.id,
+            )
+        except (ValueError, TypeError) as exc:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="INVENTORY_STOCK_IN",
+        entity_type="inventory_movement",
+        entity_public_id=movement.public_id,
+        after_data={
+            "item_name": movement.item_name,
+            "movement_type": movement.movement_type,
+            "qty": movement.qty,
+            "total_cost": movement.total_cost,
+            "credit_account_code": payload.credit_account_code,
+        },
+        ip_address=client_ip(request),
+    )
+    db.commit()
+    db.refresh(movement)
+
+    return InventoryMovementResponse(
+        public_id=movement.public_id,
+        branch_id=movement.branch_id,
+        warehouse_id=movement.warehouse_id,
+        warehouse_name=target_wh.name,
+        koi_item_id=movement.koi_item_id,
+        item_name=movement.item_name,
+        movement_type=movement.movement_type,  # type: ignore[arg-type]
+        qty=movement.qty,
+        unit_cost=movement.unit_cost if can_view_cost else None,
+        total_cost=movement.total_cost if can_view_cost else None,
+        reference_type=movement.reference_type,
+        reference_id=movement.reference_id,
+        notes=movement.notes,
+        created_at=ensure_utc(movement.created_at) or utcnow(),
+    )

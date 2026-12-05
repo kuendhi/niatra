@@ -13,10 +13,18 @@ from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import (
     Branch,
+    ChartOfAccount,
+    InventoryMovement,
+    JournalEntry,
+    JournalLine,
     KoiItem,
     KoiMedia,
+    OperationalExpense,
     PaymentAccount,
     PondWarehouse,
+    ReceivablePayment,
+    SalesItem,
+    SalesTransaction,
     Tenant,
     TenantAddon,
     TenantAiProvider,
@@ -31,6 +39,7 @@ from app.models import (
     TenantWhatsappGateway,
     User,
 )
+from app.services.accounting_service import ensure_tenant_coa
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
 from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.security_utils import hash_password, utcnow
@@ -245,11 +254,12 @@ def seed_initial_data(db: Session) -> None:
                 )
             )
 
-    # Pastikan seluruh tenant existing memiliki entitlement core_erp, 3 role awal, & gudang default
+    # Pastikan seluruh tenant existing memiliki entitlement core_erp, 3 role awal, COA SAK, & gudang default
     all_tenants = db.execute(select(Tenant)).scalars().all()
     for tenant in all_tenants:
         ensure_tenant_addons(db, tenant)
         ensure_default_roles(db, tenant.public_id)
+        ensure_tenant_coa(db, tenant.public_id)
         main_branch = db.execute(
             select(Branch)
             .where(Branch.tenant_id == tenant.public_id)
@@ -269,6 +279,19 @@ def init_db() -> None:
 
 if __name__ == "__main__":
     # Pastikan seluruh model ter-import untuk metadata SQLAlchemy
-    _ = (KoiItem, KoiMedia, PaymentAccount, TenantSetting)
+    _ = (
+        ChartOfAccount,
+        InventoryMovement,
+        JournalEntry,
+        JournalLine,
+        KoiItem,
+        KoiMedia,
+        OperationalExpense,
+        PaymentAccount,
+        ReceivablePayment,
+        SalesItem,
+        SalesTransaction,
+        TenantSetting,
+    )
     init_db()
     print("Migrasi dan seeder Niatra selesai.")

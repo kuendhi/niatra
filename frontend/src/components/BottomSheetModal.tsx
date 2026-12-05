@@ -53,7 +53,7 @@ export function BottomSheetModal({ open, title, onClose, children }: BottomSheet
             </button>
           </div>
         </div>
-        <div className="overflow-y-auto px-2.5 py-2.5 md:px-6 md:py-5">{children}</div>
+        <div className="overflow-y-auto overscroll-contain px-2.5 py-2.5 md:px-6 md:py-5">{children}</div>
       </div>
     </div>
   )

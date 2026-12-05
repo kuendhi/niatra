@@ -60,6 +60,32 @@ function KoiIcon() {
   )
 }
 
+function PosIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="3" y="4" width="18" height="14" rx="2" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M7 9h4m-4 4h10M8 21h8m-4-3v3" />
+    </svg>
+  )
+}
+
+function WarehouseIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 10.5 12 4l9 6.5V20H3v-9.5Z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8 20v-6h8v6M10 14v-3h4v3" />
+    </svg>
+  )
+}
+
+function FinanceIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 19h16M7 15v-4m5 4V7m5 8v-6" />
+    </svg>
+  )
+}
+
 function ShieldIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
@@ -76,13 +102,21 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   const isSuperAdmin = user?.role === 'superadmin'
   const logoSrc = resolveMediaUrl(user?.tenant?.logo_url)
 
-  const navItems: NavItem[] = isSuperAdmin
+  const canViewFinance = checkCanAccess(user, 'finance_sak', 'view')
+  const canViewTax = checkCanAccess(user, 'tax_report', 'view')
+
+  const mainNavItems: NavItem[] = isSuperAdmin
     ? [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldIcon /> },
         { to: '/', label: 'Status', icon: <HomeIcon /> },
       ]
     : [
         { to: '/app', label: 'Beranda', icon: <HomeIcon />, moduleCode: 'dashboard' },
+        { to: '/app/pos', label: 'Kasir POS', icon: <PosIcon />, moduleCode: 'pos' },
+        ...(canViewFinance || canViewTax
+          ? [{ to: '/app/finance', label: 'Keuangan', icon: <FinanceIcon /> }]
+          : []),
+        { to: '/app/inventory', label: 'Gudang', icon: <WarehouseIcon />, moduleCode: 'inventory' },
         { to: '/app/koi', label: 'Koi', icon: <KoiIcon />, moduleCode: 'inventory' },
         {
           to: '/app/branches',
@@ -104,6 +138,22 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           (!item.moduleCode || checkCanAccess(user, item.moduleCode, 'view')) &&
           (!item.addonCode || checkHasAddon(user, item.addonCode)),
       )
+
+  const desktopFinanceItems: Array<{ to: string; label: string }> = isSuperAdmin
+    ? []
+    : [
+        ...(canViewFinance
+          ? [
+              { to: '/app/finance/profit-loss', label: 'Laba Rugi' },
+              { to: '/app/finance/balance-sheet', label: 'Neraca' },
+              { to: '/app/finance/cash-flow', label: 'Arus Kas' },
+              { to: '/app/finance/general-ledger', label: 'Buku Besar' },
+              { to: '/app/finance/receivables', label: 'Piutang / Kasbon' },
+              { to: '/app/finance/expenses', label: 'Biaya Harian' },
+            ]
+          : []),
+        ...(canViewTax ? [{ to: '/app/finance/tax', label: 'Laporan Pajak' }] : []),
+      ]
 
   async function handleLogout() {
     await logout()
@@ -147,7 +197,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         aria-label="Navigasi Utama"
         className="fixed inset-x-0 bottom-0 z-40 flex h-[52px] items-stretch justify-around border-t border-[var(--border)] bg-[var(--white)] shadow-[var(--shadow-sticky)] lg:inset-y-0 lg:right-auto lg:h-dvh lg:w-[248px] lg:flex-col lg:justify-between lg:border-t-0 lg:border-r lg:shadow-none"
       >
-        <div className="flex w-full items-stretch justify-around lg:flex-col lg:justify-start lg:gap-1 lg:p-3.5">
+        <div className="flex w-full items-stretch justify-around overflow-x-auto no-scrollbar lg:min-h-0 lg:flex-1 lg:flex-col lg:justify-start lg:gap-1 lg:overflow-y-auto lg:overscroll-contain lg:p-3.5">
           {/* Identitas Brand Sidebar PC */}
           <div className="mb-3 hidden rounded-[14px] p-3.5 text-white lg:flex lg:items-center lg:gap-2.5 pond-hero">
             {logoSrc && (
@@ -170,14 +220,19 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             </div>
           </div>
 
-          {navItems.map((item) => {
-            const isActive = location.pathname === item.to
+          {mainNavItems.map((item) => {
+            const isActive =
+              item.to === '/app/finance'
+                ? location.pathname.startsWith('/app/finance')
+                : item.to === '/app'
+                  ? location.pathname === '/app' || location.pathname === '/app/dashboard'
+                  : location.pathname === item.to
             return (
               <Link
                 key={item.to}
                 to={item.to}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[9.5px] leading-none transition lg:flex-none lg:flex-row lg:justify-start lg:gap-2.5 lg:rounded-[12px] lg:px-3.5 lg:py-2.5 lg:text-[13.5px] ${
+                className={`flex min-w-[60px] flex-1 shrink-0 flex-col items-center justify-center gap-0.5 px-1 text-[9.5px] leading-none transition lg:min-w-0 lg:flex-none lg:flex-row lg:justify-start lg:gap-2.5 lg:rounded-[12px] lg:px-3.5 lg:py-2 lg:text-[13.5px] ${
                   isActive
                     ? 'border-t-[3px] border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)] lg:border-t-0 lg:border-l-4'
                     : 'border-t-[3px] border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)] lg:border-t-0 lg:border-l-4 lg:border-l-transparent'
@@ -188,6 +243,36 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               </Link>
             )
           })}
+
+          {/* Submenu Keuangan & SAK langsung pada Sidebar PC */}
+          {desktopFinanceItems.length > 0 && (
+            <div className="mt-2 hidden border-t border-[var(--border-soft)] pt-2.5 lg:block">
+              <p className="px-3 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Keuangan &amp; SAK
+              </p>
+              <div className="mt-1 flex flex-col gap-0.5">
+                {desktopFinanceItems.map((sub) => {
+                  const subActive =
+                    location.pathname === sub.to ||
+                    location.pathname.startsWith(`${sub.to}/`)
+                  return (
+                    <Link
+                      key={sub.to}
+                      to={sub.to}
+                      aria-current={subActive ? 'page' : undefined}
+                      className={`rounded-[10px] border-l-4 px-3 py-1.5 text-[12.5px] transition ${
+                        subActive
+                          ? 'border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)]'
+                          : 'border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)]'
+                      }`}
+                    >
+                      {sub.label}
+                    </Link>
+                  )
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer Sidebar PC */}

@@ -1,13 +1,13 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from app.models.audit_log import AuditLog
 
 
 def _json_safe(value: Any) -> Any:
-    if isinstance(value, datetime):
+    if isinstance(value, (datetime, date)):
         return value.isoformat()
     if isinstance(value, Decimal):
         return str(value)
@@ -26,8 +26,8 @@ def log_audit(
     action: str,
     entity_type: str,
     entity_public_id: Optional[str] = None,
-    before_data: Optional[dict[str, Any]] = None,
-    after_data: Optional[dict[str, Any]] = None,
+    before_data: Optional[Dict[str, Any]] = None,
+    after_data: Optional[Dict[str, Any]] = None,
     ip_address: Optional[str] = None,
 ) -> AuditLog:
     """Catat perubahan penting ke tabel audit_logs yang immutable."""

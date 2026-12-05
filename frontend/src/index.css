@@ -220,3 +220,27 @@ p, li {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  #niatra-thermal-receipt,
+  #niatra-thermal-receipt * {
+    visibility: visible !important;
+  }
+
+  #niatra-thermal-receipt {
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

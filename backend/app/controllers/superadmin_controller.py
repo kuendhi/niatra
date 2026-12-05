@@ -18,6 +18,7 @@ from app.schemas.superadmin_schema import (
     SuperAdminTenantResponse,
     UpdateVendorSubscriptionRequest,
 )
+from app.services.accounting_service import ensure_tenant_coa
 from app.services.audit_service import log_audit
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
 from app.services.inventory_service import get_or_create_default_warehouse
@@ -151,6 +152,7 @@ def create_vendor_tenant(
 
     ensure_tenant_addons(db, tenant)
     ensure_default_roles(db, tenant.public_id)
+    ensure_tenant_coa(db, tenant.public_id)
     get_or_create_default_warehouse(db, tenant.public_id, main_branch.public_id)
 
     log_audit(

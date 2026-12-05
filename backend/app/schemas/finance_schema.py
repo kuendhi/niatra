@@ -1,0 +1,220 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+CashPaymentMethod = Literal["cash", "transfer", "qris"]
+
+
+def _reject_float_money(value: object) -> object:
+    if isinstance(value, (bool, float)):
+        raise ValueError("Nominal uang wajib berupa angka desimal presisi/string, bukan float.")
+    return value
+
+
+class ReceivablePaymentCreate(BaseModel):
+    client_request_id: Optional[str] = Field(default=None, min_length=8, max_length=36)
+    payment_date: Optional[datetime] = None
+    amount: Decimal = Field(..., gt=Decimal("0.00"))
+    payment_method: CashPaymentMethod = "cash"
+    payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_account_id: Optional[int] = Field(default=None, ge=1)
+    notes: Optional[str] = Field(default=None, max_length=255)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+
+class ReceivablePaymentHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    public_id: str
+    payment_date: datetime
+    amount: Decimal
+    payment_method: CashPaymentMethod
+    payment_account_id: Optional[int]
+    notes: Optional[str]
+    created_at: datetime
+
+
+class ReceivableItemResponse(BaseModel):
+    sale_public_id: str
+    invoice_number: str
+    sale_date: datetime
+    customer_name: str
+    customer_whatsapp: Optional[str]
+    grand_total: Decimal
+    paid_amount: Decimal
+    remaining_debt: Decimal
+    due_date: Optional[date]
+    payment_status: Literal["partial", "unpaid", "paid"]
+    is_overdue: bool
+    payments: List[ReceivablePaymentHistoryResponse]
+
+
+class ReceivableListResponse(BaseModel):
+    items: List[ReceivableItemResponse]
+    total_outstanding_debt: Decimal
+    overdue_count: int
+    total_count: int
+
+
+class OperationalExpenseCreate(BaseModel):
+    client_request_id: Optional[str] = Field(default=None, min_length=8, max_length=36)
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    expense_date: Optional[date] = None
+    category_account_code: str = Field(..., min_length=4, max_length=20)
+    title: str = Field(..., min_length=2, max_length=150)
+    amount: Decimal = Field(..., gt=Decimal("0.00"))
+    payment_method: CashPaymentMethod = "cash"
+    payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_account_id: Optional[int] = Field(default=None, ge=1)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+
+class OperationalExpenseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    public_id: str
+    branch_id: str
+    client_request_id: Optional[str]
+    expense_date: date
+    category_account_code: str
+    category_account_name: Optional[str] = None
+    title: str
+    amount: Decimal
+    payment_method: CashPaymentMethod
+    payment_account_id: Optional[int]
+    notes: Optional[str]
+    created_at: datetime
+
+
+class OperationalExpenseListResponse(BaseModel):
+    items: List[OperationalExpenseResponse]
+    total_amount: Decimal
+    total_shipping_settlement: Decimal
+    total_count: int
+
+
+class AccountBalanceLine(BaseModel):
+    account_code: str
+    account_name: str
+    account_type: str
+    amount: Decimal
+
+
+class ProfitLossResponse(BaseModel):
+    start_date: date
+    end_date: date
+    revenues: List[AccountBalanceLine]
+    cogs: List[AccountBalanceLine]
+    expenses: List[AccountBalanceLine]
+    total_revenue: Decimal
+    total_cogs: Decimal
+    gross_profit: Decimal
+    total_expenses: Decimal
+    net_profit: Decimal
+
+
+class BalanceSheetResponse(BaseModel):
+    as_of_date: date
+    assets: List[AccountBalanceLine]
+    liabilities: List[AccountBalanceLine]
+    equities: List[AccountBalanceLine]
+    current_earnings: Decimal
+    total_assets: Decimal
+    total_liabilities: Decimal
+    total_equity_accounts: Decimal
+    total_equity: Decimal
+    total_liabilities_and_equity: Decimal
+    is_balanced: bool
+
+
+class CashFlowAccountSummary(BaseModel):
+    account_code: str
+    account_name: str
+    opening_balance: Decimal
+    cash_in: Decimal
+    cash_out: Decimal
+    closing_balance: Decimal
+
+
+class CashFlowMovementItem(BaseModel):
+    entry_date: date
+    entry_number: str
+    account_code: str
+    account_name: str
+    reference_type: str
+    description: str
+    cash_in: Decimal
+    cash_out: Decimal
+    memo: Optional[str]
+
+
+class CashFlowResponse(BaseModel):
+    start_date: date
+    end_date: date
+    opening_balance: Decimal
+    total_cash_in: Decimal
+    total_cash_out: Decimal
+    net_cash_flow: Decimal
+    closing_balance: Decimal
+    accounts: List[CashFlowAccountSummary]
+    movements: List[CashFlowMovementItem]
+
+
+class GeneralLedgerLineItem(BaseModel):
+    account_code: str
+    account_name: str
+    debit: Decimal
+    credit: Decimal
+    memo: Optional[str]
+
+
+class GeneralLedgerEntryItem(BaseModel):
+    public_id: str
+    entry_number: str
+    entry_date: date
+    reference_type: str
+    reference_id: Optional[str]
+    description: str
+    total_debit: Decimal
+    total_credit: Decimal
+    lines: List[GeneralLedgerLineItem]
+
+
+class GeneralLedgerResponse(BaseModel):
+    start_date: date
+    end_date: date
+    account_code: Optional[str]
+    items: List[GeneralLedgerEntryItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class TaxSummaryResponse(BaseModel):
+    start_date: date
+    end_date: date
+    is_pkp: bool
+    tax_enabled: bool
+    npwp_number: Optional[str]
+    tax_percent: Decimal
+    umkm_final_tax_enabled: bool
+    umkm_final_tax_percent: Decimal
+    total_transactions: int
+    total_gross_sales: Decimal
+    total_discount: Decimal
+    total_packing_fee: Decimal
+    total_taxable_turnover: Decimal
+    total_shipping_passthrough: Decimal
+    total_ppn_keluaran: Decimal
+    estimated_umkm_final_tax: Decimal

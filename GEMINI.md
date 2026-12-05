@@ -90,4 +90,6 @@ Setiap kali pengguna meminta melanjutkan proyek, menambah fitur, atau memperbaik
    - User dapat langsung menginput penjualan (item terjual, HPP, HET, tujuan, ongkir) tanpa wajib input gudang dulu; sistem otomatis membukukan pergerakan barang ke **Gudang Default (Fallback Warehouse)** dan langsung menjurnal ke SAK. Input stok gudang konvensional tetap didukung secara opsional.
 3. **Custom RBAC Auto-Save per Vendor:**
    - Setiap vendor bebas membuat peran kustom (misal `Accounting`, `Seller`, `Admin Kolam`) dan mengatur akses per halaman serta izin khusus melihat HPP (`can_view_cost`) secara auto-save.
+4. **Arsitektur Halaman Penuh (Page-First, Anti Tab/Modal Berlebihan):**
+   - Untuk seluruh pengembangan fitur saat ini dan selanjutnya, setiap laporan, daftar operasional, maupun form input utama WAJIB dibuat sebagai **halaman terpisah (dedicated route & file halaman tersendiri)** agar ruang pengembangan per halaman maksimal dan rapi. DILARANG menumpuk banyak modul dalam tab atau memaksa form kompleks masuk ke dalam modal/Bottom-Sheet kecuali benar-benar terpaksa (konfirmasi singkat, preview QRIS/Struk).
 

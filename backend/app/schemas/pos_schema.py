@@ -1,0 +1,258 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+SaleSourceMode = Literal["direct", "catalog"]
+SalePaymentMethod = Literal["cash", "transfer", "qris", "tempo"]
+SaleDpChannel = Literal["cash", "transfer", "qris"]
+SalePaymentStatus = Literal["paid", "partial", "unpaid"]
+InventoryMovementType = Literal["auto_in", "stock_in", "sale_out", "adjustment"]
+ManualStockMovementType = Literal["stock_in", "adjustment"]
+ManualStockCreditAccount = Literal["1101", "1102", "3102"]
+
+
+def _reject_float_money(value: object) -> object:
+    if isinstance(value, (bool, float)):
+        raise ValueError("Nominal uang wajib berupa angka desimal presisi/string, bukan float.")
+    return value
+
+
+class PosSaleItemCreate(BaseModel):
+    source_mode: SaleSourceMode = "direct"
+    koi_item_public_id: Optional[str] = Field(default=None, max_length=36)
+    koi_item_id: Optional[int] = Field(default=None, ge=1)
+    warehouse_public_id: Optional[str] = Field(default=None, max_length=36)
+    warehouse_id: Optional[int] = Field(default=None, ge=1)
+    item_name: Optional[str] = Field(default=None, min_length=1, max_length=150)
+    qty: int = Field(..., ge=1, le=100000)
+    unit_hpp: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
+    unit_price: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
+
+    @field_validator("unit_hpp", "unit_price", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+
+class PosSaleCreate(BaseModel):
+    client_request_id: Optional[str] = Field(default=None, min_length=8, max_length=36)
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    sale_date: Optional[datetime] = None
+    customer_name: str = Field(default="Pelanggan Umum", min_length=1, max_length=120)
+    customer_whatsapp: Optional[str] = Field(default=None, max_length=30)
+    shipping_address: Optional[str] = Field(default=None, max_length=1000)
+    shipping_provider: Optional[str] = Field(default=None, max_length=100)
+    shipping_fee: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    packing_name: Optional[str] = Field(default=None, max_length=100)
+    packing_fee: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    discount_amount: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    payment_method: SalePaymentMethod = "cash"
+    dp_payment_channel: Optional[SaleDpChannel] = None
+    payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_account_id: Optional[int] = Field(default=None, ge=1)
+    paid_amount: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
+    due_date: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    items: List[PosSaleItemCreate] = Field(..., min_length=1, max_length=200)
+
+    @field_validator("shipping_fee", "packing_fee", "discount_amount", "paid_amount", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+
+class PosSaleItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    source_mode: SaleSourceMode
+    koi_item_id: Optional[int]
+    warehouse_id: Optional[int]
+    item_name: str
+    qty: int
+    unit_hpp: Optional[Decimal]
+    unit_price: Decimal
+    subtotal_hpp: Optional[Decimal]
+    subtotal_price: Decimal
+
+
+class PosSaleResponse(BaseModel):
+    public_id: str
+    branch_id: str
+    client_request_id: str
+    invoice_number: str
+    sale_date: datetime
+    customer_name: str
+    customer_whatsapp: Optional[str]
+    shipping_address: Optional[str]
+    shipping_provider: Optional[str]
+    shipping_fee: Decimal
+    packing_name: Optional[str]
+    packing_fee: Decimal
+    subtotal_sales: Decimal
+    discount_amount: Decimal
+    dpp_amount: Decimal
+    is_pkp_applied: bool
+    tax_percent: Decimal
+    tax_amount: Decimal
+    grand_total: Decimal
+    total_hpp: Optional[Decimal]
+    gross_profit: Optional[Decimal]
+    payment_method: SalePaymentMethod
+    payment_account_id: Optional[int]
+    paid_amount: Decimal
+    remaining_debt: Decimal
+    due_date: Optional[date]
+    payment_status: SalePaymentStatus
+    notes: Optional[str]
+    whatsapp_receipt_text: str
+    can_view_cost: bool
+    items: List[PosSaleItemResponse]
+    created_at: datetime
+
+
+class PosSaleListResponse(BaseModel):
+    items: List[PosSaleResponse]
+    total: int
+    page: int
+    page_size: int
+
+
+class PosBootstrapPaymentAccount(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    public_id: str
+    bank_name: str
+    account_number: str
+    account_holder: str
+
+
+class PosBootstrapShippingRate(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    public_id: str
+    method_type: str
+    provider_name: str
+    region_note: Optional[str]
+    base_fee: Decimal
+
+
+class PosBootstrapPackingFee(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    public_id: str
+    pack_name: str
+    capacity_note: Optional[str]
+    fee_amount: Decimal
+
+
+class PosBootstrapCatalogItem(BaseModel):
+    id: int
+    public_id: str
+    branch_id: str
+    pond_id: Optional[str]
+    sku: str
+    name: str
+    variety: str
+    size_cm: Decimal
+    stock_qty: int
+    sell_price: Decimal
+    promo_price: Optional[Decimal]
+    cost_price: Optional[Decimal]
+    primary_photo_url: Optional[str]
+
+
+class PosBootstrapBranchItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    public_id: str
+    name: str
+    is_main: bool
+
+
+class PosBootstrapWarehouseItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    public_id: str
+    branch_id: str
+    name: str
+    type: str
+    is_default_warehouse: bool
+
+
+class PosBootstrapReceiptSettings(BaseModel):
+    farm_name: str
+    farm_address: Optional[str]
+    store_whatsapp: Optional[str]
+    logo_url: Optional[str]
+    is_pkp: bool
+    tax_enabled: bool
+    tax_percent: Decimal
+    umkm_final_tax_enabled: bool
+    umkm_final_tax_percent: Decimal
+    receipt_paper_size: Literal["58mm", "80mm"]
+    receipt_show_logo: bool
+    receipt_show_whatsapp: bool
+    receipt_header_note: Optional[str]
+    receipt_footer_note: Optional[str]
+    qris_image_url: Optional[str]
+
+
+class PosBootstrapResponse(BaseModel):
+    settings: PosBootstrapReceiptSettings
+    active_payment_methods: List[SalePaymentMethod]
+    payment_accounts: List[PosBootstrapPaymentAccount]
+    shipping_rates: List[PosBootstrapShippingRate]
+    packing_fees: List[PosBootstrapPackingFee]
+    receipt_template_body: str
+    catalog_items: List[PosBootstrapCatalogItem]
+    branches: List[PosBootstrapBranchItem]
+    warehouses: List[PosBootstrapWarehouseItem]
+    default_branch_id: str
+    can_view_cost: bool
+
+
+class InventoryStockInCreate(BaseModel):
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    warehouse_public_id: Optional[str] = Field(default=None, max_length=36)
+    warehouse_id: Optional[int] = Field(default=None, ge=1)
+    koi_item_public_id: Optional[str] = Field(default=None, max_length=36)
+    koi_item_id: Optional[int] = Field(default=None, ge=1)
+    item_name: Optional[str] = Field(default=None, min_length=1, max_length=150)
+    movement_type: ManualStockMovementType = "stock_in"
+    qty: int = Field(..., ge=1, le=100000)
+    unit_cost: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    credit_account_code: ManualStockCreditAccount = "3102"
+    notes: Optional[str] = Field(default=None, max_length=255)
+
+    @field_validator("unit_cost", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+
+class InventoryMovementResponse(BaseModel):
+    public_id: str
+    branch_id: str
+    warehouse_id: int
+    warehouse_name: Optional[str]
+    koi_item_id: Optional[int]
+    item_name: str
+    movement_type: InventoryMovementType
+    qty: int
+    unit_cost: Optional[Decimal]
+    total_cost: Optional[Decimal]
+    reference_type: str
+    reference_id: Optional[str]
+    notes: Optional[str]
+    created_at: datetime
+
+
+class InventoryMovementListResponse(BaseModel):
+    items: List[InventoryMovementResponse]
+    total: int
+    can_view_cost: bool

@@ -3,12 +3,24 @@ import { ProtectedRoute } from './components/ProtectedRoute'
 import { BranchesPage } from './pages/BranchesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { HomePage } from './pages/HomePage'
+import { InventoryPage } from './pages/InventoryPage'
 import { KoiCatalogPage } from './pages/KoiCatalogPage'
 import { LoginPage } from './pages/LoginPage'
 import { MarketplacePage } from './pages/MarketplacePage'
 import { PondsPage } from './pages/PondsPage'
+import { PosCashierPage } from './pages/PosCashierPage'
 import { SuperAdminPage } from './pages/SuperAdminPage'
 import { TenantSettingsPage } from './pages/TenantSettingsPage'
+import { BalanceSheetPage } from './pages/finance/BalanceSheetPage'
+import { CashFlowPage } from './pages/finance/CashFlowPage'
+import { ExpenseCreatePage } from './pages/finance/ExpenseCreatePage'
+import { ExpensesPage } from './pages/finance/ExpensesPage'
+import { FinanceHubPage } from './pages/finance/FinanceHubPage'
+import { GeneralLedgerPage } from './pages/finance/GeneralLedgerPage'
+import { ProfitLossPage } from './pages/finance/ProfitLossPage'
+import { ReceivablePayPage } from './pages/finance/ReceivablePayPage'
+import { ReceivablesPage } from './pages/finance/ReceivablesPage'
+import { TaxReportPage } from './pages/finance/TaxReportPage'
 import { AuthProvider } from './stores/authStore'
 
 export function App() {
@@ -32,6 +44,110 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/dashboard"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/pos"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <PosCashierPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/inventory"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <InventoryPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <FinanceHubPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/profit-loss"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <ProfitLossPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/balance-sheet"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <BalanceSheetPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/cash-flow"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <CashFlowPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/general-ledger"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <GeneralLedgerPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/receivables"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <ReceivablesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/receivables/:publicId/pay"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <ReceivablePayPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/expenses"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <ExpensesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/expenses/new"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <ExpenseCreatePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/tax"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <TaxReportPage />
               </ProtectedRoute>
             }
           />

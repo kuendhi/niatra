@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { AccessGuardNotice } from '../../components/AccessGuardNotice'
+import { AppShell } from '../../components/AppShell'
+import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
+import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
+import {
+  EXPENSE_CATEGORY_OPTIONS,
+  getDatePresetRange,
+  getExpenses,
+  type OperationalExpenseListResponseDto,
+} from '../../services/financeService'
+import { useAccess } from '../../utils/access'
+import { formatRupiah } from '../../utils/formatters'
+
+export function ExpensesPage() {
+  const { canAccess } = useAccess()
+  const canView = canAccess('finance_sak', 'view')
+  const canCreate = canAccess('finance_sak', 'create_edit')
+  const location = useLocation()
+  const flashSuccess = (location.state as { successMessage?: string } | null)?.successMessage || ''
+
+  const initial = getDatePresetRange('this_month')
+  const [startDate, setStartDate] = useState(initial.startDate)
+  const [endDate, setEndDate] = useState(initial.endDate)
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [data, setData] = useState<OperationalExpenseListResponseDto | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [errorMsg, setErrorMsg] = useState('')
+
+  const loadData = useCallback(async () => {
+    if (!canView) return
+    setLoading(true)
+    setErrorMsg('')
+    try {
+      const res = await getExpenses({
+        start_date: startDate,
+        end_date: endDate,
+        category_account_code: categoryFilter || undefined,
+      })
+      setData(res)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat daftar pengeluaran.')
+    } finally {
+      setLoading(false)
+    }
+  }, [canView, categoryFilter, endDate, startDate])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  return (
+    <AppShell title="Biaya Harian" subtitle="Operasional & Setor Ongkir">
+      {!canView ? (
+        <AccessGuardNotice
+          badgeText="Akses Terbatas"
+          title="Menu Biaya Harian Tidak Dibuka"
+          message="Peran akun Anda belum memiliki izin melihat Keuangan & SAK."
+        />
+      ) : (
+        <div className="flex flex-col gap-[8px] lg:gap-4">
+          <FinancePageHeader
+            title="Biaya Harian & Setor Ongkir"
+            subtitle="Catat pengeluaran farm (6101..6103) maupun setor titipan ongkir (2103)."
+            dateMode="range"
+            startDate={startDate}
+            endDate={endDate}
+            onDateRangeChange={(s, e) => {
+              setStartDate(s)
+              setEndDate(e)
+            }}
+            primaryAction={
+              canCreate ? (
+                <Link
+                  to="/app/finance/expenses/new"
+                  className="pond-btn-primary inline-flex min-h-[42px] items-center justify-center px-3.5 text-[12.5px]"
+                >
+                  + Catat Biaya / Setor Ongkir
+                </Link>
+              ) : undefined
+            }
+          />
+
+          {flashSuccess && (
+            <div className="rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 py-2 text-[12px] font-semibold text-[var(--blue-deep)]">
+              {flashSuccess}
+            </div>
+          )}
+
+          {/* Ringkasan Total Periode */}
+          <section className="grid grid-cols-2 gap-[6px] lg:gap-4">
+            <div className="pond-card p-2.5 lg:p-4">
+              <p className="pond-meta font-semibold text-[var(--text-muted)]">
+                Total Pengeluaran Periode
+              </p>
+              <p className="mt-0.5 text-[16px] font-extrabold text-[var(--danger)] lg:text-[22px]">
+                {loading ? '...' : formatRupiah(data?.total_amount ?? '0')}
+              </p>
+            </div>
+            <div className="pond-card p-2.5 lg:p-4">
+              <p className="pond-meta font-semibold text-[var(--text-muted)]">
+                Setor Titipan Ongkir (2103)
+              </p>
+              <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-deep)] lg:text-[22px]">
+                {loading ? '...' : formatRupiah(data?.total_shipping_settlement ?? '0')}
+              </p>
+            </div>
+          </section>
+
+          {/* Filter Kategori */}
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              onClick={() => setCategoryFilter('')}
+              className={`pond-chip min-h-[34px] shrink-0 border px-3 text-[11px] font-bold ${
+                categoryFilter === ''
+                  ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
+                  : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
+              }`}
+            >
+              Semua Kategori
+            </button>
+            {EXPENSE_CATEGORY_OPTIONS.map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => setCategoryFilter(opt.code)}
+                className={`pond-chip min-h-[34px] shrink-0 border px-3 text-[11px] font-bold ${
+                  categoryFilter === opt.code
+                    ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
+                    : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
+                }`}
+              >
+                {opt.code === '2103' ? '2103 Setor Ongkir' : opt.label.split(' · ')[1]}
+              </button>
+            ))}
+          </div>
+
+          {errorMsg && (
+            <div className="rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 py-2 text-[12px] font-semibold text-[var(--danger)]">
+              {errorMsg}
+            </div>
+          )}
+
+          {loading || !data ? (
+            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+              Memuat riwayat pengeluaran...
+            </div>
+          ) : data.items.length === 0 ? (
+            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+              Belum ada pengeluaran tercatat pada rentang tanggal ini.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
+              {data.items.map((exp) => (
+                <article
+                  key={exp.public_id}
+                  className="pond-card flex items-start justify-between gap-2 p-2.5 lg:p-3.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span
+                        className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${
+                          exp.category_account_code === '2103'
+                            ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
+                            : 'bg-[var(--blue-water-bg-2)] text-[var(--blue-deep)]'
+                        }`}
+                      >
+                        {exp.category_account_code}{' '}
+                        {exp.category_account_name || ''}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
+                      {exp.title}
+                    </p>
+                    {exp.notes && (
+                      <p className="pond-meta truncate text-[var(--text-muted)]">{exp.notes}</p>
+                    )}
+                    <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                      {exp.expense_date} · {paymentMethodLabel(exp.payment_method)}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-[14px] font-extrabold text-[var(--danger)]">
+                    -{formatRupiah(exp.amount)}
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </AppShell>
+  )
+}

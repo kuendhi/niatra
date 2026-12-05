@@ -1,5 +1,13 @@
+from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
 from app.models.audit_log import AuditLog
 from app.models.branch import Branch
+from app.models.core_operations import (
+    InventoryMovement,
+    OperationalExpense,
+    ReceivablePayment,
+    SalesItem,
+    SalesTransaction,
+)
 from app.models.koi_item import KoiItem
 from app.models.koi_media import KoiMedia
 from app.models.payment_account import PaymentAccount
@@ -28,11 +36,19 @@ from app.models.user import User
 __all__ = [
     "AuditLog",
     "Branch",
+    "ChartOfAccount",
+    "InventoryMovement",
+    "JournalEntry",
+    "JournalLine",
     "KoiItem",
     "KoiMedia",
+    "OperationalExpense",
     "PaymentAccount",
     "PondWarehouse",
+    "ReceivablePayment",
     "RefreshToken",
+    "SalesItem",
+    "SalesTransaction",
     "Tenant",
     "TenantAddon",
     "TenantAiProvider",

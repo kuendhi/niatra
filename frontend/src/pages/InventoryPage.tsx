@@ -1,0 +1,455 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AccessGuardNotice } from '../components/AccessGuardNotice'
+import { AppShell } from '../components/AppShell'
+import { BottomSheetModal } from '../components/BottomSheetModal'
+import {
+  createInventoryStockIn,
+  getInventoryMovements,
+  getPosBootstrap,
+  type InventoryMovementDto,
+  type InventoryMovementType,
+  type PosBootstrapDto,
+} from '../services/posService'
+import { useAccess } from '../utils/access'
+import { formatRupiah } from '../utils/formatters'
+
+const MOVEMENT_FILTERS: Array<{ value: string; label: string }> = [
+  { value: '', label: 'Semua' },
+  { value: 'auto_in', label: 'Auto-In Penjualan Langsung' },
+  { value: 'stock_in', label: 'Stok Masuk' },
+  { value: 'sale_out', label: 'Terjual' },
+  { value: 'adjustment', label: 'Penyesuaian' },
+]
+
+function movementBadge(type: InventoryMovementType): {
+  label: string
+  className: string
+  isOutbound: boolean
+} {
+  if (type === 'auto_in') {
+    return {
+      label: 'Auto-In POS',
+      className: 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]',
+      isOutbound: false,
+    }
+  }
+  if (type === 'stock_in') {
+    return {
+      label: 'Stok Masuk',
+      className: 'bg-[var(--aqua-soft)] text-[var(--blue-deep)]',
+      isOutbound: false,
+    }
+  }
+  if (type === 'sale_out') {
+    return {
+      label: 'Terjual POS',
+      className: 'bg-[var(--danger-bg)] text-[var(--danger)]',
+      isOutbound: true,
+    }
+  }
+  return {
+    label: 'Penyesuaian',
+    className: 'bg-[var(--warning-bg)] text-[#B45309]',
+    isOutbound: false,
+  }
+}
+
+export function InventoryPage() {
+  const { canAccess } = useAccess()
+  const canViewInv = canAccess('inventory', 'view')
+  const canEditInv = canAccess('inventory', 'create_edit')
+
+  const [movements, setMovements] = useState<InventoryMovementDto[]>([])
+  const [canViewCost, setCanViewCost] = useState(false)
+  const [bootstrap, setBootstrap] = useState<PosBootstrapDto | null>(null)
+  const [filterType, setFilterType] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [successMsg, setSuccessMsg] = useState('')
+
+  // Modal + Catat Stok Masuk
+  const [modalOpen, setModalOpen] = useState(false)
+  const [itemSource, setItemSource] = useState<'manual' | 'catalog'>('manual')
+  const [selectedWarehousePublicId, setSelectedWarehousePublicId] = useState('')
+  const [selectedKoiPublicId, setSelectedKoiPublicId] = useState('')
+  const [manualItemName, setManualItemName] = useState('')
+  const [stockMovementType, setStockMovementType] = useState<'stock_in' | 'adjustment'>('stock_in')
+  const [qtyInput, setQtyInput] = useState('1')
+  const [unitCostInput, setUnitCostInput] = useState('0')
+  const [creditAccountCode, setCreditAccountCode] = useState<'3102' | '1101' | '1102'>('3102')
+  const [notesInput, setNotesInput] = useState('')
+  const [savingStock, setSavingStock] = useState(false)
+
+  const loadData = useCallback(async () => {
+    if (!canViewInv) return
+    setLoading(true)
+    setErrorMsg('')
+    try {
+      const [movRes, bootRes] = await Promise.all([
+        getInventoryMovements({
+          movement_type: filterType || undefined,
+          limit: 150,
+        }),
+        getPosBootstrap().catch(() => null),
+      ])
+      setMovements(movRes.items)
+      setCanViewCost(movRes.can_view_cost)
+      if (bootRes) {
+        setBootstrap(bootRes)
+        const defWh = bootRes.warehouses.find((w) => w.is_default_warehouse) ?? bootRes.warehouses[0]
+        if (defWh && !selectedWarehousePublicId) {
+          setSelectedWarehousePublicId(defWh.public_id)
+        }
+        if (bootRes.catalog_items.length > 0 && !selectedKoiPublicId) {
+          setSelectedKoiPublicId(bootRes.catalog_items[0].public_id)
+        }
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat kartu stok gudang.')
+    } finally {
+      setLoading(false)
+    }
+  }, [canViewInv, filterType, selectedKoiPublicId, selectedWarehousePublicId])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  const defaultWarehouseIds = useMemo(() => {
+    const set = new Set<number>()
+    for (const wh of bootstrap?.warehouses ?? []) {
+      if (wh.is_default_warehouse) set.add(wh.id)
+    }
+    return set
+  }, [bootstrap])
+
+  async function handleSubmitStockIn(event: React.FormEvent) {
+    event.preventDefault()
+    setErrorMsg('')
+    setSuccessMsg('')
+    const qty = Math.max(1, parseInt(qtyInput, 10) || 1)
+    if (itemSource === 'manual' && !manualItemName.trim()) {
+      setErrorMsg('Nama item stok wajib diisi.')
+      return
+    }
+    if (itemSource === 'catalog' && !selectedKoiPublicId) {
+      setErrorMsg('Pilih item katalog terlebih dahulu.')
+      return
+    }
+
+    setSavingStock(true)
+    try {
+      const created = await createInventoryStockIn({
+        warehouse_public_id: selectedWarehousePublicId || null,
+        koi_item_public_id: itemSource === 'catalog' ? selectedKoiPublicId : null,
+        item_name: itemSource === 'manual' ? manualItemName.trim() : null,
+        movement_type: stockMovementType,
+        qty,
+        unit_cost: canViewCost ? String(Math.max(0, Number(unitCostInput) || 0)) : '0.00',
+        credit_account_code: creditAccountCode,
+        notes: notesInput.trim() || null,
+      })
+      setModalOpen(false)
+      setManualItemName('')
+      setQtyInput('1')
+      setUnitCostInput('0')
+      setNotesInput('')
+      setSuccessMsg(`Stok '${created.item_name}' (+${created.qty}) tercatat di ${created.warehouse_name || 'Gudang'}.`)
+      await loadData()
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan stok masuk.')
+    } finally {
+      setSavingStock(false)
+    }
+  }
+
+  return (
+    <AppShell title="Penggudangan" subtitle="Kartu Stok & Gudang Fallback">
+      {!canViewInv ? (
+        <AccessGuardNotice
+          badgeText="Akses Terbatas"
+          title="Menu Penggudangan Tidak Dibuka"
+          message="Peran Anda belum memiliki izin melihat Penggudangan. Hubungi Owner farm untuk membuka akses."
+        />
+      ) : (
+        <div className="flex flex-col gap-[8px] lg:gap-4">
+          {/* Header Ringkas */}
+          <div className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
+            <div className="min-w-0">
+              <h1 className="pond-h1 text-[var(--blue-navy-text)]">Kartu Stok &amp; Penggudangan</h1>
+              <p className="pond-meta text-[var(--text-muted)]">
+                Pantau pergerakan Gudang Default (POS Sales-First) dan stok masuk konvensional.
+              </p>
+            </div>
+            {canEditInv && (
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="pond-btn-primary min-h-[42px] w-full px-4 text-[13px] sm:w-auto"
+              >
+                + Catat Stok Masuk
+              </button>
+            )}
+          </div>
+
+          {/* Filter Jenis Pergerakan */}
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {MOVEMENT_FILTERS.map((f) => {
+              const active = filterType === f.value
+              return (
+                <button
+                  key={f.value || 'all'}
+                  type="button"
+                  onClick={() => setFilterType(f.value)}
+                  className={`pond-chip min-h-[34px] shrink-0 border px-3 text-[11.5px] font-bold transition ${
+                    active
+                      ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
+                      : 'border-[var(--border)] bg-white text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              )
+            })}
+          </div>
+
+          {errorMsg && (
+            <div className="rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 py-2 text-[12px] font-semibold text-[var(--danger)]">
+              {errorMsg}
+            </div>
+          )}
+
+          {successMsg && (
+            <div className="rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 py-2 text-[12px] font-semibold text-[var(--blue-deep)]">
+              {successMsg}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+              Memuat riwayat pergerakan gudang...
+            </div>
+          ) : movements.length === 0 ? (
+            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+              Belum ada pergerakan stok pada filter ini.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
+              {movements.map((mov) => {
+                const badge = movementBadge(mov.movement_type)
+                const isDefaultWh = defaultWarehouseIds.has(mov.warehouse_id)
+                return (
+                  <article
+                    key={mov.public_id}
+                    className="pond-card flex items-start justify-between gap-2 p-2.5 lg:p-3.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
+                          {badge.label}
+                        </span>
+                        <span className="pond-chip bg-[var(--blue-water-bg-2)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                          {mov.warehouse_name || `Gudang #${mov.warehouse_id}`}
+                        </span>
+                        {isDefaultWh && (
+                          <span className="pond-chip bg-[var(--blue-pond)]/12 px-2 py-0.5 text-[10px] font-bold text-[var(--blue-pond)]">
+                            Gudang Default
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-1 truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
+                        {mov.item_name}
+                      </p>
+                      {mov.notes && (
+                        <p className="pond-meta mt-0.5 truncate text-[var(--text-muted)]">
+                          {mov.notes}
+                        </p>
+                      )}
+                      <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                        {new Date(mov.created_at).toLocaleString('id-ID', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 text-right">
+                      <p
+                        className={`text-[15px] font-extrabold ${
+                          badge.isOutbound ? 'text-[var(--danger)]' : 'text-[var(--blue-pond)]'
+                        }`}
+                      >
+                        {badge.isOutbound ? `-${mov.qty}` : `+${mov.qty}`}
+                      </p>
+                      {canViewCost && mov.total_cost !== null && (
+                        <>
+                          <p className="pond-meta font-bold text-[var(--blue-deep)]">
+                            {formatRupiah(mov.total_cost)}
+                          </p>
+                          <p className="pond-meta text-[var(--text-muted)]">
+                            @{formatRupiah(mov.unit_cost)}
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+
+          {/* Bottom-Sheet Modal Catat Stok Masuk */}
+          <BottomSheetModal
+            open={modalOpen}
+            title="Catat Stok Masuk Gudang"
+            onClose={() => setModalOpen(false)}
+          >
+            <form onSubmit={(e) => void handleSubmitStockIn(e)} className="flex flex-col gap-2.5">
+              <div>
+                <label className="pond-meta font-bold">Gudang / Kolam Tujuan</label>
+                <select
+                  value={selectedWarehousePublicId}
+                  onChange={(e) => setSelectedWarehousePublicId(e.target.value)}
+                  className="pond-input mt-0.5 w-full px-2.5"
+                >
+                  {(bootstrap?.warehouses ?? []).map((wh) => (
+                    <option key={wh.public_id} value={wh.public_id}>
+                      {wh.name} {wh.is_default_warehouse ? '(Gudang Default)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 rounded-[12px] bg-[var(--blue-water-bg)] p-1">
+                <button
+                  type="button"
+                  onClick={() => setItemSource('manual')}
+                  className={`min-h-[36px] rounded-[10px] text-[12px] font-bold ${
+                    itemSource === 'manual' ? 'bg-white text-[var(--blue-pond)]' : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  Ketik Nama Item
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setItemSource('catalog')}
+                  className={`min-h-[36px] rounded-[10px] text-[12px] font-bold ${
+                    itemSource === 'catalog' ? 'bg-white text-[var(--blue-pond)]' : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  Dari Katalog
+                </button>
+              </div>
+
+              {itemSource === 'manual' ? (
+                <div>
+                  <label className="pond-meta font-bold">Nama Barang / Ikan Koi</label>
+                  <input
+                    type="text"
+                    value={manualItemName}
+                    onChange={(e) => setManualItemName(e.target.value)}
+                    placeholder="Contoh: Pelet Koi Sugiyama 10kg"
+                    className="pond-input mt-0.5 w-full px-2.5"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="pond-meta font-bold">Pilih Item Katalog</label>
+                  <select
+                    value={selectedKoiPublicId}
+                    onChange={(e) => setSelectedKoiPublicId(e.target.value)}
+                    className="pond-input mt-0.5 w-full px-2.5"
+                  >
+                    {(bootstrap?.catalog_items ?? []).map((k) => (
+                      <option key={k.public_id} value={k.public_id}>
+                        {k.name} ({k.sku}) · Stok {k.stock_qty}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="pond-meta font-bold">Jenis</label>
+                  <select
+                    value={stockMovementType}
+                    onChange={(e) =>
+                      setStockMovementType(e.target.value as 'stock_in' | 'adjustment')
+                    }
+                    className="pond-input mt-0.5 w-full px-2"
+                  >
+                    <option value="stock_in">Stok Masuk</option>
+                    <option value="adjustment">Penyesuaian</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="pond-meta font-bold">Jumlah (Qty)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={qtyInput}
+                    onChange={(e) => setQtyInput(e.target.value)}
+                    className="pond-input mt-0.5 w-full px-2.5"
+                  />
+                </div>
+              </div>
+
+              {canViewCost && (
+                <div>
+                  <label className="pond-meta font-bold">Harga Modal per Unit (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={unitCostInput}
+                    onChange={(e) => setUnitCostInput(e.target.value)}
+                    className="pond-input mt-0.5 w-full px-2.5"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="pond-meta font-bold">Sumber Dana / Akun Lawan SAK</label>
+                <select
+                  value={creditAccountCode}
+                  onChange={(e) =>
+                    setCreditAccountCode(e.target.value as '3102' | '1101' | '1102')
+                  }
+                  className="pond-input mt-0.5 w-full px-2.5"
+                >
+                  <option value="3102">Penyesuaian Persediaan (Non-Kas)</option>
+                  <option value="1101">Kas Tunai (1101)</option>
+                  <option value="1102">Bank / Transfer (1102)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="pond-meta font-bold">Catatan</label>
+                <input
+                  type="text"
+                  value={notesInput}
+                  onChange={(e) => setNotesInput(e.target.value)}
+                  placeholder="Catatan stok masuk (opsional)"
+                  className="pond-input mt-0.5 w-full px-2.5"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingStock}
+                className="pond-btn-primary mt-1 min-h-[44px] w-full px-4 text-[13px] disabled:opacity-55"
+              >
+                {savingStock ? 'Menyimpan...' : 'Simpan Stok Masuk'}
+              </button>
+            </form>
+          </BottomSheetModal>
+        </div>
+      )}
+    </AppShell>
+  )
+}

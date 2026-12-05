@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.database import TenantScopedRepository, get_db
 from app.middlewares.auth_guard import require_tenant_user
 from app.models.branch import Branch
+from app.models.core_operations import SalesTransaction
 from app.models.koi_item import KoiItem
 from app.models.pond_warehouse import PondWarehouse
 from app.models.tenant_operation import (
@@ -618,11 +619,40 @@ def export_tenant_dataset_csv(
                 "Tanggal",
                 "Nama Pelanggan",
                 "Metode Pembayaran",
+                "DPP Kena Pajak (Rp)",
+                "Titipan Ongkir (Rp)",
+                "PPN (Rp)",
                 "Total (Rp)",
                 "Status Pembayaran",
                 "Catatan",
             ]
         )
+        sales_repo = TenantScopedRepository(db, SalesTransaction, tenant_id)
+        sales = (
+            db.execute(
+                sales_repo.base_query().order_by(
+                    SalesTransaction.sale_date.desc(), SalesTransaction.id.desc()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for s in sales:
+            write_safe_row(
+                [
+                    s.invoice_number,
+                    s.sale_date.strftime("%Y-%m-%d %H:%M"),
+                    s.customer_name,
+                    s.payment_method,
+                    str(s.dpp_amount),
+                    str(s.shipping_fee),
+                    str(s.tax_amount),
+                    str(s.grand_total),
+                    s.payment_status,
+                    s.notes or "",
+                ]
+            )
+            exported_rows += 1
 
     log_audit(
         db,

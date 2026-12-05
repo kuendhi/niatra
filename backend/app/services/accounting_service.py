@@ -1,0 +1,590 @@
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
+from app.models.core_operations import (
+    InventoryMovement,
+    OperationalExpense,
+    ReceivablePayment,
+    SalesItem,
+    SalesTransaction,
+)
+from app.models.koi_item import KoiItem
+from app.models.pond_warehouse import PondWarehouse
+from app.services.inventory_service import get_or_create_default_warehouse
+
+ZERO_MONEY = Decimal("0.00")
+MONEY_QUANT = Decimal("0.01")
+
+# 15 akun standar SAK otomatis per tenant
+STANDARD_SAK_COA: List[Tuple[str, str, str, str]] = [
+    ("1101", "Kas", "asset", "debit"),
+    ("1102", "Bank / QRIS", "asset", "debit"),
+    ("1103", "Piutang Usaha", "asset", "debit"),
+    ("1104", "Persediaan Barang & Ikan", "asset", "debit"),
+    ("2101", "Utang Usaha", "liability", "credit"),
+    ("2102", "Utang PPN Keluaran", "liability", "credit"),
+    ("2103", "Titipan Ongkir (Pass-Through)", "liability", "credit"),
+    ("3101", "Modal Pemilik", "equity", "credit"),
+    ("3102", "Penyesuaian Persediaan (Pengadaan Langsung)", "equity", "credit"),
+    ("4101", "Pendapatan Penjualan", "revenue", "credit"),
+    ("4102", "Pendapatan Packing & Kemasan", "revenue", "credit"),
+    ("5101", "Harga Pokok Penjualan (HPP)", "cogs", "debit"),
+    ("6101", "Beban Operasional Umum", "expense", "debit"),
+    ("6102", "Beban Pakan & Perawatan", "expense", "debit"),
+    ("6103", "Beban Gaji & Komisi", "expense", "debit"),
+]
+
+
+def to_decimal(value: Union[Decimal, int, str]) -> Decimal:
+    """Konversi nominal uang ke Decimal(18,2) secara ketat (dilarang float/bool)."""
+    if isinstance(value, (bool, float)):
+        raise TypeError("Nominal keuangan dilarang menggunakan tipe float atau bool; wajib Decimal.")
+    try:
+        dec = value if isinstance(value, Decimal) else Decimal(str(value).strip())
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"Nominal keuangan tidak valid: {value}") from exc
+    if not dec.is_finite():
+        raise ValueError(f"Nominal keuangan harus bernilai hingga (finite): {value}")
+    return dec.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+
+
+def ensure_tenant_coa(db: Session, tenant_id: str) -> Dict[str, ChartOfAccount]:
+    """Pastikan 15 akun standar SAK tersedia secara idempoten untuk tenant terkait."""
+    existing_rows = (
+        db.execute(
+            select(ChartOfAccount)
+            .where(ChartOfAccount.tenant_id == tenant_id)
+            .order_by(ChartOfAccount.code.asc())
+        )
+        .scalars()
+        .all()
+    )
+    coa_map: Dict[str, ChartOfAccount] = {row.code: row for row in existing_rows}
+
+    added = False
+    for code, name, account_type, normal_balance in STANDARD_SAK_COA:
+        if code not in coa_map:
+            acc = ChartOfAccount(
+                tenant_id=tenant_id,
+                code=code,
+                name=name,
+                account_type=account_type,
+                normal_balance=normal_balance,
+                is_system=True,
+                is_active=True,
+            )
+            db.add(acc)
+            coa_map[code] = acc
+            added = True
+
+    if added:
+        db.flush()
+    return coa_map
+
+
+def _next_entry_number(db: Session, tenant_id: str, entry_date: date) -> str:
+    """Bangkitkan nomor jurnal unik per tenant (format JRN-YYYYMMDD-XXXX)."""
+    prefix = f"JRN-{entry_date.strftime('%Y%m%d')}-"
+    last_number = db.execute(
+        select(JournalEntry.entry_number)
+        .where(
+            JournalEntry.tenant_id == tenant_id,
+            JournalEntry.entry_number.like(f"{prefix}%"),
+        )
+        .order_by(JournalEntry.entry_number.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    next_seq = 1
+    if last_number and last_number.startswith(prefix):
+        tail = last_number[len(prefix) :]
+        if tail.isdigit():
+            next_seq = int(tail) + 1
+    return f"{prefix}{next_seq:04d}"
+
+
+def create_balanced_journal(
+    db: Session,
+    *,
+    tenant_id: str,
+    branch_id: str,
+    entry_date: date,
+    reference_type: str,
+    reference_id: Optional[str],
+    description: str,
+    lines: Sequence[Dict[str, Any]],
+    created_by: Optional[int] = None,
+    entry_number: Optional[str] = None,
+) -> JournalEntry:
+    """Validasi ketat keseimbangan Debit == Kredit (Decimal) dan simpan Jurnal Umum SAK."""
+    if not lines or len(lines) < 2:
+        raise ValueError("Jurnal SAK wajib memiliki minimal 2 baris (Debit dan Kredit).")
+
+    coa_map = ensure_tenant_coa(db, tenant_id)
+    prepared_lines: List[Tuple[ChartOfAccount, Decimal, Decimal, Optional[str]]] = []
+    total_debit = ZERO_MONEY
+    total_credit = ZERO_MONEY
+
+    for idx, line in enumerate(lines, start=1):
+        account_code = str(line.get("account_code") or "").strip()
+        if account_code not in coa_map:
+            raise ValueError(
+                f"Akun COA '{account_code}' pada baris {idx} tidak ditemukan untuk tenant ini."
+            )
+        account = coa_map[account_code]
+        if not account.is_active:
+            raise ValueError(f"Akun COA '{account_code}' sedang nonaktif.")
+
+        raw_debit = line.get("debit", ZERO_MONEY)
+        raw_credit = line.get("credit", ZERO_MONEY)
+        debit = to_decimal(raw_debit)
+        credit = to_decimal(raw_credit)
+
+        if debit < ZERO_MONEY or credit < ZERO_MONEY:
+            raise ValueError(f"Nilai Debit/Kredit pada baris {idx} tidak boleh negatif.")
+        if debit > ZERO_MONEY and credit > ZERO_MONEY:
+            raise ValueError(
+                f"Baris jurnal {idx} tidak boleh mengisi Debit dan Kredit secara bersamaan."
+            )
+        if debit == ZERO_MONEY and credit == ZERO_MONEY:
+            raise ValueError(f"Baris jurnal {idx} wajib memiliki nominal Debit atau Kredit > 0.")
+
+        memo_raw = line.get("memo")
+        memo = str(memo_raw).strip()[:255] if memo_raw else None
+        prepared_lines.append((account, debit, credit, memo))
+        total_debit += debit
+        total_credit += credit
+
+    total_debit = total_debit.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    total_credit = total_credit.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+
+    if total_debit <= ZERO_MONEY:
+        raise ValueError("Total nominal jurnal harus lebih besar dari 0.00.")
+    if total_debit != total_credit:
+        raise ValueError(
+            f"Jurnal SAK tidak seimbang: Total Debit ({total_debit}) != Total Kredit ({total_credit})."
+        )
+
+    final_entry_number = (
+        entry_number.strip()
+        if entry_number and entry_number.strip()
+        else _next_entry_number(db, tenant_id, entry_date)
+    )
+    entry = JournalEntry(
+        tenant_id=tenant_id,
+        branch_id=branch_id,
+        entry_number=final_entry_number,
+        entry_date=entry_date,
+        reference_type=reference_type,
+        reference_id=reference_id,
+        description=description.strip()[:255],
+        total_debit=total_debit,
+        total_credit=total_credit,
+        created_by=created_by,
+    )
+    db.add(entry)
+    db.flush()
+
+    for account, debit, credit, memo in prepared_lines:
+        db.add(
+            JournalLine(
+                tenant_id=tenant_id,
+                journal_entry_id=entry.id,
+                account_id=account.id,
+                debit=debit,
+                credit=credit,
+                memo=memo,
+            )
+        )
+
+    db.flush()
+    return entry
+
+
+def _resolve_cash_or_bank_code(
+    payment_method: str,
+    *,
+    payment_account_id: Optional[int] = None,
+    dp_payment_channel: Optional[str] = None,
+) -> str:
+    """Tentukan kode akun Kas (1101) atau Bank / QRIS (1102) dari metode bayar."""
+    if payment_method == "cash":
+        return "1101"
+    if payment_method in ("transfer", "qris"):
+        return "1102"
+    if payment_method == "tempo":
+        if dp_payment_channel in ("transfer", "qris") or payment_account_id is not None:
+            return "1102"
+        return "1101"
+    raise ValueError(f"Metode pembayaran tidak dikenali: {payment_method}")
+
+
+def _resolve_catalog_warehouse_id(
+    db: Session,
+    *,
+    tenant_id: str,
+    branch_id: str,
+    koi: Optional[KoiItem],
+    default_warehouse: PondWarehouse,
+) -> int:
+    """Cari ID kolam/gudang sumber item katalog, fallback ke Gudang Default bila kosong."""
+    if koi is not None and koi.pond_id:
+        pond_row = db.execute(
+            select(PondWarehouse).where(
+                PondWarehouse.tenant_id == tenant_id,
+                PondWarehouse.public_id == koi.pond_id,
+            )
+        ).scalar_one_or_none()
+        if pond_row is not None:
+            return pond_row.id
+    return default_warehouse.id
+
+
+def post_pos_sale_journal(
+    db: Session,
+    *,
+    sale: SalesTransaction,
+    items: Optional[Sequence[SalesItem]] = None,
+    dp_payment_channel: Optional[str] = None,
+    created_by: Optional[int] = None,
+) -> JournalEntry:
+    """
+    Catat pergerakan Gudang Fallback/Katalog dan bentuk Jurnal Umum SAK seimbang
+    untuk transaksi POS Sales-First (termasuk Titipan Ongkir Opsi A, Packing, PPN, & Tempo).
+    """
+    sale_items = list(items) if items is not None else list(sale.items)
+    if not sale_items:
+        raise ValueError("Transaksi penjualan wajib memiliki minimal 1 item.")
+
+    subtotal_sales = to_decimal(sale.subtotal_sales)
+    discount_amount = to_decimal(sale.discount_amount)
+    packing_fee = to_decimal(sale.packing_fee)
+    shipping_fee = to_decimal(sale.shipping_fee)
+    tax_amount = to_decimal(sale.tax_amount)
+    paid_amount = to_decimal(sale.paid_amount)
+    remaining_debt = to_decimal(sale.remaining_debt)
+    grand_total = to_decimal(sale.grand_total)
+
+    dpp_sales = (subtotal_sales - discount_amount).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    if dpp_sales < ZERO_MONEY:
+        raise ValueError("Diskon tidak boleh melebihi subtotal penjualan.")
+
+    expected_grand_total = (dpp_sales + packing_fee + shipping_fee + tax_amount).quantize(
+        MONEY_QUANT, rounding=ROUND_HALF_UP
+    )
+    if expected_grand_total != grand_total:
+        raise ValueError(
+            f"Grand total tidak konsisten ({grand_total} != {expected_grand_total})."
+        )
+    if (paid_amount + remaining_debt).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP) != grand_total:
+        raise ValueError("Jumlah dibayar + sisa piutang harus sama dengan grand total.")
+
+    journal_lines: List[Dict[str, Any]] = []
+
+    # A. Pembayaran (Kas/Bank) & Piutang Usaha
+    if paid_amount > ZERO_MONEY:
+        cash_bank_code = _resolve_cash_or_bank_code(
+            sale.payment_method,
+            payment_account_id=sale.payment_account_id,
+            dp_payment_channel=dp_payment_channel,
+        )
+        journal_lines.append(
+            {
+                "account_code": cash_bank_code,
+                "debit": paid_amount,
+                "credit": ZERO_MONEY,
+                "memo": f"Penerimaan penjualan {sale.invoice_number}",
+            }
+        )
+    if remaining_debt > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "1103",
+                "debit": remaining_debt,
+                "credit": ZERO_MONEY,
+                "memo": f"Piutang penjualan {sale.invoice_number} ({sale.customer_name})",
+            }
+        )
+
+    # B. Pendapatan Penjualan, Packing, Titipan Ongkir (Opsi A), & Utang PPN
+    if dpp_sales > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "4101",
+                "debit": ZERO_MONEY,
+                "credit": dpp_sales,
+                "memo": f"Pendapatan penjualan bersih {sale.invoice_number}",
+            }
+        )
+    if packing_fee > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "4102",
+                "debit": ZERO_MONEY,
+                "credit": packing_fee,
+                "memo": f"Pendapatan packing ({sale.packing_name or sale.invoice_number})",
+            }
+        )
+    if shipping_fee > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "2103",
+                "debit": ZERO_MONEY,
+                "credit": shipping_fee,
+                "memo": f"Titipan ongkir pass-through ({sale.shipping_provider or 'Ekspedisi'})",
+            }
+        )
+    if tax_amount > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "2102",
+                "debit": ZERO_MONEY,
+                "credit": tax_amount,
+                "memo": f"PPN Keluaran {sale.tax_percent}% ({sale.invoice_number})",
+            }
+        )
+
+    # C. Gudang Fallback (auto_in untuk penjualan langsung) & Pengurangan Stok/HPP (sale_out)
+    default_warehouse = get_or_create_default_warehouse(db, sale.tenant_id, sale.branch_id)
+    direct_hpp_total = ZERO_MONEY
+    all_hpp_total = ZERO_MONEY
+
+    for item in sale_items:
+        if item.qty <= 0:
+            raise ValueError(f"Qty item '{item.item_name}' harus lebih dari 0.")
+        unit_hpp = to_decimal(item.unit_hpp)
+        subtotal_hpp = to_decimal(item.subtotal_hpp)
+        if unit_hpp < ZERO_MONEY or subtotal_hpp < ZERO_MONEY:
+            raise ValueError(f"HPP item '{item.item_name}' tidak boleh negatif.")
+
+        if item.source_mode == "direct":
+            target_wh_id = item.warehouse_id or default_warehouse.id
+            if item.warehouse_id is None:
+                item.warehouse_id = target_wh_id
+
+            db.add(
+                InventoryMovement(
+                    tenant_id=sale.tenant_id,
+                    branch_id=sale.branch_id,
+                    warehouse_id=target_wh_id,
+                    koi_item_id=item.koi_item_id,
+                    item_name=item.item_name,
+                    movement_type="auto_in",
+                    qty=item.qty,
+                    unit_cost=unit_hpp,
+                    total_cost=subtotal_hpp,
+                    reference_type="pos_sale",
+                    reference_id=sale.public_id,
+                    notes=f"Auto-In Gudang Fallback POS Sales-First ({sale.invoice_number})",
+                )
+            )
+            direct_hpp_total += subtotal_hpp
+        else:
+            koi_row: Optional[KoiItem] = None
+            if item.koi_item_id is not None:
+                koi_row = db.execute(
+                    select(KoiItem).where(
+                        KoiItem.id == item.koi_item_id,
+                        KoiItem.tenant_id == sale.tenant_id,
+                    )
+                ).scalar_one_or_none()
+                if koi_row is None:
+                    raise ValueError(
+                        f"Item katalog ID {item.koi_item_id} tidak ditemukan pada tenant ini."
+                    )
+                if koi_row.stock_qty < item.qty:
+                    raise ValueError(
+                        f"Stok item katalog '{koi_row.name}' tidak mencukupi (tersisa {koi_row.stock_qty})."
+                    )
+                koi_row.stock_qty -= item.qty
+                if koi_row.stock_qty == 0:
+                    koi_row.status = "sold"
+
+            target_wh_id = item.warehouse_id or _resolve_catalog_warehouse_id(
+                db,
+                tenant_id=sale.tenant_id,
+                branch_id=sale.branch_id,
+                koi=koi_row,
+                default_warehouse=default_warehouse,
+            )
+            if item.warehouse_id is None:
+                item.warehouse_id = target_wh_id
+
+        db.add(
+            InventoryMovement(
+                tenant_id=sale.tenant_id,
+                branch_id=sale.branch_id,
+                warehouse_id=target_wh_id,
+                koi_item_id=item.koi_item_id,
+                item_name=item.item_name,
+                movement_type="sale_out",
+                qty=item.qty,
+                unit_cost=unit_hpp,
+                total_cost=subtotal_hpp,
+                reference_type="pos_sale",
+                reference_id=sale.public_id,
+                notes=f"Penjualan POS {sale.invoice_number}",
+            )
+        )
+        all_hpp_total += subtotal_hpp
+
+    direct_hpp_total = direct_hpp_total.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    all_hpp_total = all_hpp_total.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+
+    if direct_hpp_total > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "1104",
+                "debit": direct_hpp_total,
+                "credit": ZERO_MONEY,
+                "memo": f"Pengadaan otomatis Gudang Fallback ({sale.invoice_number})",
+            }
+        )
+        journal_lines.append(
+            {
+                "account_code": "3102",
+                "debit": ZERO_MONEY,
+                "credit": direct_hpp_total,
+                "memo": f"Penyesuaian persediaan pengadaan langsung ({sale.invoice_number})",
+            }
+        )
+
+    if all_hpp_total > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "5101",
+                "debit": all_hpp_total,
+                "credit": ZERO_MONEY,
+                "memo": f"HPP penjualan {sale.invoice_number}",
+            }
+        )
+        journal_lines.append(
+            {
+                "account_code": "1104",
+                "debit": ZERO_MONEY,
+                "credit": all_hpp_total,
+                "memo": f"Keluar persediaan penjualan {sale.invoice_number}",
+            }
+        )
+
+    db.flush()
+    sale_entry_date = (
+        sale.sale_date.date() if isinstance(sale.sale_date, datetime) else sale.sale_date
+    )
+    return create_balanced_journal(
+        db,
+        tenant_id=sale.tenant_id,
+        branch_id=sale.branch_id,
+        entry_date=sale_entry_date,
+        reference_type="pos_sale",
+        reference_id=sale.public_id,
+        description=f"Penjualan POS {sale.invoice_number} - {sale.customer_name}",
+        lines=journal_lines,
+        created_by=created_by if created_by is not None else sale.created_by,
+    )
+
+
+def post_receivable_payment_journal(
+    db: Session,
+    *,
+    payment: ReceivablePayment,
+    invoice_number: Optional[str] = None,
+    created_by: Optional[int] = None,
+) -> JournalEntry:
+    """Buat jurnal pelunasan piutang usaha: Debit Kas/Bank & Kredit Piutang Usaha."""
+    amount = to_decimal(payment.amount)
+    if amount <= ZERO_MONEY:
+        raise ValueError("Nominal pelunasan piutang harus lebih besar dari 0.")
+
+    cash_bank_code = _resolve_cash_or_bank_code(
+        payment.payment_method, payment_account_id=payment.payment_account_id
+    )
+    ref_label = invoice_number or f"Sale#{payment.sale_id}"
+    pay_date = (
+        payment.payment_date.date()
+        if isinstance(payment.payment_date, datetime)
+        else payment.payment_date
+    )
+    return create_balanced_journal(
+        db,
+        tenant_id=payment.tenant_id,
+        branch_id=payment.branch_id,
+        entry_date=pay_date,
+        reference_type="receivable_payment",
+        reference_id=payment.public_id,
+        description=f"Pelunasan piutang {ref_label}",
+        lines=[
+            {
+                "account_code": cash_bank_code,
+                "debit": amount,
+                "credit": ZERO_MONEY,
+                "memo": f"Penerimaan cicilan piutang {ref_label}",
+            },
+            {
+                "account_code": "1103",
+                "debit": ZERO_MONEY,
+                "credit": amount,
+                "memo": f"Pengurangan piutang {ref_label}",
+            },
+        ],
+        created_by=created_by if created_by is not None else payment.created_by,
+    )
+
+
+def post_operational_expense_journal(
+    db: Session,
+    *,
+    expense: OperationalExpense,
+    created_by: Optional[int] = None,
+) -> JournalEntry:
+    """
+    Buat jurnal pengeluaran operasional harian (6101/6102/6103) maupun
+    penyetoran Titipan Ongkir (2103) ke ekspedisi.
+    """
+    amount = to_decimal(expense.amount)
+    if amount <= ZERO_MONEY:
+        raise ValueError("Nominal pengeluaran harus lebih besar dari 0.")
+
+    coa_map = ensure_tenant_coa(db, expense.tenant_id)
+    target_code = expense.category_account_code.strip()
+    if target_code not in coa_map:
+        raise ValueError(f"Kode akun beban/tujuan '{target_code}' tidak ditemukan pada COA tenant.")
+    target_acc = coa_map[target_code]
+    if target_acc.account_type not in ("expense", "liability", "cogs", "asset"):
+        raise ValueError(
+            f"Akun '{target_code}' ({target_acc.name}) tidak valid untuk pengeluaran kas/bank."
+        )
+
+    cash_bank_code = _resolve_cash_or_bank_code(
+        expense.payment_method, payment_account_id=expense.payment_account_id
+    )
+    ref_type = "shipping_settlement" if target_code == "2103" else "operational_expense"
+    return create_balanced_journal(
+        db,
+        tenant_id=expense.tenant_id,
+        branch_id=expense.branch_id,
+        entry_date=expense.expense_date,
+        reference_type=ref_type,
+        reference_id=expense.public_id,
+        description=expense.title,
+        lines=[
+            {
+                "account_code": target_code,
+                "debit": amount,
+                "credit": ZERO_MONEY,
+                "memo": expense.notes or expense.title,
+            },
+            {
+                "account_code": cash_bank_code,
+                "debit": ZERO_MONEY,
+                "credit": amount,
+                "memo": f"Pembayaran {expense.title}",
+            },
+        ],
+        created_by=created_by if created_by is not None else expense.created_by,
+    )

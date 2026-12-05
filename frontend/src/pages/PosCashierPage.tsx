@@ -1,0 +1,1289 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AccessGuardNotice } from '../components/AccessGuardNotice'
+import { AppShell } from '../components/AppShell'
+import { BottomSheetModal } from '../components/BottomSheetModal'
+import {
+  QrisDisplayModal,
+  ReceiptPreviewModal,
+  paymentMethodLabel,
+  paymentStatusMeta,
+} from '../components/pos/ReceiptPreviewModal'
+import {
+  centsToDecimalString,
+  createPosSale,
+  generateClientRequestId,
+  getPosBootstrap,
+  getPosSaleDetail,
+  getPosSales,
+  toMoneyCents,
+  type PosBootstrapCatalogItem,
+  type PosBootstrapDto,
+  type PosSaleDto,
+  type SaleDpChannel,
+  type SalePaymentMethod,
+  type SaleSourceMode,
+} from '../services/posService'
+import { useAccess } from '../utils/access'
+import { formatRupiah } from '../utils/formatters'
+import { resolveMediaUrl } from '../utils/media'
+
+interface CartLineItem {
+  localKey: string
+  sourceMode: SaleSourceMode
+  koiItemPublicId: string | null
+  maxStock: number | null
+  warehousePublicId: string | null
+  itemName: string
+  qty: number
+  unitHppCents: number
+  unitPriceCents: number
+}
+
+function defaultDueDate(): string {
+  const dt = new Date(Date.now() + 7 * 86400 * 1000)
+  return dt.toISOString().slice(0, 10)
+}
+
+export function PosCashierPage() {
+  const { canAccess } = useAccess()
+  const canViewPos = canAccess('pos', 'view')
+  const canCreateSale = canAccess('pos', 'create_edit')
+
+  const [activeTab, setActiveTab] = useState<'cashier' | 'history'>('cashier')
+  const [bootstrap, setBootstrap] = useState<PosBootstrapDto | null>(null)
+  const [loadingBoot, setLoadingBoot] = useState(true)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [successMsg, setSuccessMsg] = useState('')
+
+  // Mode input item cepat
+  const [inputMode, setInputMode] = useState<SaleSourceMode>('direct')
+  const [directName, setDirectName] = useState('')
+  const [directQty, setDirectQty] = useState('1')
+  const [directHpp, setDirectHpp] = useState('')
+  const [directPrice, setDirectPrice] = useState('')
+  const [catalogSearch, setCatalogSearch] = useState('')
+
+  // Keranjang & rincian transaksi
+  const [cart, setCart] = useState<CartLineItem[]>([])
+  const [clientRequestId, setClientRequestId] = useState(() => generateClientRequestId())
+  const [showBuyerEditor, setShowBuyerEditor] = useState(false)
+  const [customerName, setCustomerName] = useState('Pelanggan Umum')
+  const [customerWhatsapp, setCustomerWhatsapp] = useState('')
+  const [shippingAddress, setShippingAddress] = useState('')
+
+  const [shippingProvider, setShippingProvider] = useState('')
+  const [shippingFeeInput, setShippingFeeInput] = useState('0')
+  const [packingName, setPackingName] = useState('')
+  const [packingFeeInput, setPackingFeeInput] = useState('0')
+  const [discountInput, setDiscountInput] = useState('0')
+
+  // Pembayaran & modal
+  const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>('cash')
+  const [dpChannel, setDpChannel] = useState<SaleDpChannel>('cash')
+  const [selectedAccountPublicId, setSelectedAccountPublicId] = useState('')
+  const [paidAmountInput, setPaidAmountInput] = useState('0')
+  const [dueDate, setDueDate] = useState(defaultDueDate)
+  const [notes, setNotes] = useState('')
+  const [submittingSale, setSubmittingSale] = useState(false)
+
+  const [mobilePaySheetOpen, setMobilePaySheetOpen] = useState(false)
+  const [qrisModalOpen, setQrisModalOpen] = useState(false)
+  const [activeReceiptSale, setActiveReceiptSale] = useState<PosSaleDto | null>(null)
+  const [receiptPrimaryAction, setReceiptPrimaryAction] = useState<'new' | 'close'>('new')
+
+  // Riwayat nota
+  const [historyItems, setHistoryItems] = useState<PosSaleDto[]>([])
+  const [historyTotal, setHistoryTotal] = useState(0)
+  const [loadingHistory, setLoadingHistory] = useState(false)
+  const [historySearch, setHistorySearch] = useState('')
+  const [historyStatus, setHistoryStatus] = useState('')
+  const [historyStartDate, setHistoryStartDate] = useState('')
+  const [historyEndDate, setHistoryEndDate] = useState('')
+
+  const loadBootstrap = useCallback(async () => {
+    if (!canViewPos) return
+    setLoadingBoot(true)
+    setErrorMsg('')
+    try {
+      const data = await getPosBootstrap()
+      setBootstrap(data)
+      if (data.active_payment_methods.length > 0) {
+        setPaymentMethod(data.active_payment_methods[0])
+      }
+      if (data.payment_accounts.length > 0) {
+        setSelectedAccountPublicId(data.payment_accounts[0].public_id)
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat data kasir POS.')
+    } finally {
+      setLoadingBoot(false)
+    }
+  }, [canViewPos])
+
+  const loadHistory = useCallback(async () => {
+    if (!canViewPos) return
+    setLoadingHistory(true)
+    try {
+      const res = await getPosSales({
+        search: historySearch.trim() || undefined,
+        payment_status: historyStatus || undefined,
+        start_date: historyStartDate || undefined,
+        end_date: historyEndDate || undefined,
+        page: 1,
+        page_size: 40,
+      })
+      setHistoryItems(res.items)
+      setHistoryTotal(res.total)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat riwayat nota.')
+    } finally {
+      setLoadingHistory(false)
+    }
+  }, [canViewPos, historyEndDate, historySearch, historyStartDate, historyStatus])
+
+  useEffect(() => {
+    void loadBootstrap()
+  }, [loadBootstrap])
+
+  useEffect(() => {
+    if (activeTab === 'history') {
+      void loadHistory()
+    }
+  }, [activeTab, loadHistory])
+
+  const canViewCost = Boolean(bootstrap?.can_view_cost)
+
+  const filteredCatalog = useMemo(() => {
+    const list = bootstrap?.catalog_items ?? []
+    const kw = catalogSearch.trim().toLowerCase()
+    if (!kw) return list
+    return list.filter(
+      (item) =>
+        item.name.toLowerCase().includes(kw) ||
+        item.sku.toLowerCase().includes(kw) ||
+        item.variety.toLowerCase().includes(kw),
+    )
+  }, [bootstrap, catalogSearch])
+
+  const cartTotals = useMemo(() => {
+    const subtotalCents = cart.reduce((acc, item) => acc + item.unitPriceCents * item.qty, 0)
+    const rawDiscount = Math.max(0, toMoneyCents(discountInput))
+    const discountCents = Math.min(rawDiscount, subtotalCents)
+    const dppSalesCents = subtotalCents - discountCents
+    const packingCents = Math.max(0, toMoneyCents(packingFeeInput))
+    const shippingCents = Math.max(0, toMoneyCents(shippingFeeInput))
+    const dppCents = dppSalesCents + packingCents
+
+    const pkpEnabled = Boolean(
+      bootstrap?.settings.is_pkp &&
+        bootstrap?.settings.tax_enabled &&
+        toMoneyCents(bootstrap?.settings.tax_percent) > 0,
+    )
+    const taxPercentNum = pkpEnabled ? Number(bootstrap?.settings.tax_percent || 0) : 0
+    const taxCents = pkpEnabled ? Math.round((dppCents * taxPercentNum) / 100) : 0
+    const grandTotalCents = dppCents + taxCents + shippingCents
+    const paidCents =
+      paymentMethod === 'tempo'
+        ? Math.max(0, toMoneyCents(paidAmountInput))
+        : grandTotalCents
+    const remainingDebtCents =
+      paymentMethod === 'tempo' ? Math.max(0, grandTotalCents - paidCents) : 0
+    const totalQty = cart.reduce((acc, item) => acc + item.qty, 0)
+
+    return {
+      subtotalCents,
+      discountCents,
+      packingCents,
+      shippingCents,
+      dppCents,
+      pkpEnabled,
+      taxPercentLabel: bootstrap?.settings.tax_percent || '0',
+      taxCents,
+      grandTotalCents,
+      paidCents,
+      remainingDebtCents,
+      totalQty,
+    }
+  }, [bootstrap, cart, discountInput, packingFeeInput, paidAmountInput, paymentMethod, shippingFeeInput])
+
+  function handleAddDirectItem(event: React.FormEvent) {
+    event.preventDefault()
+    setErrorMsg('')
+    const trimmedName = directName.trim()
+    const qtyNum = Math.max(1, parseInt(directQty, 10) || 1)
+    const priceCents = toMoneyCents(directPrice)
+    const hppCents = canViewCost ? Math.max(0, toMoneyCents(directHpp)) : 0
+
+    if (!trimmedName) {
+      setErrorMsg('Nama item / ikan koi wajib diisi.')
+      return
+    }
+    if (priceCents <= 0) {
+      setErrorMsg('HET / harga jual wajib lebih besar dari Rp 0.')
+      return
+    }
+
+    setCart((prev) => [
+      ...prev,
+      {
+        localKey: `direct-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        sourceMode: 'direct',
+        koiItemPublicId: null,
+        maxStock: null,
+        warehousePublicId: null,
+        itemName: trimmedName,
+        qty: qtyNum,
+        unitHppCents: hppCents,
+        unitPriceCents: priceCents,
+      },
+    ])
+    setClientRequestId(generateClientRequestId())
+    setDirectName('')
+    setDirectQty('1')
+    setDirectHpp('')
+    setDirectPrice('')
+  }
+
+  function handleAddCatalogItem(item: PosBootstrapCatalogItem) {
+    setErrorMsg('')
+    const priceCents = toMoneyCents(item.promo_price ?? item.sell_price)
+    const hppCents = canViewCost && item.cost_price ? toMoneyCents(item.cost_price) : 0
+
+    setCart((prev) => {
+      const idx = prev.findIndex(
+        (c) => c.sourceMode === 'catalog' && c.koiItemPublicId === item.public_id,
+      )
+      if (idx >= 0) {
+        const existing = prev[idx]
+        if (existing.qty >= item.stock_qty) {
+          setErrorMsg(`Stok '${item.name}' maksimal ${item.stock_qty} ekor.`)
+          return prev
+        }
+        const updated = [...prev]
+        updated[idx] = { ...existing, qty: existing.qty + 1 }
+        return updated
+      }
+      return [
+        ...prev,
+        {
+          localKey: `cat-${item.public_id}`,
+          sourceMode: 'catalog',
+          koiItemPublicId: item.public_id,
+          maxStock: item.stock_qty,
+          warehousePublicId: null,
+          itemName: item.name,
+          qty: 1,
+          unitHppCents: hppCents,
+          unitPriceCents: priceCents,
+        },
+      ]
+    })
+    setClientRequestId(generateClientRequestId())
+  }
+
+  function handleCartQtyChange(localKey: string, delta: number) {
+    setErrorMsg('')
+    setCart((prev) =>
+      prev
+        .map((line) => {
+          if (line.localKey !== localKey) return line
+          const nextQty = line.qty + delta
+          if (nextQty <= 0) return null
+          if (line.maxStock !== null && nextQty > line.maxStock) {
+            setErrorMsg(`Stok '${line.itemName}' tersisa ${line.maxStock}.`)
+            return line
+          }
+          return { ...line, qty: nextQty }
+        })
+        .filter((x): x is CartLineItem => x !== null),
+    )
+    setClientRequestId(generateClientRequestId())
+  }
+
+  function resetTransactionForm() {
+    setCart([])
+    setClientRequestId(generateClientRequestId())
+    setCustomerName('Pelanggan Umum')
+    setCustomerWhatsapp('')
+    setShippingAddress('')
+    setShowBuyerEditor(false)
+    setShippingProvider('')
+    setShippingFeeInput('0')
+    setPackingName('')
+    setPackingFeeInput('0')
+    setDiscountInput('0')
+    setPaidAmountInput('0')
+    setNotes('')
+    setDueDate(defaultDueDate())
+    if (bootstrap?.active_payment_methods.length) {
+      setPaymentMethod(bootstrap.active_payment_methods[0])
+    }
+  }
+
+  async function handleSubmitSale() {
+    if (!canCreateSale || submittingSale) return
+    setErrorMsg('')
+    setSuccessMsg('')
+
+    if (cart.length === 0) {
+      setErrorMsg('Tambahkan minimal 1 item ke nota terlebih dahulu.')
+      return
+    }
+    if (cartTotals.grandTotalCents <= 0) {
+      setErrorMsg('Total transaksi wajib lebih besar dari Rp 0.')
+      return
+    }
+    if (paymentMethod === 'tempo' && cartTotals.paidCents >= cartTotals.grandTotalCents) {
+      setErrorMsg('Pada metode Tempo/DP, nominal DP harus lebih kecil dari Grand Total.')
+      return
+    }
+
+    setSubmittingSale(true)
+    try {
+      const created = await createPosSale({
+        client_request_id: clientRequestId,
+        customer_name: customerName.trim() || 'Pelanggan Umum',
+        customer_whatsapp: customerWhatsapp.trim() || null,
+        shipping_address: shippingAddress.trim() || null,
+        shipping_provider: shippingProvider.trim() || null,
+        shipping_fee: centsToDecimalString(cartTotals.shippingCents),
+        packing_name: packingName.trim() || null,
+        packing_fee: centsToDecimalString(cartTotals.packingCents),
+        discount_amount: centsToDecimalString(cartTotals.discountCents),
+        payment_method: paymentMethod,
+        dp_payment_channel: paymentMethod === 'tempo' ? dpChannel : null,
+        payment_account_public_id:
+          paymentMethod === 'transfer' || (paymentMethod === 'tempo' && dpChannel === 'transfer')
+            ? selectedAccountPublicId || null
+            : null,
+        paid_amount:
+          paymentMethod === 'tempo'
+            ? centsToDecimalString(cartTotals.paidCents)
+            : centsToDecimalString(cartTotals.grandTotalCents),
+        due_date: paymentMethod === 'tempo' ? dueDate || null : null,
+        notes: notes.trim() || null,
+        items: cart.map((line) => ({
+          source_mode: line.sourceMode,
+          koi_item_public_id: line.koiItemPublicId,
+          warehouse_public_id: line.warehousePublicId,
+          item_name: line.itemName,
+          qty: line.qty,
+          unit_hpp:
+            line.sourceMode === 'direct' && canViewCost
+              ? centsToDecimalString(line.unitHppCents)
+              : line.sourceMode === 'direct'
+                ? '0.00'
+                : null,
+          unit_price: centsToDecimalString(line.unitPriceCents),
+        })),
+      })
+
+      setMobilePaySheetOpen(false)
+      setReceiptPrimaryAction('new')
+      setActiveReceiptSale(created)
+      setSuccessMsg(`Nota ${created.invoice_number} tersimpan dan dijurnal otomatis ke SAK.`)
+      await loadBootstrap()
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan transaksi. Anda dapat mencoba tekan Simpan lagi.',
+      )
+    } finally {
+      setSubmittingSale(false)
+    }
+  }
+
+  async function openHistoryReceipt(publicId: string) {
+    setErrorMsg('')
+    try {
+      const detail = await getPosSaleDetail(publicId)
+      setReceiptPrimaryAction('close')
+      setActiveReceiptSale(detail)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuka detail nota.')
+    }
+  }
+
+  function renderCartAndPaymentPanel(inSheet: boolean) {
+    const activeMethods = bootstrap?.active_payment_methods ?? ['cash']
+    const payAccounts = bootstrap?.payment_accounts ?? []
+    const qrisUrl = resolveMediaUrl(bootstrap?.settings.qris_image_url)
+
+    return (
+      <div className="flex flex-col gap-2.5">
+        {/* Daftar Item Keranjang */}
+        <div className="rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="pond-meta font-bold uppercase text-[var(--blue-deep)]">
+              Keranjang Nota ({cartTotals.totalQty} item)
+            </span>
+            {cart.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCart([])
+                  setClientRequestId(generateClientRequestId())
+                }}
+                className="pond-meta font-bold text-[var(--danger)]"
+              >
+                Kosongkan
+              </button>
+            )}
+          </div>
+
+          {cart.length === 0 ? (
+            <p className="pond-body py-2 text-center text-[var(--text-muted)]">
+              Belum ada item. Tambah dari Input Langsung atau Katalog.
+            </p>
+          ) : (
+            <div className="flex max-h-[210px] flex-col gap-1.5 overflow-y-auto overscroll-contain">
+              {cart.map((line) => (
+                <div
+                  key={line.localKey}
+                  className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-white px-2 py-1.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12px] font-bold text-[var(--blue-navy-text)]">
+                      {line.itemName}
+                    </p>
+                    <p className="pond-meta text-[var(--text-muted)]">
+                      {formatRupiah(line.unitPriceCents / 100)} x {line.qty} ={' '}
+                      <strong className="text-[var(--blue-deep)]">
+                        {formatRupiah((line.unitPriceCents * line.qty) / 100)}
+                      </strong>
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleCartQtyChange(line.localKey, -1)}
+                      aria-label={`Kurangi ${line.itemName}`}
+                      className="flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[14px] font-bold"
+                    >
+                      -
+                    </button>
+                    <span className="w-6 text-center text-[12px] font-extrabold">{line.qty}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCartQtyChange(line.localKey, 1)}
+                      aria-label={`Tambah ${line.itemName}`}
+                      className="flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--aqua-soft)] text-[14px] font-bold text-[var(--blue-deep)]"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Ringkasan Total Real-time */}
+        <div className="rounded-[12px] border border-[var(--border)] bg-white p-2.5 text-[12px]">
+          <div className="flex justify-between py-0.5 text-[var(--text-muted)]">
+            <span>Subtotal Item</span>
+            <span>{formatRupiah(cartTotals.subtotalCents / 100)}</span>
+          </div>
+          {cartTotals.discountCents > 0 && (
+            <div className="flex justify-between py-0.5 text-[var(--danger)]">
+              <span>Diskon</span>
+              <span>-{formatRupiah(cartTotals.discountCents / 100)}</span>
+            </div>
+          )}
+          {cartTotals.packingCents > 0 && (
+            <div className="flex justify-between py-0.5 text-[var(--text-muted)]">
+              <span>Biaya Packing</span>
+              <span>{formatRupiah(cartTotals.packingCents / 100)}</span>
+            </div>
+          )}
+          <div className="flex justify-between py-0.5 text-[var(--text-muted)]">
+            <span>DPP Penjualan (Non-Ongkir)</span>
+            <span className="font-semibold text-[var(--blue-navy-text)]">
+              {formatRupiah(cartTotals.dppCents / 100)}
+            </span>
+          </div>
+          {cartTotals.pkpEnabled && (
+            <div className="flex justify-between py-0.5 text-[var(--blue-pond)]">
+              <span>PPN ({cartTotals.taxPercentLabel}%)</span>
+              <span className="font-bold">{formatRupiah(cartTotals.taxCents / 100)}</span>
+            </div>
+          )}
+          {cartTotals.shippingCents > 0 && (
+            <div className="flex justify-between py-0.5 text-[var(--text-muted)]">
+              <span>Titipan Ongkir (Non-Pajak)</span>
+              <span>{formatRupiah(cartTotals.shippingCents / 100)}</span>
+            </div>
+          )}
+          <div className="mt-1.5 flex items-center justify-between border-t border-[var(--border)] pt-1.5">
+            <span className="text-[13px] font-extrabold text-[var(--blue-navy-text)]">
+              Grand Total
+            </span>
+            <span className="text-[18px] font-extrabold text-[var(--blue-deep)]">
+              {formatRupiah(cartTotals.grandTotalCents / 100)}
+            </span>
+          </div>
+        </div>
+
+        {/* Metode Pembayaran */}
+        <div className="flex flex-col gap-2">
+          <p className="pond-meta font-bold uppercase text-[var(--text-muted)]">
+            Metode Pembayaran
+          </p>
+          <div className="grid grid-cols-2 gap-[6px] sm:grid-cols-4 lg:grid-cols-2">
+            {activeMethods.map((method) => {
+              const selected = paymentMethod === method
+              return (
+                <button
+                  key={method}
+                  type="button"
+                  onClick={() => setPaymentMethod(method)}
+                  className={`min-h-[38px] rounded-[10px] border px-2 text-[12px] font-bold transition ${
+                    selected
+                      ? 'border-[var(--blue-pond)] bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
+                      : 'border-[var(--border)] bg-white text-[var(--text-muted)]'
+                  }`}
+                >
+                  {paymentMethodLabel(method)}
+                </button>
+              )
+            })}
+          </div>
+
+          {(paymentMethod === 'transfer' ||
+            (paymentMethod === 'tempo' && dpChannel === 'transfer')) &&
+            payAccounts.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="pond-meta font-semibold text-[var(--text-muted)]">
+                  Pilih Rekening Bank Tujuan:
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {payAccounts.map((acc) => {
+                    const active = selectedAccountPublicId === acc.public_id
+                    return (
+                      <button
+                        key={acc.public_id}
+                        type="button"
+                        onClick={() => setSelectedAccountPublicId(acc.public_id)}
+                        className={`pond-chip border px-2.5 py-1 text-[11px] font-bold ${
+                          active
+                            ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
+                            : 'border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--blue-navy-text)]'
+                        }`}
+                      >
+                        {acc.bank_name} · {acc.account_number}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+          {paymentMethod === 'qris' && (
+            <button
+              type="button"
+              onClick={() => setQrisModalOpen(true)}
+              className="pond-btn-secondary w-full min-h-[42px] px-3 text-[12.5px]"
+            >
+              Tampilkan QRIS Besar ({qrisUrl ? 'Siap Scan' : 'Cek Pengaturan'})
+            </button>
+          )}
+
+          {paymentMethod === 'tempo' && (
+            <div className="grid grid-cols-1 gap-2 rounded-[12px] border border-[var(--warning)]/40 bg-[var(--warning-bg)]/50 p-2.5">
+              <div>
+                <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                  Nominal DP / Dibayar Sekarang (Rp)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={paidAmountInput}
+                  onChange={(e) => setPaidAmountInput(e.target.value)}
+                  className="pond-input mt-0.5 w-full px-2.5"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                    Kanal DP
+                  </label>
+                  <select
+                    value={dpChannel}
+                    onChange={(e) => setDpChannel(e.target.value as SaleDpChannel)}
+                    className="pond-input mt-0.5 w-full px-2"
+                  >
+                    <option value="cash">Tunai</option>
+                    <option value="transfer">Transfer</option>
+                    <option value="qris">QRIS</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                    Jatuh Tempo
+                  </label>
+                  <input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className="pond-input mt-0.5 w-full px-2"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between border-t border-[var(--warning)]/30 pt-1 text-[12px]">
+                <span className="font-semibold text-[#B45309]">Sisa Piutang / Kasbon</span>
+                <span className="font-extrabold text-[var(--danger)]">
+                  {formatRupiah(cartTotals.remainingDebtCents / 100)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Catatan nota (opsional, misal garansi DOA perjalanan)"
+            className="pond-input w-full px-2.5"
+          />
+
+          <button
+            type="button"
+            disabled={submittingSale || cart.length === 0 || !canCreateSale}
+            onClick={() => void handleSubmitSale()}
+            className="pond-btn-primary w-full min-h-[44px] px-4 text-[13.5px] disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {submittingSale
+              ? 'Menyimpan & Menjurnal SAK...'
+              : canCreateSale
+                ? `Simpan & Selesaikan (${formatRupiah(cartTotals.grandTotalCents / 100)})`
+                : 'Hanya Mode Lihat (Tidak Ada Izin Kasir)'}
+          </button>
+
+          {inSheet && (
+            <button
+              type="button"
+              onClick={() => setMobilePaySheetOpen(false)}
+              className="pond-btn-secondary w-full min-h-[40px] text-[12px]"
+            >
+              Kembali Edit Nota
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <AppShell title="Kasir POS" subtitle="Sales-First & Struk WA">
+      {!canViewPos ? (
+        <AccessGuardNotice
+          badgeText="Akses Terbatas"
+          title="Menu Kasir POS Tidak Dibuka"
+          message="Peran akun Anda belum memiliki izin melihat Kasir POS. Hubungi Owner farm untuk membuka akses."
+        />
+      ) : (
+        <div className="flex flex-col gap-[8px] lg:gap-4">
+          {/* Header & Tab Switcher */}
+          <div className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
+            <div className="min-w-0">
+              <h1 className="pond-h1 text-[var(--blue-navy-text)]">Kasir POS Penjualan</h1>
+              <p className="pond-meta text-[var(--text-muted)]">
+                Catat penjualan langsung atau dari katalog; stok fallback &amp; jurnal SAK otomatis.
+              </p>
+            </div>
+            <div className="flex shrink-0 gap-1 rounded-[12px] bg-[var(--blue-water-bg)] p-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab('cashier')}
+                className={`min-h-[36px] rounded-[10px] px-3 text-[12px] font-bold transition ${
+                  activeTab === 'cashier'
+                    ? 'bg-[var(--blue-pond)] text-white shadow-sm'
+                    : 'text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
+                }`}
+              >
+                Kasir
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('history')}
+                className={`min-h-[36px] rounded-[10px] px-3 text-[12px] font-bold transition ${
+                  activeTab === 'history'
+                    ? 'bg-[var(--blue-pond)] text-white shadow-sm'
+                    : 'text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
+                }`}
+              >
+                Riwayat Nota
+              </button>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div
+              role="alert"
+              className="rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 py-2 text-[12px] font-semibold text-[var(--danger)]"
+            >
+              {errorMsg}
+            </div>
+          )}
+
+          {successMsg && (
+            <div className="rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 py-2 text-[12px] font-semibold text-[var(--blue-deep)]">
+              {successMsg}
+            </div>
+          )}
+
+          {loadingBoot && !bootstrap ? (
+            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+              Memuat pengaturan kasir POS...
+            </div>
+          ) : activeTab === 'cashier' ? (
+            <div className="grid grid-cols-1 gap-[8px] pb-[64px] lg:grid-cols-[minmax(0,1fr)_390px] lg:items-start lg:gap-4 lg:pb-0">
+              {/* KOLOM KIRI: Mode Input + Keranjang Pembeli/Ongkir/Packing */}
+              <div className="flex min-w-0 flex-col gap-[8px] lg:gap-3">
+                {/* Toggle Mode Input + Form Cepat / Katalog */}
+                <section className="pond-card p-2.5 lg:p-4">
+                  <div className="mb-2.5 grid grid-cols-2 gap-1 rounded-[12px] bg-[var(--blue-water-bg)] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setInputMode('direct')}
+                      className={`min-h-[38px] rounded-[10px] px-2 text-[12px] font-bold transition ${
+                        inputMode === 'direct'
+                          ? 'bg-white text-[var(--blue-pond)] shadow-sm'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      Input Langsung
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInputMode('catalog')}
+                      className={`min-h-[38px] rounded-[10px] px-2 text-[12px] font-bold transition ${
+                        inputMode === 'catalog'
+                          ? 'bg-white text-[var(--blue-pond)] shadow-sm'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      Dari Katalog ({bootstrap?.catalog_items.length ?? 0})
+                    </button>
+                  </div>
+
+                  {inputMode === 'direct' ? (
+                    <form onSubmit={handleAddDirectItem} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                          Nama Item / Ikan Koi
+                        </label>
+                        <input
+                          type="text"
+                          value={directName}
+                          onChange={(e) => setDirectName(e.target.value)}
+                          placeholder="Contoh: Kohaku Doitsu 42cm / Pelet 5kg"
+                          className="pond-input mt-0.5 w-full px-2.5"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                          Qty (Ekor / Unit)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={directQty}
+                          onChange={(e) => setDirectQty(e.target.value)}
+                          className="pond-input mt-0.5 w-full px-2.5"
+                        />
+                      </div>
+
+                      {canViewCost && (
+                        <div>
+                          <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                            HPP / Modal per Unit (Rp)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={directHpp}
+                            onChange={(e) => setDirectHpp(e.target.value)}
+                            placeholder="0"
+                            className="pond-input mt-0.5 w-full px-2.5"
+                          />
+                        </div>
+                      )}
+
+                      <div className={canViewCost ? 'sm:col-span-2' : ''}>
+                        <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                          HET / Harga Jual per Unit (Rp)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={directPrice}
+                          onChange={(e) => setDirectPrice(e.target.value)}
+                          placeholder="Contoh: 450000"
+                          className="pond-input mt-0.5 w-full px-2.5 font-bold"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <button
+                          type="submit"
+                          disabled={!canCreateSale}
+                          className="pond-btn-primary w-full min-h-[42px] px-4 text-[13px] disabled:opacity-50"
+                        >
+                          + Tambah ke Nota
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      <input
+                        type="search"
+                        value={catalogSearch}
+                        onChange={(e) => setCatalogSearch(e.target.value)}
+                        placeholder="Cari nama ikan, varietas, atau SKU..."
+                        className="pond-input w-full px-2.5"
+                      />
+                      {filteredCatalog.length === 0 ? (
+                        <p className="pond-body py-4 text-center text-[var(--text-muted)]">
+                          Tidak ada item katalog dengan stok tersedia. Gunakan tab Input Langsung.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-[6px] md:grid-cols-3 lg:gap-2.5">
+                          {filteredCatalog.map((item) => {
+                            const photoSrc = resolveMediaUrl(item.primary_photo_url)
+                            const effectivePrice = item.promo_price ?? item.sell_price
+                            const inCartQty =
+                              cart.find(
+                                (c) => c.sourceMode === 'catalog' && c.koiItemPublicId === item.public_id,
+                              )?.qty ?? 0
+
+                            return (
+                              <button
+                                key={item.public_id}
+                                type="button"
+                                onClick={() => handleAddCatalogItem(item)}
+                                className="flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-[6px] text-left transition hover:border-[var(--blue-pond)] hover:bg-white"
+                              >
+                                <div>
+                                  <div className="relative aspect-square max-h-[118px] w-full overflow-hidden rounded-[8px] bg-white">
+                                    {photoSrc ? (
+                                      <img
+                                        src={photoSrc}
+                                        alt={item.name}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <div className="flex h-full items-center justify-center text-[10.5px] font-bold text-[var(--text-muted)]">
+                                        {item.variety}
+                                      </div>
+                                    )}
+                                    <span className="pond-chip absolute top-1 left-1 bg-[#063A5E]/80 px-1.5 py-0.5 text-[9.5px] font-bold text-white">
+                                      Stok {item.stock_qty}
+                                    </span>
+                                    {inCartQty > 0 && (
+                                      <span className="pond-chip absolute top-1 right-1 bg-[var(--blue-pond)] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                                        +{inCartQty}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="mt-1 truncate text-[12px] font-bold text-[var(--blue-navy-text)]">
+                                    {item.name}
+                                  </p>
+                                  <p className="pond-meta truncate text-[var(--text-muted)]">
+                                    {item.variety} · {item.size_cm} cm
+                                  </p>
+                                </div>
+                                <p className="pond-price mt-1">{formatRupiah(effectivePrice)}</p>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                {/* Ringkasan Keranjang di HP agar terlihat langsung tanpa buka modal */}
+                <section className="pond-card p-2.5 lg:hidden">
+                  <div className="mb-1 flex items-center justify-between">
+                    <h2 className="pond-h2 text-[var(--blue-navy-text)]">
+                      Daftar Belanja ({cartTotals.totalQty})
+                    </h2>
+                    {cart.length > 0 && (
+                      <span className="pond-price">{formatRupiah(cartTotals.subtotalCents / 100)}</span>
+                    )}
+                  </div>
+                  {cart.length === 0 ? (
+                    <p className="pond-meta text-[var(--text-muted)]">
+                      Item yang ditambahkan akan tampil di sini.
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      {cart.map((line) => (
+                        <div
+                          key={line.localKey}
+                          className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] px-2 py-1"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[12px] font-bold">{line.itemName}</p>
+                            <p className="pond-meta text-[var(--text-muted)]">
+                              {formatRupiah(line.unitPriceCents / 100)} x {line.qty}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleCartQtyChange(line.localKey, -1)}
+                              className="h-[28px] w-[28px] rounded-[8px] border border-[var(--border)] bg-white font-bold"
+                            >
+                              -
+                            </button>
+                            <span className="w-5 text-center text-[11.5px] font-extrabold">
+                              {line.qty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCartQtyChange(line.localKey, 1)}
+                              className="h-[28px] w-[28px] rounded-[8px] border border-[var(--border)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-deep)]"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Blok Pembeli (Collapsible) */}
+                <section className="pond-card p-2.5 lg:p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="pond-meta font-bold uppercase text-[var(--text-muted)]">
+                        Pembeli &amp; Tujuan
+                      </p>
+                      <p className="truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
+                        {customerName === 'Pelanggan Umum' && !customerWhatsapp
+                          ? 'Pelanggan Umum (Walk-in)'
+                          : `${customerName}${customerWhatsapp ? ` · ${customerWhatsapp}` : ''}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowBuyerEditor((prev) => !prev)}
+                      className="pond-btn-secondary min-h-[34px] shrink-0 px-3 text-[11.5px]"
+                    >
+                      {showBuyerEditor ? 'Selesai' : 'Ubah'}
+                    </button>
+                  </div>
+
+                  {showBuyerEditor && (
+                    <div className="mt-2.5 grid grid-cols-1 gap-2 border-t border-[var(--border-soft)] pt-2.5 sm:grid-cols-2">
+                      <div>
+                        <label className="pond-meta font-bold">Nama Pembeli</label>
+                        <input
+                          type="text"
+                          value={customerName}
+                          onChange={(e) => setCustomerName(e.target.value)}
+                          className="pond-input mt-0.5 w-full px-2.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="pond-meta font-bold">No. WhatsApp</label>
+                        <input
+                          type="tel"
+                          value={customerWhatsapp}
+                          onChange={(e) => setCustomerWhatsapp(e.target.value)}
+                          placeholder="0812..."
+                          className="pond-input mt-0.5 w-full px-2.5"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="pond-meta font-bold">Alamat / Stasiun Tujuan Kirim</label>
+                        <input
+                          type="text"
+                          value={shippingAddress}
+                          onChange={(e) => setShippingAddress(e.target.value)}
+                          placeholder="Contoh: Jl. Merdeka No. 10 / Stasiun Gambir"
+                          className="pond-input mt-0.5 w-full px-2.5"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Ongkir (Titipan Non-Pajak), Biaya Packing, & Diskon */}
+                <section className="pond-card flex flex-col gap-2.5 p-2.5 lg:p-4">
+                  {/* Ongkos Kirim */}
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                        Ongkos Kirim Ekspedisi
+                      </label>
+                      <span className="pond-chip bg-[var(--aqua-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--blue-deep)]">
+                        Titipan ongkir — tidak kena pajak
+                      </span>
+                    </div>
+                    {(bootstrap?.shipping_rates.length ?? 0) > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {bootstrap?.shipping_rates.map((rate) => (
+                          <button
+                            key={rate.public_id}
+                            type="button"
+                            onClick={() => {
+                              setShippingProvider(rate.provider_name)
+                              setShippingFeeInput(String(Math.round(Number(rate.base_fee))))
+                            }}
+                            className="pond-chip border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 py-1 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+                          >
+                            {rate.provider_name} · {formatRupiah(rate.base_fee)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={shippingProvider}
+                        onChange={(e) => setShippingProvider(e.target.value)}
+                        placeholder="Nama Ekspedisi (Bus/Kereta)"
+                        className="pond-input px-2.5"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={shippingFeeInput}
+                        onChange={(e) => setShippingFeeInput(e.target.value)}
+                        placeholder="Ongkir (Rp)"
+                        className="pond-input px-2.5"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Packing */}
+                  <div className="border-t border-[var(--border-soft)] pt-2">
+                    <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                      Biaya Packing &amp; Oksigen
+                    </label>
+                    {(bootstrap?.packing_fees.length ?? 0) > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {bootstrap?.packing_fees.map((pack) => (
+                          <button
+                            key={pack.public_id}
+                            type="button"
+                            onClick={() => {
+                              setPackingName(pack.pack_name)
+                              setPackingFeeInput(String(Math.round(Number(pack.fee_amount))))
+                            }}
+                            className="pond-chip border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 py-1 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+                          >
+                            {pack.pack_name} · {formatRupiah(pack.fee_amount)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={packingName}
+                        onChange={(e) => setPackingName(e.target.value)}
+                        placeholder="Jenis Box/Packing"
+                        className="pond-input px-2.5"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={packingFeeInput}
+                        onChange={(e) => setPackingFeeInput(e.target.value)}
+                        placeholder="Biaya Packing (Rp)"
+                        className="pond-input px-2.5"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Diskon */}
+                  <div className="border-t border-[var(--border-soft)] pt-2">
+                    <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                      Diskon Penjualan (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={discountInput}
+                      onChange={(e) => setDiscountInput(e.target.value)}
+                      className="pond-input mt-0.5 w-full px-2.5"
+                    />
+                  </div>
+                </section>
+              </div>
+
+              {/* KOLOM KANAN PC (390px): Panel Keranjang & Pembayaran Tetap */}
+              <aside className="pond-card sticky top-4 hidden p-4 lg:block">
+                {renderCartAndPaymentPanel(false)}
+              </aside>
+
+              {/* STICKY CHECKOUT BAR HP (< 1024px) di atas Bottom Nav 52px */}
+              <div className="fixed inset-x-0 bottom-[52px] z-30 border-t border-[var(--border)] bg-white px-[8px] py-1.5 shadow-[var(--shadow-sticky)] lg:hidden">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="pond-meta font-semibold text-[var(--text-muted)]">
+                      {cartTotals.totalQty} item
+                      {cartTotals.pkpEnabled ? ` · PPN ${cartTotals.taxPercentLabel}%` : ''}
+                    </p>
+                    <p className="truncate text-[16px] font-extrabold text-[var(--blue-deep)]">
+                      {formatRupiah(cartTotals.grandTotalCents / 100)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobilePaySheetOpen(true)}
+                    disabled={cart.length === 0}
+                    className="pond-btn-primary min-h-[42px] shrink-0 px-4 text-[13px] disabled:opacity-50"
+                  >
+                    Bayar Sekarang
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* TAB RIWAYAT NOTA */
+            <div className="flex flex-col gap-[8px] lg:gap-3">
+              <section className="pond-card grid grid-cols-1 gap-2 p-2.5 sm:grid-cols-4 lg:p-4">
+                <input
+                  type="search"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Cari No. Nota atau Pembeli..."
+                  className="pond-input px-2.5 sm:col-span-2"
+                />
+                <select
+                  value={historyStatus}
+                  onChange={(e) => setHistoryStatus(e.target.value)}
+                  className="pond-input px-2.5"
+                >
+                  <option value="">Semua Status</option>
+                  <option value="paid">Lunas</option>
+                  <option value="partial">Cicilan / DP</option>
+                  <option value="unpaid">Belum Lunas</option>
+                </select>
+                <div className="flex gap-1.5">
+                  <input
+                    type="date"
+                    value={historyStartDate}
+                    onChange={(e) => setHistoryStartDate(e.target.value)}
+                    aria-label="Dari Tanggal"
+                    className="pond-input w-full px-2"
+                  />
+                  <input
+                    type="date"
+                    value={historyEndDate}
+                    onChange={(e) => setHistoryEndDate(e.target.value)}
+                    aria-label="Sampai Tanggal"
+                    className="pond-input w-full px-2"
+                  />
+                </div>
+              </section>
+
+              {loadingHistory ? (
+                <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+                  Memuat riwayat nota...
+                </div>
+              ) : historyItems.length === 0 ? (
+                <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+                  Belum ada nota penjualan pada filter ini. ({historyTotal} total)
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
+                  {historyItems.map((sale) => {
+                    const badge = paymentStatusMeta(sale.payment_status)
+                    return (
+                      <button
+                        key={sale.public_id}
+                        type="button"
+                        onClick={() => void openHistoryReceipt(sale.public_id)}
+                        className="pond-card flex items-center justify-between gap-2 p-2.5 text-left transition hover:border-[var(--blue-pond)] lg:p-3.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[12.5px] font-extrabold text-[var(--blue-deep)]">
+                              {sale.invoice_number}
+                            </span>
+                            <span className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
+                              {badge.label}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-[12px] font-semibold text-[var(--blue-navy-text)]">
+                            {sale.customer_name}
+                          </p>
+                          <p className="pond-meta text-[var(--text-muted)]">
+                            {new Date(sale.sale_date).toLocaleString('id-ID', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}{' '}
+                            · {paymentMethodLabel(sale.payment_method)}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="pond-price">{formatRupiah(sale.grand_total)}</p>
+                          {Number(sale.remaining_debt) > 0 && (
+                            <p className="pond-meta font-bold text-[var(--danger)]">
+                              Sisa {formatRupiah(sale.remaining_debt)}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Bottom Sheet Pembayaran di HP */}
+          <BottomSheetModal
+            open={mobilePaySheetOpen}
+            title="Pembayaran & Selesaikan Nota"
+            onClose={() => setMobilePaySheetOpen(false)}
+          >
+            {renderCartAndPaymentPanel(true)}
+          </BottomSheetModal>
+
+          {/* Modal QRIS Besar */}
+          <QrisDisplayModal
+            open={qrisModalOpen}
+            farmName={bootstrap?.settings.farm_name || 'Niatra Farm'}
+            qrisUrl={resolveMediaUrl(bootstrap?.settings.qris_image_url)}
+            grandTotalCents={cartTotals.grandTotalCents}
+            onClose={() => setQrisModalOpen(false)}
+          />
+
+          {/* Modal Struk & Kirim WA */}
+          <ReceiptPreviewModal
+            open={activeReceiptSale !== null}
+            sale={activeReceiptSale}
+            settings={bootstrap?.settings ?? null}
+            primaryActionLabel={receiptPrimaryAction === 'new' ? 'Transaksi Baru' : 'Tutup'}
+            onClose={() => setActiveReceiptSale(null)}
+            onPrimaryAction={() => {
+              setActiveReceiptSale(null)
+              if (receiptPrimaryAction === 'new') {
+                resetTransactionForm()
+              }
+            }}
+          />
+        </div>
+      )}
+    </AppShell>
+  )
+}
