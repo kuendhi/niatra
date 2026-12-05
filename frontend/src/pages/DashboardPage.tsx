@@ -91,12 +91,20 @@ export function DashboardPage() {
                 </Link>
               )}
               {canCreateExpense && (
-                <Link
-                  to="/app/finance/expenses/new"
-                  className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3.5 text-[12.5px] font-bold text-white hover:bg-white/25 sm:flex-none"
-                >
-                  + Catat Biaya
-                </Link>
+                <>
+                  <Link
+                    to="/app/finance/incomes/new"
+                    className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25 sm:flex-none"
+                  >
+                    + Catat Pemasukan
+                  </Link>
+                  <Link
+                    to="/app/finance/expenses/new"
+                    className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25 sm:flex-none"
+                  >
+                    + Catat Biaya
+                  </Link>
+                </>
               )}
             </div>
           </div>

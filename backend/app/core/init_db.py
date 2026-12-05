@@ -20,6 +20,7 @@ from app.models import (
     KoiItem,
     KoiMedia,
     OperationalExpense,
+    OperationalIncome,
     PaymentAccount,
     PondWarehouse,
     ReceivablePayment,
@@ -153,11 +154,21 @@ def _ensure_phase4i_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_all_tenants_coa() -> None:
+    """Pastikan seluruh tenant aktif memiliki COA SAK terbaru (termasuk akun TASK_07A) secara idempoten."""
+    with SessionLocal() as db:
+        tenant_ids = db.execute(select(Tenant.public_id)).scalars().all()
+        for tid in tenant_ids:
+            ensure_tenant_coa(db, tid)
+        db.commit()
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
     _ensure_tenant_marketplace_columns()
     _ensure_phase4i_columns()
+    _ensure_all_tenants_coa()
 
 
 def seed_initial_data(db: Session) -> None:
@@ -287,6 +298,7 @@ if __name__ == "__main__":
         KoiItem,
         KoiMedia,
         OperationalExpense,
+        OperationalIncome,
         PaymentAccount,
         ReceivablePayment,
         SalesItem,

@@ -15,6 +15,8 @@ function actionTypeLabel(actionType: string): string {
       return 'Bayar Piutang'
     case 'operational_expense':
       return 'Biaya Harian'
+    case 'operational_income':
+      return 'Pemasukan'
     default:
       return actionType
   }

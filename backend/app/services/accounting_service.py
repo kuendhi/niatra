@@ -9,6 +9,7 @@ from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
 from app.models.core_operations import (
     InventoryMovement,
     OperationalExpense,
+    OperationalIncome,
     ReceivablePayment,
     SalesItem,
     SalesTransaction,
@@ -20,7 +21,7 @@ from app.services.inventory_service import get_or_create_default_warehouse
 ZERO_MONEY = Decimal("0.00")
 MONEY_QUANT = Decimal("0.01")
 
-# 15 akun standar SAK otomatis per tenant
+# Akun standar SAK otomatis per tenant (idempoten, aman ditambah tanpa menimpa akun existing)
 STANDARD_SAK_COA: List[Tuple[str, str, str, str]] = [
     ("1101", "Kas", "asset", "debit"),
     ("1102", "Bank / QRIS", "asset", "debit"),
@@ -33,11 +34,106 @@ STANDARD_SAK_COA: List[Tuple[str, str, str, str]] = [
     ("3102", "Penyesuaian Persediaan (Pengadaan Langsung)", "equity", "credit"),
     ("4101", "Pendapatan Penjualan", "revenue", "credit"),
     ("4102", "Pendapatan Packing & Kemasan", "revenue", "credit"),
+    ("4103", "Pendapatan Jasa & Perawatan", "revenue", "credit"),
+    ("4104", "Pendapatan Komisi, Lelang & Kontes", "revenue", "credit"),
+    ("4105", "Pendapatan Penjualan Non-Kasir", "revenue", "credit"),
+    ("4109", "Pendapatan Lain-Lain", "revenue", "credit"),
     ("5101", "Harga Pokok Penjualan (HPP)", "cogs", "debit"),
     ("6101", "Beban Operasional Umum", "expense", "debit"),
     ("6102", "Beban Pakan & Perawatan", "expense", "debit"),
     ("6103", "Beban Gaji & Komisi", "expense", "debit"),
+    ("6104", "Beban Packing & Kemasan", "expense", "debit"),
+    ("6105", "Beban Ongkos Kirim / Ekspedisi", "expense", "debit"),
+    ("6106", "Beban Listrik, Air & Utilitas", "expense", "debit"),
+    ("6107", "Beban Obat, Karantina & Kesehatan", "expense", "debit"),
+    ("6108", "Beban Pemasaran, Kontes & Promosi", "expense", "debit"),
 ]
+
+ALLOWED_EXPENSE_CATEGORY_CODES: Tuple[str, ...] = (
+    "6101",
+    "6102",
+    "6103",
+    "6104",
+    "6105",
+    "6106",
+    "6107",
+    "6108",
+    "2103",
+)
+
+ALLOWED_INCOME_CATEGORY_CODES: Tuple[str, ...] = (
+    "4103",
+    "4104",
+    "4105",
+    "4109",
+    "3101",
+)
+
+NON_POS_REVENUE_CODES: Tuple[str, ...] = (
+    "4103",
+    "4104",
+    "4105",
+    "4109",
+)
+
+FINANCE_CATEGORY_CATALOG: Dict[str, Dict[str, str]] = {
+    "6101": {
+        "friendly_name": "Operasional Umum",
+        "sak_note": "Masuk Beban Operasional (mengurangi Laba Bersih SAK).",
+    },
+    "6102": {
+        "friendly_name": "Pakan & Perawatan Kolam",
+        "sak_note": "Masuk Beban Pakan & Kolam (mengurangi Laba Bersih SAK).",
+    },
+    "6103": {
+        "friendly_name": "Gaji & Komisi Karyawan",
+        "sak_note": "Masuk Beban Gaji (mengurangi Laba Bersih SAK).",
+    },
+    "6104": {
+        "friendly_name": "Packing & Kemasan",
+        "sak_note": "Biaya plastik, oksigen, kardus, & box styrofoam (mengurangi Laba Bersih SAK).",
+    },
+    "6105": {
+        "friendly_name": "Ongkos Kirim / Ekspedisi",
+        "sak_note": "Biaya kirim ditanggung farm/vendor (mengurangi Laba Bersih SAK).",
+    },
+    "6106": {
+        "friendly_name": "Listrik, Air & Utilitas",
+        "sak_note": "Listrik pompa, aerator, air, & internet farm (mengurangi Laba Bersih SAK).",
+    },
+    "6107": {
+        "friendly_name": "Obat, Karantina & Kesehatan",
+        "sak_note": "Obat ikan, garam, & perawatan karantina (mengurangi Laba Bersih SAK).",
+    },
+    "6108": {
+        "friendly_name": "Pemasaran, Kontes & Promosi",
+        "sak_note": "Biaya pendaftaran kontes, iklan, & promosi (mengurangi Laba Bersih SAK).",
+    },
+    "2103": {
+        "friendly_name": "Setor Titipan Ongkir Ekspedisi",
+        "sak_note": "Mengurangi saldo Utang Titipan Ongkir (bukan beban Laba Rugi).",
+    },
+    "4103": {
+        "friendly_name": "Jasa & Perawatan Kolam",
+        "sak_note": "Pendapatan jasa kolam/karantina/keeping (masuk Laba Rugi & Omzet Pajak).",
+    },
+    "4104": {
+        "friendly_name": "Komisi, Lelang & Kontes",
+        "sak_note": "Hadiah kontes, komisi makelar, & fee lelang (masuk Laba Rugi & Omzet Pajak).",
+    },
+    "4105": {
+        "friendly_name": "Penjualan Non-Kasir",
+        "sak_note": "Penjualan langsung di luar nota kasir POS (masuk Laba Rugi & Omzet Pajak).",
+    },
+    "4109": {
+        "friendly_name": "Pendapatan Lain-Lain",
+        "sak_note": "Pemasukan usaha lainnya di luar kasir (masuk Laba Rugi & Omzet Pajak).",
+    },
+    "3101": {
+        "friendly_name": "Tambahan Modal Pemilik",
+        "sak_note": "Menambah Kas/Bank & Modal Pemilik di Neraca (BUKAN omzet Laba Rugi/Pajak).",
+    },
+}
 
 
 def to_decimal(value: Union[Decimal, int, str]) -> Decimal:
@@ -543,7 +639,7 @@ def post_operational_expense_journal(
     created_by: Optional[int] = None,
 ) -> JournalEntry:
     """
-    Buat jurnal pengeluaran operasional harian (6101/6102/6103) maupun
+    Buat jurnal pengeluaran operasional harian (6101..6108) maupun
     penyetoran Titipan Ongkir (2103) ke ekspedisi.
     """
     amount = to_decimal(expense.amount)
@@ -552,6 +648,11 @@ def post_operational_expense_journal(
 
     coa_map = ensure_tenant_coa(db, expense.tenant_id)
     target_code = expense.category_account_code.strip()
+    if target_code not in ALLOWED_EXPENSE_CATEGORY_CODES:
+        raise ValueError(
+            f"Kode akun pengeluaran '{target_code}' tidak termasuk kategori yang diizinkan "
+            f"({', '.join(ALLOWED_EXPENSE_CATEGORY_CODES)})."
+        )
     if target_code not in coa_map:
         raise ValueError(f"Kode akun beban/tujuan '{target_code}' tidak ditemukan pada COA tenant.")
     target_acc = coa_map[target_code]
@@ -587,4 +688,65 @@ def post_operational_expense_journal(
             },
         ],
         created_by=created_by if created_by is not None else expense.created_by,
+    )
+
+
+def post_operational_income_journal(
+    db: Session,
+    *,
+    income: OperationalIncome,
+    created_by: Optional[int] = None,
+) -> JournalEntry:
+    """
+    Buat jurnal pemasukan operasional non-POS (4103..4109) maupun
+    Tambahan Modal Pemilik (3101) secara seimbang: Debit Kas/Bank, Kredit akun tujuan.
+    """
+    amount = to_decimal(income.amount)
+    if amount <= ZERO_MONEY:
+        raise ValueError("Nominal pemasukan harus lebih besar dari 0.")
+
+    coa_map = ensure_tenant_coa(db, income.tenant_id)
+    target_code = income.category_account_code.strip()
+    if target_code not in ALLOWED_INCOME_CATEGORY_CODES:
+        raise ValueError(
+            f"Kode akun pemasukan '{target_code}' tidak termasuk kategori yang diizinkan "
+            f"({', '.join(ALLOWED_INCOME_CATEGORY_CODES)})."
+        )
+    if target_code not in coa_map:
+        raise ValueError(f"Kode akun pemasukan '{target_code}' tidak ditemukan pada COA tenant.")
+    target_acc = coa_map[target_code]
+    if target_acc.account_type not in ("revenue", "equity"):
+        raise ValueError(
+            f"Akun '{target_code}' ({target_acc.name}) tidak valid untuk pemasukan SAK."
+        )
+
+    cash_bank_code = _resolve_cash_or_bank_code(
+        income.payment_method, payment_account_id=income.payment_account_id
+    )
+    credit_memo = (
+        f"Dari: {income.payer_name} — {income.title}" if income.payer_name else income.title
+    )
+    return create_balanced_journal(
+        db,
+        tenant_id=income.tenant_id,
+        branch_id=income.branch_id,
+        entry_date=income.income_date,
+        reference_type="operational_income",
+        reference_id=income.public_id,
+        description=income.title,
+        lines=[
+            {
+                "account_code": cash_bank_code,
+                "debit": amount,
+                "credit": ZERO_MONEY,
+                "memo": income.notes or income.title,
+            },
+            {
+                "account_code": target_code,
+                "debit": ZERO_MONEY,
+                "credit": amount,
+                "memo": credit_memo[:255],
+            },
+        ],
+        created_by=created_by if created_by is not None else income.created_by,
     )

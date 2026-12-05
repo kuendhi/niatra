@@ -9,21 +9,35 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.middlewares.auth_guard import require_permission
-from app.models.core_operations import OperationalExpense, ReceivablePayment, SalesTransaction
+from app.models.core_operations import (
+    OperationalExpense,
+    OperationalIncome,
+    ReceivablePayment,
+    SalesTransaction,
+)
 from app.models.user import User
 from app.schemas.finance_schema import (
+    FinanceCategoryItem,
+    FinanceCategoryListResponse,
     OperationalExpenseCreate,
     OperationalExpenseListResponse,
     OperationalExpenseResponse,
+    OperationalIncomeCreate,
+    OperationalIncomeListResponse,
+    OperationalIncomeResponse,
     ReceivableItemResponse,
     ReceivableListResponse,
     ReceivablePaymentCreate,
     ReceivablePaymentHistoryResponse,
 )
 from app.services.accounting_service import (
+    ALLOWED_EXPENSE_CATEGORY_CODES,
+    ALLOWED_INCOME_CATEGORY_CODES,
+    FINANCE_CATEGORY_CATALOG,
     ZERO_MONEY,
     ensure_tenant_coa,
     post_operational_expense_journal,
+    post_operational_income_journal,
     post_receivable_payment_journal,
     to_decimal,
 )
@@ -302,6 +316,84 @@ def pay_receivable(
     return _build_receivable_item(sale, list(all_payments), today_date)
 
 
+@router.get("/categories", response_model=FinanceCategoryListResponse)
+def list_finance_categories(
+    current_user: User = Depends(require_permission("finance_sak", "view")),
+    db: Session = Depends(get_db),
+) -> FinanceCategoryListResponse:
+    """Daftar kategori Pengeluaran & Pemasukan aktif milik tenant berbasis COA SAK."""
+    tenant_id = require_user_tenant_id(current_user)
+    coa_map = ensure_tenant_coa(db, tenant_id)
+    db.commit()
+
+    def _build_items(codes: tuple) -> List[FinanceCategoryItem]:
+        result: List[FinanceCategoryItem] = []
+        for code in codes:
+            acc = coa_map.get(code)
+            if acc is None or not acc.is_active:
+                continue
+            meta = FINANCE_CATEGORY_CATALOG.get(code, {})
+            friendly = meta.get("friendly_name") or acc.name
+            sak_note = meta.get("sak_note") or acc.name
+            result.append(
+                FinanceCategoryItem(
+                    code=acc.code,
+                    name=friendly,
+                    account_name=acc.name,
+                    account_type=acc.account_type,
+                    group=acc.account_type,  # type: ignore[arg-type]
+                    sak_note=sak_note,
+                )
+            )
+        return result
+
+    return FinanceCategoryListResponse(
+        expenses=_build_items(ALLOWED_EXPENSE_CATEGORY_CODES),
+        incomes=_build_items(ALLOWED_INCOME_CATEGORY_CODES),
+    )
+
+
+def _serialize_expense(
+    row: OperationalExpense, category_name: Optional[str]
+) -> OperationalExpenseResponse:
+    return OperationalExpenseResponse(
+        public_id=row.public_id,
+        branch_id=row.branch_id,
+        client_request_id=row.client_request_id,
+        expense_date=row.expense_date,
+        category_account_code=row.category_account_code,
+        category_account_name=category_name,
+        category_name=category_name,
+        title=row.title,
+        amount=row.amount,
+        payment_method=row.payment_method,  # type: ignore[arg-type]
+        payment_account_id=row.payment_account_id,
+        notes=row.notes,
+        created_at=ensure_utc(row.created_at) or utcnow(),
+    )
+
+
+def _serialize_income(
+    row: OperationalIncome, category_name: Optional[str]
+) -> OperationalIncomeResponse:
+    return OperationalIncomeResponse(
+        public_id=row.public_id,
+        branch_id=row.branch_id,
+        client_request_id=row.client_request_id,
+        income_date=row.income_date,
+        category_account_code=row.category_account_code,
+        category_account_name=category_name,
+        category_name=category_name,
+        title=row.title,
+        payer_name=row.payer_name,
+        amount=row.amount,
+        payment_method=row.payment_method,  # type: ignore[arg-type]
+        payment_account_id=row.payment_account_id,
+        notes=row.notes,
+        created_at=ensure_utc(row.created_at) or utcnow(),
+    )
+
+
 @router.get("/expenses", response_model=OperationalExpenseListResponse)
 def list_operational_expenses(
     start_date: Optional[date] = Query(default=None),
@@ -348,22 +440,8 @@ def list_operational_expenses(
 
     for row in rows:
         acc = coa_map.get(row.category_account_code)
-        items.append(
-            OperationalExpenseResponse(
-                public_id=row.public_id,
-                branch_id=row.branch_id,
-                client_request_id=row.client_request_id,
-                expense_date=row.expense_date,
-                category_account_code=row.category_account_code,
-                category_account_name=acc.name if acc else None,
-                title=row.title,
-                amount=row.amount,
-                payment_method=row.payment_method,  # type: ignore[arg-type]
-                payment_account_id=row.payment_account_id,
-                notes=row.notes,
-                created_at=ensure_utc(row.created_at) or utcnow(),
-            )
-        )
+        cat_name = acc.name if acc else None
+        items.append(_serialize_expense(row, cat_name))
         total_amount += row.amount
         if row.category_account_code == "2103":
             total_shipping_settlement += row.amount
@@ -390,10 +468,18 @@ def create_operational_expense(
     current_user: User = Depends(require_permission("finance_sak", "create_edit")),
     db: Session = Depends(get_db),
 ) -> OperationalExpenseResponse:
-    """Catat pengeluaran harian (6101..6103) atau setor titipan ongkir (2103) + Jurnal SAK."""
+    """Catat pengeluaran harian (6101..6108) atau setor titipan ongkir (2103) + Jurnal SAK."""
     tenant_id = require_user_tenant_id(current_user)
     coa_map = ensure_tenant_coa(db, tenant_id)
     target_code = payload.category_account_code.strip()
+    if target_code not in ALLOWED_EXPENSE_CATEGORY_CODES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Kode kategori pengeluaran '{target_code}' tidak valid. "
+                f"Pilih salah satu: {', '.join(ALLOWED_EXPENSE_CATEGORY_CODES)}."
+            ),
+        )
 
     if payload.client_request_id:
         existing = db.execute(
@@ -405,20 +491,7 @@ def create_operational_expense(
         if existing is not None:
             acc = coa_map.get(existing.category_account_code)
             response.status_code = status.HTTP_200_OK
-            return OperationalExpenseResponse(
-                public_id=existing.public_id,
-                branch_id=existing.branch_id,
-                client_request_id=existing.client_request_id,
-                expense_date=existing.expense_date,
-                category_account_code=existing.category_account_code,
-                category_account_name=acc.name if acc else None,
-                title=existing.title,
-                amount=existing.amount,
-                payment_method=existing.payment_method,  # type: ignore[arg-type]
-                payment_account_id=existing.payment_account_id,
-                notes=existing.notes,
-                created_at=ensure_utc(existing.created_at) or utcnow(),
-            )
+            return _serialize_expense(existing, acc.name if acc else None)
 
     branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_public_id)
     pay_account = resolve_payment_account(
@@ -474,17 +547,175 @@ def create_operational_expense(
 
     acc = coa_map.get(expense.category_account_code)
     response.status_code = status.HTTP_201_CREATED
-    return OperationalExpenseResponse(
-        public_id=expense.public_id,
-        branch_id=expense.branch_id,
-        client_request_id=expense.client_request_id,
-        expense_date=expense.expense_date,
-        category_account_code=expense.category_account_code,
-        category_account_name=acc.name if acc else None,
-        title=expense.title,
-        amount=expense.amount,
-        payment_method=expense.payment_method,  # type: ignore[arg-type]
-        payment_account_id=expense.payment_account_id,
-        notes=expense.notes,
-        created_at=ensure_utc(expense.created_at) or utcnow(),
+    return _serialize_expense(expense, acc.name if acc else None)
+
+
+@router.get("/incomes", response_model=OperationalIncomeListResponse)
+def list_operational_incomes(
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+    category_account_code: Optional[str] = Query(default=None, max_length=20),
+    search: Optional[str] = Query(default=None, max_length=100),
+    current_user: User = Depends(require_permission("finance_sak", "view")),
+    db: Session = Depends(get_db),
+) -> OperationalIncomeListResponse:
+    """Daftar pemasukan non-POS (jasa, komisi, penjualan non-kasir) & tambahan modal pemilik."""
+    tenant_id = require_user_tenant_id(current_user)
+    coa_map = ensure_tenant_coa(db, tenant_id)
+    db.flush()
+
+    stmt = select(OperationalIncome).where(OperationalIncome.tenant_id == tenant_id)
+    if start_date is not None:
+        stmt = stmt.where(OperationalIncome.income_date >= start_date)
+    if end_date is not None:
+        stmt = stmt.where(OperationalIncome.income_date <= end_date)
+    if category_account_code and category_account_code.strip():
+        stmt = stmt.where(
+            OperationalIncome.category_account_code == category_account_code.strip()
+        )
+    if search and search.strip():
+        kw = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                OperationalIncome.title.ilike(kw),
+                OperationalIncome.payer_name.ilike(kw),
+                OperationalIncome.notes.ilike(kw),
+            )
+        )
+
+    rows = (
+        db.execute(
+            stmt.order_by(OperationalIncome.income_date.desc(), OperationalIncome.id.desc())
+        )
+        .scalars()
+        .all()
     )
+
+    items: List[OperationalIncomeResponse] = []
+    total_amount = ZERO_MONEY
+    total_revenue_amount = ZERO_MONEY
+    total_capital_amount = ZERO_MONEY
+
+    for row in rows:
+        acc = coa_map.get(row.category_account_code)
+        cat_name = acc.name if acc else None
+        items.append(_serialize_income(row, cat_name))
+        total_amount += row.amount
+        if row.category_account_code == "3101":
+            total_capital_amount += row.amount
+        else:
+            total_revenue_amount += row.amount
+
+    return OperationalIncomeListResponse(
+        items=items,
+        total_amount=total_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        total_revenue_amount=total_revenue_amount.quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        ),
+        total_capital_amount=total_capital_amount.quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        ),
+        total_count=len(items),
+    )
+
+
+@router.post(
+    "/incomes",
+    response_model=OperationalIncomeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_operational_income(
+    payload: OperationalIncomeCreate,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_permission("finance_sak", "create_edit")),
+    db: Session = Depends(get_db),
+) -> OperationalIncomeResponse:
+    """Catat pemasukan non-POS (4103..4109) atau tambahan modal (3101) + Jurnal SAK."""
+    tenant_id = require_user_tenant_id(current_user)
+    coa_map = ensure_tenant_coa(db, tenant_id)
+    target_code = payload.category_account_code.strip()
+    if target_code not in ALLOWED_INCOME_CATEGORY_CODES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Kode kategori pemasukan '{target_code}' tidak valid. "
+                f"Pilih salah satu: {', '.join(ALLOWED_INCOME_CATEGORY_CODES)}."
+            ),
+        )
+
+    if payload.client_request_id:
+        existing = db.execute(
+            select(OperationalIncome).where(
+                OperationalIncome.tenant_id == tenant_id,
+                OperationalIncome.client_request_id == payload.client_request_id.strip(),
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            acc = coa_map.get(existing.category_account_code)
+            response.status_code = status.HTTP_200_OK
+            return _serialize_income(existing, acc.name if acc else None)
+
+    branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_public_id)
+    pay_account = resolve_payment_account(
+        db,
+        tenant_id,
+        payment_account_public_id=payload.payment_account_public_id,
+        payment_account_id=payload.payment_account_id,
+    )
+    amount = to_decimal(payload.amount)
+    if amount <= ZERO_MONEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nominal pemasukan harus lebih besar dari 0.",
+        )
+
+    inc_date = payload.income_date or utcnow().date()
+    client_req_id = payload.client_request_id.strip() if payload.client_request_id else str(uuid.uuid4())
+
+    income = OperationalIncome(
+        tenant_id=tenant_id,
+        branch_id=branch.public_id,
+        client_request_id=client_req_id,
+        income_date=inc_date,
+        category_account_code=target_code,
+        title=payload.title.strip(),
+        payer_name=payload.payer_name.strip() if payload.payer_name else None,
+        amount=amount,
+        payment_method=payload.payment_method,
+        payment_account_id=pay_account.id if pay_account is not None else None,
+        notes=payload.notes.strip() if payload.notes else None,
+        created_by=current_user.id,
+    )
+    db.add(income)
+    db.flush()
+
+    try:
+        post_operational_income_journal(db, income=income, created_by=current_user.id)
+    except (ValueError, TypeError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="OPERATIONAL_INCOME_CREATE",
+        entity_type="operational_income",
+        entity_public_id=income.public_id,
+        after_data={
+            "income_date": income.income_date,
+            "category_account_code": income.category_account_code,
+            "title": income.title,
+            "payer_name": income.payer_name,
+            "amount": income.amount,
+            "payment_method": income.payment_method,
+        },
+        ip_address=client_ip(request),
+    )
+    db.commit()
+    db.refresh(income)
+
+    acc = coa_map.get(income.category_account_code)
+    response.status_code = status.HTTP_201_CREATED
+    return _serialize_income(income, acc.name if acc else None)

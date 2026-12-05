@@ -214,6 +214,15 @@ function SparkSvg() {
   )
 }
 
+function IncomeSvg() {
+  return (
+    <IconSvg>
+      <path d="M12 19V6M7 11l5-5 5 5" />
+      <path d="M5 20h14" />
+    </IconSvg>
+  )
+}
+
 function isRouteActive(pathname: string, target: string): boolean {
   if (target === '/app') {
     return pathname === '/app' || pathname === '/app/dashboard'
@@ -329,6 +338,7 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
       items.push({ to: '/app/finance/general-ledger', label: 'Buku Besar', icon: <BookSvg /> })
       items.push({ to: '/app/finance/receivables', label: 'Piutang', icon: <ReceiptSvg /> })
+      items.push({ to: '/app/finance/incomes', label: 'Pemasukan', icon: <IncomeSvg /> })
       items.push({ to: '/app/finance/expenses', label: 'Biaya', icon: <WalletSvg /> })
     }
     if (canViewTax) {

@@ -92,6 +92,13 @@ export function FinanceHubPage() {
       visible: canViewFinance,
     },
     {
+      to: '/app/finance/incomes',
+      badge: 'Masuk',
+      title: 'Pemasukan',
+      desc: 'Jasa kolam, lelang, non-kasir & modal pemilik',
+      visible: canViewFinance,
+    },
+    {
       to: '/app/finance/expenses',
       badge: 'Keluar',
       title: 'Biaya Harian',
@@ -127,12 +134,20 @@ export function FinanceHubPage() {
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {canAccess('finance_sak', 'create_edit') && (
-                  <Link
-                    to="/app/finance/expenses/new"
-                    className="inline-flex min-h-[38px] items-center rounded-[12px] bg-white px-3 text-[12px] font-bold text-[var(--blue-deep)] shadow-sm hover:bg-[var(--aqua-soft)]"
-                  >
-                    + Catat Biaya
-                  </Link>
+                  <>
+                    <Link
+                      to="/app/finance/incomes/new"
+                      className="inline-flex min-h-[38px] items-center rounded-[12px] bg-white px-3 text-[12px] font-extrabold text-[var(--blue-pond)] shadow-sm hover:bg-[var(--aqua-soft)]"
+                    >
+                      + Catat Pemasukan
+                    </Link>
+                    <Link
+                      to="/app/finance/expenses/new"
+                      className="inline-flex min-h-[38px] items-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    >
+                      + Catat Biaya
+                    </Link>
+                  </>
                 )}
               </div>
             </div>

@@ -6,12 +6,24 @@ import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import {
   EXPENSE_CATEGORY_OPTIONS,
+  downloadReportCsv,
   getDatePresetRange,
   getExpenses,
+  getFinanceCategories,
   type OperationalExpenseListResponseDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
 import { formatRupiah } from '../../utils/formatters'
+
+interface FilterOption {
+  code: string
+  shortLabel: string
+}
+
+const FALLBACK_FILTERS: FilterOption[] = EXPENSE_CATEGORY_OPTIONS.map((opt) => ({
+  code: opt.code,
+  shortLabel: opt.shortLabel,
+}))
 
 export function ExpensesPage() {
   const { canAccess } = useAccess()
@@ -24,9 +36,24 @@ export function ExpensesPage() {
   const [startDate, setStartDate] = useState(initial.startDate)
   const [endDate, setEndDate] = useState(initial.endDate)
   const [categoryFilter, setCategoryFilter] = useState('')
+  const [filters, setFilters] = useState<FilterOption[]>(FALLBACK_FILTERS)
   const [data, setData] = useState<OperationalExpenseListResponseDto | null>(null)
   const [loading, setLoading] = useState(true)
+  const [exporting, setExporting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+
+  useEffect(() => {
+    if (!canView) return
+    getFinanceCategories()
+      .then((res) => {
+        if (res.expenses.length > 0) {
+          setFilters(res.expenses.map((c) => ({ code: c.code, shortLabel: c.name })))
+        }
+      })
+      .catch(() => {
+        // Gunakan fallback lokal jika offline
+      })
+  }, [canView])
 
   const loadData = useCallback(async () => {
     if (!canView) return
@@ -50,8 +77,24 @@ export function ExpensesPage() {
     void loadData()
   }, [loadData])
 
+  async function handleExportCsv() {
+    setExporting(true)
+    setErrorMsg('')
+    try {
+      await downloadReportCsv('expenses', {
+        start_date: startDate,
+        end_date: endDate,
+        account_code: categoryFilter || undefined,
+      })
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengunduh CSV Pengeluaran.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
-    <AppShell title="Biaya Harian" subtitle="Operasional & Setor Ongkir">
+    <AppShell title="Pengeluaran & Biaya" subtitle="Operasional SAK & Setor Ongkir">
       {!canView ? (
         <AccessGuardNotice
           badgeText="Akses Terbatas"
@@ -61,8 +104,8 @@ export function ExpensesPage() {
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
           <FinancePageHeader
-            title="Biaya Harian & Setor Ongkir"
-            subtitle="Catat pengeluaran farm (6101..6103) maupun setor titipan ongkir (2103)."
+            title="Biaya Harian & Pengeluaran SAK"
+            subtitle="Catat pengeluaran farm (6101..6108) maupun setor titipan ongkir (2103)."
             dateMode="range"
             startDate={startDate}
             endDate={endDate}
@@ -70,13 +113,16 @@ export function ExpensesPage() {
               setStartDate(s)
               setEndDate(e)
             }}
+            onExportCsv={() => void handleExportCsv()}
+            exportingCsv={exporting}
+            exportLabel="Unduh CSV"
             primaryAction={
               canCreate ? (
                 <Link
                   to="/app/finance/expenses/new"
                   className="pond-btn-primary inline-flex min-h-[42px] items-center justify-center px-3.5 text-[12.5px]"
                 >
-                  + Catat Biaya / Setor Ongkir
+                  + Catat Pengeluaran
                 </Link>
               ) : undefined
             }
@@ -92,7 +138,7 @@ export function ExpensesPage() {
           <section className="grid grid-cols-2 gap-[6px] lg:gap-4">
             <div className="pond-card p-2.5 lg:p-4">
               <p className="pond-meta font-semibold text-[var(--text-muted)]">
-                Total Pengeluaran Periode
+                Total Pengeluaran Periode Ini
               </p>
               <p className="mt-0.5 text-[16px] font-extrabold text-[var(--danger)] lg:text-[22px]">
                 {loading ? '...' : formatRupiah(data?.total_amount ?? '0')}
@@ -108,8 +154,8 @@ export function ExpensesPage() {
             </div>
           </section>
 
-          {/* Filter Kategori */}
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {/* Filter Kategori Rapat */}
+          <div className="flex gap-[6px] overflow-x-auto no-scrollbar pb-0.5">
             <button
               type="button"
               onClick={() => setCategoryFilter('')}
@@ -119,9 +165,9 @@ export function ExpensesPage() {
                   : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
               }`}
             >
-              Semua Kategori
+              Semua
             </button>
-            {EXPENSE_CATEGORY_OPTIONS.map((opt) => (
+            {filters.map((opt) => (
               <button
                 key={opt.code}
                 type="button"
@@ -132,7 +178,7 @@ export function ExpensesPage() {
                     : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
                 }`}
               >
-                {opt.code === '2103' ? '2103 Setor Ongkir' : opt.label.split(' · ')[1]}
+                {opt.shortLabel}
               </button>
             ))}
           </div>
@@ -156,7 +202,7 @@ export function ExpensesPage() {
               {data.items.map((exp) => (
                 <article
                   key={exp.public_id}
-                  className="pond-card flex items-start justify-between gap-2 p-2.5 lg:p-3.5"
+                  className="pond-card flex items-start justify-between gap-2 p-[8px] lg:p-3.5"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1">
@@ -168,7 +214,7 @@ export function ExpensesPage() {
                         }`}
                       >
                         {exp.category_account_code}{' '}
-                        {exp.category_account_name || ''}
+                        {exp.category_name || exp.category_account_name || ''}
                       </span>
                     </div>
                     <p className="mt-1 truncate text-[13px] font-bold text-[var(--blue-navy-text)]">

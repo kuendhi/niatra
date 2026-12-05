@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
@@ -8,6 +8,7 @@ import {
   EXPENSE_CATEGORY_OPTIONS,
   createExpense,
   getDatePresetRange,
+  getFinanceCategories,
   type CashPaymentMethod,
 } from '../../services/financeService'
 import {
@@ -17,12 +18,25 @@ import {
 } from '../../services/posService'
 import { useAccess } from '../../utils/access'
 
+interface ExpenseCategoryChip {
+  code: string
+  name: string
+  sakNote: string
+}
+
+const FALLBACK_CHIPS: ExpenseCategoryChip[] = EXPENSE_CATEGORY_OPTIONS.map((c) => ({
+  code: c.code,
+  name: c.shortLabel,
+  sakNote: c.description,
+}))
+
 export function ExpenseCreatePage() {
   const navigate = useNavigate()
   const { canAccess } = useAccess()
   const canCreate = canAccess('finance_sak', 'create_edit')
 
-  const [categoryCode, setCategoryCode] = useState('6101')
+  const [categories, setCategories] = useState<ExpenseCategoryChip[]>(FALLBACK_CHIPS)
+  const [categoryCode, setCategoryCode] = useState('6104')
   const [title, setTitle] = useState('')
   const [amountInput, setAmountInput] = useState('')
   const [expenseDate, setExpenseDate] = useState(() => getDatePresetRange('today').endDate)
@@ -36,6 +50,22 @@ export function ExpenseCreatePage() {
 
   useEffect(() => {
     if (!canCreate) return
+    getFinanceCategories()
+      .then((res) => {
+        if (res.expenses.length > 0) {
+          setCategories(
+            res.expenses.map((item) => ({
+              code: item.code,
+              name: item.name,
+              sakNote: item.sak_note,
+            })),
+          )
+        }
+      })
+      .catch(() => {
+        // Fallback ke daftar lokal saat offline
+      })
+
     getPosBootstrap()
       .then((boot) => {
         if (boot.payment_accounts.length > 0) {
@@ -48,7 +78,10 @@ export function ExpenseCreatePage() {
       })
   }, [canCreate])
 
-  const selectedCategoryInfo = EXPENSE_CATEGORY_OPTIONS.find((c) => c.code === categoryCode)
+  const selectedCategoryInfo = useMemo(
+    () => categories.find((c) => c.code === categoryCode) || FALLBACK_CHIPS[0],
+    [categories, categoryCode],
+  )
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -105,8 +138,8 @@ export function ExpenseCreatePage() {
       ) : (
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-[8px] lg:gap-4">
           <FinancePageHeader
-            title="Catat Biaya / Setor Ongkir"
-            subtitle="Otomatis menjurnal ke Laba Rugi (6101..6103) atau mengurangi Titipan Ongkir (2103)."
+            title="Catat Pengeluaran / Setor Ongkir"
+            subtitle="Ketuk 1 kategori di bawah, lalu isi nominal & metode bayar."
             backTo="/app/finance/expenses"
             backLabel="Daftar Biaya"
           />
@@ -120,28 +153,43 @@ export function ExpenseCreatePage() {
             </div>
           )}
 
-          <form onSubmit={(e) => void handleSubmit(e)} className="pond-card flex flex-col gap-3 p-3 lg:p-5">
+          <form onSubmit={(e) => void handleSubmit(e)} className="pond-card flex flex-col gap-3 p-[8px] sm:p-3 lg:p-5">
             <div>
-              <label htmlFor="exp-cat" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                Kategori Akun SAK
-              </label>
-              <select
-                id="exp-cat"
-                value={categoryCode}
-                onChange={(e) => setCategoryCode(e.target.value)}
-                className="pond-input mt-0.5 w-full px-2.5 font-semibold"
-              >
-                {EXPENSE_CATEGORY_OPTIONS.map((opt) => (
-                  <option key={opt.code} value={opt.code}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              {selectedCategoryInfo && (
-                <p className="pond-meta mt-1 text-[var(--text-muted)]">
-                  {selectedCategoryInfo.description}
-                </p>
-              )}
+              <p className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                Pilih Kategori Pengeluaran SAK
+              </p>
+              <div className="mt-1 grid grid-cols-2 gap-[6px] sm:grid-cols-3">
+                {categories.map((cat) => {
+                  const selected = categoryCode === cat.code
+                  return (
+                    <button
+                      key={cat.code}
+                      type="button"
+                      data-testid={`exp-cat-${cat.code}`}
+                      onClick={() => setCategoryCode(cat.code)}
+                      className={`flex min-h-[42px] flex-col items-start justify-center rounded-[12px] border px-2.5 py-1.5 text-left transition ${
+                        selected
+                          ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white shadow-sm'
+                          : 'border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--blue-navy-text)] hover:bg-[var(--aqua-soft)]'
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] font-extrabold ${
+                          selected ? 'text-[var(--aqua-soft)]' : 'text-[var(--blue-pond)]'
+                        }`}
+                      >
+                        {cat.code}
+                      </span>
+                      <span className="mt-0.5 line-clamp-1 text-[11.5px] font-bold leading-tight">
+                        {cat.name}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="mt-1.5 rounded-[10px] bg-[var(--blue-water-bg-2)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--blue-deep)]">
+                Dampak SAK: {selectedCategoryInfo.sakNote}
+              </p>
             </div>
 
             <div>
@@ -157,13 +205,13 @@ export function ExpenseCreatePage() {
                 placeholder={
                   categoryCode === '2103'
                     ? 'Contoh: Setor Titipan Ongkir ke Bus Herona'
-                    : 'Contoh: Beli Pelet Koi & Listrik Kolam'
+                    : 'Contoh: Beli Kardus Packing & Plastik Oksigen'
                 }
                 className="pond-input mt-0.5 w-full px-3"
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 sm:gap-2">
               <div>
                 <label htmlFor="exp-amount" className="pond-meta font-bold text-[var(--blue-navy-text)]">
                   Nominal (Rp)
@@ -196,10 +244,8 @@ export function ExpenseCreatePage() {
             </div>
 
             <div>
-              <p className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                Dibayar Dari
-              </p>
-              <div className="mt-1 grid grid-cols-3 gap-1.5">
+              <p className="pond-meta font-bold text-[var(--blue-navy-text)]">Dibayar Dari</p>
+              <div className="mt-1 grid grid-cols-3 gap-[6px]">
                 {(['cash', 'transfer', 'qris'] as CashPaymentMethod[]).map((method) => (
                   <button
                     key={method}
@@ -222,7 +268,7 @@ export function ExpenseCreatePage() {
                 <p className="pond-meta font-bold text-[var(--blue-navy-text)]">
                   Rekening Sumber Transfer
                 </p>
-                <div className="mt-1 flex flex-wrap gap-1.5">
+                <div className="mt-1 flex flex-wrap gap-[6px]">
                   {accounts.map((acc) => (
                     <button
                       key={acc.public_id}

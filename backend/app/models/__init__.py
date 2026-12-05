@@ -4,6 +4,7 @@ from app.models.branch import Branch
 from app.models.core_operations import (
     InventoryMovement,
     OperationalExpense,
+    OperationalIncome,
     ReceivablePayment,
     SalesItem,
     SalesTransaction,
@@ -43,6 +44,7 @@ __all__ = [
     "KoiItem",
     "KoiMedia",
     "OperationalExpense",
+    "OperationalIncome",
     "PaymentAccount",
     "PondWarehouse",
     "ReceivablePayment",

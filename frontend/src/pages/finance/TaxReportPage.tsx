@@ -126,7 +126,7 @@ export function TaxReportPage() {
               <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:gap-4">
                 <div className="pond-card p-3 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">
-                    Total Omzet Kena Pajak (DPP Penjualan + Packing)
+                    Total Omzet Kena Pajak (Penjualan, Packing &amp; Non-POS)
                   </p>
                   <p className="mt-1 text-[20px] font-extrabold text-[var(--blue-deep)] lg:text-[24px]">
                     {formatRupiah(data.total_taxable_turnover)}
@@ -176,10 +176,30 @@ export function TaxReportPage() {
                   <span className="text-[var(--text-muted)]">Total Biaya Packing</span>
                   <span className="font-bold">{formatRupiah(data.total_packing_fee)}</span>
                 </div>
+                {Number(data.other_revenue_amount || 0) > 0 && (
+                  <div className="flex justify-between py-2 text-[12.5px]">
+                    <span className="font-semibold text-[var(--blue-pond)]">
+                      Pendapatan Non-POS (Jasa / Komisi / Lainnya)
+                    </span>
+                    <span className="font-extrabold text-[var(--blue-pond)]">
+                      {formatRupiah(data.other_revenue_amount || '0')}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between bg-[var(--blue-water-bg-2)] px-2 py-2 text-[13px] font-extrabold text-[var(--blue-deep)]">
                   <span>Dasar Pengenaan Pajak (DPP)</span>
                   <span>{formatRupiah(data.total_taxable_turnover)}</span>
                 </div>
+                {Number(data.non_taxable_capital_inflow || 0) > 0 && (
+                  <div className="flex justify-between py-2 text-[12.5px]">
+                    <span className="text-[var(--text-muted)]">
+                      Tambahan Modal Pemilik (3101 — Bukan Objek Pajak)
+                    </span>
+                    <span className="font-bold text-[var(--blue-deep)]">
+                      {formatRupiah(data.non_taxable_capital_inflow || '0')}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between py-2 text-[12.5px]">
                   <span className="font-semibold text-[var(--blue-pond)]">
                     Titipan Ongkir (Pass-Through — Tidak Kena Pajak)

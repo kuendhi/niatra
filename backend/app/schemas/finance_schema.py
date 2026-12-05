@@ -89,6 +89,7 @@ class OperationalExpenseResponse(BaseModel):
     expense_date: date
     category_account_code: str
     category_account_name: Optional[str] = None
+    category_name: Optional[str] = None
     title: str
     amount: Decimal
     payment_method: CashPaymentMethod
@@ -102,6 +103,66 @@ class OperationalExpenseListResponse(BaseModel):
     total_amount: Decimal
     total_shipping_settlement: Decimal
     total_count: int
+
+
+class OperationalIncomeCreate(BaseModel):
+    client_request_id: Optional[str] = Field(default=None, min_length=8, max_length=36)
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    income_date: Optional[date] = None
+    category_account_code: str = Field(..., min_length=4, max_length=20)
+    title: str = Field(..., min_length=2, max_length=150)
+    payer_name: Optional[str] = Field(default=None, max_length=120)
+    amount: Decimal = Field(..., gt=Decimal("0.00"))
+    payment_method: CashPaymentMethod = "cash"
+    payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_account_id: Optional[int] = Field(default=None, ge=1)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+
+class OperationalIncomeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    public_id: str
+    branch_id: str
+    client_request_id: Optional[str]
+    income_date: date
+    category_account_code: str
+    category_account_name: Optional[str] = None
+    category_name: Optional[str] = None
+    title: str
+    payer_name: Optional[str] = None
+    amount: Decimal
+    payment_method: CashPaymentMethod
+    payment_account_id: Optional[int]
+    notes: Optional[str]
+    created_at: datetime
+
+
+class OperationalIncomeListResponse(BaseModel):
+    items: List[OperationalIncomeResponse]
+    total_amount: Decimal
+    total_revenue_amount: Decimal
+    total_capital_amount: Decimal
+    total_count: int
+
+
+class FinanceCategoryItem(BaseModel):
+    code: str
+    name: str
+    account_name: str
+    account_type: str
+    group: Literal["expense", "liability", "revenue", "equity"]
+    sak_note: str
+
+
+class FinanceCategoryListResponse(BaseModel):
+    expenses: List[FinanceCategoryItem]
+    incomes: List[FinanceCategoryItem]
 
 
 class AccountBalanceLine(BaseModel):
@@ -214,7 +275,10 @@ class TaxSummaryResponse(BaseModel):
     total_gross_sales: Decimal
     total_discount: Decimal
     total_packing_fee: Decimal
+    pos_taxable_turnover: Decimal = Decimal("0.00")
+    other_revenue_amount: Decimal = Decimal("0.00")
     total_taxable_turnover: Decimal
+    non_taxable_capital_inflow: Decimal = Decimal("0.00")
     total_shipping_passthrough: Decimal
     total_ppn_keluaran: Decimal
     estimated_umkm_final_tax: Decimal

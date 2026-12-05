@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.database import get_db
 from app.middlewares.auth_guard import require_permission
 from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
-from app.models.core_operations import SalesTransaction
+from app.models.core_operations import OperationalExpense, OperationalIncome, SalesTransaction
 from app.models.user import User
 from app.schemas.finance_schema import (
     AccountBalanceLine,
@@ -23,7 +23,12 @@ from app.schemas.finance_schema import (
     ProfitLossResponse,
     TaxSummaryResponse,
 )
-from app.services.accounting_service import ZERO_MONEY, ensure_tenant_coa, to_decimal
+from app.services.accounting_service import (
+    NON_POS_REVENUE_CODES,
+    ZERO_MONEY,
+    ensure_tenant_coa,
+    to_decimal,
+)
 from app.services.audit_service import log_audit
 from app.services.pos_finance_helpers import (
     build_csv_response,
@@ -41,6 +46,8 @@ ReportExportType = Literal[
     "general_ledger",
     "tax_summary",
     "sales",
+    "expenses",
+    "incomes",
 ]
 
 
@@ -461,7 +468,7 @@ def _compute_tax_summary(
     total_gross_sales = ZERO_MONEY
     total_discount = ZERO_MONEY
     total_packing_fee = ZERO_MONEY
-    total_taxable_turnover = ZERO_MONEY
+    pos_taxable_turnover = ZERO_MONEY
     total_shipping_passthrough = ZERO_MONEY
     total_ppn_keluaran = ZERO_MONEY
 
@@ -469,14 +476,50 @@ def _compute_tax_summary(
         total_gross_sales += s.subtotal_sales
         total_discount += s.discount_amount
         total_packing_fee += s.packing_fee
-        total_taxable_turnover += s.dpp_amount
+        pos_taxable_turnover += s.dpp_amount
         total_shipping_passthrough += s.shipping_fee
         total_ppn_keluaran += s.tax_amount
+
+    coa_map = ensure_tenant_coa(db, tenant_id)
+    db.flush()
+
+    non_pos_rows = db.execute(
+        select(
+            ChartOfAccount.code,
+            func.coalesce(func.sum(JournalLine.debit), 0),
+            func.coalesce(func.sum(JournalLine.credit), 0),
+        )
+        .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+        .join(ChartOfAccount, ChartOfAccount.id == JournalLine.account_id)
+        .where(
+            JournalEntry.tenant_id == tenant_id,
+            JournalEntry.entry_date >= start_date,
+            JournalEntry.entry_date <= end_date,
+            ChartOfAccount.code.in_(NON_POS_REVENUE_CODES + ("3101",)),
+        )
+        .group_by(ChartOfAccount.code)
+    ).all()
+
+    other_revenue_amount = ZERO_MONEY
+    non_taxable_capital_inflow = ZERO_MONEY
+    for code, deb_raw, cred_raw in non_pos_rows:
+        net_val = (to_decimal(cred_raw) - to_decimal(deb_raw)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if code in NON_POS_REVENUE_CODES:
+            other_revenue_amount += net_val
+        elif code == "3101" and net_val > ZERO_MONEY:
+            non_taxable_capital_inflow += net_val
 
     total_gross_sales = total_gross_sales.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     total_discount = total_discount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     total_packing_fee = total_packing_fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    total_taxable_turnover = total_taxable_turnover.quantize(
+    pos_taxable_turnover = pos_taxable_turnover.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    other_revenue_amount = other_revenue_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_taxable_turnover = (pos_taxable_turnover + other_revenue_amount).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    non_taxable_capital_inflow = non_taxable_capital_inflow.quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
     total_shipping_passthrough = total_shipping_passthrough.quantize(
@@ -491,6 +534,7 @@ def _compute_tax_summary(
             total_taxable_turnover * umkm_pct / Decimal("100")
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
+    _ = coa_map
     return TaxSummaryResponse(
         start_date=start_date,
         end_date=end_date,
@@ -504,7 +548,10 @@ def _compute_tax_summary(
         total_gross_sales=total_gross_sales,
         total_discount=total_discount,
         total_packing_fee=total_packing_fee,
+        pos_taxable_turnover=pos_taxable_turnover,
+        other_revenue_amount=other_revenue_amount,
         total_taxable_turnover=total_taxable_turnover,
+        non_taxable_capital_inflow=non_taxable_capital_inflow,
         total_shipping_passthrough=total_shipping_passthrough,
         total_ppn_keluaran=total_ppn_keluaran,
         estimated_umkm_final_tax=estimated_umkm_final_tax,
@@ -665,7 +712,12 @@ def export_report_csv(
         rows.append(["Penjualan Kotor (Rp)", str(tax.total_gross_sales)])
         rows.append(["Diskon (Rp)", str(tax.total_discount)])
         rows.append(["Biaya Packing (Rp)", str(tax.total_packing_fee)])
+        rows.append(["Omzet Penjualan POS / DPP (Rp)", str(tax.pos_taxable_turnover)])
+        rows.append(["Pendapatan Usaha Non-POS 4103..4109 (Rp)", str(tax.other_revenue_amount)])
         rows.append(["Total Omzet Kena Pajak / DPP (Rp)", str(tax.total_taxable_turnover)])
+        rows.append(
+            ["Tambahan Modal Pemilik 3101 Non-Pajak (Rp)", str(tax.non_taxable_capital_inflow)]
+        )
         rows.append(
             ["Titipan Ongkir Pass-Through Non-Omzet (Rp)", str(tax.total_shipping_passthrough)]
         )
@@ -728,6 +780,87 @@ def export_report_csv(
                     s.payment_status,
                 ]
             )
+
+    elif report_type == "expenses":
+        coa_map = ensure_tenant_coa(db, tenant_id)
+        stmt_exp = select(OperationalExpense).where(
+            OperationalExpense.tenant_id == tenant_id,
+            OperationalExpense.expense_date >= s_date,
+            OperationalExpense.expense_date <= e_date,
+        )
+        if account_code and account_code.strip():
+            stmt_exp = stmt_exp.where(
+                OperationalExpense.category_account_code == account_code.strip()
+            )
+        expenses_rows = (
+            db.execute(
+                stmt_exp.order_by(
+                    OperationalExpense.expense_date.desc(), OperationalExpense.id.desc()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        rows.append(
+            ["Tanggal", "Kode Akun", "Kategori", "Keterangan", "Metode Bayar", "Nominal (Rp)", "Catatan"]
+        )
+        total_exp = ZERO_MONEY
+        for exp in expenses_rows:
+            acc = coa_map.get(exp.category_account_code)
+            rows.append(
+                [
+                    exp.expense_date.isoformat(),
+                    exp.category_account_code,
+                    acc.name if acc else exp.category_account_code,
+                    exp.title,
+                    exp.payment_method,
+                    str(exp.amount),
+                    exp.notes or "",
+                ]
+            )
+            total_exp += exp.amount
+        rows.append(["", "", "", "Total Pengeluaran", "", str(total_exp.quantize(Decimal("0.01"))), ""])
+
+    elif report_type == "incomes":
+        coa_map = ensure_tenant_coa(db, tenant_id)
+        stmt_inc = select(OperationalIncome).where(
+            OperationalIncome.tenant_id == tenant_id,
+            OperationalIncome.income_date >= s_date,
+            OperationalIncome.income_date <= e_date,
+        )
+        if account_code and account_code.strip():
+            stmt_inc = stmt_inc.where(
+                OperationalIncome.category_account_code == account_code.strip()
+            )
+        incomes_rows = (
+            db.execute(
+                stmt_inc.order_by(
+                    OperationalIncome.income_date.desc(), OperationalIncome.id.desc()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        rows.append(
+            ["Tanggal", "Kode Akun", "Kategori", "Keterangan", "Pembayar / Sumber", "Metode Bayar", "Nominal (Rp)", "Catatan"]
+        )
+        total_inc = ZERO_MONEY
+        for inc in incomes_rows:
+            acc = coa_map.get(inc.category_account_code)
+            rows.append(
+                [
+                    inc.income_date.isoformat(),
+                    inc.category_account_code,
+                    acc.name if acc else inc.category_account_code,
+                    inc.title,
+                    inc.payer_name or "",
+                    inc.payment_method,
+                    str(inc.amount),
+                    inc.notes or "",
+                ]
+            )
+            total_inc += inc.amount
+        rows.append(["", "", "", "Total Pemasukan", "", "", str(total_inc.quantize(Decimal("0.01"))), ""])
 
     log_audit(
         db,

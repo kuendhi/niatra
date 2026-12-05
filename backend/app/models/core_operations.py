@@ -267,3 +267,38 @@ class OperationalExpense(TenantMixin, Base):
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+
+
+class OperationalIncome(TenantMixin, Base):
+    """Pemasukan operasional non-POS (jasa, komisi/lelang, penjualan non-kasir) & tambahan modal."""
+
+    __tablename__ = "operational_incomes"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.public_id"], ondelete="CASCADE"),
+        UniqueConstraint("tenant_id", "client_request_id", name="uq_op_inc_tenant_client_req"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    branch_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("branches.public_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    client_request_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    income_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    category_account_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    title: Mapped[str] = mapped_column(String(150), nullable=False)
+    payer_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    payment_method: Mapped[str] = mapped_column(
+        Enum("cash", "transfer", "qris", name="op_inc_payment_method_enum"),
+        nullable=False,
+    )
+    payment_account_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

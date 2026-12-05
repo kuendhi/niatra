@@ -16,6 +16,8 @@ export type ReportExportType =
   | 'general_ledger'
   | 'tax_summary'
   | 'sales'
+  | 'expenses'
+  | 'incomes'
 
 export interface ReceivablePaymentHistoryDto {
   public_id: string
@@ -67,6 +69,7 @@ export interface OperationalExpenseDto {
   expense_date: string
   category_account_code: string
   category_account_name: string | null
+  category_name?: string | null
   title: string
   amount: string
   payment_method: CashPaymentMethod
@@ -93,6 +96,59 @@ export interface OperationalExpenseCreatePayload {
   payment_method: CashPaymentMethod
   payment_account_public_id?: string | null
   notes?: string | null
+}
+
+export interface OperationalIncomeDto {
+  public_id: string
+  branch_id: string
+  client_request_id: string | null
+  income_date: string
+  category_account_code: string
+  category_account_name: string | null
+  category_name?: string | null
+  title: string
+  payer_name: string | null
+  amount: string
+  payment_method: CashPaymentMethod
+  payment_account_id: number | null
+  notes: string | null
+  created_at: string
+  offline_queued?: boolean
+}
+
+export interface OperationalIncomeListResponseDto {
+  items: OperationalIncomeDto[]
+  total_amount: string
+  total_revenue_amount: string
+  total_capital_amount: string
+  total_count: number
+}
+
+export interface OperationalIncomeCreatePayload {
+  client_request_id?: string
+  branch_public_id?: string | null
+  income_date?: string | null
+  category_account_code: string
+  title: string
+  payer_name?: string | null
+  amount: string
+  payment_method: CashPaymentMethod
+  payment_account_public_id?: string | null
+  notes?: string | null
+}
+
+export interface FinanceCategoryItemDto {
+  code: string
+  name: string
+  account_name: string
+  account_type: string
+  group: 'expense' | 'liability' | 'revenue' | 'equity'
+  sak_note: string
+}
+
+export interface FinanceCategoryListDto {
+  expenses: FinanceCategoryItemDto[]
+  incomes: FinanceCategoryItemDto[]
 }
 
 export interface AccountBalanceLineDto {
@@ -205,7 +261,10 @@ export interface TaxSummaryDto {
   total_gross_sales: string
   total_discount: string
   total_packing_fee: string
+  pos_taxable_turnover?: string
+  other_revenue_amount?: string
   total_taxable_turnover: string
+  non_taxable_capital_inflow?: string
   total_shipping_passthrough: string
   total_ppn_keluaran: string
   estimated_umkm_final_tax: string
@@ -213,28 +272,101 @@ export interface TaxSummaryDto {
 
 export const EXPENSE_CATEGORY_OPTIONS: Array<{
   code: string
+  shortLabel: string
   label: string
   description: string
 }> = [
   {
-    code: '6101',
-    label: '6101 · Beban Operasional Umum',
-    description: 'Listrik kolam, oksigen, alat pompa, perlengkapan harian.',
+    code: '6104',
+    shortLabel: 'Packing & Kemasan',
+    label: '6104 · Packing & Kemasan',
+    description: 'Masuk Beban Packing di Laba Rugi & Arus Kas.',
+  },
+  {
+    code: '6105',
+    shortLabel: 'Ongkir Ekspedisi',
+    label: '6105 · Ongkos Kirim / Ekspedisi',
+    description: 'Masuk Beban Ongkir Farm di Laba Rugi & Arus Kas.',
   },
   {
     code: '6102',
-    label: '6102 · Beban Pakan & Perawatan',
-    description: 'Pelet koi, probiotik, obat karantina, pembersihan kolam.',
+    shortLabel: 'Pakan & Kolam',
+    label: '6102 · Pakan & Perawatan Kolam',
+    description: 'Masuk Beban Pakan & Kolam di Laba Rugi & Arus Kas.',
   },
   {
     code: '6103',
-    label: '6103 · Beban Gaji & Komisi',
-    description: 'Upah karyawan kolam, helper packing, komisi sales.',
+    shortLabel: 'Gaji & Komisi',
+    label: '6103 · Gaji & Komisi Karyawan',
+    description: 'Masuk Beban Gaji di Laba Rugi & Arus Kas.',
+  },
+  {
+    code: '6106',
+    shortLabel: 'Listrik & Air',
+    label: '6106 · Listrik, Air & Utilitas',
+    description: 'Masuk Beban Listrik, Air & Utilitas di Laba Rugi & Arus Kas.',
+  },
+  {
+    code: '6107',
+    shortLabel: 'Obat & Karantina',
+    label: '6107 · Obat, Karantina & Kesehatan',
+    description: 'Masuk Beban Kesehatan Ikan di Laba Rugi & Arus Kas.',
+  },
+  {
+    code: '6108',
+    shortLabel: 'Promosi / Kontes',
+    label: '6108 · Pemasaran, Kontes & Promosi',
+    description: 'Masuk Beban Promosi & Kontes di Laba Rugi & Arus Kas.',
+  },
+  {
+    code: '6101',
+    shortLabel: 'Operasional Umum',
+    label: '6101 · Operasional Umum',
+    description: 'Masuk Beban Operasional Umum di Laba Rugi & Arus Kas.',
   },
   {
     code: '2103',
-    label: '2103 · Setor Titipan Ongkir ke Ekspedisi',
-    description: 'Pembayaran ongkos kirim titipan pembeli ke bus, kereta, atau kargo.',
+    shortLabel: 'Setor Titipan Ongkir',
+    label: '2103 · Setor Titipan Ongkir',
+    description: 'Mengurangi kewajiban Titipan Ongkir di Neraca (bukan beban Laba Rugi).',
+  },
+]
+
+export const INCOME_CATEGORY_OPTIONS: Array<{
+  code: string
+  shortLabel: string
+  label: string
+  description: string
+}> = [
+  {
+    code: '4103',
+    shortLabel: 'Jasa Kolam / Karantina / Layanan',
+    label: '4103 · Pendapatan Jasa & Perawatan',
+    description: 'Masuk Pendapatan di Laba Rugi, Arus Kas & rekap omzet.',
+  },
+  {
+    code: '4104',
+    shortLabel: 'Komisi / Lelang / Hadiah Kontes',
+    label: '4104 · Komisi, Lelang & Kontes',
+    description: 'Masuk Pendapatan di Laba Rugi, Arus Kas & rekap omzet.',
+  },
+  {
+    code: '4105',
+    shortLabel: 'Penjualan Non-Kasir / Borongan',
+    label: '4105 · Penjualan Non-Kasir',
+    description: 'Masuk Pendapatan di Laba Rugi, Arus Kas & rekap omzet.',
+  },
+  {
+    code: '4109',
+    shortLabel: 'Pendapatan Lain-Lain',
+    label: '4109 · Pendapatan Lain-Lain',
+    description: 'Masuk Pendapatan di Laba Rugi, Arus Kas & rekap omzet.',
+  },
+  {
+    code: '3101',
+    shortLabel: 'Tambahan Modal Pemilik',
+    label: '3101 · Tambahan Modal Pemilik',
+    description: 'Dicatat ke Ekuitas (Modal) di Neraca & Arus Kas — tidak masuk omzet pajak.',
   },
 ]
 
@@ -250,10 +382,19 @@ export const COA_FILTER_OPTIONS: Array<{ code: string; name: string }> = [
   { code: '3102', name: '3102 · Penyesuaian Persediaan' },
   { code: '4101', name: '4101 · Pendapatan Penjualan' },
   { code: '4102', name: '4102 · Pendapatan Packing & Kemasan' },
+  { code: '4103', name: '4103 · Pendapatan Jasa & Perawatan' },
+  { code: '4104', name: '4104 · Pendapatan Komisi, Lelang & Kontes' },
+  { code: '4105', name: '4105 · Pendapatan Penjualan Non-Kasir' },
+  { code: '4109', name: '4109 · Pendapatan Lain-Lain' },
   { code: '5101', name: '5101 · Harga Pokok Penjualan (HPP)' },
   { code: '6101', name: '6101 · Beban Operasional Umum' },
   { code: '6102', name: '6102 · Beban Pakan & Perawatan' },
   { code: '6103', name: '6103 · Beban Gaji & Komisi' },
+  { code: '6104', name: '6104 · Beban Packing & Kemasan' },
+  { code: '6105', name: '6105 · Beban Ongkos Kirim / Ekspedisi' },
+  { code: '6106', name: '6106 · Beban Listrik, Air & Utilitas' },
+  { code: '6107', name: '6107 · Beban Obat, Karantina & Kesehatan' },
+  { code: '6108', name: '6108 · Beban Pemasaran, Kontes & Promosi' },
 ]
 
 function toLocalIsoDate(dt: Date): string {
@@ -411,6 +552,76 @@ export async function createExpense(
 
   try {
     return await apiRequest<OperationalExpenseDto>('/v1/finance/expenses', {
+      method: 'POST',
+      body: JSON.stringify(finalPayload),
+    })
+  } catch (err) {
+    if (isAndroidHybridApp() && isNetworkDisconnectError(err)) {
+      return enqueueOffline()
+    }
+    throw err
+  }
+}
+
+export async function getFinanceCategories(): Promise<FinanceCategoryListDto> {
+  return apiRequest<FinanceCategoryListDto>('/v1/finance/categories')
+}
+
+export async function getIncomes(params?: {
+  start_date?: string
+  end_date?: string
+  category_account_code?: string
+  search?: string
+}): Promise<OperationalIncomeListResponseDto> {
+  return apiRequest<OperationalIncomeListResponseDto>(
+    `/v1/finance/incomes${buildQuery(params || {})}`,
+  )
+}
+
+export async function createIncome(
+  payload: OperationalIncomeCreatePayload,
+): Promise<OperationalIncomeDto> {
+  const clientRequestId = payload.client_request_id || generateClientRequestId()
+  const finalPayload: OperationalIncomeCreatePayload = {
+    ...payload,
+    client_request_id: clientRequestId,
+  }
+
+  const enqueueOffline = (): OperationalIncomeDto => {
+    enqueueAndroidOfflineAction({
+      clientRequestId,
+      actionType: 'operational_income',
+      endpointPath: '/api/v1/finance/incomes',
+      httpMethod: 'POST',
+      payload: finalPayload as unknown as Record<string, unknown>,
+      summaryLabel: `Pemasukan ${finalPayload.title} ${formatRupiah(finalPayload.amount)}`,
+    })
+    showNiatraToast('Pemasukan disimpan offline & akan otomatis disinkronkan', 'info')
+    return {
+      public_id: `offline-${clientRequestId}`,
+      branch_id: finalPayload.branch_public_id || '',
+      client_request_id: clientRequestId,
+      income_date: finalPayload.income_date || new Date().toISOString().slice(0, 10),
+      category_account_code: finalPayload.category_account_code,
+      category_account_name: null,
+      category_name: null,
+      title: finalPayload.title,
+      payer_name: finalPayload.payer_name ?? null,
+      amount: finalPayload.amount,
+      payment_method: finalPayload.payment_method,
+      payment_account_id: null,
+      notes: finalPayload.notes ?? null,
+      created_at: new Date().toISOString(),
+      offline_queued: true,
+    }
+  }
+
+  if (isAndroidHybridApp() && isDeviceOffline()) {
+    return enqueueOffline()
+  }
+
+  try {
+    return await apiRequest<OperationalIncomeDto>('/v1/finance/incomes', {
       method: 'POST',
       body: JSON.stringify(finalPayload),
     })

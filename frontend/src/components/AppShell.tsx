@@ -170,6 +170,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               { to: '/app/finance/cash-flow', label: 'Arus Kas' },
               { to: '/app/finance/general-ledger', label: 'Buku Besar' },
               { to: '/app/finance/receivables', label: 'Piutang / Kasbon' },
+              { to: '/app/finance/incomes', label: 'Pemasukan' },
               { to: '/app/finance/expenses', label: 'Biaya Harian' },
             ]
           : []),

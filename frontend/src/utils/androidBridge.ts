@@ -73,6 +73,7 @@ export type OfflineSyncActionType =
   | 'pos_sale'
   | 'receivable_payment'
   | 'operational_expense'
+  | 'operational_income'
 
 export type OfflineSyncItemStatus =
   | 'PENDING'

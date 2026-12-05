@@ -32,6 +32,8 @@ import { ExpenseCreatePage } from './pages/finance/ExpenseCreatePage'
 import { ExpensesPage } from './pages/finance/ExpensesPage'
 import { FinanceHubPage } from './pages/finance/FinanceHubPage'
 import { GeneralLedgerPage } from './pages/finance/GeneralLedgerPage'
+import { IncomeCreatePage } from './pages/finance/IncomeCreatePage'
+import { IncomesPage } from './pages/finance/IncomesPage'
 import { ProfitLossPage } from './pages/finance/ProfitLossPage'
 import { ReceivablePayPage } from './pages/finance/ReceivablePayPage'
 import { ReceivablesPage } from './pages/finance/ReceivablesPage'
@@ -157,6 +159,22 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <ExpenseCreatePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/incomes"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <IncomesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/incomes/new"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <IncomeCreatePage />
               </ProtectedRoute>
             }
           />
