@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
+import { DailyWizardCard } from '../components/dashboard/DailyWizardCard'
 import {
   getCashFlow,
   getDatePresetRange,
@@ -66,6 +67,7 @@ export function DashboardPage() {
       subtitle={`Halo, ${user?.full_name || 'Petani'}`}
     >
       <div className="flex flex-col gap-[8px] lg:gap-4">
+        <DailyWizardCard />
         {/* Hero Banner + 2 Tombol Pintas */}
         <section className="pond-hero rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">

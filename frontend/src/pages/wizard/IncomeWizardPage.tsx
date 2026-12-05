@@ -1,0 +1,411 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AccessGuardNotice } from '../../components/AccessGuardNotice'
+import { AppShell } from '../../components/AppShell'
+import { WizardShell } from '../../components/wizard/WizardShell'
+import {
+  INCOME_CATEGORY_OPTIONS,
+  createIncome,
+  getDatePresetRange,
+  getFinanceCategories,
+  type CashPaymentMethod,
+} from '../../services/financeService'
+import {
+  generateClientRequestId,
+  getPosBootstrap,
+  type PosBootstrapPaymentAccount,
+} from '../../services/posService'
+import { useAccess } from '../../utils/access'
+import { formatRupiah } from '../../utils/formatters'
+
+interface FriendlyIncomeOption {
+  code: string
+  friendlyTitle: string
+  helper: string
+  placeholder: string
+}
+
+const INCOME_WIZARD_META: Record<string, { friendlyTitle: string; helper: string; placeholder: string }> = {
+  '4103': {
+    friendlyTitle: 'Jasa Perawatan / Layanan',
+    helper: 'Rawat kolam, karantina, atau keeping ikan',
+    placeholder: 'Contoh: Jasa rawat kolam Pak Budi',
+  },
+  '4104': {
+    friendlyTitle: 'Komisi / Lelang / Kontes',
+    helper: 'Hadiah kontes, komisi jual, atau hasil lelang',
+    placeholder: 'Contoh: Komisi penjualan koi atau hadiah kontes',
+  },
+  '4105': {
+    friendlyTitle: 'Penjualan Borongan / Non-Kasir',
+    helper: 'Penjualan ikan borongan di luar nota kasir',
+    placeholder: 'Contoh: Jual borongan ikan kolam A',
+  },
+  '4109': {
+    friendlyTitle: 'Pemasukan Lain-Lain',
+    helper: 'Uang masuk usaha selain penjualan harian',
+    placeholder: 'Contoh: Pemasukan usaha lainnya',
+  },
+  '3101': {
+    friendlyTitle: 'Tambah Modal Sendiri',
+    helper: 'Uang pribadi disetor jadi modal usaha',
+    placeholder: 'Contoh: Tambahan modal beli pakan & ikan',
+  },
+}
+
+const FALLBACK_OPTIONS: FriendlyIncomeOption[] = INCOME_CATEGORY_OPTIONS.map((c) => {
+  const m = INCOME_WIZARD_META[c.code]
+  return {
+    code: c.code,
+    friendlyTitle: m?.friendlyTitle || c.shortLabel,
+    helper: m?.helper || c.description,
+    placeholder: m?.placeholder || 'Contoh: Keterangan singkat pemasukan',
+  }
+})
+
+export function IncomeWizardPage() {
+  const { canAccess } = useAccess()
+  const canCreate = canAccess('finance_sak', 'create_edit')
+
+  const [options, setOptions] = useState<FriendlyIncomeOption[]>(FALLBACK_OPTIONS)
+  const [accounts, setAccounts] = useState<PosBootstrapPaymentAccount[]>([])
+  const [step, setStep] = useState<1 | 2>(1)
+
+  const [selectedCode, setSelectedCode] = useState('4103')
+  const [amountInput, setAmountInput] = useState('')
+  const [title, setTitle] = useState('')
+  const [payerName, setPayerName] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('cash')
+  const [selectedAccountId, setSelectedAccountId] = useState('')
+
+  const [submitting, setSubmitting] = useState(false)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [savedResult, setSavedResult] = useState<{
+    title: string
+    amount: string
+    offline: boolean
+  } | null>(null)
+  const [clientRequestId, setClientRequestId] = useState(() => generateClientRequestId())
+
+  useEffect(() => {
+    if (!canCreate) return
+    getFinanceCategories()
+      .then((res) => {
+        if (res.incomes.length > 0) {
+          setOptions(
+            res.incomes.map((cat) => {
+              const m = INCOME_WIZARD_META[cat.code]
+              return {
+                code: cat.code,
+                friendlyTitle: m?.friendlyTitle || cat.name,
+                helper: m?.helper || cat.sak_note,
+                placeholder: m?.placeholder || `Contoh: ${cat.name}`,
+              }
+            }),
+          )
+        }
+      })
+      .catch(() => {
+        // Fallback offline
+      })
+
+    getPosBootstrap()
+      .then((boot) => {
+        if (boot.payment_accounts.length > 0) {
+          setAccounts(boot.payment_accounts)
+          setSelectedAccountId(boot.payment_accounts[0].public_id)
+        }
+      })
+      .catch(() => {
+        // Rekening opsional
+      })
+  }, [canCreate])
+
+  const selectedOption =
+    options.find((o) => o.code === selectedCode) || FALLBACK_OPTIONS[0]
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!canCreate || submitting) return
+    setErrorMsg('')
+
+    const numAmount = Number(amountInput)
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
+      setErrorMsg('Jumlah uang wajib diisi lebih dari Rp 0.')
+      return
+    }
+    const cleanTitle = title.trim() || selectedOption.friendlyTitle
+
+    setSubmitting(true)
+    try {
+      const created = await createIncome({
+        client_request_id: clientRequestId,
+        income_date: getDatePresetRange('today').endDate,
+        category_account_code: selectedCode,
+        title: cleanTitle,
+        payer_name: payerName.trim() || null,
+        amount: numAmount.toFixed(2),
+        payment_method: paymentMethod,
+        payment_account_public_id:
+          paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
+      })
+      setSavedResult({
+        title: created.title,
+        amount: created.amount,
+        offline: Boolean(created.offline_queued),
+      })
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pemasukan.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  function handleReset() {
+    setAmountInput('')
+    setTitle('')
+    setPayerName('')
+    setPaymentMethod('cash')
+    setSavedResult(null)
+    setErrorMsg('')
+    setStep(1)
+    setClientRequestId(generateClientRequestId())
+  }
+
+  if (!canCreate) {
+    return (
+      <AppShell title="Wizard Pemasukan" subtitle="Catat Pemasukan Cepat">
+        <AccessGuardNotice
+          badgeText="Akses Terbatas"
+          title="Tidak Dapat Mencatat Pemasukan"
+          message="Peran akun Anda tidak memiliki izin mencatat pemasukan Keuangan & SAK."
+        />
+      </AppShell>
+    )
+  }
+
+  return (
+    <WizardShell
+      title="Catat Pemasukan"
+      subtitle="Panduan Uang Masuk Usaha & Modal"
+      currentStep={step}
+      totalSteps={2}
+      stepPrompt={
+        step === 1
+          ? 'Pemasukan dari mana hari ini?'
+          : 'Berapa jumlahnya & masuk ke mana?'
+      }
+      onBack={() => setStep(1)}
+      fullModeTo="/app/finance/incomes/new"
+      fullModeLabel="Buka Mode Lengkap"
+      isCompleted={Boolean(savedResult)}
+    >
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 py-2 text-[12.5px] font-semibold text-[var(--danger)]"
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      {savedResult ? (
+        <section
+          data-testid="wizard-income-success"
+          className="pond-card flex flex-col items-center gap-3 p-4 text-center lg:p-6"
+        >
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#0A6EBD] text-white shadow-sm">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-7 w-7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m5 13 4 4L19 7" />
+            </svg>
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <h2 className="text-[19px] font-extrabold text-[#063A5E]">
+                Pemasukan Berhasil Dicatat!
+              </h2>
+              {savedResult.offline && (
+                <span className="pond-chip bg-[#063A5E] px-2.5 py-0.5 text-[10.5px] font-bold text-white">
+                  Tersimpan Offline
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-[13px] font-semibold text-[#5B7A8C]">
+              {savedResult.title}
+            </p>
+            <p className="mt-1 text-[22px] font-extrabold text-[#0A6EBD]">
+              +{formatRupiah(savedResult.amount)}
+            </p>
+          </div>
+
+          <div className="grid w-full grid-cols-1 gap-[6px] sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={handleReset}
+              className="pond-btn-primary min-h-[48px] px-4 text-[13.5px]"
+            >
+              Catat Pemasukan Lagi
+            </button>
+            <Link
+              to="/app/dashboard"
+              className="pond-btn-secondary inline-flex min-h-[48px] items-center justify-center px-4 text-[13.5px]"
+            >
+              Kembali ke Dashboard
+            </Link>
+          </div>
+        </section>
+      ) : step === 1 ? (
+        <section className="grid grid-cols-2 gap-[6px] sm:gap-2.5">
+          {options.map((opt) => (
+            <button
+              key={opt.code}
+              type="button"
+              data-testid={`wizard-inc-cat-${opt.code}`}
+              onClick={() => {
+                setSelectedCode(opt.code)
+                setStep(2)
+              }}
+              className={`pond-card flex min-h-[82px] flex-col items-start justify-between p-3 text-left transition hover:border-[#0A6EBD] hover:bg-[#EFF8FD] ${
+                opt.code === '3101' ? 'col-span-2 sm:col-span-1 border-[#063A5E]/35' : ''
+              }`}
+            >
+              <span className="text-[14px] font-extrabold leading-tight text-[#063A5E]">
+                {opt.friendlyTitle}
+              </span>
+              <span className="mt-1 text-[11px] leading-snug text-[#5B7A8C]">{opt.helper}</span>
+            </button>
+          ))}
+        </section>
+      ) : (
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="pond-card flex flex-col gap-3 p-[8px] sm:p-3 lg:p-4"
+        >
+          <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#D9F0FB] px-3 py-2">
+            <div>
+              <p className="text-[10.5px] font-bold uppercase text-[#0A6EBD]">Sumber Dipilih</p>
+              <p className="text-[13.5px] font-extrabold text-[#063A5E]">
+                {selectedOption.friendlyTitle}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="rounded-[8px] bg-white px-2.5 py-1 text-[11.5px] font-bold text-[#0A6EBD]"
+            >
+              Ganti
+            </button>
+          </div>
+
+          <div>
+            <label htmlFor="wiz-inc-amt" className="pond-meta font-bold text-[#0B2A3F]">
+              Jumlah Uang (Rp)
+            </label>
+            <input
+              id="wiz-inc-amt"
+              type="number"
+              min={1}
+              step="any"
+              required
+              autoFocus
+              value={amountInput}
+              onChange={(e) => setAmountInput(e.target.value)}
+              placeholder="Contoh: 500000"
+              className="pond-input mt-0.5 min-h-[50px] w-full px-3 text-[20px] font-extrabold text-[#0A6EBD]"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="wiz-inc-title" className="pond-meta font-bold text-[#0B2A3F]">
+              Keterangan Singkat
+            </label>
+            <input
+              id="wiz-inc-title"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={selectedOption.placeholder}
+              className="pond-input mt-0.5 min-h-[46px] w-full px-3 font-semibold"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="wiz-inc-payer" className="pond-meta font-bold text-[#0B2A3F]">
+              Dari Siapa (Opsional)
+            </label>
+            <input
+              id="wiz-inc-payer"
+              type="text"
+              value={payerName}
+              onChange={(e) => setPayerName(e.target.value)}
+              placeholder="Contoh: Pak Budi / Pemilik"
+              className="pond-input mt-0.5 min-h-[44px] w-full px-3"
+            />
+          </div>
+
+          <div>
+            <p className="pond-meta font-bold text-[#0B2A3F]">Masuk ke:</p>
+            <div className="mt-1 grid grid-cols-3 gap-[6px]">
+              {(
+                [
+                  { id: 'cash', label: 'Tunai' },
+                  { id: 'transfer', label: 'Transfer Bank' },
+                  { id: 'qris', label: 'QRIS' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setPaymentMethod(m.id)}
+                  className={`min-h-[46px] rounded-[12px] border px-2 text-[12.5px] font-extrabold transition ${
+                    paymentMethod === m.id
+                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                      : 'border-[var(--border)] bg-white text-[#063A5E]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {paymentMethod === 'transfer' && accounts.length > 0 && (
+            <div className="flex flex-wrap gap-[6px]">
+              {accounts.map((acc) => (
+                <button
+                  key={acc.public_id}
+                  type="button"
+                  onClick={() => setSelectedAccountId(acc.public_id)}
+                  className={`pond-chip border px-3 py-1.5 text-[11.5px] font-bold ${
+                    selectedAccountId === acc.public_id
+                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                      : 'border-[var(--border)] bg-[#EFF8FD] text-[#063A5E]'
+                  }`}
+                >
+                  {acc.bank_name} · {acc.account_number}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[15px] disabled:opacity-55"
+          >
+            {submitting ? 'Menyimpan Pemasukan...' : 'Simpan Pemasukan'}
+          </button>
+        </form>
+      )}
+    </WizardShell>
+  )
+}

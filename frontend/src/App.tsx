@@ -46,6 +46,9 @@ import { RecurringIncomesPage } from './pages/finance/RecurringIncomesPage'
 import { RecurringInvoicePayPage } from './pages/finance/RecurringInvoicePayPage'
 import { RecurringScheduleFormPage } from './pages/finance/RecurringScheduleFormPage'
 import { TaxReportPage } from './pages/finance/TaxReportPage'
+import { ExpenseWizardPage } from './pages/wizard/ExpenseWizardPage'
+import { IncomeWizardPage } from './pages/wizard/IncomeWizardPage'
+import { SaleWizardPage } from './pages/wizard/SaleWizardPage'
 import { AuthProvider } from './stores/authStore'
 import { SyncProvider } from './stores/syncStore'
 
@@ -423,6 +426,30 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <PondsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/wizard/sale"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <SaleWizardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/wizard/income"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <IncomeWizardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/wizard/expense"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <ExpenseWizardPage />
               </ProtectedRoute>
             }
           />
