@@ -1,25 +1,43 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import { getBrowserPlatformInfo, isBrowserVisitor } from '../utils/androidBridge'
 
 interface HealthResponse {
-  app: string
   status: string
-  database: string
+  service?: string
+  app?: string
 }
 
 type ConnectionState = 'loading' | 'connected' | 'error'
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api'
 const APK_DOWNLOAD_URL = `${(import.meta.env.BASE_URL || '/niatra/').replace(/\/$/, '')}/downloads/niatra.apk`
 const APK_DISMISS_STORAGE_KEY = 'niatra_apk_prompt_dismissed'
+const HEALTH_TIMEOUT_MS = 8000
+const HEALTH_RETRY_DELAY_MS = 1500
+
+async function fetchHealthOnce(outerSignal?: AbortSignal): Promise<HealthResponse> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS)
+  const onOuterAbort = () => controller.abort()
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true })
+
+  try {
+    return await apiRequest<HealthResponse>(
+      '/v1/health',
+      { method: 'GET', signal: controller.signal },
+      false,
+    )
+  } finally {
+    window.clearTimeout(timer)
+    outerSignal?.removeEventListener('abort', onOuterAbort)
+  }
+}
 
 export function HomePage() {
   const { user } = useAuth()
   const [state, setState] = useState<ConnectionState>('loading')
-  const [health, setHealth] = useState<HealthResponse | null>(null)
-  const [errorText, setErrorText] = useState<string>('')
   const [isBrowser, setIsBrowser] = useState<boolean>(() => isBrowserVisitor())
   const [apkDismissed, setApkDismissed] = useState<boolean>(() => {
     try {
@@ -29,34 +47,54 @@ export function HomePage() {
     }
   })
   const platform = getBrowserPlatformInfo()
+  const activeAbortRef = useRef<AbortController | null>(null)
 
   const checkServer = useCallback(async () => {
+    activeAbortRef.current?.abort()
+    const runController = new AbortController()
+    activeAbortRef.current = runController
+
     setState('loading')
-    setErrorText('')
 
-    try {
-      const response = await fetch(`${API_BASE}/health`, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-      })
-
-      if (!response.ok) {
-        throw new Error(`Server merespons status ${response.status}`)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (runController.signal.aborted) return
+      try {
+        const data = await fetchHealthOnce(runController.signal)
+        if (runController.signal.aborted) return
+        if (data?.status === 'ok') {
+          setState('connected')
+          return
+        }
+      } catch {
+        if (runController.signal.aborted) return
       }
 
-      const data: HealthResponse = await response.json()
-      setHealth(data)
-      setState(data.status === 'ok' && data.database === 'connected' ? 'connected' : 'error')
-    } catch {
-      setHealth(null)
+      if (attempt === 0) {
+        await new Promise<void>((resolve) => {
+          const retryTimer = window.setTimeout(() => resolve(), HEALTH_RETRY_DELAY_MS)
+          runController.signal.addEventListener(
+            'abort',
+            () => {
+              window.clearTimeout(retryTimer)
+              resolve()
+            },
+            { once: true },
+          )
+        })
+      }
+    }
+
+    if (!runController.signal.aborted) {
       setState('error')
-      setErrorText('Server belum terhubung. Pastikan backend lokal sedang berjalan.')
     }
   }, [])
 
   useEffect(() => {
     setIsBrowser(isBrowserVisitor())
     void checkServer()
+    return () => {
+      activeAbortRef.current?.abort()
+    }
   }, [checkServer])
 
   const handleDismissApkPrompt = () => {
@@ -74,9 +112,20 @@ export function HomePage() {
     <main className="min-h-dvh bg-[var(--blue-water-bg)] px-[8px] py-[8px] lg:px-[24px] lg:py-[24px]">
       <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-[8px] lg:max-w-3xl lg:gap-4">
         <header className="pond-hero rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-6">
-          <span className="pond-chip pond-meta inline-block bg-white/15 px-2.5 py-0.5 font-bold uppercase tracking-wide text-[var(--aqua-soft)]">
-            Sistem Petani Ikan Koi
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="pond-chip pond-meta inline-block bg-white/15 px-2.5 py-0.5 font-bold uppercase tracking-wide text-[var(--aqua-soft)]">
+              Sistem Petani Ikan Koi
+            </span>
+            {state === 'connected' && (
+              <span
+                data-testid="landing-health-pill"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#0A6EBD] shadow-sm"
+              >
+                <span className="h-2 w-2 rounded-full bg-[#0A6EBD]" aria-hidden="true" />
+                <span>Sistem Aktif</span>
+              </span>
+            )}
+          </div>
           <h1 className="pond-h1 mt-1.5 text-white">Niatra — POS &amp; ERP Ikan Koi</h1>
           <p className="pond-body mt-1 text-[var(--aqua-soft)]">
             Catat ikan koi, penjualan kolam, pakan, dan pembukuan harian dalam satu tempat yang jelas.
@@ -162,64 +211,50 @@ export function HomePage() {
           </section>
         )}
 
-        <section id="status-sistem" aria-live="polite" className="pond-card p-2.5 lg:p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="pond-h2 text-[var(--blue-navy-text)]">Status Koneksi Sistem</h2>
-            <span
-              className={`pond-chip pond-meta inline-flex items-center px-2.5 py-0.5 font-bold ${
-                state === 'connected'
-                  ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
-                  : state === 'loading'
-                    ? 'bg-[var(--warning-bg)] text-[var(--blue-navy-text)]'
-                    : 'bg-[var(--danger-bg)] text-[var(--danger)]'
-              }`}
-            >
-              {state === 'connected'
-                ? 'Terhubung'
-                : state === 'loading'
-                  ? 'Memeriksa...'
-                  : 'Terputus'}
-            </span>
-          </div>
-
-          {state === 'connected' && health ? (
-            <div className="mt-2 grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-3">
-              <div className="rounded-[12px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] p-2">
-                <p className="pond-meta font-medium text-[var(--text-muted)]">Aplikasi</p>
-                <p className="pond-body mt-0.5 font-extrabold text-[var(--blue-navy-text)]">
-                  {health.app}
-                </p>
+        {/* Status Layanan Ringkas & Ramah Pengunjung */}
+        <section
+          id="status-sistem"
+          aria-live="polite"
+          className="pond-card flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 lg:px-4"
+        >
+          {state === 'connected' ? (
+            <>
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#0A6EBD]" aria-hidden="true" />
+                <span className="text-[12.5px] font-bold text-[#0B2A3F]">
+                  Sistem Aktif — Kasir, pembukuan SAK, &amp; katalog siap digunakan.
+                </span>
               </div>
-              <div className="rounded-[12px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] p-2">
-                <p className="pond-meta font-medium text-[var(--text-muted)]">Status API</p>
-                <p className="pond-body mt-0.5 font-extrabold text-[var(--blue-pond)]">
-                  {health.status}
-                </p>
-              </div>
-              <div className="col-span-2 rounded-[12px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] p-2 lg:col-span-1">
-                <p className="pond-meta font-medium text-[var(--text-muted)]">Database MySQL</p>
-                <p className="pond-body mt-0.5 font-extrabold text-[var(--blue-pond)]">
-                  {health.database}
-                </p>
-              </div>
-            </div>
+              <span className="pond-chip bg-[#D9F0FB] px-2.5 py-0.5 text-[11px] font-extrabold text-[#0A6EBD]">
+                Sistem Aktif
+              </span>
+            </>
           ) : state === 'loading' ? (
-            <div className="pond-body mt-2 rounded-[12px] bg-[var(--blue-water-bg-2)] p-2.5 text-[var(--text-muted)]">
-              Sedang mengecek koneksi ke server dan database...
+            <div className="flex w-full items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[#2EC5E6]" aria-hidden="true" />
+                <span className="text-[12.5px] font-semibold text-[#063A5E]">
+                  Menghubungkan layanan...
+                </span>
+              </div>
+              <span className="pond-chip bg-[#EFF8FD] px-2.5 py-0.5 text-[11px] font-bold text-[#063A5E]">
+                Memuat
+              </span>
             </div>
           ) : (
-            <div className="pond-body mt-2 rounded-[12px] bg-[var(--danger-bg)] p-2.5 font-semibold text-[var(--danger)]">
-              {errorText}
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <span className="text-[12px] font-semibold text-[#0B2A3F]">
+                Layanan sedang disiapkan, coba muat ulang sebentar lagi.
+              </span>
+              <button
+                type="button"
+                onClick={() => void checkServer()}
+                className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-bold text-white hover:bg-[#085A9C]"
+              >
+                Coba Lagi
+              </button>
             </div>
           )}
-
-          <button
-            type="button"
-            onClick={() => void checkServer()}
-            className="pond-btn-primary mt-2.5 flex w-full items-center justify-center px-4 text-[13px] lg:text-[14px]"
-          >
-            Cek Koneksi Lagi
-          </button>
         </section>
 
         {isBrowser && apkDismissed && (

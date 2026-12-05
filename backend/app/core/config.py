@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     INTEGRATION_ENCRYPTION_KEY: Optional[str] = None
     JWT_ACCESS_MINUTES: int = 15
     JWT_REFRESH_DAYS: int = 7
-    CORS_ORIGINS: str = "https://nuhago.id,http://localhost:5173"
+    CORS_ORIGINS: str = (
+        "https://nuhago.id,http://localhost:5173,http://127.0.0.1:5173,http://localhost"
+    )
     RATE_LIMIT_DEFAULT: str = "60/minute"
     SUPERADMIN_IDENTIFIER: Optional[str] = None
     SUPERADMIN_PASSWORD: Optional[str] = None
