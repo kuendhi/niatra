@@ -1,4 +1,5 @@
 import { apiRequest } from './api'
+import { refreshCustomerSuggestionsCache } from './customerService'
 import {
   enqueueAndroidOfflineAction,
   isAndroidHybridApp,
@@ -29,6 +30,7 @@ export interface PosSaleItemCreatePayload {
 export interface PosSaleCreatePayload {
   client_request_id: string
   branch_public_id?: string | null
+  customer_public_id?: string | null
   customer_name: string
   customer_whatsapp?: string | null
   shipping_address?: string | null
@@ -67,6 +69,7 @@ export interface PosSaleDto {
   client_request_id: string
   invoice_number: string
   sale_date: string
+  customer_public_id?: string | null
   customer_name: string
   customer_whatsapp: string | null
   shipping_address: string | null
@@ -462,10 +465,12 @@ export async function createPosSale(payload: PosSaleCreatePayload): Promise<PosS
   }
 
   try {
-    return await apiRequest<PosSaleDto>('/v1/pos/sales', {
+    const saved = await apiRequest<PosSaleDto>('/v1/pos/sales', {
       method: 'POST',
       body: JSON.stringify(finalPayload),
     })
+    void refreshCustomerSuggestionsCache()
+    return saved
   } catch (err) {
     if (isAndroidHybridApp() && isNetworkDisconnectError(err)) {
       return enqueueOffline()

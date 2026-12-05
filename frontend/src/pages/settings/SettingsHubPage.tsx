@@ -55,6 +55,12 @@ export function SettingsHubPage() {
       desc: 'Logo WebP, alamat, WA, & saklar toko online',
     },
     {
+      to: '/app/customers',
+      badge: 'Member',
+      title: 'Data Pelanggan',
+      desc: 'Auto-member pembeli, kontak WA, toko, & riwayat belanja',
+    },
+    {
       to: '/app/settings/branches',
       badge: 'Lokasi',
       title: 'Cabang & Kolam',

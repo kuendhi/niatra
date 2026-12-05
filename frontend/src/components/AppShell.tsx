@@ -170,7 +170,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         { to: '/app', label: 'Beranda', icon: <HomeIcon />, moduleCode: 'dashboard' },
         { to: '/app/pos', label: 'Kasir POS', icon: <PosIcon />, moduleCode: 'pos' },
         ...(checkCanAccess(user, 'pos', 'view') || canViewFinance
-          ? [{ to: '/app/customers', label: 'Pelanggan', icon: <UsersIcon /> }]
+          ? [{ to: '/app/customers', label: 'Data Pelanggan', icon: <UsersIcon /> }]
           : []),
         ...(canViewFinance || canViewTax
           ? [{ to: '/app/finance', label: 'Keuangan', icon: <FinanceIcon /> }]

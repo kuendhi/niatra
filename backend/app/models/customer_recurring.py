@@ -9,6 +9,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Integer,
     Numeric,
     String,
@@ -26,6 +27,7 @@ class Customer(TenantMixin, Base):
     __tablename__ = "customers"
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id"], ["tenants.public_id"], ondelete="CASCADE"),
+        Index("ix_customers_tenant_norm_name", "tenant_id", "normalized_name"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -36,6 +38,9 @@ class Customer(TenantMixin, Base):
         index=True,
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    normalized_name: Mapped[str] = mapped_column(
+        String(150), nullable=False, default="", index=True
+    )
     company_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     whatsapp: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     email: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)

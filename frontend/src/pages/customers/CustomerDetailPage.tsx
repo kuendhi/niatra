@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
-import { getCustomerDetail, type CustomerDetailDto } from '../../services/customerService'
+import {
+  deleteCustomer,
+  getCustomerDetail,
+  refreshCustomerSuggestionsCache,
+  updateCustomer,
+  type CustomerDetailDto,
+} from '../../services/customerService'
 import { billingCycleLabel } from '../../services/recurringService'
 import { useAccess } from '../../utils/access'
 import { formatRupiah } from '../../utils/formatters'
 
-function formatWaHref(waRaw: string | null): string | null {
+function formatWaHref(waRaw: string | null | undefined): string | null {
   if (!waRaw) return null
   const digits = waRaw.replace(/\D/g, '')
   if (!digits) return null
@@ -18,16 +24,41 @@ function formatWaHref(waRaw: string | null): string | null {
 
 export function CustomerDetailPage() {
   const { publicId } = useParams<{ publicId: string }>()
+  const navigate = useNavigate()
   const { canAccess } = useAccess()
   const canView = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
   const canCreateEdit = canAccess('pos', 'create_edit') || canAccess('finance_sak', 'create_edit')
+  const canDelete = canAccess('pos', 'delete') || canAccess('finance_sak', 'delete')
   const canCreateFinance = canAccess('finance_sak', 'create_edit')
   const location = useLocation()
   const flashSuccess = (location.state as { successMessage?: string } | null)?.successMessage || ''
 
   const [detail, setDetail] = useState<CustomerDetailDto | null>(null)
   const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+  const [successMsg, setSuccessMsg] = useState(flashSuccess)
+
+  // State form lengkapi / edit profil langsung di /app/customers/:publicId
+  const [name, setName] = useState('')
+  const [companyName, setCompanyName] = useState('')
+  const [whatsapp, setWhatsapp] = useState('')
+  const [email, setEmail] = useState('')
+  const [city, setCity] = useState('')
+  const [address, setAddress] = useState('')
+  const [notes, setNotes] = useState('')
+
+  const syncFormFromCustomer = useCallback((res: CustomerDetailDto) => {
+    const c = res.customer
+    setName(c.name)
+    setCompanyName(c.company_name || '')
+    setWhatsapp(c.whatsapp || c.phone || '')
+    setEmail(c.email || '')
+    setCity(c.city || '')
+    setAddress(c.address || '')
+    setNotes(c.notes || '')
+  }, [])
 
   const loadDetail = useCallback(async () => {
     if (!canView || !publicId) return
@@ -36,22 +67,75 @@ export function CustomerDetailPage() {
     try {
       const res = await getCustomerDetail(publicId)
       setDetail(res)
+      syncFormFromCustomer(res)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat detail pelanggan.')
     } finally {
       setLoading(false)
     }
-  }, [canView, publicId])
+  }, [canView, publicId, syncFormFromCustomer])
 
   useEffect(() => {
     void loadDetail()
   }, [loadDetail])
 
+  async function handleSaveProfile(event: React.FormEvent) {
+    event.preventDefault()
+    if (!canCreateEdit || !publicId || saving) return
+    setErrorMsg('')
+    setSuccessMsg('')
+
+    const cleanName = name.trim()
+    if (cleanName.length < 2) {
+      setErrorMsg('Nama pembeli / pelanggan wajib minimal 2 huruf.')
+      return
+    }
+
+    setSaving(true)
+    try {
+      await updateCustomer(publicId, {
+        name: cleanName,
+        company_name: companyName.trim() || null,
+        whatsapp: whatsapp.trim() || null,
+        phone: whatsapp.trim() || null,
+        email: email.trim() || null,
+        city: city.trim() || null,
+        address: address.trim() || null,
+        notes: notes.trim() || null,
+      })
+      void refreshCustomerSuggestionsCache()
+      await loadDetail()
+      setSuccessMsg(`Profil member '${cleanName}' berhasil diperbarui.`)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan profil pelanggan.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDeactivate() {
+    if (!canDelete || !publicId || deleting) return
+    setDeleting(true)
+    setErrorMsg('')
+    try {
+      await deleteCustomer(publicId)
+      void refreshCustomerSuggestionsCache()
+      navigate('/app/customers', {
+        replace: true,
+        state: { successMessage: `Member '${name || 'Pelanggan'}' dinonaktifkan.` },
+      })
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menonaktifkan pelanggan.')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   const cust = detail?.customer
-  const waHref = formatWaHref(cust?.whatsapp || null)
+  const waHref = formatWaHref(whatsapp || cust?.whatsapp || cust?.phone)
 
   return (
-    <AppShell title={cust?.name || 'Detail Pelanggan'} subtitle="Profil, Langganan & Riwayat">
+    <AppShell title={cust?.name || 'Detail Pelanggan'} subtitle="Profil Member, Toko & Riwayat">
       {!canView ? (
         <AccessGuardNotice
           badgeText="Akses Terbatas"
@@ -63,30 +147,37 @@ export function CustomerDetailPage() {
           <FinancePageHeader
             title={cust?.name || 'Detail Pelanggan'}
             subtitle={
-              cust ? [cust.company_name, cust.city].filter(Boolean).join(' · ') || 'Pelanggan Farm' : undefined
+              cust
+                ? [cust.company_name, cust.city].filter(Boolean).join(' · ') || 'Profil Member Farm'
+                : undefined
             }
             backTo="/app/customers"
-            backLabel="Pelanggan"
+            backLabel="Data Pelanggan"
             primaryAction={
-              cust && canCreateEdit ? (
-                <Link
-                  to={`/app/customers/${cust.public_id}/edit`}
-                  className="pond-btn-secondary inline-flex min-h-[38px] items-center px-3 text-[12px]"
+              waHref ? (
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-extrabold text-white transition hover:bg-[#085A9C]"
                 >
-                  Edit Profil
-                </Link>
+                  Chat WhatsApp
+                </a>
               ) : undefined
             }
           />
 
-          {flashSuccess && (
+          {successMsg && (
             <div className="rounded-[12px] border border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] px-3 py-2 text-[12px] font-semibold text-[var(--blue-deep)]">
-              {flashSuccess}
+              {successMsg}
             </div>
           )}
 
           {errorMsg && (
-            <div className="rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 py-2 text-[12px] font-semibold text-[var(--danger)]">
+            <div
+              role="alert"
+              className="rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 py-2 text-[12px] font-semibold text-[var(--danger)]"
+            >
               {errorMsg}
             </div>
           )}
@@ -97,47 +188,17 @@ export function CustomerDetailPage() {
             </div>
           ) : (
             <>
-              {/* Kartu Profil + Pintasan WhatsApp */}
-              <section className="pond-card flex flex-wrap items-start justify-between gap-2 p-[8px] sm:p-3 lg:p-4">
-                <div className="min-w-0 flex-1 space-y-0.5 text-[12.5px]">
-                  <p className="text-[15px] font-extrabold text-[var(--blue-navy-text)]">
-                    {cust.name}
-                  </p>
-                  {cust.company_name && (
-                    <p className="font-semibold text-[var(--blue-deep)]">{cust.company_name}</p>
-                  )}
-                  <p className="text-[var(--text-muted)]">
-                    WA: {cust.whatsapp || '-'} {cust.email ? `· ${cust.email}` : ''}
-                  </p>
-                  {(cust.address || cust.city) && (
-                    <p className="text-[var(--text-muted)]">
-                      {[cust.address, cust.city].filter(Boolean).join(', ')}
-                    </p>
-                  )}
-                  {cust.notes && (
-                    <p className="pond-meta italic text-[var(--blue-deep)]">{cust.notes}</p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {waHref && (
-                    <a
-                      href={waHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[38px] items-center justify-center rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-extrabold text-white transition hover:bg-[#085A9C]"
-                    >
-                      Chat WhatsApp
-                    </a>
-                  )}
-                </div>
-              </section>
-
-              {/* 3 Kartu Statistik Kecil */}
-              <section className="grid grid-cols-3 gap-[6px] lg:gap-3">
+              {/* Ringkasan Transaksi & Tagihan */}
+              <section className="grid grid-cols-2 gap-[6px] sm:grid-cols-4 lg:gap-3">
                 <div className="pond-card p-[8px] lg:p-3.5">
-                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Belanja POS</p>
-                  <p className="mt-0.5 text-[13px] font-extrabold text-[var(--blue-deep)] lg:text-[18px]">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Jumlah Transaksi</p>
+                  <p className="mt-0.5 text-[14px] font-extrabold text-[#063A5E] lg:text-[18px]">
+                    {detail.summary.pos_transaction_count} Nota POS
+                  </p>
+                </div>
+                <div className="pond-card p-[8px] lg:p-3.5">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Belanja</p>
+                  <p className="mt-0.5 text-[14px] font-extrabold text-[#0A6EBD] lg:text-[18px]">
                     {formatRupiah(detail.summary.total_pos_spent)}
                   </p>
                 </div>
@@ -149,10 +210,160 @@ export function CustomerDetailPage() {
                 </div>
                 <div className="pond-card p-[8px] lg:p-3.5">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Tagihan Aktif</p>
-                  <p className="mt-0.5 text-[13px] font-extrabold text-[#EF4444] lg:text-[18px]">
+                  <p className="mt-0.5 text-[14px] font-extrabold text-[#EF4444] lg:text-[18px]">
                     {formatRupiah(detail.summary.unpaid_recurring_total)}
                   </p>
                 </div>
+              </section>
+
+              {/* Form Penuh Lengkapi / Perbarui Profil Pelanggan */}
+              <section className="pond-card p-[8px] sm:p-3 lg:p-4">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="pond-h2 text-[var(--blue-navy-text)]">
+                      Lengkapi &amp; Edit Profil Member
+                    </h2>
+                    <p className="pond-meta text-[var(--text-muted)]">
+                      Isi Nama Perusahaan/Toko, WhatsApp, Email, dan Alamat pelanggan Anda.
+                    </p>
+                  </div>
+                  {cust.is_incomplete && (
+                    <span className="pond-chip bg-[#FEF3C7] px-2.5 py-0.5 text-[10.5px] font-bold text-[#B45309]">
+                      Perlu Dilengkapi
+                    </span>
+                  )}
+                </div>
+
+                <form onSubmit={(e) => void handleSaveProfile(e)} className="flex flex-col gap-2.5">
+                  <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 sm:gap-2">
+                    <div>
+                      <label htmlFor="det-name" className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                        Nama Pembeli / Pelanggan *
+                      </label>
+                      <input
+                        id="det-name"
+                        type="text"
+                        required
+                        disabled={!canCreateEdit}
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="pond-input mt-0.5 w-full px-3 font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="det-company" className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                        Nama Perusahaan / Toko
+                      </label>
+                      <input
+                        id="det-company"
+                        type="text"
+                        disabled={!canCreateEdit}
+                        value={companyName}
+                        onChange={(e) => setCompanyName(e.target.value)}
+                        placeholder="Contoh: Toko Koi Jaya"
+                        className="pond-input mt-0.5 w-full px-3"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-3 sm:gap-2">
+                    <div>
+                      <label htmlFor="det-wa" className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                        Nomor HP / WhatsApp
+                      </label>
+                      <input
+                        id="det-wa"
+                        type="tel"
+                        disabled={!canCreateEdit}
+                        value={whatsapp}
+                        onChange={(e) => setWhatsapp(e.target.value)}
+                        placeholder="081234567890"
+                        className="pond-input mt-0.5 w-full px-3"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="det-email" className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                        Alamat Email
+                      </label>
+                      <input
+                        id="det-email"
+                        type="email"
+                        disabled={!canCreateEdit}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="nama@email.com"
+                        className="pond-input mt-0.5 w-full px-3"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="det-city" className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                        Kota / Kabupaten
+                      </label>
+                      <input
+                        id="det-city"
+                        type="text"
+                        disabled={!canCreateEdit}
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        placeholder="Contoh: Blitar"
+                        className="pond-input mt-0.5 w-full px-3"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="det-address" className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                      Alamat Lengkap
+                    </label>
+                    <textarea
+                      id="det-address"
+                      rows={2}
+                      disabled={!canCreateEdit}
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="Alamat pengiriman atau lokasi usaha pelanggan"
+                      className="pond-input mt-0.5 w-full p-2.5"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="det-notes" className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                      Catatan
+                    </label>
+                    <textarea
+                      id="det-notes"
+                      rows={2}
+                      disabled={!canCreateEdit}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Catatan tambahan"
+                      className="pond-input mt-0.5 w-full p-2.5"
+                    />
+                  </div>
+
+                  {canCreateEdit && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="submit"
+                        data-testid="customer-save-btn"
+                        disabled={saving}
+                        className="pond-btn-primary min-h-[44px] flex-1 px-4 text-[13.5px] disabled:opacity-55"
+                      >
+                        {saving ? 'Menyimpan Perubahan...' : 'Simpan Perubahan'}
+                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={() => void handleDeactivate()}
+                          className="min-h-[44px] rounded-[12px] border border-[#EF4444]/40 bg-[#FEE2E2] px-3.5 text-[12px] font-bold text-[#EF4444]"
+                        >
+                          {deleting ? 'Menonaktifkan...' : 'Nonaktifkan'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </form>
               </section>
 
               {/* Blok Jadwal Tagihan Rutin */}

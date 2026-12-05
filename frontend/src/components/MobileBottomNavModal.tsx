@@ -335,7 +335,7 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/pos', label: 'POS Kasir', icon: <PosSvg /> })
     }
     if (canAccess('pos', 'view') || canViewFinance) {
-      items.push({ to: '/app/customers', label: 'Pelanggan', icon: <UsersSvg /> })
+      items.push({ to: '/app/customers', label: 'Data Pelanggan', icon: <UsersSvg /> })
     }
     if (canAccess('inventory', 'view')) {
       items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })

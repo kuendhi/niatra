@@ -4,6 +4,7 @@ import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../components/ImagePreviewLightbox'
 import { RupiahInput } from '../components/RupiahInput'
+import { SmartCustomerNameInput } from '../components/SmartCustomerNameInput'
 import { SmartItemNameInput } from '../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../components/TransactionImagePicker'
 import {
@@ -82,6 +83,7 @@ export function PosCashierPage() {
   const [editingPriceKey, setEditingPriceKey] = useState<string | null>(null)
   const [clientRequestId, setClientRequestId] = useState(() => generateClientRequestId())
   const [showBuyerEditor, setShowBuyerEditor] = useState(false)
+  const [customerPublicId, setCustomerPublicId] = useState<string | null>(null)
   const [customerName, setCustomerName] = useState('Pelanggan Umum')
   const [customerWhatsapp, setCustomerWhatsapp] = useState('')
   const [shippingAddress, setShippingAddress] = useState('')
@@ -379,6 +381,7 @@ export function PosCashierPage() {
   function resetTransactionForm() {
     setCart([])
     setClientRequestId(generateClientRequestId())
+    setCustomerPublicId(null)
     setCustomerName('Pelanggan Umum')
     setCustomerWhatsapp('')
     setShippingAddress('')
@@ -422,6 +425,7 @@ export function PosCashierPage() {
     try {
       const created = await createPosSale({
         client_request_id: clientRequestId,
+        customer_public_id: customerPublicId,
         customer_name: customerName.trim() || 'Pelanggan Umum',
         customer_whatsapp: customerWhatsapp.trim() || null,
         shipping_address: shippingAddress.trim() || null,
@@ -1166,10 +1170,20 @@ export function PosCashierPage() {
                     <div className="mt-2.5 grid grid-cols-1 gap-2 border-t border-[var(--border-soft)] pt-2.5 sm:grid-cols-2">
                       <div>
                         <label className="pond-meta font-bold">Nama Pembeli</label>
-                        <input
-                          type="text"
+                        <SmartCustomerNameInput
+                          testId="pos-customer-name-input"
                           value={customerName}
-                          onChange={(e) => setCustomerName(e.target.value)}
+                          customerPublicId={customerPublicId}
+                          onChange={(nextName, pickedId, pickedItem) => {
+                            setCustomerName(nextName)
+                            setCustomerPublicId(pickedId)
+                            if (pickedItem) {
+                              const pickedWa = pickedItem.phone || pickedItem.whatsapp || ''
+                              if (pickedWa && !customerWhatsapp.trim()) {
+                                setCustomerWhatsapp(pickedWa)
+                              }
+                            }
+                          }}
                           className="pond-input mt-0.5 w-full px-2.5"
                         />
                       </div>

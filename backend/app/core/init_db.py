@@ -270,6 +270,44 @@ def _ensure_phase9f_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase11a_columns() -> None:
+    """Tambahkan kolom normalized_name & index komposit pada customers secara idempoten (TASK_11A)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("customers"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("customers")}
+    if "normalized_name" not in cols:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE customers ADD COLUMN normalized_name VARCHAR(150) NOT NULL DEFAULT ''"
+                )
+            )
+
+    with engine.begin() as conn:
+        rows = conn.execute(text("SELECT id, name, normalized_name FROM customers")).all()
+        for cid, raw_name, raw_norm in rows:
+            expected_norm = " ".join(str(raw_name or "").strip().lower().split())[:150]
+            if str(raw_norm or "") != expected_norm:
+                conn.execute(
+                    text("UPDATE customers SET normalized_name = :norm WHERE id = :cid"),
+                    {"norm": expected_norm, "cid": cid},
+                )
+
+        refreshed_indexes = {idx["name"] for idx in inspect(conn).get_indexes("customers")}
+        if "ix_customers_normalized_name" not in refreshed_indexes:
+            conn.execute(
+                text("CREATE INDEX ix_customers_normalized_name ON customers (normalized_name)")
+            )
+        if "ix_customers_tenant_norm_name" not in refreshed_indexes:
+            conn.execute(
+                text(
+                    "CREATE INDEX ix_customers_tenant_norm_name ON customers (tenant_id, normalized_name)"
+                )
+            )
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -279,6 +317,7 @@ def run_migrations() -> None:
     _ensure_phase9b_columns()
     _ensure_phase9c_columns()
     _ensure_phase9f_columns()
+    _ensure_phase11a_columns()
     _ensure_all_tenants_coa()
 
 

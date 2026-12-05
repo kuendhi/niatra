@@ -2,7 +2,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,6 +16,8 @@ from app.schemas.customer_recurring_schema import (
     CustomerListResponse,
     CustomerPosSaleHistoryItem,
     CustomerResponse,
+    CustomerSuggestionItem,
+    CustomerSuggestionListResponse,
     CustomerSummaryStats,
     CustomerUpdate,
     RecurringInvoiceResponse,
@@ -23,6 +25,11 @@ from app.schemas.customer_recurring_schema import (
 )
 from app.services.accounting_service import ZERO_MONEY, ensure_tenant_coa
 from app.services.audit_service import log_audit
+from app.services.customer_service import (
+    clean_customer_display_name,
+    is_customer_profile_incomplete,
+    normalize_customer_name,
+)
 from app.services.entitlement_service import get_effective_permissions
 from app.services.pos_finance_helpers import (
     client_ip,
@@ -60,6 +67,8 @@ def _require_customer_permission(action: str) -> Callable[..., User]:
 def serialize_customer(
     cust: Customer,
     *,
+    total_orders: int = 0,
+    total_spent: Decimal = ZERO_MONEY,
     active_recurring_count: int = 0,
     unpaid_recurring_total: Decimal = ZERO_MONEY,
 ) -> CustomerResponse:
@@ -69,11 +78,15 @@ def serialize_customer(
         name=cust.name,
         company_name=cust.company_name,
         whatsapp=cust.whatsapp,
+        phone=cust.whatsapp,
         email=cust.email,
         address=cust.address,
         city=cust.city,
         notes=cust.notes,
         is_active=cust.is_active,
+        total_orders=total_orders,
+        total_spent=total_spent.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        is_incomplete=is_customer_profile_incomplete(cust),
         active_recurring_count=active_recurring_count,
         unpaid_recurring_total=unpaid_recurring_total.quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
@@ -83,29 +96,88 @@ def serialize_customer(
     )
 
 
+@router.get("/suggestions", response_model=CustomerSuggestionListResponse)
+def get_customer_suggestions(
+    q: Optional[str] = Query(default=None, max_length=100),
+    limit: int = Query(default=200, ge=1, le=200),
+    current_user: User = Depends(_require_customer_permission("view")),
+    db: Session = Depends(get_db),
+) -> CustomerSuggestionListResponse:
+    """Endpoint ringan saran nama pembeli khusus Smart Search per tenant."""
+    tenant_id = require_user_tenant_id(current_user)
+    filters = [Customer.tenant_id == tenant_id, Customer.is_active.is_(True)]
+    if q and q.strip():
+        kw = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                Customer.name.ilike(kw),
+                Customer.normalized_name.ilike(kw),
+                Customer.company_name.ilike(kw),
+                Customer.whatsapp.ilike(kw),
+            )
+        )
+
+    rows = (
+        db.execute(
+            select(Customer)
+            .where(*filters)
+            .order_by(Customer.name.asc(), Customer.id.desc())
+            .limit(limit)
+        )
+        .scalars()
+        .all()
+    )
+    return CustomerSuggestionListResponse(
+        items=[
+            CustomerSuggestionItem(
+                public_id=c.public_id,
+                name=c.name,
+                company_name=c.company_name,
+                phone=c.whatsapp,
+                whatsapp=c.whatsapp,
+            )
+            for c in rows
+        ]
+    )
+
+
 @router.get("", response_model=CustomerListResponse)
 def list_customers(
+    q: Optional[str] = Query(default=None, max_length=100),
     search: Optional[str] = Query(default=None, max_length=100),
+    incomplete_only: bool = Query(default=False),
     include_inactive: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     current_user: User = Depends(_require_customer_permission("view")),
     db: Session = Depends(get_db),
 ) -> CustomerListResponse:
-    """Daftar pelanggan milik tenant beserta ringkasan jadwal rutin aktif."""
+    """Daftar pelanggan milik tenant beserta ringkasan transaksi POS & jadwal rutin aktif."""
     tenant_id = require_user_tenant_id(current_user)
 
     filters = [Customer.tenant_id == tenant_id]
     if not include_inactive:
         filters.append(Customer.is_active.is_(True))
-    if search and search.strip():
-        kw = f"%{search.strip()}%"
+    query_text = q.strip() if (q and q.strip()) else (search.strip() if search else "")
+    if query_text:
+        kw = f"%{query_text}%"
         filters.append(
             or_(
                 Customer.name.ilike(kw),
+                Customer.normalized_name.ilike(kw),
                 Customer.company_name.ilike(kw),
                 Customer.whatsapp.ilike(kw),
+                Customer.email.ilike(kw),
                 Customer.city.ilike(kw),
+            )
+        )
+    if incomplete_only:
+        filters.append(
+            and_(
+                or_(Customer.whatsapp.is_(None), func.trim(Customer.whatsapp) == ""),
+                or_(Customer.email.is_(None), func.trim(Customer.email) == ""),
+                or_(Customer.address.is_(None), func.trim(Customer.address) == ""),
+                or_(Customer.company_name.is_(None), func.trim(Customer.company_name) == ""),
             )
         )
 
@@ -125,6 +197,8 @@ def list_customers(
     cust_ids = [c.id for c in rows]
     sched_counts: Dict[int, int] = {}
     unpaid_totals: Dict[int, Decimal] = {}
+    pos_order_counts: Dict[int, int] = {}
+    pos_order_totals: Dict[int, Decimal] = {}
 
     if cust_ids:
         sched_rows = db.execute(
@@ -158,9 +232,30 @@ def list_customers(
                     Decimal("0.01"), rounding=ROUND_HALF_UP
                 )
 
+        pos_agg_rows = db.execute(
+            select(
+                SalesTransaction.customer_id,
+                func.count(SalesTransaction.id),
+                func.coalesce(func.sum(SalesTransaction.grand_total), 0),
+            )
+            .where(
+                SalesTransaction.tenant_id == tenant_id,
+                SalesTransaction.customer_id.in_(cust_ids),
+            )
+            .group_by(SalesTransaction.customer_id)
+        ).all()
+        for cid, cnt, amt in pos_agg_rows:
+            if cid is not None:
+                pos_order_counts[int(cid)] = int(cnt or 0)
+                pos_order_totals[int(cid)] = Decimal(str(amt or 0)).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+
     items = [
         serialize_customer(
             c,
+            total_orders=pos_order_counts.get(c.id, 0),
+            total_spent=pos_order_totals.get(c.id, ZERO_MONEY),
             active_recurring_count=sched_counts.get(c.id, 0),
             unpaid_recurring_total=unpaid_totals.get(c.id, ZERO_MONEY),
         )
@@ -177,16 +272,38 @@ def create_customer(
     current_user: User = Depends(_require_customer_permission("create_edit")),
     db: Session = Depends(get_db),
 ) -> CustomerResponse:
-    """Tambah pelanggan baru milik tenant."""
+    """Tambah pelanggan baru milik tenant secara anti-duplikat."""
     tenant_id = require_user_tenant_id(current_user)
     branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_public_id)
+    clean_name = clean_customer_display_name(payload.name)
+    norm_name = normalize_customer_name(clean_name)
+    if len(norm_name) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nama pelanggan wajib minimal 2 karakter.",
+        )
 
+    dup = db.execute(
+        select(Customer.id).where(
+            Customer.tenant_id == tenant_id,
+            Customer.normalized_name == norm_name,
+            Customer.is_active.is_(True),
+        )
+    ).scalar_one_or_none()
+    if dup is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Pelanggan dengan nama '{clean_name}' sudah terdaftar.",
+        )
+
+    raw_wa = payload.whatsapp if payload.whatsapp is not None else payload.phone
     customer = Customer(
         tenant_id=tenant_id,
         branch_id=branch.public_id,
-        name=payload.name.strip(),
+        name=clean_name,
+        normalized_name=norm_name,
         company_name=payload.company_name.strip() if payload.company_name else None,
-        whatsapp=payload.whatsapp.strip() if payload.whatsapp else None,
+        whatsapp=raw_wa.strip() if raw_wa else None,
         email=payload.email.strip() if payload.email else None,
         address=payload.address.strip() if payload.address else None,
         city=payload.city.strip() if payload.city else None,
@@ -203,7 +320,12 @@ def create_customer(
         action="CUSTOMER_CREATE",
         entity_type="customer",
         entity_public_id=customer.public_id,
-        after_data={"name": customer.name, "whatsapp": customer.whatsapp, "city": customer.city},
+        after_data={
+            "name": customer.name,
+            "company_name": customer.company_name,
+            "whatsapp": customer.whatsapp,
+            "city": customer.city,
+        },
         ip_address=client_ip(request),
     )
     db.commit()
@@ -219,7 +341,7 @@ def update_customer(
     current_user: User = Depends(_require_customer_permission("create_edit")),
     db: Session = Depends(get_db),
 ) -> CustomerResponse:
-    """Perbarui profil pelanggan milik tenant aktif."""
+    """Lengkapi atau perbarui profil pelanggan milik tenant aktif."""
     tenant_id = require_user_tenant_id(current_user)
     customer = db.execute(
         select(Customer).where(Customer.tenant_id == tenant_id, Customer.public_id == public_id)
@@ -230,13 +352,42 @@ def update_customer(
             detail="Data pelanggan tidak ditemukan.",
         )
 
-    before = {"name": customer.name, "whatsapp": customer.whatsapp, "is_active": customer.is_active}
+    before = {
+        "name": customer.name,
+        "company_name": customer.company_name,
+        "whatsapp": customer.whatsapp,
+        "email": customer.email,
+        "address": customer.address,
+        "is_active": customer.is_active,
+    }
     if payload.name is not None:
-        customer.name = payload.name.strip()
+        clean_name = clean_customer_display_name(payload.name)
+        norm_name = normalize_customer_name(clean_name)
+        if len(norm_name) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Nama pelanggan wajib minimal 2 karakter.",
+            )
+        dup_other = db.execute(
+            select(Customer.id).where(
+                Customer.tenant_id == tenant_id,
+                Customer.normalized_name == norm_name,
+                Customer.id != customer.id,
+                Customer.is_active.is_(True),
+            )
+        ).scalar_one_or_none()
+        if dup_other is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Pelanggan lain dengan nama '{clean_name}' sudah terdaftar.",
+            )
+        customer.name = clean_name
+        customer.normalized_name = norm_name
     if payload.company_name is not None:
         customer.company_name = payload.company_name.strip() or None
-    if payload.whatsapp is not None:
-        customer.whatsapp = payload.whatsapp.strip() or None
+    if payload.whatsapp is not None or payload.phone is not None:
+        raw_wa = payload.whatsapp if payload.whatsapp is not None else payload.phone
+        customer.whatsapp = raw_wa.strip() if raw_wa and raw_wa.strip() else None
     if payload.email is not None:
         customer.email = payload.email.strip() or None
     if payload.address is not None:
@@ -252,11 +403,18 @@ def update_customer(
         db,
         user_id=current_user.id,
         tenant_id=tenant_id,
-        action="CUSTOMER_UPDATE",
+        action="customer_updated",
         entity_type="customer",
         entity_public_id=customer.public_id,
         before_data=before,
-        after_data={"name": customer.name, "whatsapp": customer.whatsapp, "is_active": customer.is_active},
+        after_data={
+            "name": customer.name,
+            "company_name": customer.company_name,
+            "whatsapp": customer.whatsapp,
+            "email": customer.email,
+            "address": customer.address,
+            "is_active": customer.is_active,
+        },
         ip_address=client_ip(request),
     )
     db.commit()
@@ -271,7 +429,7 @@ def delete_customer(
     current_user: User = Depends(_require_customer_permission("delete")),
     db: Session = Depends(get_db),
 ) -> Dict[str, object]:
-    """Hapus pelanggan atau nonaktifkan otomatis jika masih punya riwayat transaksi/jadwal."""
+    """Soft-delete pelanggan agar riwayat nota & tagihan lama tetap utuh."""
     tenant_id = require_user_tenant_id(current_user)
     customer = db.execute(
         select(Customer).where(Customer.tenant_id == tenant_id, Customer.public_id == public_id)
@@ -282,45 +440,23 @@ def delete_customer(
             detail="Data pelanggan tidak ditemukan.",
         )
 
-    has_sched = db.execute(
-        select(RecurringSchedule.id).where(
-            RecurringSchedule.tenant_id == tenant_id,
-            RecurringSchedule.customer_id == customer.id,
-        ).limit(1)
-    ).scalar_one_or_none()
-    has_inv = db.execute(
-        select(RecurringInvoice.id).where(
-            RecurringInvoice.tenant_id == tenant_id,
-            RecurringInvoice.customer_id == customer.id,
-        ).limit(1)
-    ).scalar_one_or_none()
-    has_sales = db.execute(
-        select(SalesTransaction.id).where(
-            SalesTransaction.tenant_id == tenant_id,
-            SalesTransaction.customer_id == customer.id,
-        ).limit(1)
-    ).scalar_one_or_none()
-
-    soft_deactivated = bool(has_sched or has_inv or has_sales)
-    if soft_deactivated:
-        customer.is_active = False
-        msg = "Pelanggan dinonaktifkan karena sudah memiliki riwayat jadwal/invoice."
-    else:
-        db.delete(customer)
-        msg = "Data pelanggan berhasil dihapus."
-
+    customer.is_active = False
     log_audit(
         db,
         user_id=current_user.id,
         tenant_id=tenant_id,
-        action="CUSTOMER_DELETE",
+        action="customer_deactivated",
         entity_type="customer",
         entity_public_id=public_id,
-        before_data={"name": customer.name, "soft_deactivated": soft_deactivated},
+        before_data={"name": customer.name, "is_active": True},
+        after_data={"is_active": False},
         ip_address=client_ip(request),
     )
     db.commit()
-    return {"message": msg, "soft_deactivated": soft_deactivated}
+    return {
+        "message": "Pelanggan dinonaktifkan agar riwayat transaksi tetap utuh.",
+        "soft_deactivated": True,
+    }
 
 
 @router.get("/{public_id}", response_model=CustomerDetailResponse)
@@ -372,8 +508,18 @@ def get_customer_detail(
 
     sales_filters = [SalesTransaction.customer_id == customer.id]
     if customer.whatsapp and customer.whatsapp.strip():
-        sales_filters.append(SalesTransaction.customer_whatsapp == customer.whatsapp.strip())
-    sales_filters.append(SalesTransaction.customer_name == customer.name)
+        sales_filters.append(
+            and_(
+                SalesTransaction.customer_id.is_(None),
+                SalesTransaction.customer_whatsapp == customer.whatsapp.strip(),
+            )
+        )
+    sales_filters.append(
+        and_(
+            SalesTransaction.customer_id.is_(None),
+            SalesTransaction.customer_name == customer.name,
+        )
+    )
 
     pos_rows = (
         db.execute(
@@ -397,6 +543,8 @@ def get_customer_detail(
 
     cust_resp = serialize_customer(
         customer,
+        total_orders=len(pos_rows),
+        total_spent=total_pos_spent,
         active_recurring_count=active_sched_count,
         unpaid_recurring_total=unpaid_total,
     )

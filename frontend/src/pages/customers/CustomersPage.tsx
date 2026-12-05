@@ -6,6 +6,14 @@ import { getCustomers, type CustomerDto } from '../../services/customerService'
 import { useAccess } from '../../utils/access'
 import { formatRupiah } from '../../utils/formatters'
 
+function formatWaHref(waRaw: string | null | undefined): string | null {
+  if (!waRaw) return null
+  const digits = waRaw.replace(/\D/g, '')
+  if (!digits) return null
+  const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits
+  return `https://wa.me/${normalized}`
+}
+
 export function CustomersPage() {
   const { canAccess } = useAccess()
   const canView = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
@@ -14,6 +22,7 @@ export function CustomersPage() {
   const flashSuccess = (location.state as { successMessage?: string } | null)?.successMessage || ''
 
   const [search, setSearch] = useState('')
+  const [filterMode, setFilterMode] = useState<'all' | 'incomplete'>('all')
   const [items, setItems] = useState<CustomerDto[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -24,7 +33,11 @@ export function CustomersPage() {
     setLoading(true)
     setErrorMsg('')
     try {
-      const res = await getCustomers({ search: search.trim() || undefined, page_size: 100 })
+      const res = await getCustomers({
+        q: search.trim() || undefined,
+        incomplete_only: filterMode === 'incomplete' ? true : undefined,
+        page_size: 100,
+      })
       setItems(res.items)
       setTotal(res.total)
     } catch (err) {
@@ -32,18 +45,18 @@ export function CustomersPage() {
     } finally {
       setLoading(false)
     }
-  }, [canView, search])
+  }, [canView, filterMode, search])
 
   useEffect(() => {
     void loadCustomers()
   }, [loadCustomers])
 
   return (
-    <AppShell title="Data Pelanggan" subtitle="Pembeli Koi & Pelanggan Tagihan Rutin">
+    <AppShell title="Data Pelanggan" subtitle="Member Pembeli & Pelanggan Tagihan Rutin">
       {!canView ? (
         <AccessGuardNotice
           badgeText="Akses Terbatas"
-          title="Menu Pelanggan Tidak Dibuka"
+          title="Menu Data Pelanggan Tidak Dibuka"
           message="Peran akun Anda belum memiliki izin melihat Kasir POS atau Keuangan & SAK."
         />
       ) : (
@@ -51,16 +64,17 @@ export function CustomersPage() {
           <section className="pond-card flex flex-col gap-2 p-[8px] sm:p-3 lg:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <h1 className="pond-h1 text-[var(--blue-navy-text)]">
-                  Pelanggan Farm ({total})
+                <h1 className="text-[16px] font-extrabold leading-tight text-[var(--blue-navy-text)] lg:text-[22px]">
+                  Data Pelanggan ({total})
                 </h1>
                 <p className="pond-meta text-[var(--text-muted)]">
-                  Ketuk nama pelanggan untuk melihat profil, langganan rutin, &amp; riwayat tagihan.
+                  Pembeli baru dari kasir/wizard otomatis tersimpan sebagai member di sini.
                 </p>
               </div>
               {canCreate && (
                 <Link
                   to="/app/customers/new"
+                  data-testid="customers-add-btn"
                   className="pond-btn-primary inline-flex min-h-[42px] items-center justify-center px-3.5 text-[12.5px]"
                 >
                   + Tambah Pelanggan
@@ -68,15 +82,42 @@ export function CustomersPage() {
               )}
             </div>
 
-            <div className="flex gap-[6px]">
+            <div className="flex flex-col gap-[6px] sm:flex-row sm:items-center">
               <input
                 type="search"
+                data-testid="customers-search-input"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari nama, usaha, no. WhatsApp, atau kota..."
+                placeholder="Cari nama, toko/perusahaan, no. WA, atau email..."
                 aria-label="Cari pelanggan"
                 className="pond-input min-h-[40px] flex-1 px-3 text-[12.5px]"
               />
+              <div className="flex shrink-0 gap-[6px]">
+                <button
+                  type="button"
+                  data-testid="customers-filter-all"
+                  onClick={() => setFilterMode('all')}
+                  className={`pond-chip min-h-[38px] border px-3 text-[11.5px] font-bold transition ${
+                    filterMode === 'all'
+                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                      : 'border-[var(--border)] bg-white text-[#0B2A3F]'
+                  }`}
+                >
+                  Semua
+                </button>
+                <button
+                  type="button"
+                  data-testid="customers-filter-incomplete"
+                  onClick={() => setFilterMode('incomplete')}
+                  className={`pond-chip min-h-[38px] border px-3 text-[11.5px] font-bold transition ${
+                    filterMode === 'incomplete'
+                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                      : 'border-[var(--border)] bg-[#EFF8FD] text-[#063A5E]'
+                  }`}
+                >
+                  Perlu Dilengkapi
+                </button>
+              </div>
             </div>
           </section>
 
@@ -98,23 +139,42 @@ export function CustomersPage() {
             </div>
           ) : items.length === 0 ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Belum ada data pelanggan. Tambahkan pelanggan pertama untuk mulai mencatat tagihan rutin.
+              {filterMode === 'incomplete'
+                ? 'Semua member pelanggan sudah memiliki profil kontak atau toko lengkap.'
+                : 'Belum ada data pelanggan. Nama pembeli non-umum saat transaksi POS/Wizard otomatis tersimpan di sini.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
               {items.map((cust) => {
                 const unpaidNum = Number(cust.unpaid_recurring_total || 0)
+                const waNumber = cust.whatsapp || cust.phone || null
+                const waHref = formatWaHref(waNumber)
+                const ordersCount = cust.total_orders ?? 0
+                const totalSpent = cust.total_spent ?? '0.00'
                 return (
-                  <Link
+                  <div
                     key={cust.public_id}
-                    to={`/app/customers/${cust.public_id}`}
-                    className="pond-card flex items-start justify-between gap-2 p-[8px] transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:p-3.5"
+                    data-testid={`customer-card-${cust.public_id}`}
+                    className="pond-card flex flex-col justify-between gap-2 p-[8px] transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:p-3.5"
                   >
-                    <div className="min-w-0 flex-1">
+                    <Link
+                      to={`/app/customers/${cust.public_id}`}
+                      className="block min-w-0 flex-1"
+                    >
                       <div className="flex flex-wrap items-center gap-1">
+                        {cust.company_name && (
+                          <span className="pond-chip bg-[#D9F0FB] px-2 py-0.5 text-[10px] font-bold text-[#063A5E]">
+                            {cust.company_name}
+                          </span>
+                        )}
+                        {cust.is_incomplete && (
+                          <span className="pond-chip bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
+                            Lengkapi Profil
+                          </span>
+                        )}
                         {cust.active_recurring_count > 0 && (
                           <span className="pond-chip bg-[#0A6EBD] px-2 py-0.5 text-[10px] font-bold text-white">
-                            {cust.active_recurring_count} Langganan Aktif
+                            {cust.active_recurring_count} Rutin
                           </span>
                         )}
                         {unpaidNum > 0 && (
@@ -123,24 +183,48 @@ export function CustomersPage() {
                           </span>
                         )}
                       </div>
+
                       <p className="mt-1 truncate text-[14px] font-extrabold text-[var(--blue-navy-text)]">
                         {cust.name}
                       </p>
-                      {(cust.company_name || cust.city) && (
-                        <p className="pond-meta truncate font-semibold text-[var(--blue-deep)]">
-                          {[cust.company_name, cust.city].filter(Boolean).join(' · ')}
+
+                      <p className="pond-meta text-[var(--text-muted)]">
+                        {ordersCount} transaksi · Belanja{' '}
+                        <strong className="text-[#063A5E]">{formatRupiah(totalSpent)}</strong>
+                      </p>
+
+                      {(waNumber || cust.city) && (
+                        <p className="pond-meta mt-0.5 truncate text-[var(--text-muted)]">
+                          {[waNumber ? `WA: ${waNumber}` : null, cust.city]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </p>
                       )}
-                      {cust.whatsapp && (
-                        <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                          WA: {cust.whatsapp}
-                        </p>
+                    </Link>
+
+                    <div className="flex items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-1.5">
+                      {waHref ? (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[32px] items-center rounded-[8px] bg-[#E6F4FB] px-2.5 text-[11px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                        >
+                          Chat WA
+                        </a>
+                      ) : (
+                        <span className="pond-meta text-[10.5px] text-[var(--text-muted)]">
+                          Kontak belum diisi
+                        </span>
                       )}
+                      <Link
+                        to={`/app/customers/${cust.public_id}`}
+                        className="inline-flex min-h-[32px] items-center rounded-[8px] px-2 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#EFF8FD]"
+                      >
+                        {cust.is_incomplete ? 'Lengkapi Profil →' : 'Detail & Edit →'}
+                      </Link>
                     </div>
-                    <span className="shrink-0 self-center text-[12px] font-bold text-[var(--blue-pond)]">
-                      Detail &rarr;
-                    </span>
-                  </Link>
+                  </div>
                 )
               })}
             </div>

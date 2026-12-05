@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { RupiahInput } from '../../components/RupiahInput'
+import { SmartCustomerNameInput } from '../../components/SmartCustomerNameInput'
 import { SmartItemNameInput } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
@@ -66,6 +67,7 @@ export function SaleWizardPage() {
 
   const [rows, setRows] = useState<WizardSaleRow[]>(() => [makeEmptyRow()])
   const [deliveryMode, setDeliveryMode] = useState<'pickup' | 'delivery'>('pickup')
+  const [customerPublicId, setCustomerPublicId] = useState<string | null>(null)
   const [customerName, setCustomerName] = useState('')
   const [customerWa, setCustomerWa] = useState('')
   const [shippingAddress, setShippingAddress] = useState('')
@@ -208,6 +210,7 @@ export function SaleWizardPage() {
       const created = await createPosSale({
         client_request_id: clientRequestId,
         branch_public_id: activeBranchId,
+        customer_public_id: customerPublicId,
         customer_name:
           deliveryMode === 'delivery' && customerName.trim()
             ? customerName.trim()
@@ -264,6 +267,7 @@ export function SaleWizardPage() {
   function handleResetWizard() {
     setRows([makeEmptyRow()])
     setDeliveryMode('pickup')
+    setCustomerPublicId(null)
     setCustomerName('')
     setCustomerWa('')
     setShippingAddress('')
@@ -718,10 +722,20 @@ export function SaleWizardPage() {
             <label className="pond-meta font-bold text-[#0B2A3F]">
               Nama Pembeli {deliveryMode === 'pickup' ? '(Opsional)' : ''}
             </label>
-            <input
-              type="text"
+            <SmartCustomerNameInput
+              testId="wizard-sale-customer-name"
               value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
+              customerPublicId={customerPublicId}
+              onChange={(nextName, pickedId, pickedItem) => {
+                setCustomerName(nextName)
+                setCustomerPublicId(pickedId)
+                if (pickedItem) {
+                  const pickedWa = pickedItem.phone || pickedItem.whatsapp || ''
+                  if (pickedWa && !customerWa.trim()) {
+                    setCustomerWa(pickedWa)
+                  }
+                }
+              }}
               placeholder="Contoh: Pak Budi / Pembeli Umum"
               className="pond-input mt-0.5 min-h-[44px] w-full px-3"
             />

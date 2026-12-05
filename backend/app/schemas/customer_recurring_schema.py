@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Literal, Optional
@@ -5,6 +6,8 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.finance_schema import CashPaymentMethod
+
+EMAIL_SIMPLE_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 ScheduleType = Literal["income", "expense"]
 BillingCycle = Literal["weekly", "monthly", "quarterly", "yearly"]
@@ -17,26 +20,61 @@ def _reject_float_money(value: object) -> object:
     return value
 
 
+def _validate_optional_email(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if not EMAIL_SIMPLE_REGEX.match(cleaned):
+        raise ValueError("Format alamat email pelanggan tidak valid.")
+    return cleaned
+
+
 class CustomerCreate(BaseModel):
     branch_public_id: Optional[str] = Field(default=None, max_length=36)
     name: str = Field(..., min_length=2, max_length=120)
     company_name: Optional[str] = Field(default=None, max_length=120)
     whatsapp: Optional[str] = Field(default=None, max_length=30)
+    phone: Optional[str] = Field(default=None, max_length=30)
     email: Optional[str] = Field(default=None, max_length=150)
     address: Optional[str] = Field(default=None, max_length=1000)
     city: Optional[str] = Field(default=None, max_length=80)
     notes: Optional[str] = Field(default=None, max_length=1000)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def check_email(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_optional_email(value)
 
 
 class CustomerUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=120)
     company_name: Optional[str] = Field(default=None, max_length=120)
     whatsapp: Optional[str] = Field(default=None, max_length=30)
+    phone: Optional[str] = Field(default=None, max_length=30)
     email: Optional[str] = Field(default=None, max_length=150)
     address: Optional[str] = Field(default=None, max_length=1000)
     city: Optional[str] = Field(default=None, max_length=80)
     notes: Optional[str] = Field(default=None, max_length=1000)
     is_active: Optional[bool] = None
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def check_email(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_optional_email(value)
+
+
+class CustomerSuggestionItem(BaseModel):
+    public_id: str
+    name: str
+    company_name: Optional[str] = None
+    phone: Optional[str] = None
+    whatsapp: Optional[str] = None
+
+
+class CustomerSuggestionListResponse(BaseModel):
+    items: List[CustomerSuggestionItem]
 
 
 class CustomerResponse(BaseModel):
@@ -47,11 +85,15 @@ class CustomerResponse(BaseModel):
     name: str
     company_name: Optional[str]
     whatsapp: Optional[str]
+    phone: Optional[str] = None
     email: Optional[str]
     address: Optional[str]
     city: Optional[str]
     notes: Optional[str]
     is_active: bool
+    total_orders: int = 0
+    total_spent: Decimal = Decimal("0.00")
+    is_incomplete: bool = False
     active_recurring_count: int = 0
     unpaid_recurring_total: Decimal = Decimal("0.00")
     created_at: datetime

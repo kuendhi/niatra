@@ -48,6 +48,8 @@ class PosSaleCreate(BaseModel):
     client_request_id: Optional[str] = Field(default=None, min_length=8, max_length=36)
     branch_public_id: Optional[str] = Field(default=None, max_length=36)
     sale_date: Optional[datetime] = None
+    customer_public_id: Optional[str] = Field(default=None, max_length=36)
+    customer_id: Optional[str] = Field(default=None, max_length=36)
     customer_name: str = Field(default="Pelanggan Umum", min_length=1, max_length=120)
     customer_whatsapp: Optional[str] = Field(default=None, max_length=30)
     shipping_address: Optional[str] = Field(default=None, max_length=1000)
@@ -99,6 +101,7 @@ class PosSaleResponse(BaseModel):
     client_request_id: str
     invoice_number: str
     sale_date: datetime
+    customer_public_id: Optional[str] = None
     customer_name: str
     customer_whatsapp: Optional[str]
     shipping_address: Optional[str]

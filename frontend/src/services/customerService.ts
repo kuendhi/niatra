@@ -10,15 +10,27 @@ export interface CustomerDto {
   name: string
   company_name: string | null
   whatsapp: string | null
+  phone?: string | null
   email: string | null
   address: string | null
   city: string | null
   notes: string | null
   is_active: boolean
+  total_orders?: number
+  total_spent?: string
+  is_incomplete?: boolean
   active_recurring_count: number
   unpaid_recurring_total: string
   created_at: string
   updated_at: string
+}
+
+export interface CustomerSuggestionDto {
+  public_id: string
+  name: string
+  company_name: string | null
+  phone: string | null
+  whatsapp: string | null
 }
 
 export interface CustomerListResponseDto {
@@ -33,6 +45,7 @@ export interface CustomerCreatePayload {
   name: string
   company_name?: string | null
   whatsapp?: string | null
+  phone?: string | null
   email?: string | null
   address?: string | null
   city?: string | null
@@ -67,6 +80,40 @@ export interface CustomerDetailDto {
   pos_sales: CustomerPosSaleHistoryDto[]
 }
 
+const CUSTOMER_CACHE_PREFIX = 'niatra_customers_cache_'
+export const CUSTOMERS_UPDATED_EVENT = 'niatra-customers-updated'
+
+function customerCacheKey(): string {
+  try {
+    const tid = localStorage.getItem('niatra_active_tenant_id') || 'default'
+    return `${CUSTOMER_CACHE_PREFIX}${tid}`
+  } catch {
+    return `${CUSTOMER_CACHE_PREFIX}default`
+  }
+}
+
+export function readCachedCustomerSuggestions(): CustomerSuggestionDto[] {
+  try {
+    const raw = localStorage.getItem(customerCacheKey())
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as CustomerSuggestionDto[]) : []
+  } catch {
+    return []
+  }
+}
+
+export function writeCachedCustomerSuggestions(items: CustomerSuggestionDto[]): void {
+  try {
+    localStorage.setItem(customerCacheKey(), JSON.stringify(items))
+    window.dispatchEvent(
+      new CustomEvent<CustomerSuggestionDto[]>(CUSTOMERS_UPDATED_EVENT, { detail: items }),
+    )
+  } catch {
+    // Abaikan batasan storage
+  }
+}
+
 function buildQuery(params: Record<string, string | number | boolean | undefined | null>): string {
   const qs = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
@@ -78,8 +125,29 @@ function buildQuery(params: Record<string, string | number | boolean | undefined
   return str ? `?${str}` : ''
 }
 
+export async function getCustomerSuggestions(q?: string): Promise<CustomerSuggestionDto[]> {
+  const res = await apiRequest<{ items: CustomerSuggestionDto[] }>(
+    `/v1/customers/suggestions${buildQuery({ q: q?.trim() || undefined, limit: 200 })}`,
+  )
+  const items = Array.isArray(res.items) ? res.items : []
+  if (!q?.trim()) {
+    writeCachedCustomerSuggestions(items)
+  }
+  return items
+}
+
+export async function refreshCustomerSuggestionsCache(): Promise<CustomerSuggestionDto[]> {
+  try {
+    return await getCustomerSuggestions()
+  } catch {
+    return readCachedCustomerSuggestions()
+  }
+}
+
 export async function getCustomers(params?: {
+  q?: string
   search?: string
+  incomplete_only?: boolean
   include_inactive?: boolean
   page?: number
   page_size?: number

@@ -11,6 +11,7 @@ from app.core.database import TenantScopedRepository, get_db
 from app.middlewares.auth_guard import require_permission
 from app.models.branch import Branch
 from app.models.core_operations import InventoryMovement, SalesItem, SalesTransaction
+from app.models.customer_recurring import Customer
 from app.models.koi_item import KoiItem
 from app.models.payment_account import PaymentAccount
 from app.models.pond_warehouse import PondWarehouse
@@ -42,6 +43,7 @@ from app.services.accounting_service import (
     to_decimal,
 )
 from app.services.audit_service import log_audit
+from app.services.customer_service import resolve_or_create_tenant_customer
 from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.pos_finance_helpers import (
     client_ip,
@@ -172,6 +174,7 @@ def _to_sale_response(
     farm_name: str,
     template_body: str,
     can_view_cost: bool,
+    customer_public_id: Optional[str] = None,
 ) -> PosSaleResponse:
     sale_dt = ensure_utc(sale.sale_date) or utcnow()
     created_dt = ensure_utc(sale.created_at) or sale_dt
@@ -218,6 +221,7 @@ def _to_sale_response(
         client_request_id=sale.client_request_id,
         invoice_number=sale.invoice_number,
         sale_date=sale_dt,
+        customer_public_id=customer_public_id,
         customer_name=sale.customer_name,
         customer_whatsapp=sale.customer_whatsapp,
         shipping_address=sale.shipping_address,
@@ -605,6 +609,15 @@ def create_pos_sale(
         (it.attachment_url for it in prepared_items if it.attachment_url),
         None,
     )
+    resolved_customer, resolved_customer_name = resolve_or_create_tenant_customer(
+        db,
+        tenant_id=tenant_id,
+        branch_id=branch.public_id,
+        customer_id=payload.customer_public_id or payload.customer_id,
+        customer_name=payload.customer_name,
+        user_id=current_user.id,
+        ip_address=client_ip(request),
+    )
 
     sale = SalesTransaction(
         tenant_id=tenant_id,
@@ -612,7 +625,8 @@ def create_pos_sale(
         client_request_id=client_req_id,
         invoice_number=invoice_number,
         sale_date=sale_dt,
-        customer_name=payload.customer_name.strip() or "Pelanggan Umum",
+        customer_id=resolved_customer.id if resolved_customer is not None else None,
+        customer_name=resolved_customer_name,
         customer_whatsapp=payload.customer_whatsapp.strip() if payload.customer_whatsapp else None,
         shipping_address=payload.shipping_address.strip() if payload.shipping_address else None,
         shipping_provider=payload.shipping_provider.strip() if payload.shipping_provider else None,
@@ -690,6 +704,7 @@ def create_pos_sale(
         farm_name=tenant.name,
         template_body=template_body,
         can_view_cost=can_view_cost,
+        customer_public_id=resolved_customer.public_id if resolved_customer is not None else None,
     )
 
 

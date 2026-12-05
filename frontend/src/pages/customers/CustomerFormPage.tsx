@@ -6,9 +6,11 @@ import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   createCustomer,
   getCustomerDetail,
+  refreshCustomerSuggestionsCache,
   updateCustomer,
 } from '../../services/customerService'
 import { useAccess } from '../../utils/access'
+import { formatRupiah } from '../../utils/formatters'
 
 export function CustomerFormPage() {
   const { publicId } = useParams<{ publicId: string }>()
@@ -24,6 +26,8 @@ export function CustomerFormPage() {
   const [city, setCity] = useState('')
   const [address, setAddress] = useState('')
   const [notes, setNotes] = useState('')
+  const [txCount, setTxCount] = useState(0)
+  const [txTotalSpent, setTxTotalSpent] = useState('0.00')
   const [loading, setLoading] = useState(isEdit)
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
@@ -36,11 +40,13 @@ export function CustomerFormPage() {
         const c = res.customer
         setName(c.name)
         setCompanyName(c.company_name || '')
-        setWhatsapp(c.whatsapp || '')
+        setWhatsapp(c.whatsapp || c.phone || '')
         setEmail(c.email || '')
         setCity(c.city || '')
         setAddress(c.address || '')
         setNotes(c.notes || '')
+        setTxCount(res.summary.pos_transaction_count)
+        setTxTotalSpent(res.summary.total_pos_spent)
       })
       .catch((err) => {
         setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat profil pelanggan.')
@@ -55,7 +61,7 @@ export function CustomerFormPage() {
 
     const cleanName = name.trim()
     if (cleanName.length < 2) {
-      setErrorMsg('Nama pelanggan wajib diisi minimal 2 huruf.')
+      setErrorMsg('Nama pembeli / pelanggan wajib diisi minimal 2 huruf.')
       return
     }
 
@@ -65,6 +71,7 @@ export function CustomerFormPage() {
         name: cleanName,
         company_name: companyName.trim() || null,
         whatsapp: whatsapp.trim() || null,
+        phone: whatsapp.trim() || null,
         email: email.trim() || null,
         city: city.trim() || null,
         address: address.trim() || null,
@@ -72,12 +79,14 @@ export function CustomerFormPage() {
       }
       if (isEdit && publicId) {
         const updated = await updateCustomer(publicId, payload)
+        void refreshCustomerSuggestionsCache()
         navigate(`/app/customers/${updated.public_id}`, {
           replace: true,
           state: { successMessage: `Profil '${updated.name}' berhasil diperbarui.` },
         })
       } else {
         const created = await createCustomer(payload)
+        void refreshCustomerSuggestionsCache()
         navigate(`/app/customers/${created.public_id}`, {
           replace: true,
           state: { successMessage: `Pelanggan '${created.name}' berhasil ditambahkan.` },
@@ -92,8 +101,8 @@ export function CustomerFormPage() {
 
   return (
     <AppShell
-      title={isEdit ? 'Edit Pelanggan' : 'Tambah Pelanggan'}
-      subtitle="Profil Kontak & Alamat Farm/Komunitas"
+      title={isEdit ? 'Lengkapi Profil Pelanggan' : 'Tambah Pelanggan'}
+      subtitle="Data Pembeli, Toko/Perusahaan, & Kontak Farm"
     >
       {!canEdit ? (
         <AccessGuardNotice
@@ -104,11 +113,28 @@ export function CustomerFormPage() {
       ) : (
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-[8px] lg:gap-4">
           <FinancePageHeader
-            title={isEdit ? 'Edit Data Pelanggan' : 'Tambah Pelanggan Baru'}
-            subtitle="Data pelanggan dipakai untuk tagihan rutin (Pemasukan Tetap) & Invoice A4."
+            title={isEdit ? 'Lengkapi / Edit Pelanggan' : 'Tambah Pelanggan Baru'}
+            subtitle="Data member dipakai untuk Smart Search kasir, riwayat belanja, & tagihan rutin A4."
             backTo={isEdit && publicId ? `/app/customers/${publicId}` : '/app/customers'}
-            backLabel={isEdit ? 'Detail Pelanggan' : 'Daftar Pelanggan'}
+            backLabel={isEdit ? 'Detail Pelanggan' : 'Data Pelanggan'}
           />
+
+          {isEdit && !loading && (
+            <section className="grid grid-cols-2 gap-[6px]">
+              <div className="pond-card p-[8px] lg:p-3.5">
+                <p className="pond-meta font-semibold text-[var(--text-muted)]">Jumlah Transaksi</p>
+                <p className="mt-0.5 text-[15px] font-extrabold text-[#063A5E] lg:text-[18px]">
+                  {txCount} Nota POS
+                </p>
+              </div>
+              <div className="pond-card p-[8px] lg:p-3.5">
+                <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Belanja</p>
+                <p className="mt-0.5 text-[15px] font-extrabold text-[#0A6EBD] lg:text-[18px]">
+                  {formatRupiah(txTotalSpent)}
+                </p>
+              </div>
+            </section>
+          )}
 
           {errorMsg && (
             <div
@@ -130,7 +156,7 @@ export function CustomerFormPage() {
             >
               <div>
                 <label htmlFor="cust-name" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                  Nama Pelanggan *
+                  Nama Pembeli / Pelanggan *
                 </label>
                 <input
                   id="cust-name"
@@ -138,15 +164,28 @@ export function CustomerFormPage() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Contoh: Bapak Hendra Wijaya"
+                  placeholder="Contoh: Pak Slamet / Bapak Hendra Wijaya"
                   className="pond-input mt-0.5 w-full px-3 font-bold"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 sm:gap-2">
                 <div>
+                  <label htmlFor="cust-company" className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                    Nama Perusahaan / Toko (Opsional)
+                  </label>
+                  <input
+                    id="cust-company"
+                    type="text"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="Contoh: Toko Koi Jaya"
+                    className="pond-input mt-0.5 w-full px-3"
+                  />
+                </div>
+                <div>
                   <label htmlFor="cust-wa" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                    No. WhatsApp
+                    Nomor HP / WhatsApp (Opsional)
                   </label>
                   <input
                     id="cust-wa"
@@ -157,38 +196,12 @@ export function CustomerFormPage() {
                     className="pond-input mt-0.5 w-full px-3"
                   />
                 </div>
-                <div>
-                  <label htmlFor="cust-city" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                    Kota / Kabupaten
-                  </label>
-                  <input
-                    id="cust-city"
-                    type="text"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="Contoh: Surabaya"
-                    className="pond-input mt-0.5 w-full px-3"
-                  />
-                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 sm:gap-2">
                 <div>
-                  <label htmlFor="cust-company" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                    Nama Usaha / Komunitas (Opsional)
-                  </label>
-                  <input
-                    id="cust-company"
-                    type="text"
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="Contoh: Kolam Koi Puri Asri"
-                    className="pond-input mt-0.5 w-full px-3"
-                  />
-                </div>
-                <div>
                   <label htmlFor="cust-email" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                    Email (Opsional)
+                    Alamat Email (Opsional)
                   </label>
                   <input
                     id="cust-email"
@@ -199,32 +212,45 @@ export function CustomerFormPage() {
                     className="pond-input mt-0.5 w-full px-3"
                   />
                 </div>
+                <div>
+                  <label htmlFor="cust-city" className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                    Kota / Kabupaten (Opsional)
+                  </label>
+                  <input
+                    id="cust-city"
+                    type="text"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="Contoh: Blitar / Surabaya"
+                    className="pond-input mt-0.5 w-full px-3"
+                  />
+                </div>
               </div>
 
               <div>
                 <label htmlFor="cust-address" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                  Alamat Lengkap
+                  Alamat Lengkap (Opsional)
                 </label>
                 <textarea
                   id="cust-address"
                   rows={2}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Alamat pengiriman atau lokasi kolam pelanggan"
+                  placeholder="Alamat lengkap pengiriman atau lokasi usaha pelanggan"
                   className="pond-input mt-0.5 w-full p-2.5"
                 />
               </div>
 
               <div>
                 <label htmlFor="cust-notes" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                  Catatan Khusus (Opsional)
+                  Catatan (Opsional)
                 </label>
                 <textarea
                   id="cust-notes"
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Jadwal perawatan rutin, ukuran kolam, atau preferensi pengiriman"
+                  placeholder="Preferensi ikan, jam kirim, atau catatan tambahan"
                   className="pond-input mt-0.5 w-full p-2.5"
                 />
               </div>
@@ -234,7 +260,11 @@ export function CustomerFormPage() {
                 disabled={submitting}
                 className="pond-btn-primary mt-1 min-h-[44px] w-full px-4 text-[13.5px] disabled:opacity-55"
               >
-                {submitting ? 'Menyimpan Pelanggan...' : 'Simpan Pelanggan'}
+                {submitting
+                  ? 'Menyimpan...'
+                  : isEdit
+                    ? 'Simpan Perubahan'
+                    : 'Simpan Pelanggan'}
               </button>
             </form>
           )}
