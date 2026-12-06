@@ -17,6 +17,7 @@ from app.controllers.integrations_controller import router as integrations_route
 from app.controllers.invoice_controller import router as invoice_router
 from app.controllers.koi_controller import router as koi_router
 from app.controllers.marketplace_public_controller import router as marketplace_public_router
+from app.controllers.master_item_controller import router as master_item_router
 from app.controllers.media_controller import router as media_router
 from app.controllers.operations_controller import router as operations_router
 from app.controllers.pond_controller import router as pond_router
@@ -77,6 +78,7 @@ app.include_router(finance_router)
 app.include_router(recurring_router)
 app.include_router(reports_router)
 app.include_router(media_router)
+app.include_router(master_item_router)
 app.include_router(marketplace_public_router)
 
 UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)

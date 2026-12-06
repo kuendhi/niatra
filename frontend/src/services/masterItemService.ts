@@ -1,0 +1,158 @@
+import { isDeviceOffline } from '../utils/androidBridge'
+import { apiRequest } from './api'
+
+export interface MasterItemDto {
+  public_id: string
+  branch_id: string | null
+  item_code: string | null
+  name: string
+  category: string
+  unit_label: string
+  default_cost_price: string | null
+  default_sell_price: string
+  default_stock_qty: number
+  source_tag: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface MasterItemListDto {
+  items: MasterItemDto[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+  categories: string[]
+  can_view_cost: boolean
+}
+
+export interface MasterItemLookupDto {
+  public_id: string
+  item_code: string | null
+  name: string
+  category: string
+  unit_label: string
+  default_cost_price: string | null
+  default_sell_price: string
+  default_stock_qty: number
+  source_tag: string
+}
+
+export interface MasterItemLookupResponseDto {
+  query: string
+  items: MasterItemLookupDto[]
+  can_view_cost: boolean
+}
+
+export interface MasterItemCreatePayload {
+  branch_id?: string | null
+  item_code?: string | null
+  name: string
+  category?: string
+  unit_label?: string
+  default_cost_price?: string
+  default_sell_price?: string
+  default_stock_qty?: number
+}
+
+export interface MasterItemUpdatePayload {
+  item_code?: string | null
+  name?: string
+  category?: string
+  unit_label?: string
+  default_cost_price?: string
+  default_sell_price?: string
+  default_stock_qty?: number
+  is_active?: boolean
+}
+
+export interface MasterItemImportResultDto {
+  total_rows_read: number
+  unique_items_processed: number
+  inserted_count: number
+  updated_count: number
+  unchanged_count: number
+  skipped_duplicate_in_file: number
+  skipped_empty_or_invalid: number
+  sample_items: string[]
+  elapsed_seconds: string
+  journal_entries_created: number
+  dry_run: boolean
+  message: string
+}
+
+export async function listMasterItems(params: {
+  q?: string
+  category?: string
+  page?: number
+  pageSize?: number
+}): Promise<MasterItemListDto> {
+  const qs = new URLSearchParams()
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params.category && params.category.trim()) qs.set('category', params.category.trim())
+  qs.set('page', String(params.page ?? 1))
+  qs.set('page_size', String(params.pageSize ?? 25))
+  return apiRequest<MasterItemListDto>(`/v1/master-items?${qs.toString()}`)
+}
+
+export async function lookupMasterItems(
+  query: string,
+  limit = 8,
+): Promise<MasterItemLookupResponseDto> {
+  const cleaned = query.trim()
+  if (cleaned.length < 2 || isDeviceOffline()) {
+    return { query: cleaned, items: [], can_view_cost: false }
+  }
+  const qs = new URLSearchParams({
+    q: cleaned,
+    limit: String(limit),
+  })
+  try {
+    return await apiRequest<MasterItemLookupResponseDto>(`/v1/master-items/lookup?${qs.toString()}`)
+  } catch {
+    return { query: cleaned, items: [], can_view_cost: false }
+  }
+}
+
+export async function createMasterItem(
+  payload: MasterItemCreatePayload,
+): Promise<MasterItemDto> {
+  return apiRequest<MasterItemDto>('/v1/master-items', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateMasterItem(
+  publicId: string,
+  payload: MasterItemUpdatePayload,
+): Promise<MasterItemDto> {
+  return apiRequest<MasterItemDto>(`/v1/master-items/${encodeURIComponent(publicId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteMasterItem(publicId: string): Promise<{ ok: boolean; message: string }> {
+  return apiRequest<{ ok: boolean; message: string }>(`/v1/master-items/${encodeURIComponent(publicId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function importMasterItemsExcel(
+  file: File,
+  options?: { dryRun?: boolean; defaultCategory?: string; defaultUnit?: string },
+): Promise<MasterItemImportResultDto> {
+  const formData = new FormData()
+  formData.append('file', file)
+  const qs = new URLSearchParams()
+  if (options?.dryRun) qs.set('dry_run', 'true')
+  if (options?.defaultCategory) qs.set('default_category', options.defaultCategory)
+  if (options?.defaultUnit) qs.set('default_unit', options.defaultUnit)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiRequest<MasterItemImportResultDto>(`/v1/master-items/import-excel${suffix}`, {
+    method: 'POST',
+    body: formData,
+  })
+}

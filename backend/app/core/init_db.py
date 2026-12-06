@@ -23,6 +23,7 @@ from app.models import (
     JournalLine,
     KoiItem,
     KoiMedia,
+    MasterItem,
     OperationalExpense,
     OperationalIncome,
     PaymentAccount,
@@ -618,6 +619,22 @@ def _ensure_phase20a_tables_and_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase24a_indexes() -> None:
+    """Pastikan index kategori Master Barang terpasang idempoten untuk paginasi cepat."""
+    inspector = inspect(engine)
+    if not inspector.has_table("master_items"):
+        return
+    existing_idx = {idx["name"] for idx in inspector.get_indexes("master_items")}
+    if "ix_master_items_tenant_cat" not in existing_idx:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "CREATE INDEX ix_master_items_tenant_cat "
+                    "ON master_items (tenant_id, is_active, category)"
+                )
+            )
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -638,6 +655,7 @@ def run_migrations() -> None:
     _ensure_phase15b_columns()
     _ensure_phase15c_columns()
     _ensure_phase20a_tables_and_columns()
+    _ensure_phase24a_indexes()
     _ensure_all_tenants_coa()
 
 
@@ -770,6 +788,7 @@ if __name__ == "__main__":
         JournalLine,
         KoiItem,
         KoiMedia,
+        MasterItem,
         OperationalExpense,
         OperationalIncome,
         PaymentAccount,

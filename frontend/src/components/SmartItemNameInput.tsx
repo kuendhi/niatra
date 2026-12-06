@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { DIRECT_SALE_ITEM_SUGGESTIONS } from '../data/directSaleItemSuggestions'
+import { lookupMasterItems, type MasterItemLookupDto } from '../services/masterItemService'
 import { lookupWarehouseAndHarvestStock, type StockLookupItemDto } from '../services/posService'
 import { formatRupiah } from '../utils/formatters'
 
@@ -21,33 +22,40 @@ interface SmartItemNameInputProps {
   disabled?: boolean
   required?: boolean
   enableStockDetection?: boolean
+  enableMasterLookup?: boolean
   stockContextLabel?: string
   activeStockBadge?: string | null
   onClearStockLink?: () => void
   onSelectStockAction?: (choice: StockChoiceResult) => void
+  onSelectMasterItem?: (item: MasterItemLookupDto) => void
 }
 
 interface RankedSuggestion {
   label: string
   rank: number
   firstIndex: number
+  masterItem?: MasterItemLookupDto
 }
 
 function rankSmartSuggestions(
   rawQuery: string,
   items: readonly string[],
+  masterMatches: readonly MasterItemLookupDto[],
   maxResults: number,
-): string[] {
+): RankedSuggestion[] {
   const normalized = rawQuery.trim().toLowerCase()
   if (normalized.length < 2) return []
 
   const tokens = normalized.split(/\s+/).filter(Boolean)
   if (tokens.length === 0) return []
 
-  const ranked: RankedSuggestion[] = []
-  for (const label of items) {
-    const lower = label.toLowerCase()
-    if (!tokens.every((tok) => lower.includes(tok))) continue
+  const rankedByKey = new Map<string, RankedSuggestion>()
+
+  const scoreCandidate = (label: string, masterItem?: MasterItemLookupDto) => {
+    const cleanLabel = label.trim()
+    if (!cleanLabel) return
+    const lower = cleanLabel.toLowerCase()
+    if (!tokens.every((tok) => lower.includes(tok))) return
 
     const words = lower.split(/\s+/)
     let rank = 3
@@ -60,21 +68,36 @@ function rankSmartSuggestions(
     }
 
     const firstIndex = lower.indexOf(tokens[0])
-    ranked.push({
-      label,
-      rank,
-      firstIndex: firstIndex >= 0 ? firstIndex : 999,
-    })
+    const existing = rankedByKey.get(lower)
+    if (!existing || (masterItem && !existing.masterItem)) {
+      rankedByKey.set(lower, {
+        label: cleanLabel,
+        rank,
+        firstIndex: firstIndex >= 0 ? firstIndex : 999,
+        masterItem,
+      })
+    }
   }
 
+  for (const m of masterMatches) {
+    scoreCandidate(m.name, m)
+  }
+  for (const label of items) {
+    scoreCandidate(label)
+  }
+
+  const ranked = Array.from(rankedByKey.values())
   ranked.sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank
+    if (Boolean(b.masterItem) !== Boolean(a.masterItem)) {
+      return a.masterItem ? -1 : 1
+    }
     if (a.firstIndex !== b.firstIndex) return a.firstIndex - b.firstIndex
     if (a.label.length !== b.label.length) return a.label.length - b.label.length
     return a.label.localeCompare(b.label, 'id')
   })
 
-  return ranked.slice(0, maxResults).map((entry) => entry.label)
+  return ranked.slice(0, maxResults)
 }
 
 function highlightMatchedText(label: string, rawQuery: string): ReactNode {
@@ -118,16 +141,19 @@ export function SmartItemNameInput({
   disabled = false,
   required = false,
   enableStockDetection = true,
+  enableMasterLookup = true,
   stockContextLabel,
   activeStockBadge = null,
   onClearStockLink,
   onSelectStockAction,
+  onSelectMasterItem,
 }: SmartItemNameInputProps) {
   const listboxId = useId()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
 
+  const [masterMatches, setMasterMatches] = useState<MasterItemLookupDto[]>([])
   const [stockMatches, setStockMatches] = useState<StockLookupItemDto[]>([])
   const [selectedStockIdx, setSelectedStockIdx] = useState(0)
   const [dismissedForQuery, setDismissedForQuery] = useState<string | null>(null)
@@ -137,8 +163,11 @@ export function SmartItemNameInput({
   const normalizedQuery = trimmedQuery.toLowerCase()
 
   const matches = useMemo(
-    () => (trimmedLen >= 2 ? rankSmartSuggestions(value, suggestions, maxResults) : []),
-    [maxResults, suggestions, trimmedLen, value],
+    () =>
+      trimmedLen >= 2
+        ? rankSmartSuggestions(value, suggestions, masterMatches, maxResults)
+        : [],
+    [masterMatches, maxResults, suggestions, trimmedLen, value],
   )
 
   const showDropdown = isOpen && !disabled && trimmedLen >= 2 && matches.length > 0
@@ -146,6 +175,24 @@ export function SmartItemNameInput({
   useEffect(() => {
     setActiveIndex(-1)
   }, [value])
+
+  useEffect(() => {
+    if (!enableMasterLookup || disabled || trimmedLen < 2) {
+      setMasterMatches([])
+      return
+    }
+    let active = true
+    const timer = window.setTimeout(() => {
+      void lookupMasterItems(trimmedQuery, Math.max(8, maxResults)).then((res) => {
+        if (!active) return
+        setMasterMatches(res.items || [])
+      })
+    }, 180)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [disabled, enableMasterLookup, maxResults, trimmedLen, trimmedQuery])
 
   useEffect(() => {
     if (!enableStockDetection || disabled || Boolean(activeStockBadge) || trimmedLen < 2) {
@@ -186,8 +233,11 @@ export function SmartItemNameInput({
     }
   }, [])
 
-  function selectSuggestion(selected: string) {
-    onChange(selected)
+  function selectSuggestion(selected: RankedSuggestion) {
+    onChange(selected.label)
+    if (selected.masterItem && onSelectMasterItem) {
+      onSelectMasterItem(selected.masterItem)
+    }
     setDismissedForQuery(null)
     setIsOpen(false)
     setActiveIndex(-1)
@@ -259,8 +309,9 @@ export function SmartItemNameInput({
         >
           {matches.map((item, idx) => {
             const highlighted = idx === activeIndex
+            const sellNum = item.masterItem ? Number(item.masterItem.default_sell_price || 0) : 0
             return (
-              <li key={item} role="option" aria-selected={highlighted}>
+              <li key={`${item.label}-${idx}`} role="option" aria-selected={highlighted}>
                 <button
                   type="button"
                   onMouseDown={(e) => {
@@ -274,11 +325,18 @@ export function SmartItemNameInput({
                     }
                   }}
                   onMouseEnter={() => setActiveIndex(idx)}
-                  className={`flex min-h-[38px] w-full items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] font-medium text-[#0B2A3F] transition-colors ${
+                  className={`flex min-h-[38px] w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] font-medium text-[#0B2A3F] transition-colors ${
                     highlighted ? 'bg-[#E6F4FB]' : 'hover:bg-[#E6F4FB]'
                   }`}
                 >
-                  <span className="truncate">{highlightMatchedText(item, value)}</span>
+                  <span className="truncate">{highlightMatchedText(item.label, value)}</span>
+                  {item.masterItem && (
+                    <span className="shrink-0 rounded-[999px] bg-[#D9F0FB] px-1.5 py-0.5 text-[10px] font-bold text-[#063A5E]">
+                      {sellNum > 0
+                        ? `${formatRupiah(item.masterItem.default_sell_price)}/${item.masterItem.unit_label}`
+                        : `Master · ${item.masterItem.unit_label}`}
+                    </span>
+                  )}
                 </button>
               </li>
             )

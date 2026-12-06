@@ -1,0 +1,88 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class MasterItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    public_id: str
+    branch_id: Optional[str] = None
+    item_code: Optional[str] = None
+    name: str
+    category: str
+    unit_label: str
+    default_cost_price: Optional[Decimal] = None
+    default_sell_price: Decimal
+    default_stock_qty: int
+    source_tag: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class MasterItemListResponse(BaseModel):
+    items: List[MasterItemResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    categories: List[str]
+    can_view_cost: bool
+
+
+class MasterItemLookupItem(BaseModel):
+    public_id: str
+    item_code: Optional[str] = None
+    name: str
+    category: str
+    unit_label: str
+    default_cost_price: Optional[Decimal] = None
+    default_sell_price: Decimal
+    default_stock_qty: int
+    source_tag: str
+
+
+class MasterItemLookupResponse(BaseModel):
+    query: str
+    items: List[MasterItemLookupItem]
+    can_view_cost: bool
+
+
+class MasterItemCreateRequest(BaseModel):
+    branch_id: Optional[str] = Field(default=None, max_length=36)
+    item_code: Optional[str] = Field(default=None, max_length=60)
+    name: str = Field(..., min_length=2, max_length=140)
+    category: str = Field(default="Umum", min_length=1, max_length=60)
+    unit_label: str = Field(default="pcs", min_length=1, max_length=30)
+    default_cost_price: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0"))
+    default_sell_price: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0"))
+    default_stock_qty: int = Field(default=0, ge=0, le=1000000)
+
+
+class MasterItemUpdateRequest(BaseModel):
+    item_code: Optional[str] = Field(default=None, max_length=60)
+    name: Optional[str] = Field(default=None, min_length=2, max_length=140)
+    category: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    unit_label: Optional[str] = Field(default=None, min_length=1, max_length=30)
+    default_cost_price: Optional[Decimal] = Field(default=None, ge=Decimal("0"))
+    default_sell_price: Optional[Decimal] = Field(default=None, ge=Decimal("0"))
+    default_stock_qty: Optional[int] = Field(default=None, ge=0, le=1000000)
+    is_active: Optional[bool] = None
+
+
+class MasterItemImportResponse(BaseModel):
+    total_rows_read: int
+    unique_items_processed: int
+    inserted_count: int
+    updated_count: int
+    unchanged_count: int = 0
+    skipped_duplicate_in_file: int
+    skipped_empty_or_invalid: int
+    sample_items: List[str]
+    elapsed_seconds: str
+    journal_entries_created: int
+    dry_run: bool
+    message: str

@@ -239,6 +239,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             ]
           : []),
         { to: '/app/inventory', label: 'Gudang', icon: <WarehouseIcon />, moduleCode: 'inventory' },
+        { to: '/app/master-items', label: 'Master Barang', icon: <WarehouseIcon />, moduleCode: 'inventory' },
         { to: '/app/stock-opname', label: 'Stock Opname', icon: <StockOpnameIcon />, moduleCode: 'inventory' },
         { to: '/app/koi', label: 'Koi', icon: <KoiIcon />, moduleCode: 'inventory' },
         {

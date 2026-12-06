@@ -4,6 +4,7 @@ import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
+import { SmartItemNameInput } from '../components/SmartItemNameInput'
 import { VoiceMicButton } from '../components/VoiceMicButton'
 import {
   createInventoryStockIn,
@@ -186,6 +187,12 @@ export function InventoryPage() {
             </div>
             <div className="flex flex-wrap gap-[6px]">
               <Link
+                to="/app/master-items"
+                className="pond-btn-secondary inline-flex min-h-[42px] items-center px-3 text-[13px]"
+              >
+                Master Barang
+              </Link>
+              <Link
                 to="/app/stock-opname"
                 className="pond-btn-secondary inline-flex min-h-[42px] items-center px-3 text-[13px]"
               >
@@ -360,11 +367,11 @@ export function InventoryPage() {
               {itemSource === 'manual' ? (
                 <div>
                   <label className="pond-meta font-bold">Nama Barang / Ikan Koi</label>
-                  <input
-                    type="text"
+                  <SmartItemNameInput
                     value={manualItemName}
-                    onChange={(e) => setManualItemName(e.target.value)}
-                    placeholder="Contoh: Pelet Koi Sugiyama 10kg"
+                    onChange={setManualItemName}
+                    enableStockDetection={false}
+                    placeholder="Contoh: Pelet Koi Sugiyama 10kg / Indomie"
                     className="pond-input mt-0.5 w-full px-2.5"
                   />
                 </div>

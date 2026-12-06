@@ -19,6 +19,7 @@ from app.models.customer_recurring import (
 )
 from app.models.koi_item import KoiItem
 from app.models.koi_media import KoiMedia
+from app.models.master_item import MasterItem
 from app.models.payment_account import PaymentAccount
 from app.models.pond_warehouse import PondWarehouse
 from app.models.refresh_token import RefreshToken
@@ -56,6 +57,7 @@ __all__ = [
     "JournalLine",
     "KoiItem",
     "KoiMedia",
+    "MasterItem",
     "OperationalExpense",
     "OperationalIncome",
     "PaymentAccount",

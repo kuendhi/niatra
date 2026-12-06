@@ -383,6 +383,7 @@ export function MobileBottomNavModal() {
     }
     if (canAccess('inventory', 'view')) {
       items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })
+      items.push({ to: '/app/master-items', label: 'Master Barang', icon: <WarehouseSvg /> })
       items.push({ to: '/app/stock-opname', label: 'Cek Stok', icon: <StockOpnameSvg /> })
       items.push({ to: '/app/koi', label: 'Katalog Koi', icon: <KoiSvg /> })
     }

@@ -213,15 +213,14 @@ def lookup_tenant_stock_items(
         )
 
     # 2. Cek stok gudang / hasil panen non-katalog di `inventory_movements`
+    mov_stmt = select(InventoryMovement).where(
+        InventoryMovement.tenant_id == tenant_id,
+        InventoryMovement.koi_item_id.is_(None),
+    )
+    if tokens:
+        mov_stmt = mov_stmt.where(InventoryMovement.item_name.ilike(f"%{tokens[0]}%"))
     mov_rows = (
-        db.execute(
-            select(InventoryMovement)
-            .where(
-                InventoryMovement.tenant_id == tenant_id,
-                InventoryMovement.koi_item_id.is_(None),
-            )
-            .order_by(InventoryMovement.id.asc())
-        )
+        db.execute(mov_stmt.order_by(InventoryMovement.id.asc()))
         .scalars()
         .all()
     )
