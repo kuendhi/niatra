@@ -15,6 +15,7 @@ import {
 } from '../services/aiRecapService'
 import { useAccess } from '../utils/access'
 import { useSyncStatus } from '../stores/syncStore'
+import { formatJamId, formatTanggalHariId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 
 type LogGroupFilter = 'all' | AiRecapType
@@ -28,24 +29,11 @@ function getLocalTodayIso(): string {
 }
 
 function formatDayTitleIndo(dateStr: string): string {
-  const parsed = new Date(`${dateStr}T00:00:00`)
-  if (Number.isNaN(parsed.getTime())) return dateStr
-  return new Intl.DateTimeFormat('id-ID', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  }).format(parsed)
+  return formatTanggalHariId(dateStr)
 }
 
 function formatClockId(raw?: string | null): string {
-  if (!raw) return '-'
-  const parsed = new Date(raw)
-  if (Number.isNaN(parsed.getTime())) return raw
-  return new Intl.DateTimeFormat('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(parsed)
+  return formatJamId(raw)
 }
 
 function getRecapItemTitle(item: AiRecapItemDto): string {

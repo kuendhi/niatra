@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { AiRecapItemDto } from '../services/aiRecapService'
 import { useAuth } from '../stores/authStore'
 import { buildQrSvgModel } from '../utils/barcodeQrSvg'
+import { formatTanggalId, formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
 
@@ -13,27 +14,11 @@ interface AiRecapA4PrintProps {
 }
 
 function formatDateLongId(raw?: string | null): string {
-  if (!raw) return '-'
-  const parsed = new Date(raw.length === 10 ? `${raw}T00:00:00` : raw)
-  if (Number.isNaN(parsed.getTime())) return raw
-  return new Intl.DateTimeFormat('id-ID', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  }).format(parsed)
+  return formatTanggalId(raw)
 }
 
 function formatDateTimeId(raw?: string | null): string {
-  if (!raw) return '-'
-  const parsed = new Date(raw)
-  if (Number.isNaN(parsed.getTime())) return raw
-  return new Intl.DateTimeFormat('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(parsed)
+  return formatTanggalJamId(raw)
 }
 
 export function AiRecapA4Print({ open, recap, onClose }: AiRecapA4PrintProps) {

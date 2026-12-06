@@ -4,6 +4,7 @@ import {
   type CustomerDto,
   type CustomerPosSaleHistoryDto,
 } from '../services/customerService'
+import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 import { formatDueStatusText } from './CustomerCreditBanner'
 import { AttachmentThumbnail, ImagePreviewLightbox } from './ImagePreviewLightbox'
@@ -144,17 +145,8 @@ export function CustomerTransactionDetailModal({
                 Rincian Transaksi {invoiceNo}
               </h2>
               <p className="text-[11.5px] text-[#5B7A8C]">
-                {new Date(sale.transaction_date || sale.sale_date).toLocaleString(
-                  'id-ID',
-                  {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  },
-                )}{' '}
-                · Pembayaran: {paymentMethodLabel(method)}
+                {formatTanggalJamId(sale.transaction_date || sale.sale_date)} · Pembayaran:{' '}
+                {paymentMethodLabel(method)}
               </p>
             </div>
             <span

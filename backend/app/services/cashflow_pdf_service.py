@@ -17,6 +17,7 @@ from app.schemas.finance_schema import (
     CashFlowSakActivitySummary,
 )
 from app.services.accounting_service import ZERO_MONEY, ensure_tenant_coa, to_decimal
+from app.services.date_utils import format_tanggal_id, format_tanggal_jam_wib
 
 WIB_TZ = timezone(timedelta(hours=7))
 A4_WIDTH_PT = 595.28
@@ -42,7 +43,7 @@ def _format_rupiah_id(value: Decimal) -> str:
 
 
 def _format_date_id(d: date) -> str:
-    return d.strftime("%d/%m/%Y")
+    return format_tanggal_id(d)
 
 
 def _pdf_safe_text(raw: str) -> str:
@@ -531,7 +532,7 @@ def generate_cashflow_sak_a4_pdf(
     WHITE = (1.0, 1.0, 1.0)
 
     pdf = _MinimalA4PdfBuilder()
-    printed_wib = datetime.now(WIB_TZ).strftime("%d/%m/%Y %H:%M WIB")
+    printed_wib = format_tanggal_jam_wib(datetime.now(WIB_TZ), with_wib=True)
     y = 26.0
 
     # --- KOP SURAT VENDOR / OUTLET ---
@@ -728,8 +729,8 @@ def generate_cashflow_sak_a4_pdf(
         hdr_y = top_y + 13.0
         pdf.draw_rect(MARGIN_X, hdr_y, CONTENT_W, 17.0, fill_rgb=POND_BLUE)
         pdf.draw_text(MARGIN_X + 5.0, hdr_y + 4.5, "Tanggal", size=7.5, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 62.0, hdr_y + 4.5, "Akun / No. Jurnal", size=7.5, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 165.0, hdr_y + 4.5, "Keterangan Transaksi", size=7.5, bold=True, rgb=WHITE)
+        pdf.draw_text(MARGIN_X + 76.0, hdr_y + 4.5, "Akun / No. Jurnal", size=7.5, bold=True, rgb=WHITE)
+        pdf.draw_text(MARGIN_X + 176.0, hdr_y + 4.5, "Keterangan Transaksi", size=7.5, bold=True, rgb=WHITE)
         pdf.draw_text(MARGIN_X + 365.0, hdr_y + 4.5, "Masuk (Rp)", size=7.5, bold=True, rgb=WHITE, align="right", max_width=74.0)
         pdf.draw_text(MARGIN_X + 443.0, hdr_y + 4.5, "Keluar (Rp)", size=7.5, bold=True, rgb=WHITE, align="right", max_width=78.0)
         return hdr_y + 17.0
@@ -751,7 +752,7 @@ def generate_cashflow_sak_a4_pdf(
     else:
         for idx, mov in enumerate(report.movements):
             desc_full = mov.description if not mov.memo else f"{mov.description} ({mov.memo})"
-            desc_lines = _wrap_text(desc_full, 192.0, 7.5, False)[:3]
+            desc_lines = _wrap_text(desc_full, 182.0, 7.5, False)[:3]
             row_h = max(18.0, 8.0 + len(desc_lines) * 9.5)
             if y + row_h > A4_HEIGHT_PT - 42.0:
                 pdf.new_page()
@@ -759,12 +760,12 @@ def generate_cashflow_sak_a4_pdf(
 
             bg = ROW_ALT if idx % 2 == 1 else WHITE
             pdf.draw_rect(MARGIN_X, y, CONTENT_W, row_h, fill_rgb=bg, stroke_rgb=BORDER, line_width=0.35)
-            pdf.draw_text(MARGIN_X + 5.0, y + 4.5, _format_date_id(mov.entry_date), size=7.3, rgb=TEXT_DARK)
-            pdf.draw_text(MARGIN_X + 62.0, y + 4.0, f"{mov.account_code} {mov.account_name[:12]}", size=7.1, bold=True, rgb=DEEP_BLUE)
-            pdf.draw_text(MARGIN_X + 62.0, y + 12.5, mov.entry_number[:18], size=6.7, rgb=TEXT_MUTED)
+            pdf.draw_text(MARGIN_X + 5.0, y + 4.5, _format_date_id(mov.entry_date), size=7.0, rgb=TEXT_DARK)
+            pdf.draw_text(MARGIN_X + 76.0, y + 4.0, f"{mov.account_code} {mov.account_name[:12]}", size=7.1, bold=True, rgb=DEEP_BLUE)
+            pdf.draw_text(MARGIN_X + 76.0, y + 12.5, mov.entry_number[:18], size=6.7, rgb=TEXT_MUTED)
 
             for line_i, line_txt in enumerate(desc_lines):
-                pdf.draw_text(MARGIN_X + 165.0, y + 4.2 + (line_i * 9.2), line_txt, size=7.4, rgb=TEXT_DARK)
+                pdf.draw_text(MARGIN_X + 176.0, y + 4.2 + (line_i * 9.2), line_txt, size=7.4, rgb=TEXT_DARK)
 
             in_str = _format_rupiah_id(mov.cash_in) if mov.cash_in > ZERO_MONEY else "-"
             out_str = _format_rupiah_id(mov.cash_out) if mov.cash_out > ZERO_MONEY else "-"

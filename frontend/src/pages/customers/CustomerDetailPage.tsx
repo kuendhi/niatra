@@ -35,6 +35,7 @@ import {
 } from '../../services/posService'
 import { billingCycleLabel } from '../../services/recurringService'
 import { useAccess } from '../../utils/access'
+import { formatTanggalId } from '../../utils/dateId'
 import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
 
@@ -52,14 +53,7 @@ function buildWhatsappShareUrl(
 ): string {
   const invoiceNo = sale.invoice_no || sale.invoice_number
   const vendorName = sale.vendor_info?.name || 'Niatra Farm'
-  const dateText = new Date(sale.transaction_date || sale.sale_date).toLocaleDateString(
-    'id-ID',
-    {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    },
-  )
+  const dateText = formatTanggalId(sale.transaction_date || sale.sale_date)
   const itemsText = (sale.items || []).map(
     (it) =>
       `- ${it.item_name} (${it.qty} ${it.unit || 'pcs'}) = ${formatRupiah(
@@ -775,7 +769,7 @@ export function CustomerDetailPage() {
                             {sched.title}
                           </p>
                           <p className="pond-meta text-[var(--text-muted)]">
-                            Jadwal Berikutnya: {sched.next_run_date}
+                            Jadwal Berikutnya: {formatTanggalId(sched.next_run_date)}
                           </p>
                         </div>
                         <p className="shrink-0 text-[13.5px] font-extrabold text-[#0A6EBD]">
@@ -826,7 +820,7 @@ export function CustomerDetailPage() {
                                 {inv.invoice_number}
                               </p>
                               <p className="pond-meta truncate text-[var(--text-muted)]">
-                                {inv.title} · Jatuh tempo: {inv.due_date}
+                                {inv.title} · Jatuh tempo: {formatTanggalId(inv.due_date)}
                               </p>
                             </div>
                             <p
@@ -885,7 +879,7 @@ export function CustomerDetailPage() {
                               {sale.invoice_no || sale.invoice_number}
                             </p>
                             <p className="pond-meta text-[var(--text-muted)]">
-                              {sale.sale_date.slice(0, 10)} · Status: {sale.payment_status}
+                              {formatTanggalId(sale.sale_date)} · Status: {sale.payment_status}
                               {Number(sale.remaining_debt) > 0
                                 ? ` · Sisa ${formatRupiah(sale.remaining_debt)}`
                                 : ' · Lunas'}

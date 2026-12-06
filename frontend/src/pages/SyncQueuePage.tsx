@@ -9,6 +9,7 @@ import {
   triggerAndroidManualSync,
 } from '../utils/androidBridge'
 import { warmTenantOfflineCache } from '../utils/localOfflineStore'
+import { formatTanggalJamId } from '../utils/dateId'
 
 function actionTypeLabel(actionType: string): string {
   switch (actionType) {
@@ -43,17 +44,7 @@ function statusBadgeMeta(status: string): { label: string; className: string } {
 }
 
 function formatEpochMillis(epochMs: number): string {
-  if (!epochMs) return '-'
-  try {
-    return new Date(epochMs).toLocaleString('id-ID', {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  } catch {
-    return '-'
-  }
+  return formatTanggalJamId(epochMs)
 }
 
 export function SyncQueuePage() {

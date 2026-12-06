@@ -7,20 +7,13 @@ import {
   type AiRecapStatusDto,
   type AiRecapType,
 } from '../../services/aiRecapService'
+import { formatTanggalId, formatTanggalJamId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import { AiRecapA4Print } from '../AiRecapA4Print'
 import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
 
 function formatRecapTime(raw?: string | null): string {
-  if (!raw) return '-'
-  const parsed = new Date(raw)
-  if (Number.isNaN(parsed.getTime())) return raw
-  return new Intl.DateTimeFormat('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(parsed)
+  return formatTanggalJamId(raw)
 }
 
 function AccordionChevron({ open }: { open: boolean }) {
@@ -359,7 +352,7 @@ export function AiRecapDashboardCard() {
                       INSIGHT HARIAN &bull; KE-{latestDaily.run_sequence}
                     </span>
                     <span className="text-[12.5px] font-extrabold text-[#063A5E]">
-                      Rekap Harian ({latestDaily.recap_date})
+                      Rekap Harian ({formatTanggalId(latestDaily.recap_date)})
                     </span>
                   </div>
                   <p className="mt-0.5 truncate text-[11px] font-semibold text-[#5B7A8C]">
@@ -382,7 +375,7 @@ export function AiRecapDashboardCard() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-[#5B7A8C]">
                     <span className="font-extrabold text-[#0A6EBD]">
-                      Rekap Harian: ke-{latestDaily.run_sequence} ({latestDaily.recap_date}) &bull;{' '}
+                      Rekap Harian: ke-{latestDaily.run_sequence} ({formatTanggalId(latestDaily.recap_date)}) &bull;{' '}
                       {formatRecapTime(latestDaily.created_at)}
                     </span>
                     <button

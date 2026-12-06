@@ -5,6 +5,7 @@ import {
   type CustomerPosSaleHistoryDto,
 } from '../services/customerService'
 import { buildQrSvgModel } from '../utils/barcodeQrSvg'
+import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
 import { terbilangRupiah } from '../utils/terbilang'
@@ -17,23 +18,11 @@ interface ReceiptA4ModernPrintProps {
 }
 
 function formatDateId(raw: string | null | undefined): string {
-  if (!raw) return '-'
-  const dt = new Date(raw)
-  if (!Number.isNaN(dt.getTime())) {
-    return dt.toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric',
-    })
-  }
-  return raw
+  return formatTanggalId(raw)
 }
 
 function formatDueShort(raw: string | null | undefined): string {
-  if (!raw) return '-'
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim())
-  if (!m) return raw
-  return `${m[3]}/${m[2]}/${m[1]}`
+  return formatTanggalId(raw)
 }
 
 export function ReceiptA4ModernPrint({

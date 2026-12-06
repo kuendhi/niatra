@@ -16,6 +16,7 @@ import {
   type RecurringScheduleType,
 } from '../../services/recurringService'
 import { useAccess } from '../../utils/access'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 interface RecurringLedgerBoardProps {
@@ -233,7 +234,7 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
                           )}
                         </p>
                         <p className="pond-meta text-[var(--text-muted)]">
-                          Jadwal Berikutnya: {sched.next_run_date}
+                          Jadwal Berikutnya: {formatTanggalId(sched.next_run_date)}
                         </p>
                       </div>
                       <p

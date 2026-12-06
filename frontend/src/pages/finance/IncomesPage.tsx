@@ -15,6 +15,7 @@ import {
   type OperationalIncomeListResponseDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 interface FilterOption {
@@ -241,7 +242,7 @@ export function IncomesPage() {
                         <p className="pond-meta truncate text-[var(--text-muted)]">{inc.notes}</p>
                       )}
                       <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                        {inc.income_date} · {paymentMethodLabel(inc.payment_method)}
+                        {formatTanggalId(inc.income_date)} · {paymentMethodLabel(inc.payment_method)}
                       </p>
                     </div>
                     <p className="shrink-0 text-[14px] font-extrabold text-[var(--blue-pond)]">

@@ -18,18 +18,12 @@ import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import { useAccess } from '../utils/access'
 import { type SyncStatusEventDetail } from '../utils/androidBridge'
+import { formatTanggalHariId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 
 function formatTodayIndo(rawDate?: string): string {
   if (!rawDate) return 'Hari Ini'
-  const parsed = new Date(`${rawDate}T00:00:00`)
-  if (Number.isNaN(parsed.getTime())) return rawDate
-  return new Intl.DateTimeFormat('id-ID', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(parsed)
+  return formatTanggalHariId(rawDate)
 }
 
 export function DashboardPage() {

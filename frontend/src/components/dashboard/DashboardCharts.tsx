@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { DashboardDailySeriesPointDto } from '../../services/dashboardService'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 interface SevenDayChartProps {
@@ -162,7 +163,7 @@ export function SevenDayCashflowChart({ series }: SevenDayChartProps) {
         <div className="grid grid-cols-3 gap-1.5 rounded-[12px] border border-[#2EC5E6]/40 bg-[#E6F4FB] px-2.5 py-2 text-[11.5px]">
           <div>
             <p className="text-[10.5px] font-semibold text-[#5B7A8C]">
-              Masuk ({activePoint.label})
+              Masuk ({activePoint.date ? formatTanggalId(activePoint.date) : activePoint.label})
             </p>
             <p className="font-extrabold text-[#0A6EBD]">{formatRupiah(activePoint.income)}</p>
           </div>

@@ -49,6 +49,7 @@ import {
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
 import { isAndroidHybridApp } from '../../utils/androidBridge'
+import { formatTanggalHariId, formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 function getTodayIso(): string {
@@ -60,16 +61,7 @@ function getTodayIso(): string {
 }
 
 function formatDayHeading(isoDate: string): string {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim())
-  if (!parts) return isoDate
-  const dt = new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]))
-  if (Number.isNaN(dt.getTime())) return isoDate
-  return new Intl.DateTimeFormat('id-ID', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(dt)
+  return formatTanggalHariId(isoDate)
 }
 
 export function CustomerInvoicesPage() {
@@ -998,8 +990,12 @@ export function CustomerInvoicesPage() {
                                             ? `Rutin (${RECURRING_FREQUENCY_LABELS[inv.recurring_frequency] || inv.recurring_frequency})`
                                             : 'Satu Kali'}
                                         </strong>
-                                        {inv.next_run_date ? ` • Berikutnya: ${inv.next_run_date}` : ''}
-                                        {inv.due_date ? ` • Jatuh Tempo: ${inv.due_date}` : ''}
+                                        {inv.next_run_date
+                                          ? ` • Berikutnya: ${formatTanggalId(inv.next_run_date)}`
+                                          : ''}
+                                        {inv.due_date
+                                          ? ` • Jatuh Tempo: ${formatTanggalId(inv.due_date)}`
+                                          : ''}
                                       </p>
                                     </div>
                                   </div>

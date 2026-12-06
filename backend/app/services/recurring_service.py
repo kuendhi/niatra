@@ -14,23 +14,9 @@ from app.services.accounting_service import (
     post_recurring_invoice_accrual_journal,
     to_decimal,
 )
+from app.services.date_utils import ID_MONTH_NAMES
 from app.services.pos_finance_helpers import get_or_create_tenant_setting
 from app.services.security_utils import utcnow
-
-ID_MONTH_NAMES: Dict[int, str] = {
-    1: "Januari",
-    2: "Februari",
-    3: "Maret",
-    4: "April",
-    5: "Mei",
-    6: "Juni",
-    7: "Juli",
-    8: "Agustus",
-    9: "September",
-    10: "Oktober",
-    11: "November",
-    12: "Desember",
-}
 
 
 def compute_period_key_and_label(run_date: date, billing_cycle: str) -> Tuple[str, str]:
@@ -41,7 +27,7 @@ def compute_period_key_and_label(run_date: date, billing_cycle: str) -> Tuple[st
         iso_week = iso_cal[1]
         key = f"{iso_year}-W{iso_week:02d}"
         month_label = ID_MONTH_NAMES.get(run_date.month, str(run_date.month))
-        label = f"Minggu {iso_week} ({run_date.day:02d} {month_label} {run_date.year})"
+        label = f"Minggu {iso_week} ({run_date.day} {month_label} {run_date.year})"
         return key, label
 
     if billing_cycle == "quarterly":

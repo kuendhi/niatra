@@ -15,6 +15,7 @@ from app.models.payment_account import PaymentAccount
 from app.models.tenant_operation import TenantMessageTemplate
 from app.models.tenant_setting import DEFAULT_RECEIPT_FOOTER, TenantSetting
 from app.models.user import User
+from app.services.date_utils import format_tanggal_jam_wib
 from app.services.entitlement_service import get_effective_permissions
 
 DEFAULT_RECEIPT_WA_BODY = (
@@ -175,7 +176,7 @@ def render_whatsapp_receipt_text(
         "{{nama_farm}}": farm_name,
         "{{no_nota}}": invoice_number,
         "{{total}}": format_rupiah(grand_total),
-        "{{tanggal}}": sale_date.strftime("%d/%m/%Y %H:%M"),
+        "{{tanggal}}": format_tanggal_jam_wib(sale_date, with_wib=False),
         "{{info_kirim}}": info_kirim,
     }
     for placeholder, val in replacements.items():

@@ -20,6 +20,7 @@ import {
 import { useAccess } from '../../utils/access'
 import { useSyncStatus } from '../../stores/syncStore'
 import { type SyncStatusEventDetail } from '../../utils/androidBridge'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 function getLocalTodayIso(): string {
@@ -31,14 +32,7 @@ function getLocalTodayIso(): string {
 }
 
 function formatShortDate(raw?: string | null): string {
-  if (!raw) return '-'
-  const parsed = new Date(raw.length === 10 ? `${raw}T00:00:00` : raw)
-  if (Number.isNaN(parsed.getTime())) return raw
-  return new Intl.DateTimeFormat('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(parsed)
+  return formatTanggalId(raw)
 }
 
 function paymentMethodLabel(method?: string | null): string {

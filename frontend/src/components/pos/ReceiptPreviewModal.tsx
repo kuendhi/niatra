@@ -8,6 +8,7 @@ import {
   type SalePaymentMethod,
   type SalePaymentStatus,
 } from '../../services/posService'
+import { formatTanggalJamId } from '../../utils/dateId'
 import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
 import { resolveMediaUrl } from '../../utils/media'
 
@@ -94,13 +95,7 @@ export function ReceiptPreviewModal({
     ? resolveMediaUrl(effectiveSettings.logo_url)
     : ''
   const statusBadge = paymentStatusMeta(sale.payment_status)
-  const saleDateText = new Date(sale.sale_date).toLocaleString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const saleDateText = formatTanggalJamId(sale.sale_date)
 
   function handlePrint() {
     if (!sale) return

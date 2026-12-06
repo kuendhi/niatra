@@ -9,6 +9,7 @@ import {
   type RecurringInvoiceDocumentDto,
 } from '../../services/recurringService'
 import { useAccess } from '../../utils/access'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import { resolveMediaUrl } from '../../utils/media'
 import { terbilangRupiah } from '../../utils/terbilang'
@@ -22,7 +23,7 @@ function buildWhatsappDocumentLink(doc: RecurringInvoiceDocumentDto): string {
     `Perihal: ${invoice.title} (${invoice.period_label})`,
     `Nominal: *${formatRupiah(invoice.grand_total)}*`,
     `Status: *${statusLabel}*`,
-    invoice.status === 'unpaid' ? `Jatuh Tempo: ${invoice.due_date}` : '',
+    invoice.status === 'unpaid' ? `Jatuh Tempo: ${formatTanggalId(invoice.due_date)}` : '',
   ].filter(Boolean)
 
   const text = encodeURIComponent(lines.join('\n'))
@@ -203,10 +204,10 @@ export function InvoiceA4Page() {
                     No. {inv.invoice_number}
                   </p>
                   <p className="mt-0.5 text-[11.5px] text-[#476B84]">
-                    Tanggal Terbit: <strong className="text-[#0B2A3F]">{inv.issue_date}</strong>
+                    Tanggal Terbit: <strong className="text-[#0B2A3F]">{formatTanggalId(inv.issue_date)}</strong>
                   </p>
                   <p className="text-[11.5px] text-[#476B84]">
-                    Jatuh Tempo: <strong className="text-[#0B2A3F]">{inv.due_date}</strong>
+                    Jatuh Tempo: <strong className="text-[#0B2A3F]">{formatTanggalId(inv.due_date)}</strong>
                   </p>
                   <div className="mt-1.5">
                     <span
@@ -262,7 +263,7 @@ export function InvoiceA4Page() {
                       Metode Pelunasan:{' '}
                       <strong>
                         {paymentMethodLabel(inv.payment_method)}
-                        {inv.paid_at ? ` (${inv.paid_at.slice(0, 10)})` : ''}
+                        {inv.paid_at ? ` (${formatTanggalId(inv.paid_at)})` : ''}
                       </strong>
                     </p>
                   )}
@@ -371,7 +372,7 @@ export function InvoiceA4Page() {
                           LUNAS
                         </p>
                         <p className="mt-0.5 text-[10px] font-bold">
-                          {inv.paid_at ? inv.paid_at.slice(0, 10) : inv.issue_date} ·{' '}
+                          {formatTanggalId(inv.paid_at || inv.issue_date)} ·{' '}
                           {inv.payment_method ? paymentMethodLabel(inv.payment_method) : 'Kas'}
                         </p>
                       </div>

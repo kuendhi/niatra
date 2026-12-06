@@ -16,6 +16,7 @@ import {
 import { useAccess } from '../../utils/access'
 import { useSyncStatus } from '../../stores/syncStore'
 import { type SyncStatusEventDetail } from '../../utils/androidBridge'
+import { formatTanggalHariId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 interface OpnameDraftRow {
@@ -47,16 +48,7 @@ function todayWibIso(): string {
 }
 
 function formatDayHeadingIndo(dateStr: string): string {
-  const parts = dateStr.split('-').map((p) => Number(p))
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return dateStr
-  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]))
-  return dt.toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  })
+  return formatTanggalHariId(dateStr)
 }
 
 function formatQtyText(val: string | number): string {

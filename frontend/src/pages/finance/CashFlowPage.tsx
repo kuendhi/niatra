@@ -12,6 +12,7 @@ import {
 import { useAccess } from '../../utils/access'
 import { useSyncStatus } from '../../stores/syncStore'
 import { showNiatraToast, type SyncStatusEventDetail } from '../../utils/androidBridge'
+import { formatRentangTanggalId, formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 export function CashFlowPage() {
@@ -112,7 +113,7 @@ export function CashFlowPage() {
   const closingIsNegative = closingNum < 0
   const activePeriodLabel =
     data?.period_label ||
-    (isAllTime ? 'Semua Data (Sepanjang Masa)' : `${startDate || '...'} s/d ${endDate || '...'}`)
+    (isAllTime ? 'Semua Data (Sepanjang Masa)' : formatRentangTanggalId(startDate, endDate))
 
   return (
     <AppShell title="Arus Kas" subtitle="Mutasi Kas & Bank">
@@ -466,7 +467,7 @@ export function CashFlowPage() {
                                 {mov.account_code} {mov.account_name}
                               </span>
                               <span className="pond-meta text-[var(--text-muted)]">
-                                {mov.entry_date} · {mov.entry_number}
+                                {formatTanggalId(mov.entry_date)} · {mov.entry_number}
                               </span>
                             </div>
                             <p className="mt-0.5 truncate text-[12.5px] font-bold text-[var(--blue-navy-text)]">

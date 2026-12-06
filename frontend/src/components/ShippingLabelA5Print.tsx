@@ -5,6 +5,7 @@ import {
   type PosSaleDto,
 } from '../services/posService'
 import { buildCode128SvgModel, buildQrSvgModel } from '../utils/barcodeQrSvg'
+import { formatTanggalId } from '../utils/dateId'
 import { resolveMediaUrl } from '../utils/media'
 
 interface ShippingLabelA5PrintProps {
@@ -15,11 +16,7 @@ interface ShippingLabelA5PrintProps {
 }
 
 function formatDateId(raw: string | null | undefined): string {
-  if (!raw) return '-'
-  const parts = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim())
-  if (!parts) return raw
-  const [, y, m, d] = parts
-  return `${d}/${m}/${y}`
+  return formatTanggalId(raw)
 }
 
 export function ShippingLabelA5Print({

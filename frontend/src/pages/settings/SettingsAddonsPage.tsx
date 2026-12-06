@@ -9,6 +9,7 @@ import {
 import { ApiError, apiRequest } from '../../services/api'
 import { useAuth } from '../../stores/authStore'
 import type { TenantAddonsSummary } from '../../types/niatra'
+import { formatTanggalId } from '../../utils/dateId'
 
 export function SettingsAddonsPage() {
   const { user } = useAuth()
@@ -108,7 +109,7 @@ export function SettingsAddonsPage() {
                     )}
                     {addon.expires_at && (
                       <p className="pond-meta text-[var(--text-muted)]">
-                        Berlaku hingga: {new Date(addon.expires_at).toLocaleDateString('id-ID')}
+                        Berlaku hingga: {formatTanggalId(addon.expires_at)}
                       </p>
                     )}
                   </article>

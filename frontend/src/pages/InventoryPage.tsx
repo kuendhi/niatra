@@ -15,6 +15,7 @@ import {
   type PosBootstrapDto,
 } from '../services/posService'
 import { useAccess } from '../utils/access'
+import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 
 const MOVEMENT_FILTERS: Array<{ value: string; label: string }> = [
@@ -286,13 +287,7 @@ export function InventoryPage() {
                         </p>
                       )}
                       <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                        {new Date(mov.created_at).toLocaleString('id-ID', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {formatTanggalJamId(mov.created_at)}
                       </p>
                     </div>
 

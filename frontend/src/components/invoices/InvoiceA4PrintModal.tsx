@@ -8,6 +8,7 @@ import {
 } from '../../services/invoiceService'
 import { triggerReceiptPrint, type PosBootstrapReceiptSettings } from '../../services/posService'
 import { buildQrSvgModel } from '../../utils/barcodeQrSvg'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import { resolveMediaUrl } from '../../utils/media'
 import { terbilangRupiah } from '../../utils/terbilang'
@@ -26,27 +27,7 @@ interface InvoiceA4PrintModalProps {
 }
 
 function formatDateId(raw: string | null | undefined): string {
-  if (!raw) return '-'
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim())
-  if (m) {
-    const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-    if (!Number.isNaN(dt.getTime())) {
-      return dt.toLocaleDateString('id-ID', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-      })
-    }
-  }
-  const dt = new Date(raw)
-  if (!Number.isNaN(dt.getTime())) {
-    return dt.toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric',
-    })
-  }
-  return raw
+  return formatTanggalId(raw)
 }
 
 function stockBadgeLabel(stockAction: string): string {

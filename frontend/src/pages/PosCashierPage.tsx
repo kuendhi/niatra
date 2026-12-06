@@ -50,6 +50,7 @@ import {
   checkSaleAntiLoss,
   formatRupiahDot,
 } from '../utils/antiLoss'
+import { formatTanggalId, formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
 
@@ -1661,21 +1662,15 @@ export function PosCashierPage() {
                               {sale.customer_name}
                             </p>
                             <p className="pond-meta text-[var(--text-muted)]">
-                              {new Date(sale.sale_date).toLocaleString('id-ID', {
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}{' '}
-                              · {paymentMethodLabel(sale.payment_method)}
+                              {formatTanggalJamId(sale.sale_date)} ·{' '}
+                              {paymentMethodLabel(sale.payment_method)}
                             </p>
                             {sale.has_shipping && (
                               <p className="mt-0.5 truncate text-[10.5px] font-semibold text-[#0A6EBD]">
                                 Kirim: {sale.shipping_provider || 'Ekspedisi'}
                                 {sale.shipping_payer === 'vendor' ? ' · Ongkir Toko' : ''}
                                 {sale.estimated_arrival_date
-                                  ? ` · Est. ${sale.estimated_arrival_date}`
+                                  ? ` · Est. ${formatTanggalId(sale.estimated_arrival_date)}`
                                   : ''}
                               </p>
                             )}

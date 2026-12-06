@@ -9,6 +9,7 @@ import {
   readTenantLocalCache,
   writeTenantLocalCache,
 } from '../utils/localOfflineStore'
+import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah, normalizeWhatsappNumber } from '../utils/formatters'
 
 export type BillingMode = 'one_time' | 'recurring'
@@ -266,27 +267,7 @@ export function invoiceStatusMeta(status: InvoiceStatus): {
 }
 
 function formatInvoiceDateIndo(raw: string | null | undefined): string {
-  if (!raw) return '-'
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim())
-  if (match) {
-    const dt = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-    if (!Number.isNaN(dt.getTime())) {
-      return dt.toLocaleDateString('id-ID', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-      })
-    }
-  }
-  const dt = new Date(raw)
-  if (!Number.isNaN(dt.getTime())) {
-    return dt.toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric',
-    })
-  }
-  return raw
+  return formatTanggalId(raw)
 }
 
 export function buildInvoiceWhatsappText(

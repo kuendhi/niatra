@@ -12,6 +12,7 @@ import {
   type PrinterTestResult,
   type ReceiptPrintPayload,
 } from '../utils/androidBridge'
+import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 import {
   readTenantLocalCache,
@@ -494,7 +495,7 @@ function buildOfflinePosSaleDto(
     .replace(/\{\{nama_farm\}\}/g, farmName)
     .replace(/\{\{no_nota\}\}/g, invoiceNo)
     .replace(/\{\{total\}\}/g, formatRupiah(centsToDecimalString(grandTotalCents)))
-    .replace(/\{\{tanggal\}\}/g, new Date().toLocaleDateString('id-ID'))
+    .replace(/\{\{tanggal\}\}/g, formatTanggalJamId(new Date()))
     .replace(/\{\{info_kirim\}\}/g, shippingInfo)
 
   return {

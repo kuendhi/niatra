@@ -15,6 +15,7 @@ import {
   type OperationalExpenseListResponseDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 interface FilterOption {
@@ -233,7 +234,7 @@ export function ExpensesPage() {
                       <p className="pond-meta truncate text-[var(--text-muted)]">{exp.notes}</p>
                     )}
                     <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                      {exp.expense_date} · {paymentMethodLabel(exp.payment_method)}
+                      {formatTanggalId(exp.expense_date)} · {paymentMethodLabel(exp.payment_method)}
                     </p>
                   </div>
                   <p className="shrink-0 text-[14px] font-extrabold text-[var(--danger)]">

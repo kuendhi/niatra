@@ -10,6 +10,7 @@ import {
 } from '../../services/financeService'
 import { paymentStatusMeta } from '../../components/pos/ReceiptPreviewModal'
 import { useAccess } from '../../utils/access'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 export function ReceivablesPage() {
@@ -165,7 +166,7 @@ export function ReceivablesPage() {
                         </p>
                         {item.due_date && (
                           <p className="pond-meta font-semibold text-[var(--text-muted)]">
-                            Jatuh Tempo: {item.due_date}
+                            Jatuh Tempo: {formatTanggalId(item.due_date)}
                           </p>
                         )}
                       </div>
@@ -184,7 +185,7 @@ export function ReceivablesPage() {
                         <strong className="text-[var(--blue-navy-text)]">
                           {formatRupiah(item.payments[0].amount)}
                         </strong>{' '}
-                        ({new Date(item.payments[0].payment_date).toLocaleDateString('id-ID')})
+                        ({formatTanggalId(item.payments[0].payment_date)})
                       </div>
                     )}
 

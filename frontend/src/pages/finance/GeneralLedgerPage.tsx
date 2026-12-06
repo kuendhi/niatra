@@ -12,6 +12,7 @@ import {
   type GeneralLedgerDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
 export function GeneralLedgerPage() {
@@ -145,7 +146,7 @@ export function GeneralLedgerPage() {
                         {entry.entry_number}
                       </span>{' '}
                       <span className="pond-meta text-[var(--text-muted)]">
-                        · {entry.entry_date} · {entry.reference_type}
+                        · {formatTanggalId(entry.entry_date)} · {entry.reference_type}
                       </span>
                       <p className="mt-0.5 text-[12.5px] font-bold text-[var(--blue-navy-text)]">
                         {entry.description}
