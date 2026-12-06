@@ -5,6 +5,8 @@ export interface MasterItemDto {
   public_id: string
   branch_id: string | null
   item_code: string | null
+  barcode?: string | null
+  barcode_format?: string | null
   name: string
   category: string
   unit_label: string
@@ -31,6 +33,8 @@ export interface MasterItemListDto {
 export interface MasterItemLookupDto {
   public_id: string
   item_code: string | null
+  barcode?: string | null
+  barcode_format?: string | null
   name: string
   category: string
   unit_label: string
@@ -49,6 +53,8 @@ export interface MasterItemLookupResponseDto {
 export interface MasterItemCreatePayload {
   branch_id?: string | null
   item_code?: string | null
+  barcode?: string | null
+  barcode_format?: string | null
   name: string
   category?: string
   unit_label?: string
@@ -59,6 +65,8 @@ export interface MasterItemCreatePayload {
 
 export interface MasterItemUpdatePayload {
   item_code?: string | null
+  barcode?: string | null
+  barcode_format?: string | null
   name?: string
   category?: string
   unit_label?: string

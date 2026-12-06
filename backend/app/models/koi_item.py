@@ -8,6 +8,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Integer,
     Numeric,
     String,
@@ -27,6 +28,7 @@ class KoiItem(TenantMixin, Base):
     __tablename__ = "koi_items"
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id"], ["tenants.public_id"], ondelete="CASCADE"),
+        Index("ix_koi_items_tenant_barcode", "tenant_id", "barcode"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -43,6 +45,8 @@ class KoiItem(TenantMixin, Base):
         index=True,
     )
     sku: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    barcode: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    barcode_format: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     variety: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     size_cm: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)

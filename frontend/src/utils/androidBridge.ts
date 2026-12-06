@@ -223,6 +223,8 @@ declare global {
         title: string,
         subtitle: string,
       ) => void
+      canScanBarcode?: () => boolean
+      startBarcodeScanner?: (requestId: string) => boolean
     }
     onNiatraPrinterResult?: (result: RawAndroidPrinterResult) => void
     onNiatraSpeechResult?: (detail: NativeSpeechResultDetail | string) => void
@@ -1276,6 +1278,108 @@ export function requestAndroidGpsAddress(timeoutMs = 15000): Promise<NativeGpsCa
         success: false,
         message: err instanceof Error ? err.message : 'Gagal meminta GPS dari aplikasi Android.',
         source: 'android_native',
+      })
+    }
+  })
+}
+
+export interface AndroidBarcodeScanResult {
+  success: boolean
+  code?: string
+  format?: string
+  cancelled?: boolean
+  message?: string
+  requestId?: string
+}
+
+export function hasAndroidBarcodeScanner(): boolean {
+  if (typeof window === 'undefined' || !isAndroidHybridApp()) return false
+  try {
+    const bridge = window.NiatraBridge
+    if (!bridge || typeof bridge.startBarcodeScanner !== 'function') {
+      return false
+    }
+    if (typeof bridge.canScanBarcode === 'function') {
+      return Boolean(bridge.canScanBarcode())
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function requestAndroidBarcodeScan(timeoutMs = 60000): Promise<AndroidBarcodeScanResult> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !hasAndroidBarcodeScanner()) {
+      resolve({
+        success: false,
+        message: 'Pemindai kamera bawaan aplikasi Android tidak tersedia.',
+      })
+      return
+    }
+
+    const requestId = `bc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    let settled = false
+
+    const finish = (result: AndroidBarcodeScanResult) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      window.removeEventListener('niatra-barcode-result', domListener)
+      resolve(result)
+    }
+
+    const domListener = (ev: Event) => {
+      const detail = (ev as CustomEvent<Record<string, unknown> | string>).detail
+      let obj: Record<string, unknown> | null = null
+      if (typeof detail === 'string') {
+        obj = parseJsonObjectSafe<Record<string, unknown>>(detail)
+      } else if (detail && typeof detail === 'object') {
+        obj = detail
+      }
+      if (!obj) return
+      const resReqId = typeof obj.requestId === 'string' ? obj.requestId : ''
+      if (resReqId && resReqId !== requestId) return
+
+      const code = typeof obj.code === 'string' ? obj.code.trim() : ''
+      const format = typeof obj.format === 'string' ? obj.format.trim() : undefined
+      const cancelled = Boolean(obj.cancelled)
+      const success = Boolean(obj.success) && Boolean(code)
+      const message = typeof obj.message === 'string' ? obj.message.trim() : undefined
+      finish({
+        success,
+        code: code || undefined,
+        format,
+        cancelled,
+        message,
+        requestId: resReqId || requestId,
+      })
+    }
+
+    const timer = window.setTimeout(() => {
+      finish({
+        success: false,
+        cancelled: true,
+        message: 'Waktu tunggu pemindaian kamera habis.',
+        requestId,
+      })
+    }, timeoutMs)
+
+    window.addEventListener('niatra-barcode-result', domListener)
+    try {
+      const started = window.NiatraBridge?.startBarcodeScanner?.(requestId)
+      if (started === false) {
+        finish({
+          success: false,
+          message: 'Gagal membuka pemindai kamera bawaan HP.',
+          requestId,
+        })
+      }
+    } catch {
+      finish({
+        success: false,
+        message: 'Jembatan kamera barcode Android mengalami kendala.',
+        requestId,
       })
     }
   })

@@ -20,8 +20,11 @@ from app.models.tenant import Tenant
 from app.models.tenant_operation import TenantPackingFee, TenantShippingRate
 from app.models.user import User
 from app.schemas.pos_schema import (
+    BarcodeLookupMatchItem,
+    BarcodeLookupResponse,
     InventoryMovementListResponse,
     InventoryMovementResponse,
+    InventoryMovementUpdateBarcodeRequest,
     InventoryMovementUpdateHppRequest,
     InventoryStockInCreate,
     StockLookupItemResponse,
@@ -53,6 +56,12 @@ from app.services.addon_registry_service import (
     get_active_bridge_modules,
 )
 from app.services.audit_service import log_audit
+from app.services.barcode_service import (
+    detect_barcode_format,
+    lookup_tenant_items_by_barcode,
+    normalize_barcode_code,
+    resolve_movement_barcodes,
+)
 from app.services.master_item_import_service import normalize_item_name
 from app.services.customer_service import resolve_or_create_tenant_customer
 from app.services.entitlement_service import get_effective_permissions
@@ -1180,28 +1189,40 @@ def list_inventory_movements(
         .all()
     )
     wh_names: Dict[int, str] = {w.id: w.name for w in wh_rows}
+    koi_bc_map, master_bc_map = resolve_movement_barcodes(db, tenant_id, rows)
 
-    items = [
-        InventoryMovementResponse(
-            public_id=r.public_id,
-            branch_id=r.branch_id,
-            warehouse_id=r.warehouse_id,
-            warehouse_name=wh_names.get(r.warehouse_id),
-            koi_item_id=r.koi_item_id,
-            item_name=r.item_name,
-            movement_type=r.movement_type,  # type: ignore[arg-type]
-            qty=r.qty,
-            unit_cost=r.unit_cost if can_view_cost else None,
-            total_cost=r.total_cost if can_view_cost else None,
-            reference_type=r.reference_type,
-            reference_id=r.reference_id,
-            source_module=getattr(r, "source_module", None),
-            source_ref_id=getattr(r, "source_ref_id", None),
-            notes=r.notes,
-            created_at=ensure_utc(r.created_at) or utcnow(),
+    items = []
+    for r in rows:
+        bc: Optional[str] = None
+        bfmt: Optional[str] = None
+        if r.koi_item_id is not None and r.koi_item_id in koi_bc_map:
+            bc, bfmt = koi_bc_map[r.koi_item_id]
+        else:
+            norm_n = normalize_item_name(r.item_name)[1]
+            if norm_n in master_bc_map:
+                bc, bfmt = master_bc_map[norm_n]
+        items.append(
+            InventoryMovementResponse(
+                public_id=r.public_id,
+                branch_id=r.branch_id,
+                warehouse_id=r.warehouse_id,
+                warehouse_name=wh_names.get(r.warehouse_id),
+                koi_item_id=r.koi_item_id,
+                item_name=r.item_name,
+                movement_type=r.movement_type,  # type: ignore[arg-type]
+                qty=r.qty,
+                unit_cost=r.unit_cost if can_view_cost else None,
+                total_cost=r.total_cost if can_view_cost else None,
+                reference_type=r.reference_type,
+                reference_id=r.reference_id,
+                source_module=getattr(r, "source_module", None),
+                source_ref_id=getattr(r, "source_ref_id", None),
+                barcode=bc,
+                barcode_format=bfmt,
+                notes=r.notes,
+                created_at=ensure_utc(r.created_at) or utcnow(),
+            )
         )
-        for r in rows
-    ]
     missing_hpp_count: Optional[int] = None
     if can_view_cost:
         missing_hpp_count = int(
@@ -1520,4 +1541,156 @@ def create_manual_stock_in(
         source_ref_id=getattr(movement, "source_ref_id", None),
         notes=movement.notes,
         created_at=ensure_utc(movement.created_at) or utcnow(),
+    )
+
+
+@router.get("/pos/barcode-lookup", response_model=BarcodeLookupResponse)
+def lookup_pos_barcode(
+    code: str = Query(..., min_length=1, max_length=120),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BarcodeLookupResponse:
+    """Cari barang di Master Barang & Katalog Koi berdasarkan hasil scan Barcode / QR Code."""
+    tenant_id = require_user_tenant_id(current_user)
+    if current_user.role not in ("superadmin", "owner"):
+        perms, _ = get_effective_permissions(db, current_user)
+        allowed = any(
+            bool(perms.get(mod, {}).get("can_view", False))
+            or bool(perms.get(mod, {}).get("can_create_edit", False))
+            for mod in ("pos", "inventory", "finance_sak")
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Peran Anda belum memiliki izin mencari barcode barang.",
+            )
+
+    can_view_cost = (
+        get_user_can_view_cost(db, current_user, "pos")
+        or get_user_can_view_cost(db, current_user, "inventory")
+    )
+    result = lookup_tenant_items_by_barcode(db, tenant_id, code, include_cost=can_view_cost)
+    matches = [BarcodeLookupMatchItem(**row) for row in result["matches"]]  # type: ignore[arg-type]
+    return BarcodeLookupResponse(
+        code=str(result["code"]),
+        detected_format=str(result["detected_format"]),
+        duplicate_barcode=bool(result["duplicate_barcode"]),
+        matches=matches,
+    )
+
+
+@router.patch("/inventory/movements/{public_id}/barcode", response_model=InventoryMovementResponse)
+def update_inventory_movement_barcode(
+    public_id: str,
+    payload: InventoryMovementUpdateBarcodeRequest,
+    request: Request,
+    current_user: User = Depends(require_permission("inventory", "create_edit")),
+    db: Session = Depends(get_db),
+) -> InventoryMovementResponse:
+    """Simpan atau perbarui barcode & format barang langsung dari ikon Barcode Gudang."""
+    tenant_id = require_user_tenant_id(current_user)
+    can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    repo = TenantScopedRepository(db, InventoryMovement, tenant_id)
+    mov = repo.get_by_public_id(public_id)
+    if mov is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Catatan item gudang tidak ditemukan.",
+        )
+
+    clean_barcode = normalize_barcode_code(payload.barcode)
+    resolved_format = (
+        detect_barcode_format(clean_barcode, payload.barcode_format)
+        if clean_barcode
+        else None
+    )
+    before_bc: Optional[str] = None
+    before_fmt: Optional[str] = None
+
+    if mov.koi_item_id is not None:
+        koi = db.execute(
+            select(KoiItem).where(
+                KoiItem.id == mov.koi_item_id,
+                KoiItem.tenant_id == tenant_id,
+            )
+        ).scalar_one_or_none()
+        if koi is not None:
+            before_bc = koi.barcode
+            before_fmt = koi.barcode_format
+            koi.barcode = clean_barcode
+            koi.barcode_format = resolved_format
+    else:
+        display_name, norm_name = normalize_item_name(mov.item_name)
+        if norm_name:
+            master = db.execute(
+                select(MasterItem).where(
+                    MasterItem.tenant_id == tenant_id,
+                    MasterItem.normalized_name == norm_name,
+                )
+            ).scalar_one_or_none()
+            if master is not None:
+                before_bc = master.barcode
+                before_fmt = master.barcode_format
+                master.barcode = clean_barcode
+                master.barcode_format = resolved_format
+                master.is_active = True
+            elif clean_barcode:
+                # Buat entri MasterItem otomatis agar hasil scan POS langsung menemukan barang ini
+                master = MasterItem(
+                    tenant_id=tenant_id,
+                    branch_id=mov.branch_id,
+                    barcode=clean_barcode,
+                    barcode_format=resolved_format,
+                    name=display_name or mov.item_name[:140],
+                    normalized_name=norm_name[:140],
+                    category="Umum",
+                    unit_label="pcs",
+                    default_cost_price=to_decimal(mov.unit_cost),
+                    default_sell_price=ZERO_MONEY,
+                    default_stock_qty=max(0, int(mov.qty)),
+                    source_tag="warehouse_barcode",
+                    is_active=True,
+                )
+                db.add(master)
+
+    wh = db.execute(
+        select(PondWarehouse).where(
+            PondWarehouse.id == mov.warehouse_id,
+            PondWarehouse.tenant_id == tenant_id,
+        )
+    ).scalar_one_or_none()
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="INVENTORY_MOVEMENT_BARCODE_UPDATE",
+        entity_type="inventory_movement",
+        entity_public_id=mov.public_id,
+        before_data={"barcode": before_bc, "barcode_format": before_fmt},
+        after_data={"barcode": clean_barcode, "barcode_format": resolved_format},
+        ip_address=client_ip(request),
+    )
+    db.commit()
+    db.refresh(mov)
+
+    return InventoryMovementResponse(
+        public_id=mov.public_id,
+        branch_id=mov.branch_id,
+        warehouse_id=mov.warehouse_id,
+        warehouse_name=wh.name if wh is not None else None,
+        koi_item_id=mov.koi_item_id,
+        item_name=mov.item_name,
+        movement_type=mov.movement_type,  # type: ignore[arg-type]
+        qty=mov.qty,
+        unit_cost=mov.unit_cost if can_view_cost else None,
+        total_cost=mov.total_cost if can_view_cost else None,
+        reference_type=mov.reference_type,
+        reference_id=mov.reference_id,
+        source_module=getattr(mov, "source_module", None),
+        source_ref_id=getattr(mov, "source_ref_id", None),
+        barcode=clean_barcode,
+        barcode_format=resolved_format,
+        notes=mov.notes,
+        created_at=ensure_utc(mov.created_at) or utcnow(),
     )

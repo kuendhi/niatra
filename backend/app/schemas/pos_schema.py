@@ -331,6 +331,8 @@ class InventoryMovementResponse(BaseModel):
     reference_id: Optional[str]
     source_module: Optional[str] = None
     source_ref_id: Optional[str] = None
+    barcode: Optional[str] = None
+    barcode_format: Optional[str] = None
     notes: Optional[str]
     created_at: datetime
 
@@ -349,6 +351,37 @@ class InventoryMovementUpdateHppRequest(BaseModel):
     @classmethod
     def check_no_float_hpp(cls, value: object) -> object:
         return _reject_float_money(value)
+
+
+class InventoryMovementUpdateBarcodeRequest(BaseModel):
+    barcode: Optional[str] = Field(default=None, max_length=80)
+    barcode_format: Optional[str] = Field(default=None, max_length=30)
+
+
+class BarcodeLookupMatchItem(BaseModel):
+    match_source: Literal["koi_catalog", "master_item"]
+    public_id: str
+    koi_item_public_id: Optional[str] = None
+    warehouse_public_id: Optional[str] = None
+    warehouse_name: Optional[str] = None
+    item_name: str
+    sku_or_code: Optional[str] = None
+    barcode: Optional[str] = None
+    barcode_format: Optional[str] = None
+    unit_label: str = "pcs"
+    available_qty: int = 0
+    sell_price: Decimal = Field(default=Decimal("0.00"))
+    unit_cost: Optional[Decimal] = None
+    source_module: str = "core"
+    source_ref_id: Optional[str] = None
+    use_existing_stock: bool = False
+
+
+class BarcodeLookupResponse(BaseModel):
+    code: str
+    detected_format: str
+    duplicate_barcode: bool
+    matches: List[BarcodeLookupMatchItem]
 
 
 class StockLookupItemResponse(BaseModel):

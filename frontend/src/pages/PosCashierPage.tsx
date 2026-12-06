@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { BarcodeCameraScannerModal } from '../components/BarcodeCameraScannerModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { CustomerCreditBanner } from '../components/CustomerCreditBanner'
 import { GpsAddressCaptureButton } from '../components/GpsAddressCaptureButton'
@@ -31,7 +32,9 @@ import {
   getPosBootstrap,
   getPosSaleDetail,
   getPosSales,
+  lookupPosBarcode,
   toMoneyCents,
+  type BarcodeLookupMatchDto,
   type PosBootstrapCatalogItem,
   type PosBootstrapDto,
   type PosSaleDto,
@@ -40,7 +43,9 @@ import {
   type SaleSourceMode,
   type ShippingPayer,
 } from '../services/posService'
+import { type MasterItemLookupDto } from '../services/masterItemService'
 import { useAccess } from '../utils/access'
+import { formatBarcodeLabel, isLikelyBarcodeQuery, normalizeBarcodeInput } from '../utils/barcodeFormat'
 import { type SyncStatusEventDetail } from '../utils/androidBridge'
 import { useSyncStatus } from '../stores/syncStore'
 import {
@@ -68,6 +73,7 @@ interface CartLineItem {
   unitHppCents: number
   unitPriceCents: number
   attachmentUrl?: string | null
+  barcode?: string | null
 }
 
 interface DirectStockLinkState {
@@ -111,7 +117,19 @@ export function PosCashierPage() {
 
   // Keranjang & rincian transaksi
   const [cart, setCart] = useState<CartLineItem[]>([])
+  const [cartQtyDrafts, setCartQtyDrafts] = useState<Record<string, string>>({})
+  const [activeCartLineKey, setActiveCartLineKey] = useState<string | null>(null)
   const [editingPriceKey, setEditingPriceKey] = useState<string | null>(null)
+  const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false)
+  const [barcodeLookupBusy, setBarcodeLookupBusy] = useState(false)
+  const [duplicateScanState, setDuplicateScanState] = useState<{
+    code: string
+    detectedFormat: string
+    matches: BarcodeLookupMatchDto[]
+  } | null>(null)
+  const smartSearchInputRef = useRef<HTMLInputElement | null>(null)
+  const cartQtyRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const didInitialFocusRef = useRef(false)
   const [clientRequestId, setClientRequestId] = useState(() => generateClientRequestId())
   const [showBuyerEditor, setShowBuyerEditor] = useState(false)
   const [customerPublicId, setCustomerPublicId] = useState<string | null>(null)
@@ -204,6 +222,52 @@ export function PosCashierPage() {
   useEffect(() => {
     void loadBootstrap()
   }, [loadBootstrap])
+
+  useEffect(() => {
+    if (!canViewPos || loadingBoot || activeTab !== 'cashier' || inputMode !== 'direct') return
+    if (didInitialFocusRef.current) return
+    didInitialFocusRef.current = true
+    window.requestAnimationFrame(() => {
+      smartSearchInputRef.current?.focus({ preventScroll: true })
+    })
+  }, [activeTab, canViewPos, inputMode, loadingBoot])
+
+  useEffect(() => {
+    if (!canViewPos || activeTab !== 'cashier') return
+    const handleShortcutKeyDown = (ev: globalThis.KeyboardEvent) => {
+      if (
+        barcodeScannerOpen ||
+        duplicateScanState !== null ||
+        qrisModalOpen ||
+        activeReceiptSale !== null
+      ) {
+        return
+      }
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+        const keyLower = ev.key.toLowerCase()
+        if (keyLower === 's') {
+          ev.preventDefault()
+          setInputMode('direct')
+          window.requestAnimationFrame(() => {
+            smartSearchInputRef.current?.focus({ preventScroll: true })
+            smartSearchInputRef.current?.select()
+          })
+        } else if (keyLower === 'b') {
+          ev.preventDefault()
+          setBarcodeScannerOpen(true)
+        }
+      }
+    }
+    window.addEventListener('keydown', handleShortcutKeyDown)
+    return () => window.removeEventListener('keydown', handleShortcutKeyDown)
+  }, [
+    activeReceiptSale,
+    activeTab,
+    barcodeScannerOpen,
+    canViewPos,
+    duplicateScanState,
+    qrisModalOpen,
+  ])
 
   useEffect(() => {
     if (activeTab === 'history') {
@@ -364,6 +428,213 @@ export function PosCashierPage() {
     }
   }, [canViewCost, cart, cartTotals.discountCents, cartTotals.subtotalCents, cartTotals.totalHppCents])
 
+  function focusSmartSearch() {
+    setActiveTab('cashier')
+    setInputMode('direct')
+    window.requestAnimationFrame(() => {
+      const el = smartSearchInputRef.current
+      if (el) {
+        el.focus({ preventScroll: true })
+        el.select()
+      }
+    })
+  }
+
+  function focusCartQtyInput(localKey: string) {
+    setActiveCartLineKey(localKey)
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        const deskEl = cartQtyRefs.current[`desk:${localKey}`]
+        const mobEl = cartQtyRefs.current[`mob:${localKey}`]
+        const targetEl =
+          deskEl && deskEl.offsetParent !== null
+            ? deskEl
+            : mobEl && mobEl.offsetParent !== null
+              ? mobEl
+              : deskEl || mobEl
+        if (targetEl) {
+          targetEl.focus({ preventScroll: true })
+          targetEl.select()
+        }
+      }, 16)
+    })
+  }
+
+  function applyScannedOrMasterMatchToCart(
+    match: BarcodeLookupMatchDto,
+    scannedCode?: string | null,
+  ) {
+    setErrorMsg('')
+    const priceCents = toMoneyCents(match.sell_price)
+    const hppCents = canViewCost && match.unit_cost ? toMoneyCents(match.unit_cost) : 0
+
+    if (priceCents <= 0) {
+      setDirectName(match.item_name)
+      setDirectQty('1')
+      setDirectHpp(hppCents > 0 ? String(Math.round(hppCents / 100)) : '')
+      setDirectPrice('')
+      setDirectStockLink(
+        match.use_existing_stock
+          ? {
+              sourceMode: match.match_source === 'koi_catalog' ? 'catalog' : 'direct',
+              koiItemPublicId: match.koi_item_public_id,
+              warehousePublicId: match.warehouse_public_id,
+              sourceModule: match.source_module,
+              sourceRefId: match.source_ref_id,
+              useExistingStock: match.match_source !== 'koi_catalog',
+              maxStock: match.available_qty,
+              badge: `Hasil Scan (${match.warehouse_name || 'Gudang'}) · Sisa ${match.available_qty} ${match.unit_label}`,
+            }
+          : null,
+      )
+      setSuccessMsg(`Item "${match.item_name}" ditemukan. Isi HET / Harga Jual lalu tambah ke nota.`)
+      window.requestAnimationFrame(() => {
+        const priceEl = document.querySelector<HTMLInputElement>(
+          '[data-testid="pos-direct-price-input"]',
+        )
+        priceEl?.focus()
+        priceEl?.select()
+      })
+      return
+    }
+
+    let resolvedKey = ''
+    const existingMatch = cart.find(
+      (c) =>
+        (match.koi_item_public_id && c.koiItemPublicId === match.koi_item_public_id) ||
+        (scannedCode && c.barcode && c.barcode.toLowerCase() === scannedCode.toLowerCase() &&
+          c.itemName.trim().toLowerCase() === match.item_name.trim().toLowerCase()) ||
+        (c.itemName.trim().toLowerCase() === match.item_name.trim().toLowerCase() &&
+          c.unitPriceCents === priceCents),
+    )
+
+    if (existingMatch) {
+      if (
+        match.use_existing_stock &&
+        match.available_qty > 0 &&
+        existingMatch.qty >= match.available_qty
+      ) {
+        setErrorMsg(`Stok '${match.item_name}' maksimal ${match.available_qty} ${match.unit_label}.`)
+        focusCartQtyInput(existingMatch.localKey)
+        return
+      }
+      resolvedKey = existingMatch.localKey
+      setCart((prev) =>
+        prev.map((c) => (c.localKey === existingMatch.localKey ? { ...c, qty: c.qty + 1 } : c)),
+      )
+      setCartQtyDrafts((prev) => {
+        const next = { ...prev }
+        delete next[existingMatch.localKey]
+        return next
+      })
+    } else {
+      resolvedKey =
+        match.koi_item_public_id
+          ? `cat-${match.koi_item_public_id}`
+          : `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      setCart((prev) => [
+        ...prev,
+        {
+          localKey: resolvedKey,
+          sourceMode: match.koi_item_public_id ? 'catalog' : 'direct',
+          koiItemPublicId: match.koi_item_public_id,
+          maxStock: match.use_existing_stock && match.available_qty > 0 ? match.available_qty : null,
+          warehousePublicId: match.warehouse_public_id,
+          sourceModule: match.source_module,
+          sourceRefId: match.source_ref_id,
+          useExistingStock: Boolean(match.use_existing_stock && !match.koi_item_public_id),
+          itemName: match.item_name,
+          qty: 1,
+          unitHppCents: hppCents,
+          unitPriceCents: priceCents,
+          barcode: scannedCode || match.barcode || null,
+        },
+      ])
+    }
+
+    setClientRequestId(generateClientRequestId())
+    setDirectName('')
+    setDirectQty('1')
+    setDirectHpp('')
+    setDirectPrice('')
+    setDirectStockLink(null)
+    setSuccessMsg(
+      scannedCode
+        ? `${match.item_name} ditambahkan (${formatBarcodeLabel(match.barcode_format)}). Ketik Qty atau Enter untuk lanjut cari.`
+        : `${match.item_name} ditambahkan ke nota.`,
+    )
+    focusCartQtyInput(resolvedKey)
+  }
+
+  async function handleBarcodeScanLookup(rawCode: string, _detectedFmt?: string) {
+    const clean = normalizeBarcodeInput(rawCode)
+    if (!clean || barcodeLookupBusy) return
+    setBarcodeLookupBusy(true)
+    setErrorMsg('')
+    try {
+      const res = await lookupPosBarcode(clean)
+      if (res.matches.length === 0) {
+        setDirectName(clean)
+        setErrorMsg(
+          `Barcode '${clean}' belum terdaftar di Gudang/Master. Isi nama barang atau klik ikon Barcode di Gudang.`,
+        )
+        focusSmartSearch()
+        return
+      }
+      if (res.duplicate_barcode || res.matches.length > 1) {
+        setDuplicateScanState({
+          code: res.code || clean,
+          detectedFormat: res.detected_format,
+          matches: res.matches,
+        })
+        return
+      }
+      applyScannedOrMasterMatchToCart(res.matches[0], res.code || clean)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mencari barcode barang.')
+    } finally {
+      setBarcodeLookupBusy(false)
+    }
+  }
+
+  function handleSmartMasterItemSelect(item: MasterItemLookupDto) {
+    const sellCents = toMoneyCents(item.default_sell_price)
+    const hppCents = canViewCost && item.default_cost_price ? toMoneyCents(item.default_cost_price) : 0
+    if (sellCents > 0) {
+      applyScannedOrMasterMatchToCart(
+        {
+          match_source: 'master_item',
+          public_id: item.public_id,
+          koi_item_public_id: null,
+          warehouse_public_id: null,
+          warehouse_name: 'Master Barang',
+          item_name: item.name,
+          sku_or_code: item.item_code,
+          barcode: item.barcode ?? item.item_code ?? null,
+          barcode_format: item.barcode_format ?? null,
+          unit_label: item.unit_label || 'pcs',
+          available_qty: item.default_stock_qty,
+          sell_price: item.default_sell_price,
+          unit_cost: item.default_cost_price,
+          source_module: 'core',
+          source_ref_id: null,
+          use_existing_stock: false,
+        },
+        item.barcode ?? item.item_code ?? null,
+      )
+      return
+    }
+    setDirectName(item.name)
+    if (hppCents > 0) setDirectHpp(String(Math.round(hppCents / 100)))
+    window.requestAnimationFrame(() => {
+      const priceEl = document.querySelector<HTMLInputElement>(
+        '[data-testid="pos-direct-price-input"]',
+      )
+      priceEl?.focus()
+      priceEl?.select()
+    })
+  }
+
   function handleAddDirectItem(event: React.FormEvent) {
     event.preventDefault()
     setErrorMsg('')
@@ -389,10 +660,11 @@ export function PosCashierPage() {
       return
     }
 
+    const newLocalKey = `direct-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
     setCart((prev) => [
       ...prev,
       {
-        localKey: `direct-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        localKey: newLocalKey,
         sourceMode: directStockLink ? directStockLink.sourceMode : 'direct',
         koiItemPublicId: directStockLink ? directStockLink.koiItemPublicId : null,
         maxStock: directStockLink ? directStockLink.maxStock : null,
@@ -414,6 +686,7 @@ export function PosCashierPage() {
     setDirectPrice('')
     setDirectAttachmentUrl(null)
     setDirectStockLink(null)
+    focusCartQtyInput(newLocalKey)
   }
 
   function handleDirectStockAction(choice: StockChoiceResult) {
@@ -445,6 +718,7 @@ export function PosCashierPage() {
     setErrorMsg('')
     const priceCents = toMoneyCents(item.promo_price ?? item.sell_price)
     const hppCents = canViewCost && item.cost_price ? toMoneyCents(item.cost_price) : 0
+    const targetLocalKey = `cat-${item.public_id}`
 
     setCart((prev) => {
       const idx = prev.findIndex(
@@ -463,7 +737,7 @@ export function PosCashierPage() {
       return [
         ...prev,
         {
-          localKey: `cat-${item.public_id}`,
+          localKey: targetLocalKey,
           sourceMode: 'catalog',
           koiItemPublicId: item.public_id,
           maxStock: item.stock_qty,
@@ -475,11 +749,22 @@ export function PosCashierPage() {
         },
       ]
     })
+    setCartQtyDrafts((prev) => {
+      const next = { ...prev }
+      delete next[targetLocalKey]
+      return next
+    })
     setClientRequestId(generateClientRequestId())
+    focusCartQtyInput(targetLocalKey)
   }
 
   function handleCartQtyChange(localKey: string, delta: number) {
     setErrorMsg('')
+    setCartQtyDrafts((prev) => {
+      const next = { ...prev }
+      delete next[localKey]
+      return next
+    })
     setCart((prev) =>
       prev
         .map((line) => {
@@ -495,6 +780,43 @@ export function PosCashierPage() {
         .filter((x): x is CartLineItem => x !== null),
     )
     setClientRequestId(generateClientRequestId())
+  }
+
+  function handleCartQtyDirectInput(localKey: string, rawInput: string) {
+    const digitsOnly = rawInput.replace(/[^\d]/g, '')
+    setCartQtyDrafts((prev) => ({ ...prev, [localKey]: digitsOnly }))
+    if (digitsOnly === '') return
+    const parsed = parseInt(digitsOnly, 10)
+    if (!Number.isFinite(parsed) || parsed <= 0) return
+
+    setErrorMsg('')
+    setCart((prev) =>
+      prev.map((line) => {
+        if (line.localKey !== localKey) return line
+        if (line.maxStock !== null && parsed > line.maxStock) {
+          setErrorMsg(`Stok '${line.itemName}' tersisa ${line.maxStock}.`)
+          return { ...line, qty: line.maxStock }
+        }
+        return { ...line, qty: parsed }
+      }),
+    )
+    setClientRequestId(generateClientRequestId())
+  }
+
+  function handleCartQtyBlur(localKey: string) {
+    const raw = cartQtyDrafts[localKey]
+    if (raw === undefined) return
+    const parsed = parseInt(raw, 10)
+    setCartQtyDrafts((prev) => {
+      const next = { ...prev }
+      delete next[localKey]
+      return next
+    })
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setCart((prev) =>
+        prev.map((line) => (line.localKey === localKey ? { ...line, qty: 1 } : line)),
+      )
+    }
   }
 
   function handleCartPriceChange(localKey: string, rawDigits: string) {
@@ -715,13 +1037,17 @@ export function PosCashierPage() {
                     ? checkItemAntiLoss(line.unitHppCents / 100, line.unitPriceCents / 100)
                     : null
                 const isEditingLine = editingPriceKey === line.localKey
+                const isActiveLine = activeCartLineKey === line.localKey
+                const qtyVal = cartQtyDrafts[line.localKey] ?? String(line.qty)
                 return (
                   <div
                     key={line.localKey}
-                    className={`rounded-[10px] border bg-white px-2 py-1.5 ${
+                    className={`rounded-[10px] border px-2 py-1.5 transition ${
                       lineLoss?.isLoss
                         ? 'border-[#EF4444]/60 bg-[#FEE2E2]/35'
-                        : 'border-[var(--border)]'
+                        : isActiveLine
+                          ? 'border-[#0A6EBD] bg-[#EFF8FD] shadow-[0_0_0_2px_rgba(46,197,230,0.22)]'
+                          : 'border-[var(--border)] bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -754,16 +1080,44 @@ export function PosCashierPage() {
                           type="button"
                           onClick={() => handleCartQtyChange(line.localKey, -1)}
                           aria-label={`Kurangi ${line.itemName}`}
-                          className="flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[14px] font-bold"
+                          className="flex h-[32px] w-[32px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[14px] font-bold"
                         >
                           -
                         </button>
-                        <span className="w-6 text-center text-[12px] font-extrabold">{line.qty}</span>
+                        <input
+                          ref={(el) => {
+                            cartQtyRefs.current[`${inSheet ? 'mob' : 'desk'}:${line.localKey}`] = el
+                          }}
+                          type="number"
+                          min={1}
+                          inputMode="numeric"
+                          aria-label={`Jumlah Qty ${line.itemName}`}
+                          data-testid={`pos-cart-qty-input-${line.localKey}`}
+                          value={qtyVal}
+                          onFocus={(e) => {
+                            setActiveCartLineKey(line.localKey)
+                            e.currentTarget.select()
+                          }}
+                          onChange={(e) => handleCartQtyDirectInput(line.localKey, e.target.value)}
+                          onBlur={() => handleCartQtyBlur(line.localKey)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                              e.preventDefault()
+                              handleCartQtyBlur(line.localKey)
+                              focusSmartSearch()
+                            }
+                          }}
+                          className={`h-[32px] w-[52px] rounded-[8px] border text-center text-[12.5px] font-extrabold outline-none focus:border-[#0A6EBD] focus:ring-2 focus:ring-[#2EC5E6]/40 ${
+                            isActiveLine
+                              ? 'border-[#0A6EBD] bg-white text-[#063A5E]'
+                              : 'border-[var(--border)] bg-white text-[var(--blue-navy-text)]'
+                          }`}
+                        />
                         <button
                           type="button"
                           onClick={() => handleCartQtyChange(line.localKey, 1)}
                           aria-label={`Tambah ${line.itemName}`}
-                          className="flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--aqua-soft)] text-[14px] font-bold text-[var(--blue-deep)]"
+                          className="flex h-[32px] w-[32px] items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--aqua-soft)] text-[14px] font-bold text-[var(--blue-deep)]"
                         >
                           +
                         </button>
@@ -1147,11 +1501,52 @@ export function PosCashierPage() {
                   {inputMode === 'direct' ? (
                     <form onSubmit={handleAddDirectItem} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <div className="sm:col-span-2">
-                        <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                          Nama Item / Ikan Koi
-                        </label>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <label
+                            htmlFor="pos-smart-search-input"
+                            className="pond-meta font-bold text-[var(--blue-navy-text)]"
+                          >
+                            Cari Barang / Scan Barcode (Smart Search)
+                          </label>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              data-testid="pos-shortcut-search-chip"
+                              onClick={focusSmartSearch}
+                              className="inline-flex min-h-[28px] items-center gap-1 rounded-[999px] border border-[#0A6EBD]/30 bg-[#EFF8FD] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                            >
+                              <kbd className="rounded bg-white px-1 py-0.2 font-mono text-[9.5px] font-extrabold text-[#0A6EBD]">
+                                Alt+S
+                              </kbd>
+                              <span>Cari</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="pos-shortcut-scan-chip"
+                              onClick={() => setBarcodeScannerOpen(true)}
+                              className="inline-flex min-h-[28px] items-center gap-1 rounded-[999px] border border-[#2EC5E6]/55 bg-[#D9F0FB] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#BAE6FD]"
+                            >
+                              <kbd className="rounded bg-white px-1 py-0.2 font-mono text-[9.5px] font-extrabold text-[#0A6EBD]">
+                                Alt+B
+                              </kbd>
+                              <span>Scan Kamera</span>
+                            </button>
+                            {cart.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={focusSmartSearch}
+                                className="hidden min-h-[28px] items-center gap-1 rounded-[999px] border border-[#D6EBF7] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#5B7A8C] sm:inline-flex"
+                              >
+                                <kbd className="font-mono font-bold text-[#063A5E]">Enter</kbd>
+                                <span>di Qty → Search</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
                         <SmartItemNameInput
+                          id="pos-smart-search-input"
                           testId="pos-direct-name-input"
+                          inputRef={smartSearchInputRef}
                           value={directName}
                           onChange={(nextVal) => {
                             setDirectName(nextVal)
@@ -1159,11 +1554,41 @@ export function PosCashierPage() {
                               setDirectStockLink(null)
                             }
                           }}
-                          placeholder="Contoh: Kohaku Doitsu 42cm / Pelet 5kg"
-                          className="pond-input mt-0.5 w-full px-2.5"
+                          onSelectMasterItem={handleSmartMasterItemSelect}
+                          onEnterWithoutSelection={(raw) => {
+                            const clean = normalizeBarcodeInput(raw)
+                            if (!clean) return
+                            if (isLikelyBarcodeQuery(clean) || !directPrice.trim()) {
+                              void handleBarcodeScanLookup(clean)
+                            }
+                          }}
+                          placeholder="Ketik nama barang / scan barcode (mis. Pelet 5kg atau 899...)"
+                          className="pond-input mt-0.5 min-h-[44px] w-full flex-1 px-2.5"
                           activeStockBadge={directStockLink?.badge || null}
                           onClearStockLink={() => setDirectStockLink(null)}
                           onSelectStockAction={handleDirectStockAction}
+                          rightAccessory={
+                            <button
+                              type="button"
+                              data-testid="pos-open-camera-btn"
+                              onClick={() => setBarcodeScannerOpen(true)}
+                              aria-label="Scan barcode atau QR pakai kamera"
+                              className="mt-0.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-2.5 text-[#063A5E] hover:bg-[#D9F0FB]"
+                            >
+                              <svg
+                                width="18"
+                                height="18"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.1"
+                                aria-hidden="true"
+                              >
+                                <path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
+                                <circle cx="12" cy="13" r="3.5" />
+                              </svg>
+                            </button>
+                          }
                         />
                       </div>
 
@@ -1341,38 +1766,73 @@ export function PosCashierPage() {
                     </p>
                   ) : (
                     <div className="flex flex-col gap-1.5">
-                      {cart.map((line) => (
-                        <div
-                          key={line.localKey}
-                          className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] px-2 py-1"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[12px] font-bold">{line.itemName}</p>
-                            <p className="pond-meta text-[var(--text-muted)]">
-                              {formatRupiah(line.unitPriceCents / 100)} x {line.qty}
-                            </p>
+                      {cart.map((line) => {
+                        const isActiveMob = activeCartLineKey === line.localKey
+                        const qtyMobVal = cartQtyDrafts[line.localKey] ?? String(line.qty)
+                        return (
+                          <div
+                            key={line.localKey}
+                            className={`flex items-center justify-between gap-2 rounded-[10px] border px-2 py-1.5 ${
+                              isActiveMob
+                                ? 'border-[#0A6EBD] bg-[#EFF8FD] shadow-[0_0_0_2px_rgba(46,197,230,0.2)]'
+                                : 'border-[var(--border-soft)] bg-[var(--blue-water-bg-2)]'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[12px] font-bold">{line.itemName}</p>
+                              <p className="pond-meta text-[var(--text-muted)]">
+                                {formatRupiah(line.unitPriceCents / 100)} x {line.qty}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleCartQtyChange(line.localKey, -1)}
+                                aria-label={`Kurangi ${line.itemName}`}
+                                className="h-[34px] w-[34px] rounded-[8px] border border-[var(--border)] bg-white font-bold"
+                              >
+                                -
+                              </button>
+                              <input
+                                ref={(el) => {
+                                  cartQtyRefs.current[`mob:${line.localKey}`] = el
+                                }}
+                                type="number"
+                                min={1}
+                                inputMode="numeric"
+                                aria-label={`Jumlah Qty ${line.itemName}`}
+                                value={qtyMobVal}
+                                onFocus={(e) => {
+                                  setActiveCartLineKey(line.localKey)
+                                  e.currentTarget.select()
+                                }}
+                                onChange={(e) => handleCartQtyDirectInput(line.localKey, e.target.value)}
+                                onBlur={() => handleCartQtyBlur(line.localKey)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                    e.preventDefault()
+                                    handleCartQtyBlur(line.localKey)
+                                    focusSmartSearch()
+                                  }
+                                }}
+                                className={`h-[34px] w-[52px] rounded-[8px] border text-center text-[12px] font-extrabold outline-none focus:border-[#0A6EBD] focus:ring-2 focus:ring-[#2EC5E6]/40 ${
+                                  isActiveMob
+                                    ? 'border-[#0A6EBD] bg-white text-[#063A5E]'
+                                    : 'border-[var(--border)] bg-white text-[var(--blue-navy-text)]'
+                                }`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleCartQtyChange(line.localKey, 1)}
+                                aria-label={`Tambah ${line.itemName}`}
+                                className="h-[34px] w-[34px] rounded-[8px] border border-[var(--border)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-deep)]"
+                              >
+                                +
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleCartQtyChange(line.localKey, -1)}
-                              className="h-[28px] w-[28px] rounded-[8px] border border-[var(--border)] bg-white font-bold"
-                            >
-                              -
-                            </button>
-                            <span className="w-5 text-center text-[11.5px] font-extrabold">
-                              {line.qty}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleCartQtyChange(line.localKey, 1)}
-                              className="h-[28px] w-[28px] rounded-[8px] border border-[var(--border)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-deep)]"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   )}
                 </section>
@@ -1716,6 +2176,65 @@ export function PosCashierPage() {
               )}
             </div>
           )}
+
+          <BarcodeCameraScannerModal
+            open={barcodeScannerOpen}
+            title="Scan Barcode / QR Kasir POS"
+            subtitle="Scan produk lalu langsung ketik jumlah (Qty)."
+            onDetected={(code, fmt) => {
+              setBarcodeScannerOpen(false)
+              void handleBarcodeScanLookup(code, fmt)
+            }}
+            onClose={() => {
+              setBarcodeScannerOpen(false)
+              focusSmartSearch()
+            }}
+          />
+
+          <BottomSheetModal
+            open={duplicateScanState !== null}
+            title={
+              duplicateScanState
+                ? `Pilih Item (${duplicateScanState.code})`
+                : 'Pilih Item'
+            }
+            onClose={() => setDuplicateScanState(null)}
+          >
+            {duplicateScanState && (
+              <div className="flex flex-col gap-2">
+                <p className="pond-body text-[var(--text-muted)]">
+                  Lebih dari 1 item memakai kode{' '}
+                  <strong className="text-[#063A5E]">{duplicateScanState.code}</strong> (
+                  {formatBarcodeLabel(duplicateScanState.detectedFormat)}). Pilih item yang dimaksud:
+                </p>
+                {duplicateScanState.matches.map((m) => (
+                  <button
+                    key={`${m.match_source}-${m.public_id}`}
+                    type="button"
+                    data-testid={`pos-dup-pick-${m.public_id}`}
+                    onClick={() => {
+                      const codeUsed = duplicateScanState.code
+                      setDuplicateScanState(null)
+                      applyScannedOrMasterMatchToCart(m, codeUsed)
+                    }}
+                    className="flex min-h-[52px] items-center justify-between gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 py-2 text-left transition hover:border-[#0A6EBD] hover:bg-[#D9F0FB]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-bold text-[#063A5E]">
+                        {m.item_name}
+                      </p>
+                      <p className="pond-meta text-[#5B7A8C]">
+                        {m.warehouse_name || 'Master Barang'} · Sisa {m.available_qty} {m.unit_label}
+                      </p>
+                    </div>
+                    <span className="pond-price shrink-0 text-[13px] text-[#0A6EBD]">
+                      {formatRupiah(m.sell_price)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </BottomSheetModal>
 
           {/* Bottom Sheet Pembayaran di HP */}
           <BottomSheetModal

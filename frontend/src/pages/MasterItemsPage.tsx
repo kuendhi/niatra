@@ -14,6 +14,7 @@ import {
   type MasterItemImportResultDto,
 } from '../services/masterItemService'
 import { useAccess } from '../utils/access'
+import { detectBarcodeFormatClient, formatBarcodeLabel, normalizeBarcodeInput } from '../utils/barcodeFormat'
 import { formatRupiah } from '../utils/formatters'
 
 export function MasterItemsPage() {
@@ -48,6 +49,7 @@ export function MasterItemsPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [editCode, setEditCode] = useState('')
+  const [editBarcode, setEditBarcode] = useState('')
   const [editCategory, setEditCategory] = useState('Umum')
   const [editUnit, setEditUnit] = useState('pcs')
   const [editCost, setEditCost] = useState('0')
@@ -183,6 +185,7 @@ export function MasterItemsPage() {
     setEditingId(item.public_id)
     setEditName(item.name)
     setEditCode(item.item_code || '')
+    setEditBarcode(item.barcode || '')
     setEditCategory(item.category || 'Umum')
     setEditUnit(item.unit_label || 'pcs')
     setEditCost(item.default_cost_price ?? '0')
@@ -198,9 +201,12 @@ export function MasterItemsPage() {
     setErrorMsg('')
     setSuccessMsg('')
     try {
+      const cleanBarcode = normalizeBarcodeInput(editBarcode)
       const updated = await updateMasterItem(publicId, {
         name: editName.trim(),
         item_code: editCode.trim() || null,
+        barcode: cleanBarcode || '',
+        barcode_format: cleanBarcode ? detectBarcodeFormatClient(cleanBarcode) : undefined,
         category: editCategory.trim() || 'Umum',
         unit_label: editUnit.trim() || 'pcs',
         ...(canViewCost
@@ -680,6 +686,21 @@ export function MasterItemsPage() {
                                 />
                               </div>
                               <div>
+                                <label className="pond-meta font-bold">
+                                  Barcode / QR{' '}
+                                  {editBarcode.trim()
+                                    ? `(${formatBarcodeLabel(detectBarcodeFormatClient(editBarcode))})`
+                                    : '(Opsional)'}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editBarcode}
+                                  onChange={(e) => setEditBarcode(e.target.value)}
+                                  placeholder="899..."
+                                  className="pond-input mt-0.5 min-h-[42px] w-full px-2.5"
+                                />
+                              </div>
+                              <div>
                                 <label className="pond-meta font-bold">Kategori</label>
                                 <input
                                   type="text"
@@ -750,6 +771,14 @@ export function MasterItemsPage() {
                               {item.item_code && (
                                 <span>
                                   Kode: <strong className="text-[var(--blue-navy-text)]">{item.item_code}</strong>
+                                </span>
+                              )}
+                              {item.barcode && (
+                                <span>
+                                  Barcode:{' '}
+                                  <strong className="text-[#0A6EBD]">
+                                    {item.barcode} ({formatBarcodeLabel(item.barcode_format)})
+                                  </strong>
                                 </span>
                               )}
                               {canViewCost && (

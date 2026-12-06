@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { DIRECT_SALE_ITEM_SUGGESTIONS } from '../data/directSaleItemSuggestions'
 import { lookupMasterItems, type MasterItemLookupDto } from '../services/masterItemService'
 import { lookupWarehouseAndHarvestStock, type StockLookupItemDto } from '../services/posService'
@@ -28,6 +37,9 @@ interface SmartItemNameInputProps {
   onClearStockLink?: () => void
   onSelectStockAction?: (choice: StockChoiceResult) => void
   onSelectMasterItem?: (item: MasterItemLookupDto) => void
+  inputRef?: RefObject<HTMLInputElement | null>
+  onEnterWithoutSelection?: (rawValue: string) => void
+  rightAccessory?: ReactNode
 }
 
 interface RankedSuggestion {
@@ -55,7 +67,10 @@ function rankSmartSuggestions(
     const cleanLabel = label.trim()
     if (!cleanLabel) return
     const lower = cleanLabel.toLowerCase()
-    if (!tokens.every((tok) => lower.includes(tok))) return
+    const barcodeLower = (masterItem?.barcode || '').toLowerCase()
+    const codeLower = (masterItem?.item_code || '').toLowerCase()
+    const haystack = `${lower} ${barcodeLower} ${codeLower}`
+    if (!tokens.every((tok) => haystack.includes(tok))) return
 
     const words = lower.split(/\s+/)
     let rank = 3
@@ -147,6 +162,9 @@ export function SmartItemNameInput({
   onClearStockLink,
   onSelectStockAction,
   onSelectMasterItem,
+  inputRef,
+  onEnterWithoutSelection,
+  rightAccessory,
 }: SmartItemNameInputProps) {
   const listboxId = useId()
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -244,6 +262,20 @@ export function SmartItemNameInput({
   }
 
   function handleKeyDown(ev: KeyboardEvent<HTMLInputElement>) {
+    if (ev.key === 'Enter') {
+      if (showDropdown && activeIndex >= 0 && matches[activeIndex]) {
+        ev.preventDefault()
+        selectSuggestion(matches[activeIndex])
+        return
+      }
+      if (onEnterWithoutSelection && !ev.nativeEvent.isComposing) {
+        ev.preventDefault()
+        setIsOpen(false)
+        setActiveIndex(-1)
+        onEnterWithoutSelection(value)
+      }
+      return
+    }
     if (!showDropdown) return
     if (ev.key === 'ArrowDown') {
       ev.preventDefault()
@@ -251,9 +283,6 @@ export function SmartItemNameInput({
     } else if (ev.key === 'ArrowUp') {
       ev.preventDefault()
       setActiveIndex((prev) => (prev <= 0 ? matches.length - 1 : prev - 1))
-    } else if (ev.key === 'Enter' && activeIndex >= 0 && matches[activeIndex]) {
-      ev.preventDefault()
-      selectSuggestion(matches[activeIndex])
     } else if (ev.key === 'Escape') {
       ev.preventDefault()
       setIsOpen(false)
@@ -272,34 +301,38 @@ export function SmartItemNameInput({
 
   return (
     <div ref={containerRef} className="relative">
-      <input
-        id={id}
-        type="text"
-        role="combobox"
-        aria-expanded={showDropdown}
-        aria-controls={showDropdown ? listboxId : undefined}
-        aria-autocomplete="list"
-        autoComplete="off"
-        data-testid={testId}
-        disabled={disabled}
-        required={required}
-        value={value}
-        onFocus={() => {
-          if (value.trim().length >= 2) {
-            setIsOpen(true)
-          }
-        }}
-        onBlur={() => setIsOpen(false)}
-        onChange={(e) => {
-          const next = e.target.value
-          onChange(next)
-          setDismissedForQuery(null)
-          setIsOpen(next.trim().length >= 2)
-        }}
-        onKeyDown={handleKeyDown}
-        placeholder={placeholder}
-        className={className}
-      />
+      <div className="flex items-center gap-1.5">
+        <input
+          ref={inputRef}
+          id={id}
+          type="text"
+          role="combobox"
+          aria-expanded={showDropdown}
+          aria-controls={showDropdown ? listboxId : undefined}
+          aria-autocomplete="list"
+          autoComplete="off"
+          data-testid={testId}
+          disabled={disabled}
+          required={required}
+          value={value}
+          onFocus={() => {
+            if (value.trim().length >= 2) {
+              setIsOpen(true)
+            }
+          }}
+          onBlur={() => setIsOpen(false)}
+          onChange={(e) => {
+            const next = e.target.value
+            onChange(next)
+            setDismissedForQuery(null)
+            setIsOpen(next.trim().length >= 2)
+          }}
+          onKeyDown={handleKeyDown}
+          placeholder={placeholder}
+          className={className}
+        />
+        {rightAccessory}
+      </div>
 
       {showDropdown && (
         <ul
@@ -332,6 +365,7 @@ export function SmartItemNameInput({
                   <span className="truncate">{highlightMatchedText(item.label, value)}</span>
                   {item.masterItem && (
                     <span className="shrink-0 rounded-[999px] bg-[#D9F0FB] px-1.5 py-0.5 text-[10px] font-bold text-[#063A5E]">
+                      {item.masterItem.barcode ? `${item.masterItem.barcode} · ` : ''}
                       {sellNum > 0
                         ? `${formatRupiah(item.masterItem.default_sell_price)}/${item.masterItem.unit_label}`
                         : `Master · ${item.masterItem.unit_label}`}

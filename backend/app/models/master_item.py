@@ -27,6 +27,7 @@ class MasterItem(TenantMixin, Base):
         Index("ix_master_items_tenant_active", "tenant_id", "is_active"),
         Index("ix_master_items_tenant_cat", "tenant_id", "is_active", "category"),
         Index("ix_master_items_tenant_code", "tenant_id", "item_code"),
+        Index("ix_master_items_tenant_barcode", "tenant_id", "barcode"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -37,6 +38,8 @@ class MasterItem(TenantMixin, Base):
         index=True,
     )
     item_code: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    barcode: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    barcode_format: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     name: Mapped[str] = mapped_column(String(140), nullable=False)
     normalized_name: Mapped[str] = mapped_column(String(140), nullable=False)
     category: Mapped[str] = mapped_column(String(60), nullable=False, default="Umum")

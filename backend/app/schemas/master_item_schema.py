@@ -17,6 +17,8 @@ class MasterItemResponse(BaseModel):
     public_id: str
     branch_id: Optional[str] = None
     item_code: Optional[str] = None
+    barcode: Optional[str] = None
+    barcode_format: Optional[str] = None
     name: str
     category: str
     unit_label: str
@@ -43,6 +45,8 @@ class MasterItemListResponse(BaseModel):
 class MasterItemLookupItem(BaseModel):
     public_id: str
     item_code: Optional[str] = None
+    barcode: Optional[str] = None
+    barcode_format: Optional[str] = None
     name: str
     category: str
     unit_label: str
@@ -61,6 +65,8 @@ class MasterItemLookupResponse(BaseModel):
 class MasterItemCreateRequest(BaseModel):
     branch_id: Optional[str] = Field(default=None, max_length=36)
     item_code: Optional[str] = Field(default=None, max_length=60)
+    barcode: Optional[str] = Field(default=None, max_length=80)
+    barcode_format: Optional[str] = Field(default=None, max_length=30)
     name: str = Field(..., min_length=2, max_length=140)
     category: str = Field(default="Umum", min_length=1, max_length=60)
     unit_label: str = Field(default="pcs", min_length=1, max_length=30)
@@ -76,6 +82,8 @@ class MasterItemCreateRequest(BaseModel):
 
 class MasterItemUpdateRequest(BaseModel):
     item_code: Optional[str] = Field(default=None, max_length=60)
+    barcode: Optional[str] = Field(default=None, max_length=80)
+    barcode_format: Optional[str] = Field(default=None, max_length=30)
     name: Optional[str] = Field(default=None, min_length=2, max_length=140)
     category: Optional[str] = Field(default=None, min_length=1, max_length=60)
     unit_label: Optional[str] = Field(default=None, min_length=1, max_length=30)

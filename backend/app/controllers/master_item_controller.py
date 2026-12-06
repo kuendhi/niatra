@@ -21,6 +21,7 @@ from app.schemas.master_item_schema import (
     MasterItemUpdateRequest,
 )
 from app.services.audit_service import log_audit
+from app.services.barcode_service import detect_barcode_format, normalize_barcode_code
 from app.services.entitlement_service import get_effective_permissions
 from app.services.master_item_import_service import (
     MONEY_QUANT,
@@ -45,6 +46,8 @@ def _to_master_item_response(item: MasterItem, *, include_cost: bool) -> MasterI
         public_id=item.public_id,
         branch_id=item.branch_id,
         item_code=item.item_code,
+        barcode=getattr(item, "barcode", None),
+        barcode_format=getattr(item, "barcode_format", None),
         name=item.name,
         category=item.category,
         unit_label=item.unit_label,
@@ -90,6 +93,7 @@ def list_master_items(
                 or_(
                     MasterItem.normalized_name.like(like),
                     MasterItem.item_code.like(like),
+                    MasterItem.barcode.like(like),
                 )
             )
 
@@ -216,13 +220,16 @@ def lookup_master_items(
         .all()
     )
 
-    # Fase 1B: cek kecocokan awal kode/SKU jika slot masih tersisa
+    # Fase 1B: cek kecocokan awal barcode atau kode/SKU jika slot masih tersisa
     if len(rows) < limit:
         seen_ids = [r.id for r in rows]
         code_filters = [
             MasterItem.tenant_id == tenant_id,
             MasterItem.is_active.is_(True),
-            MasterItem.item_code.like(f"{tokens[0]}%"),
+            or_(
+                MasterItem.barcode.like(f"{tokens[0]}%"),
+                MasterItem.item_code.like(f"{tokens[0]}%"),
+            ),
         ]
         if seen_ids:
             code_filters.append(MasterItem.id.notin_(seen_ids))
@@ -250,6 +257,7 @@ def lookup_master_items(
                 or_(
                     MasterItem.normalized_name.like(like),
                     MasterItem.item_code.like(like),
+                    MasterItem.barcode.like(like),
                 )
             )
         extra_rows = (
@@ -277,6 +285,8 @@ def lookup_master_items(
             MasterItemLookupItem(
                 public_id=row.public_id,
                 item_code=row.item_code,
+                barcode=getattr(row, "barcode", None),
+                barcode_format=getattr(row, "barcode_format", None),
                 name=row.name,
                 category=row.category,
                 unit_label=row.unit_label,
@@ -330,10 +340,18 @@ def create_master_item(
     )
     sell_val = Decimal(str(payload.default_sell_price)).quantize(MONEY_QUANT)
     clean_code = " ".join((payload.item_code or "").strip().split())[:60] or None
+    clean_barcode = normalize_barcode_code(payload.barcode)
+    resolved_format = (
+        detect_barcode_format(clean_barcode, payload.barcode_format)
+        if clean_barcode
+        else None
+    )
 
     if existing is not None:
         existing.branch_id = branch.public_id
         existing.item_code = clean_code
+        existing.barcode = clean_barcode
+        existing.barcode_format = resolved_format
         existing.name = display_name
         existing.category = payload.category.strip()[:60] or "Umum"
         existing.unit_label = payload.unit_label.strip()[:30] or "pcs"
@@ -349,6 +367,8 @@ def create_master_item(
             tenant_id=tenant_id,
             branch_id=branch.public_id,
             item_code=clean_code,
+            barcode=clean_barcode,
+            barcode_format=resolved_format,
             name=display_name,
             normalized_name=norm_name,
             category=payload.category.strip()[:60] or "Umum",
@@ -422,6 +442,14 @@ def update_master_item(
 
     if payload.item_code is not None:
         item.item_code = " ".join(payload.item_code.strip().split())[:60] or None
+    if payload.barcode is not None:
+        clean_bc = normalize_barcode_code(payload.barcode)
+        item.barcode = clean_bc
+        item.barcode_format = (
+            detect_barcode_format(clean_bc, payload.barcode_format) if clean_bc else None
+        )
+    elif payload.barcode_format is not None and item.barcode:
+        item.barcode_format = detect_barcode_format(item.barcode, payload.barcode_format)
     if payload.category is not None:
         item.category = payload.category.strip()[:60] or "Umum"
     if payload.unit_label is not None:

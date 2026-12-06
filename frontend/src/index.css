@@ -517,3 +517,15 @@ p, li {
   animation: niatraLogoRing 1.9s cubic-bezier(0.2, 0.7, 0.4, 1) infinite;
   will-change: transform, opacity;
 }
+
+/* Native <dialog> Scroll Containment & Biru Kolam Backdrop */
+dialog.niatra-native-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.niatra-native-dialog::backdrop {
+  background: rgba(6, 58, 94, 0.48);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

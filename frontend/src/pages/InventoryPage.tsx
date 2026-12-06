@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { BarcodeCameraScannerModal } from '../components/BarcodeCameraScannerModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { RupiahInput } from '../components/RupiahInput'
 import { SmartItemNameInput } from '../components/SmartItemNameInput'
@@ -11,12 +12,19 @@ import {
   createInventoryStockIn,
   getInventoryMovements,
   getPosBootstrap,
+  updateInventoryMovementBarcode,
   updateInventoryMovementHpp,
   type InventoryMovementDto,
   type InventoryMovementType,
   type PosBootstrapDto,
 } from '../services/posService'
 import { useAccess } from '../utils/access'
+import {
+  BARCODE_FORMAT_OPTIONS,
+  detectBarcodeFormatClient,
+  formatBarcodeLabel,
+  normalizeBarcodeInput,
+} from '../utils/barcodeFormat'
 import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 
@@ -87,6 +95,13 @@ export function InventoryPage() {
   const [quickHppVal, setQuickHppVal] = useState('')
   const [savingQuickHpp, setSavingQuickHpp] = useState(false)
 
+  // Modal opsional Barcode / QR per baris item gudang
+  const [barcodeTargetMov, setBarcodeTargetMov] = useState<InventoryMovementDto | null>(null)
+  const [barcodeInputVal, setBarcodeInputVal] = useState('')
+  const [barcodeFormatOverride, setBarcodeFormatOverride] = useState<string>('')
+  const [savingBarcode, setSavingBarcode] = useState(false)
+  const [barcodeCameraOpen, setBarcodeCameraOpen] = useState(false)
+
   // Modal + Catat Stok Masuk
   const [modalOpen, setModalOpen] = useState(false)
   const [itemSource, setItemSource] = useState<'manual' | 'catalog'>('manual')
@@ -150,6 +165,49 @@ export function InventoryPage() {
   const missingHppCount = missingHppTotalCount || (canViewCost ? movements.filter(hasMissingHpp).length : 0)
 
   const visibleMovements = movements
+
+  function openBarcodeEditor(mov: InventoryMovementDto) {
+    setBarcodeTargetMov(mov)
+    setBarcodeInputVal(mov.barcode || '')
+    setBarcodeFormatOverride(mov.barcode_format || '')
+  }
+
+  async function handleSaveMovementBarcode(clear = false) {
+    if (!barcodeTargetMov) return
+    const cleanCode = clear ? '' : normalizeBarcodeInput(barcodeInputVal)
+    if (!clear && !cleanCode) {
+      setErrorMsg('Isi kode barcode/QR terlebih dahulu atau klik Hapus.')
+      return
+    }
+    const resolvedFormat = cleanCode
+      ? detectBarcodeFormatClient(cleanCode, barcodeFormatOverride || undefined)
+      : null
+    setSavingBarcode(true)
+    setErrorMsg('')
+    setSuccessMsg('')
+    try {
+      const updated = await updateInventoryMovementBarcode(
+        barcodeTargetMov.public_id,
+        cleanCode || null,
+        resolvedFormat,
+      )
+      setMovements((prev) =>
+        prev.map((row) => (row.public_id === updated.public_id ? updated : row)),
+      )
+      setBarcodeTargetMov(null)
+      setBarcodeInputVal('')
+      setBarcodeFormatOverride('')
+      setSuccessMsg(
+        cleanCode
+          ? `Barcode '${updated.item_name}' (${formatBarcodeLabel(updated.barcode_format)}) disimpan.`
+          : `Barcode '${updated.item_name}' dihapus.`,
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan barcode barang.')
+    } finally {
+      setSavingBarcode(false)
+    }
+  }
 
   async function handleSaveQuickMovementHpp(mov: InventoryMovementDto) {
     const hppNum = Number(quickHppVal) || 0
@@ -367,6 +425,11 @@ export function InventoryPage() {
                         <p className="mt-1 truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
                           {mov.item_name}
                         </p>
+                        {mov.barcode && (
+                          <p className="pond-meta mt-0.5 truncate font-semibold text-[#0A6EBD]">
+                            Barcode: {mov.barcode} · {formatBarcodeLabel(mov.barcode_format)}
+                          </p>
+                        )}
                         {mov.notes && (
                           <p className="pond-meta mt-0.5 truncate text-[var(--text-muted)]">
                             {mov.notes}
@@ -401,24 +464,58 @@ export function InventoryPage() {
                             </>
                           ) : null
                         )}
-                        {missingHpp && canEditInv && (
-                          <button
-                            type="button"
-                            data-testid={`inv-fill-hpp-btn-${mov.public_id}`}
-                            onClick={() => {
-                              if (isQuickOpen) {
-                                setQuickHppMovId(null)
-                                setQuickHppVal('')
-                              } else {
-                                setQuickHppMovId(mov.public_id)
-                                setQuickHppVal('')
+                        <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
+                          {canEditInv && (
+                            <button
+                              type="button"
+                              data-testid={`inv-barcode-btn-${mov.public_id}`}
+                              onClick={() => openBarcodeEditor(mov)}
+                              aria-label={
+                                mov.barcode
+                                  ? `Ubah barcode ${mov.item_name}`
+                                  : `Tambah barcode opsional ${mov.item_name}`
                               }
-                            }}
-                            className="mt-1 inline-flex min-h-[40px] items-center justify-center rounded-[10px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
-                          >
-                            {isQuickOpen ? 'Tutup' : 'Isi HPP'}
-                          </button>
-                        )}
+                              className={`inline-flex min-h-[40px] items-center gap-1 rounded-[10px] border px-2.5 text-[11px] font-bold transition ${
+                                mov.barcode
+                                  ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E]'
+                                  : 'border-[var(--border)] bg-white text-[var(--text-muted)] hover:bg-[#EFF8FD] hover:text-[#063A5E]'
+                              }`}
+                            >
+                              <svg
+                                width="15"
+                                height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.1"
+                                aria-hidden="true"
+                              >
+                                <path d="M3 5v14M7 5v14M10 5v14M14 5v14M17 5v14M21 5v14" />
+                              </svg>
+                              <span className="hidden sm:inline">
+                                {mov.barcode ? 'Barcode' : '+ Barcode'}
+                              </span>
+                            </button>
+                          )}
+                          {missingHpp && canEditInv && (
+                            <button
+                              type="button"
+                              data-testid={`inv-fill-hpp-btn-${mov.public_id}`}
+                              onClick={() => {
+                                if (isQuickOpen) {
+                                  setQuickHppMovId(null)
+                                  setQuickHppVal('')
+                                } else {
+                                  setQuickHppMovId(mov.public_id)
+                                  setQuickHppVal('')
+                                }
+                              }}
+                              className="inline-flex min-h-[40px] items-center justify-center rounded-[10px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                            >
+                              {isQuickOpen ? 'Tutup' : 'Isi HPP'}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -465,6 +562,135 @@ export function InventoryPage() {
               })}
             </div>
           )}
+
+          {/* Bottom-Sheet Modal Opsional Barcode Barang Gudang */}
+          <BottomSheetModal
+            open={Boolean(barcodeTargetMov)}
+            title={
+              barcodeTargetMov
+                ? `Barcode Opsional — ${barcodeTargetMov.item_name}`
+                : 'Barcode Barang'
+            }
+            onClose={() => {
+              setBarcodeTargetMov(null)
+              setBarcodeInputVal('')
+              setBarcodeFormatOverride('')
+            }}
+          >
+            {barcodeTargetMov && (
+              <div className="flex flex-col gap-3">
+                <p className="pond-body text-[var(--text-muted)]">
+                  Scan dengan kamera HP/webcam atau alat scanner, lalu simpan agar item ini bisa langsung discan di Kasir POS.
+                </p>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="inv-barcode-input" className="pond-meta font-bold">
+                      Kode Barcode / QR
+                    </label>
+                    {barcodeInputVal.trim() && (
+                      <span className="pond-chip bg-[#D9F0FB] px-2 py-0.5 text-[10px] font-bold text-[#0A6EBD]">
+                        Format:{' '}
+                        {formatBarcodeLabel(
+                          detectBarcodeFormatClient(
+                            barcodeInputVal,
+                            barcodeFormatOverride || undefined,
+                          ),
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 flex gap-1.5">
+                    <input
+                      id="inv-barcode-input"
+                      data-testid="inv-barcode-modal-input"
+                      type="text"
+                      autoFocus
+                      value={barcodeInputVal}
+                      onChange={(e) => setBarcodeInputVal(e.target.value)}
+                      placeholder="Contoh: 8991234567892 / SKU-01"
+                      className="pond-input min-h-[44px] flex-1 px-3 text-[13px]"
+                    />
+                    <button
+                      type="button"
+                      data-testid="inv-barcode-camera-btn"
+                      onClick={() => setBarcodeCameraOpen(true)}
+                      aria-label="Scan barcode dengan kamera"
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                    >
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
+                        <circle cx="12" cy="13" r="3.5" />
+                      </svg>
+                      <span>Kamera</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="inv-barcode-format-select" className="pond-meta font-bold">
+                    Jenis Kode (Otomatis atau Pilih)
+                  </label>
+                  <select
+                    id="inv-barcode-format-select"
+                    value={barcodeFormatOverride}
+                    onChange={(e) => setBarcodeFormatOverride(e.target.value)}
+                    className="pond-input mt-0.5 min-h-[44px] w-full px-3 text-[12.5px]"
+                  >
+                    <option value="">Deteksi Otomatis</option>
+                    {BARCODE_FORMAT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={savingBarcode || !barcodeInputVal.trim()}
+                    data-testid="inv-barcode-save-btn"
+                    onClick={() => void handleSaveMovementBarcode(false)}
+                    className="pond-btn-primary min-h-[44px] flex-1 px-4 text-[13px] disabled:opacity-55"
+                  >
+                    {savingBarcode ? 'Menyimpan...' : 'Simpan Barcode'}
+                  </button>
+                  {barcodeTargetMov.barcode && (
+                    <button
+                      type="button"
+                      disabled={savingBarcode}
+                      onClick={() => void handleSaveMovementBarcode(true)}
+                      className="min-h-[44px] rounded-[12px] border border-[#EF4444]/40 bg-[#FEE2E2] px-3.5 text-[12px] font-bold text-[#DC2626]"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </BottomSheetModal>
+
+          <BarcodeCameraScannerModal
+            open={barcodeCameraOpen}
+            title="Scan Barcode Item Gudang"
+            subtitle="Hasil scan otomatis terisi dan siap disimpan."
+            initialCode={barcodeInputVal}
+            onDetected={(code, fmt) => {
+              setBarcodeInputVal(code)
+              setBarcodeFormatOverride(fmt)
+              setBarcodeCameraOpen(false)
+            }}
+            onClose={() => setBarcodeCameraOpen(false)}
+          />
 
           {/* Bottom-Sheet Modal Catat Stok Masuk */}
           <BottomSheetModal

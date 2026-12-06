@@ -250,8 +250,36 @@ export interface InventoryMovementDto {
   reference_id: string | null
   source_module?: string | null
   source_ref_id?: string | null
+  barcode?: string | null
+  barcode_format?: string | null
   notes: string | null
   created_at: string
+}
+
+export interface BarcodeLookupMatchDto {
+  match_source: 'koi_catalog' | 'master_item'
+  public_id: string
+  koi_item_public_id: string | null
+  warehouse_public_id: string | null
+  warehouse_name: string | null
+  item_name: string
+  sku_or_code: string | null
+  barcode: string | null
+  barcode_format: string | null
+  unit_label: string
+  available_qty: number
+  sell_price: string
+  unit_cost: string | null
+  source_module: string
+  source_ref_id: string | null
+  use_existing_stock: boolean
+}
+
+export interface BarcodeLookupResponseDto {
+  code: string
+  detected_format: string
+  duplicate_barcode: boolean
+  matches: BarcodeLookupMatchDto[]
 }
 
 export interface InventoryMovementListResponseDto {
@@ -739,6 +767,29 @@ export async function updateInventoryMovementHpp(
       body: JSON.stringify({ unit_cost: unitCost }),
     },
   )
+}
+
+export async function updateInventoryMovementBarcode(
+  publicId: string,
+  barcode: string | null,
+  barcodeFormat?: string | null,
+): Promise<InventoryMovementDto> {
+  return apiRequest<InventoryMovementDto>(
+    `/v1/inventory/movements/${encodeURIComponent(publicId)}/barcode`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        barcode: barcode ? barcode.trim() : null,
+        barcode_format: barcodeFormat || null,
+      }),
+    },
+  )
+}
+
+export async function lookupPosBarcode(code: string): Promise<BarcodeLookupResponseDto> {
+  const clean = code.trim()
+  const qs = new URLSearchParams({ code: clean })
+  return apiRequest<BarcodeLookupResponseDto>(`/v1/pos/barcode-lookup?${qs.toString()}`)
 }
 
 export async function createInventoryStockIn(

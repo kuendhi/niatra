@@ -697,6 +697,46 @@ def _ensure_phase30a_stock_opname_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase32b_barcode_columns() -> None:
+    """Tambah kolom & indeks barcode opsional pada master_items dan koi_items secara idempoten."""
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    statements: List[str] = []
+
+    if "master_items" in existing_tables:
+        m_cols = {c["name"] for c in inspector.get_columns("master_items")}
+        m_indexes = {idx["name"] for idx in inspector.get_indexes("master_items")}
+        if "barcode" not in m_cols:
+            statements.append("ALTER TABLE master_items ADD COLUMN barcode VARCHAR(80) NULL")
+        if "barcode_format" not in m_cols:
+            statements.append(
+                "ALTER TABLE master_items ADD COLUMN barcode_format VARCHAR(30) NULL"
+            )
+        if "ix_master_items_tenant_barcode" not in m_indexes:
+            statements.append(
+                "CREATE INDEX ix_master_items_tenant_barcode ON master_items (tenant_id, barcode)"
+            )
+
+    if "koi_items" in existing_tables:
+        k_cols = {c["name"] for c in inspector.get_columns("koi_items")}
+        k_indexes = {idx["name"] for idx in inspector.get_indexes("koi_items")}
+        if "barcode" not in k_cols:
+            statements.append("ALTER TABLE koi_items ADD COLUMN barcode VARCHAR(80) NULL")
+        if "barcode_format" not in k_cols:
+            statements.append(
+                "ALTER TABLE koi_items ADD COLUMN barcode_format VARCHAR(30) NULL"
+            )
+        if "ix_koi_items_tenant_barcode" not in k_indexes:
+            statements.append(
+                "CREATE INDEX ix_koi_items_tenant_barcode ON koi_items (tenant_id, barcode)"
+            )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def _resolve_initial_pin(raw_pin: Optional[str], fallback_pw: Optional[str], default_pin: str) -> str:
     candidate_pin = (raw_pin or "").strip()
     if len(candidate_pin) == 6 and candidate_pin.isdigit():
@@ -760,6 +800,7 @@ def run_migrations() -> None:
     _ensure_phase24a_indexes()
     _ensure_phase27a_pin_and_biometric_columns()
     _ensure_phase30a_stock_opname_columns()
+    _ensure_phase32b_barcode_columns()
     _ensure_all_tenants_coa()
 
 
