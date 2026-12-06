@@ -153,6 +153,15 @@ function StockOpnameIcon() {
   )
 }
 
+function ReceivableIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="12" cy="12" r="9" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 2" />
+    </svg>
+  )
+}
+
 function getAccountInitials(name?: string): string {
   const clean = (name || 'NP').trim()
   if (!clean) return 'NP'
@@ -213,7 +222,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           ? [
               { to: '/app/invoices', label: 'Buat Kuitansi', icon: <InvoiceReceiptIcon /> },
               { to: '/app/customers', label: 'Data Pelanggan', icon: <UsersIcon /> },
-              { to: '/app/customers/receivables', label: 'Detail Piutang', icon: <FinanceIcon /> },
+              { to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceivableIcon /> },
             ]
           : []),
         ...(canViewFinance || canViewTax
@@ -314,7 +323,11 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           <img
             src={effectiveLogoSrc}
             alt={logoSrc ? 'Logo Farm' : 'Logo Niatra'}
-            className="h-[28px] w-[28px] shrink-0 rounded-[8px] border border-[var(--border)] bg-white object-contain p-0.5"
+            className={
+              logoSrc
+                ? 'h-[30px] w-[30px] shrink-0 rounded-[8px] border border-[var(--border)] bg-white object-contain p-0.5'
+                : 'h-[30px] w-[68px] shrink-0 rounded-[8px] border border-[var(--border)] bg-white object-contain px-1 py-0.5'
+            }
           />
           <div className="flex min-w-0 items-baseline gap-1.5">
             <p className="truncate text-[14px] font-extrabold leading-none text-[var(--blue-navy-text)]">
@@ -399,11 +412,15 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               <img
                 src={effectiveLogoSrc}
                 alt={logoSrc ? 'Logo Farm' : 'Logo Niatra'}
-                className="h-[40px] w-[40px] shrink-0 rounded-[10px] border border-white/25 bg-white object-contain p-0.5"
+                className={
+                  logoSrc
+                    ? 'h-[40px] w-[40px] shrink-0 rounded-[10px] border border-white/25 bg-white object-contain p-0.5'
+                    : 'h-[40px] w-[84px] shrink-0 rounded-[10px] border border-white/25 bg-white object-contain px-1.5 py-0.5'
+                }
               />
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
-                  {logoSrc && <NiatraBrandMark sizeClass="h-4 w-4" framed={false} alt="" />}
+                  {logoSrc && <NiatraBrandMark sizeClass="h-4 w-8" framed={false} alt="" />}
                   <span>Niatra Koi ERP</span>
                 </p>
                 <p className="mt-0.5 truncate text-[16px] font-extrabold">
@@ -498,7 +515,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                 key={item.to}
                 to={item.to}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex min-w-[60px] flex-1 shrink-0 flex-col items-center justify-center gap-0.5 px-1 text-[9.5px] leading-none transition lg:min-w-0 lg:flex-none lg:flex-row lg:justify-start lg:gap-2.5 lg:rounded-[12px] lg:px-3.5 lg:py-2 lg:text-[13.5px] ${
+                className={`flex min-h-[44px] min-w-[60px] flex-1 shrink-0 flex-col items-center justify-center gap-0.5 px-1 text-[9.5px] leading-none transition lg:min-w-0 lg:flex-none lg:flex-row lg:justify-start lg:gap-2.5 lg:rounded-[12px] lg:px-3.5 lg:py-2 lg:text-[13.5px] ${
                   isActive
                     ? 'border-t-[3px] border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)] lg:border-t-0 lg:border-l-4'
                     : 'border-t-[3px] border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)] lg:border-t-0 lg:border-l-4 lg:border-l-transparent'

@@ -128,7 +128,7 @@ export function HomePage() {
             )}
           </div>
           <div className="mt-1.5 flex items-center gap-2.5">
-            <NiatraBrandMark sizeClass="h-10 w-10 lg:h-12 lg:w-12" />
+            <NiatraBrandMark sizeClass="h-10 w-[88px] px-1.5 lg:h-12 lg:w-[106px] lg:px-2" />
             <h1 className="pond-h1 text-white">Niatra — POS &amp; ERP Ikan Koi</h1>
           </div>
           <p className="pond-body mt-1 text-[var(--aqua-soft)]">
@@ -137,13 +137,13 @@ export function HomePage() {
           <div className="mt-3 grid grid-cols-2 gap-[6px] lg:gap-3">
             <Link
               to={destination}
-              className="flex min-h-[42px] items-center justify-center rounded-[14px] bg-[var(--white)] px-3 py-2 text-center text-[12px] font-extrabold text-[var(--blue-pond)] shadow-sm transition hover:bg-[var(--aqua-soft)] lg:min-h-[44px] lg:text-[14px]"
+              className="flex min-h-[44px] items-center justify-center rounded-[14px] bg-[var(--white)] px-3 py-2 text-center text-[13px] font-extrabold text-[var(--blue-pond)] shadow-sm transition hover:bg-[var(--aqua-soft)] lg:text-[14px]"
             >
               {user ? 'Buka Dashboard' : 'Masuk Aplikasi'}
             </Link>
             <Link
               to="/marketplace"
-              className="flex min-h-[42px] items-center justify-center rounded-[14px] border border-white/35 bg-white/10 px-3 py-2 text-center text-[12px] font-bold text-white transition hover:bg-white/20 lg:min-h-[44px] lg:text-[14px]"
+              className="flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/35 bg-white/10 px-3 py-2 text-center text-[13px] font-bold text-white transition hover:bg-white/20 lg:text-[14px]"
             >
               Lihat Marketplace
             </Link>
@@ -203,7 +203,7 @@ export function HomePage() {
                 type="button"
                 data-testid="apk-dismiss-btn"
                 onClick={handleDismissApkPrompt}
-                className="inline-flex min-h-[42px] items-center justify-center rounded-[14px] border border-[#0A6EBD]/30 bg-white px-3.5 py-2 text-center text-[12px] font-bold text-[#063A5E] transition hover:bg-[#D9F0FB] lg:min-h-[44px] lg:text-[13px]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[14px] border border-[#0A6EBD]/30 bg-white px-3.5 py-2 text-center text-[12.5px] font-bold text-[#063A5E] transition hover:bg-[#D9F0FB] lg:text-[13px]"
               >
                 Lanjut via Browser
               </button>
@@ -248,7 +248,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => void checkServer()}
-                className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-bold text-white hover:bg-[#085A9C]"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#085A9C]"
               >
                 Coba Lagi
               </button>
@@ -268,7 +268,7 @@ export function HomePage() {
               href={APK_DOWNLOAD_URL}
               download="niatra.apk"
               data-testid="apk-fallback-link"
-              className="inline-flex min-h-[36px] items-center justify-center rounded-[10px] bg-[#0A6EBD] px-3 py-1.5 text-[12px] font-extrabold text-white transition hover:bg-[#085A9C]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[#0A6EBD] px-3.5 py-1.5 text-[12.5px] font-extrabold text-white transition hover:bg-[#085A9C]"
             >
               Unduh APK Beta
             </a>

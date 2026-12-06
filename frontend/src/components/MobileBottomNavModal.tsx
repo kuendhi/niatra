@@ -230,6 +230,33 @@ function StockOpnameSvg() {
   )
 }
 
+function ReceivableSvg() {
+  return (
+    <IconSvg>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </IconSvg>
+  )
+}
+
+function ExpenseSvg() {
+  return (
+    <IconSvg>
+      <path d="M12 5v13M7 13l5 5 5-5" />
+      <path d="M5 4h14" />
+    </IconSvg>
+  )
+}
+
+function AccountSvg() {
+  return (
+    <IconSvg>
+      <circle cx="12" cy="8.5" r="3.5" />
+      <path d="M5 20a7 7 0 0 1 14 0" />
+    </IconSvg>
+  )
+}
+
 function isRouteActive(pathname: string, target: string): boolean {
   if (target === '/app') {
     return pathname === '/app' || pathname === '/app/dashboard'
@@ -347,16 +374,16 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app', label: 'Beranda', icon: <HomeSvg /> })
     }
     if (canAccess('pos', 'view')) {
-      items.push({ to: '/app/pos', label: 'POS Kasir', icon: <PosSvg /> })
+      items.push({ to: '/app/pos', label: 'Kasir POS', icon: <PosSvg /> })
     }
     if (canAccess('pos', 'view') || canViewFinance) {
       items.push({ to: '/app/invoices', label: 'Buat Kuitansi', icon: <ReceiptSvg /> })
-      items.push({ to: '/app/customers', label: 'Data Pelanggan', icon: <UsersSvg /> })
-      items.push({ to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceiptSvg /> })
+      items.push({ to: '/app/customers', label: 'Pelanggan', icon: <UsersSvg /> })
+      items.push({ to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceivableSvg /> })
     }
     if (canAccess('inventory', 'view')) {
       items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })
-      items.push({ to: '/app/stock-opname', label: 'Stock Opname', icon: <StockOpnameSvg /> })
+      items.push({ to: '/app/stock-opname', label: 'Cek Stok', icon: <StockOpnameSvg /> })
       items.push({ to: '/app/koi', label: 'Katalog Koi', icon: <KoiSvg /> })
     }
 
@@ -368,16 +395,16 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
       items.push({
         to: '/app/finance/analytics-report',
-        label: 'Analitik Item & Pelanggan',
+        label: 'Analitik Usaha',
         icon: <AnalyticsSvg />,
       })
       items.push({ to: '/app/finance/profit-loss', label: 'Laba Rugi', icon: <DocSvg /> })
       items.push({ to: '/app/finance/balance-sheet', label: 'Neraca', icon: <ScaleSvg /> })
       items.push({ to: '/app/finance/general-ledger', label: 'Buku Besar', icon: <BookSvg /> })
       items.push({ to: '/app/finance/incomes', label: 'Pemasukan', icon: <IncomeSvg /> })
-      items.push({ to: '/app/finance/expenses', label: 'Biaya Harian', icon: <WalletSvg /> })
-      items.push({ to: '/app/finance/recurring-incomes', label: 'Msk Tetap', icon: <CalendarSvg /> })
-      items.push({ to: '/app/finance/recurring-expenses', label: 'Klr Tetap', icon: <CalendarSvg /> })
+      items.push({ to: '/app/finance/expenses', label: 'Biaya Harian', icon: <ExpenseSvg /> })
+      items.push({ to: '/app/finance/recurring-incomes', label: 'Masuk Rutin', icon: <CalendarSvg /> })
+      items.push({ to: '/app/finance/recurring-expenses', label: 'Biaya Rutin', icon: <CalendarSvg /> })
     }
     if (canViewTax) {
       items.push({ to: '/app/finance/tax', label: 'Pajak', icon: <TaxSvg /> })
@@ -398,10 +425,10 @@ export function MobileBottomNavModal() {
     }
 
     if (isHybrid || pendingCount > 0) {
-      items.push({ to: '/app/sync-queue', label: 'Sync HP', icon: <CloudSvg /> })
+      items.push({ to: '/app/sync-queue', label: 'Sinkron HP', icon: <CloudSvg /> })
     }
 
-    items.push({ to: '/app/account', label: 'Akun Saya', icon: <UsersSvg /> })
+    items.push({ to: '/app/account', label: 'Akun Saya', icon: <AccountSvg /> })
 
     return items
   }, [
@@ -448,7 +475,7 @@ export function MobileBottomNavModal() {
           <button
             type="button"
             onClick={() => setMenuOpen(false)}
-            className="inline-flex min-h-[30px] items-center rounded-[10px] bg-[#E6F4FB] px-2.5 text-[11.5px] font-bold text-[#0A6EBD]"
+            className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#E6F4FB] px-3.5 text-[12px] font-bold text-[#0A6EBD]"
           >
             Tutup
           </button>
@@ -463,10 +490,10 @@ export function MobileBottomNavModal() {
                 to={item.to}
                 tabIndex={menuOpen ? 0 : -1}
                 onClick={() => setMenuOpen(false)}
-                className="flex flex-col items-center rounded-[12px] py-1 transition hover:bg-[#EFF8FD]"
+                className="flex min-h-[68px] flex-col items-center justify-start rounded-[12px] py-1.5 transition hover:bg-[#EFF8FD]"
               >
                 <span
-                  className={`mx-auto flex h-[38px] w-[38px] items-center justify-center rounded-xl transition ${
+                  className={`mx-auto flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-xl transition ${
                     active ? 'bg-[#0A6EBD] text-white' : 'bg-[#E6F4FB] text-[#0A6EBD]'
                   }`}
                 >
@@ -498,7 +525,7 @@ export function MobileBottomNavModal() {
                 title={item.label}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => setMenuOpen(false)}
-                className={`relative flex h-[42px] min-w-[42px] items-center justify-center rounded-[12px] transition ${
+                className={`relative flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[12px] transition ${
                   active
                     ? 'bg-[#E6F4FB] text-[#0A6EBD]'
                     : 'text-[#5B7A90] hover:bg-[#EFF8FD]'

@@ -176,9 +176,13 @@ export function DashboardPage() {
               {canViewPos && (
                 <Link
                   to="/app/pos"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/45 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/45 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                 >
-                  Kasir POS
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1">
+                    <rect x="3" y="4" width="18" height="14" rx="2" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M7 9h4m-4 4h10" />
+                  </svg>
+                  <span>Kasir POS</span>
                 </Link>
               )}
 
@@ -203,15 +207,22 @@ export function DashboardPage() {
                 <>
                   <Link
                     to="/app/invoices?new=1"
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
-                    Buat Kuitansi
+                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6" />
+                    </svg>
+                    <span>Buat Kuitansi</span>
                   </Link>
                   <Link
                     to="/app/customers/receivables"
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
-                    Piutang
+                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1">
+                      <circle cx="12" cy="12" r="9" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 2" />
+                    </svg>
+                    <span>Piutang</span>
                   </Link>
                 </>
               )}

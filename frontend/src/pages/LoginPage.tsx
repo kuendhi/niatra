@@ -295,7 +295,7 @@ export function LoginPage() {
       <aside className="hidden lg:flex lg:w-[45%] lg:flex-col lg:justify-between lg:p-10 pond-hero">
         <div>
           <div className="flex items-center gap-3">
-            <NiatraBrandMark sizeClass="h-12 w-12" />
+            <NiatraBrandMark sizeClass="h-11 w-[96px] px-2" />
             <span className="pond-chip inline-block bg-white/15 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
               Niatra — Ekosistem Koi
             </span>
@@ -325,14 +325,14 @@ export function LoginPage() {
             <Link
               to="/"
               data-testid="login-back-home"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[var(--blue-deep)] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--blue-pond)] hover:text-[var(--blue-pond)] lg:text-[13px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[var(--blue-deep)] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--blue-pond)] hover:text-[var(--blue-pond)] lg:text-[13px]"
             >
               <span aria-hidden="true">&larr;</span>
               <span>Kembali ke Beranda</span>
             </Link>
             <Link
               to="/marketplace"
-              className="inline-flex min-h-[40px] items-center rounded-[12px] px-2.5 text-[11.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)] lg:text-[13px]"
+              className="inline-flex min-h-[44px] items-center rounded-[12px] px-3 text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)] lg:text-[13px]"
             >
               Marketplace &rarr;
             </Link>
@@ -341,7 +341,7 @@ export function LoginPage() {
           <div className="pond-card-lg p-3 lg:p-7">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <NiatraBrandMark sizeClass="h-9 w-9" />
+                <NiatraBrandMark sizeClass="h-9 w-[80px] px-1.5" />
                 <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2.5 py-0.5 font-extrabold text-[var(--blue-pond)]">
                   Niatra Koi ERP
                 </span>
@@ -412,7 +412,7 @@ export function LoginPage() {
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="Contoh: 081234567890 atau email"
-                  className="pond-input min-h-[40px] w-full px-3 py-2"
+                  className="pond-input min-h-[44px] w-full px-3 py-2"
                 />
               </div>
 
@@ -426,7 +426,7 @@ export function LoginPage() {
                     data-testid="login-toggle-password"
                     aria-pressed={showPassword}
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="inline-flex min-h-[34px] items-center rounded-lg px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+                    className="inline-flex min-h-[38px] items-center rounded-lg px-2.5 text-[11.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
                   >
                     {showPassword ? 'Sembunyikan' : 'Lihat Sandi'}
                   </button>
@@ -440,7 +440,7 @@ export function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="pond-input min-h-[40px] w-full px-3 py-2"
+                  className="pond-input min-h-[44px] w-full px-3 py-2"
                 />
               </div>
 

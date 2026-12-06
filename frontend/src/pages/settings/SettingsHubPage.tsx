@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
@@ -25,7 +26,18 @@ interface SettingMenuCard {
   badge: string
   title: string
   desc: string
+  iconPath: string
   ownerOnly?: boolean
+}
+
+function SettingCardIcon({ d }: { d: string }): ReactNode {
+  return (
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#E6F4FB] text-[#0A6EBD]">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+        <path d={d} />
+      </svg>
+    </span>
+  )
 }
 
 export function SettingsHubPage() {
@@ -46,75 +58,87 @@ export function SettingsHubPage() {
       to: '/app/account',
       badge: 'Akun',
       title: 'Akun & Password Login',
-      desc: 'Foto profil WebP, email, No. HP/WA & sandi login',
+      desc: 'Foto profil, email, No. HP/WA & sandi masuk',
+      iconPath: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0',
     },
     {
       to: '/app/settings/profile',
       badge: 'Profil',
-      title: 'Profil Farm & Marketplace',
-      desc: 'Logo WebP, alamat, WA, & saklar toko online',
+      title: 'Profil Farm & Toko Online',
+      desc: 'Logo usaha, alamat, WA, & saklar marketplace',
+      iconPath: 'M3 10.5 12 4l9 6.5V20H3v-9.5ZM9 20v-5h6v5',
     },
     {
       to: '/app/invoices',
       badge: 'Kuitansi',
       title: 'Buat Kuitansi',
-      desc: 'Buat kuitansi/tagihan 1x & rutin, A4/thermal, WA, & otomatis stok gudang',
+      desc: 'Kuitansi/tagihan 1x & rutin, A4/thermal, & kirim WA',
+      iconPath: 'M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6M9 12h6',
     },
     {
       to: '/app/customers',
-      badge: 'Member',
+      badge: 'Pelanggan',
       title: 'Data Pelanggan',
-      desc: 'Auto-member pembeli, kontak WA, toko, & riwayat belanja',
+      desc: 'Daftar pembeli tetap, kontak WA, & riwayat belanja',
+      iconPath: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-6 9a6 6 0 0 1 12 0m3-10a2.5 2.5 0 1 0 0-5',
     },
     {
       to: '/app/finance/analytics-report',
       badge: 'Analitik',
       title: 'Analitik Item & Pelanggan',
-      desc: 'Item terlaris, margin laba, & pelanggan loyal/bermasalah',
+      desc: 'Ikan/produk terlaris, untung, & pembeli setia',
+      iconPath: 'M4 19h16M7 15v-4m5 4V7m5 8v-6',
     },
     {
       to: '/app/stock-opname',
-      badge: 'Stok & SAK',
+      badge: 'Cek Stok',
       title: 'Stock Opname',
-      desc: 'Cek stok fisik gudang/kolam & sinkronkan ke Laba Rugi',
+      desc: 'Hitung stok fisik kolam/gudang & sesuaikan catatan',
+      iconPath: 'M9 3h6v3H9zM4 6h16v14H4zM8 13l2.5 2.5L16 10',
     },
     {
       to: '/app/settings/branches',
       badge: 'Lokasi',
       title: 'Cabang & Kolam',
       desc: 'Kelola cabang, kolam koi, & gudang pakan',
+      iconPath: 'M3 12c2.5-2 5-2 7.5 0s5 2 7.5 0M3 17c2.5-2 5-2 7.5 0s5 2 7.5 0',
     },
     {
       to: '/app/settings/pos-tax',
-      badge: 'PKP & Struk',
+      badge: 'Pajak & Struk',
       title: 'Kasir, Pajak & Struk',
-      desc: 'Switch PKP/UMKM, PPN %, kertas 58/80mm',
+      desc: 'Pilihan pajak PKP/UMKM, PPN %, & ukuran kertas struk',
+      iconPath: 'M4 5h16v14H4zM8 9h8M8 13h5',
     },
     {
       to: '/app/settings/payment-methods',
       badge: 'Kas & QRIS',
       title: 'Pembayaran & QRIS',
-      desc: 'Metode bayar, rekening bank, & QRIS statis',
+      desc: 'Cara bayar tunai/transfer, rekening bank, & QRIS',
+      iconPath: 'M3 7h18v11H3zM16 12h5v2h-5z',
     },
     {
       to: '/app/settings/team',
       badge: 'Owner',
       title: 'Daftar Tim',
-      desc: 'Akun staf kasir/admin & tautkan peran kustom',
+      desc: 'Akun staf kasir/admin & atur peran masing-masing',
+      iconPath: 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-3 7a5 5 0 0 1 8 0m4 0a5 5 0 0 1 6 0',
       ownerOnly: true,
     },
     {
       to: '/app/settings/rbac',
-      badge: 'Auto-Save',
-      title: 'Peran & RBAC',
-      desc: 'Atur hak akses halaman & izin lihat HPP',
+      badge: 'Hak Akses',
+      title: 'Peran & Hak Akses',
+      desc: 'Atur akses halaman & izin lihat modal (simpan otomatis)',
+      iconPath: 'M12 3 4 7v5c0 5 3.4 9.4 8 10.5 4.6-1.1 8-5.5 8-10.5V7l-8-4Z',
       ownerOnly: true,
     },
     {
       to: '/app/settings/addons',
       badge: 'Paket',
       title: 'Paket & Add-On',
-      desc: 'Core ERP, kuota cabang, & modul berbayar',
+      desc: 'Paket utama, kuota cabang, & fitur tambahan',
+      iconPath: 'M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3Z',
       ownerOnly: true,
     },
   ].filter((c) => !c.ownerOnly || isOwner)
@@ -122,21 +146,24 @@ export function SettingsHubPage() {
   const operationalCards: SettingMenuCard[] = [
     {
       to: '/app/settings/templates',
-      badge: 'WA / Email',
+      badge: 'Pesan WA',
       title: 'Template Pesan',
-      desc: 'Nota lunas, pengingat tempo, resi & chip variabel',
+      desc: 'Format nota lunas, pengingat tempo, & resi kirim',
+      iconPath: 'M4 5h16v11H8l-4 4V5Z',
     },
     {
       to: '/app/settings/shipping-packing',
-      badge: 'Logistik',
+      badge: 'Pengiriman',
       title: 'Ekspedisi & Packing',
-      desc: 'Tarif bus/kereta & biaya box styrofoam oksigen',
+      desc: 'Ongkir bus/kereta & biaya box styrofoam oksigen',
+      iconPath: 'M3 7h12v10H3zM15 10h4l2 3v4h-6z',
     },
     {
       to: '/app/settings/backup',
-      badge: 'CSV Excel',
-      title: 'Backup Data (CSV)',
-      desc: 'Unduh mandiri katalog, kolam, & transaksi',
+      badge: 'Excel CSV',
+      title: 'Unduh Data (Backup)',
+      desc: 'Simpan salinan daftar koi, kolam, & transaksi ke HP/PC',
+      iconPath: 'M12 3v12m-5-5 5 5 5-5M5 20h14',
       ownerOnly: true,
     },
   ].filter((c) => !c.ownerOnly || isOwner)
@@ -144,27 +171,31 @@ export function SettingsHubPage() {
   const integrationCards: SettingMenuCard[] = [
     {
       to: '/app/settings/integrations/ai',
-      badge: 'Multi-LLM',
-      title: 'AI (Multi-LLM)',
-      desc: 'Gemini, OpenAI, Claude, Groq, DeepSeek, OpenRouter',
+      badge: 'AI',
+      title: 'Asisten AI',
+      desc: 'Hubungkan Gemini, OpenAI, atau layanan AI pilihan',
+      iconPath: 'm12 3 1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z',
     },
     {
       to: '/app/settings/integrations/email',
-      badge: 'SMTP',
-      title: 'Email (SMTP)',
-      desc: 'Server pengirim nota & notifikasi email farm',
+      badge: 'Email',
+      title: 'Email Nota Otomatis',
+      desc: 'Pengirim nota & pemberitahuan lewat email usaha',
+      iconPath: 'M4 6h16v12H4zM4 7l8 6 8-6',
     },
     {
       to: '/app/settings/integrations/payment',
-      badge: 'Gateway',
+      badge: 'Bayar Online',
       title: 'Payment Gateway',
-      desc: 'Midtrans, Xendit, Duitku, Tripay & callback URL',
+      desc: 'Transfer & QRIS otomatis (Midtrans, Xendit, Duitku, Tripay)',
+      iconPath: 'M3 7h18v10H3zM3 11h18',
     },
     {
       to: '/app/settings/integrations/whatsapp',
-      badge: 'Notifikasi',
+      badge: 'WA Otomatis',
       title: 'WhatsApp Gateway',
-      desc: 'Fonnte, Wablas, & Starsender dengan tes kirim',
+      desc: 'Kirim WA otomatis lewat Fonnte, Wablas, & Starsender',
+      iconPath: 'M4 5h16v11H8l-4 4V5Zm5 5h6',
     },
   ]
 
@@ -177,12 +208,15 @@ export function SettingsHubPage() {
             <Link
               key={card.to}
               to={card.to}
-              className="pond-card flex min-h-[86px] flex-col justify-between p-2.5 transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[108px] lg:p-4"
+              className="pond-card flex min-h-[96px] flex-col justify-between p-2.5 transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[116px] lg:p-4"
             >
-              <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
-                {card.badge}
-              </span>
-              <div className="mt-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <SettingCardIcon d={card.iconPath} />
+                <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                  {card.badge}
+                </span>
+              </div>
+              <div className="mt-2">
                 <p className="pond-h2 text-[var(--blue-navy-text)]">{card.title}</p>
                 <p className="pond-meta mt-0.5 text-[var(--text-muted)]">{card.desc}</p>
               </div>
