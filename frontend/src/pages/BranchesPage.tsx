@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { BranchItem } from '../types/niatra'
@@ -156,8 +157,10 @@ export function BranchesPage() {
 
         <section>
           {loading ? (
-            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-              Memuat daftar cabang...
+            <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
+              <CardLoadingSkeleton variant="metric" label="Menyiapkan cabang utama..." />
+              <CardLoadingSkeleton variant="metric" label="Menyiapkan daftar outlet..." />
+              <CardLoadingSkeleton variant="metric" label="Menyiapkan kontak cabang..." />
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">

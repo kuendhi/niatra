@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { SuperAdminTenant, TenantAddonsSummary } from '../types/niatra'
@@ -293,8 +294,9 @@ export function SuperAdminPage() {
         <section className="flex flex-col gap-[6px] lg:gap-3">
           <h2 className="pond-h2 text-[var(--blue-navy-text)]">Daftar Vendor / Farm Koi</h2>
           {loading ? (
-            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-              Memuat daftar vendor...
+            <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-2 lg:gap-4">
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan daftar vendor..." />
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan status langganan..." />
             </div>
           ) : tenants.length === 0 ? (
             <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
@@ -611,7 +613,7 @@ export function SuperAdminPage() {
         onClose={() => setAddonTarget(null)}
       >
         {addonLoading ? (
-          <p className="pond-body py-4 text-[var(--text-muted)]">Memuat daftar Add-On...</p>
+          <CardLoadingSkeleton variant="list" wrapped={false} rows={4} label="Menyiapkan daftar Add-On..." />
         ) : (
           <form onSubmit={(e) => void handleSaveAddons(e)} className="space-y-3">
             <div className="space-y-2">

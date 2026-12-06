@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, apiRequest } from '../../../services/api'
 import type { MessageChannel, MessageTemplateItem } from '../../../types/niatra'
 import { BottomSheetModal } from '../../BottomSheetModal'
+import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
 
 const TEMPLATE_LABELS: Record<string, { label: string; desc: string }> = {
   receipt_paid: {
@@ -146,8 +147,9 @@ export function MessageTemplatesPanel({ farmName, onFeedback }: MessageTemplates
 
   if (loading) {
     return (
-      <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-        Memuat template pesan otomatis...
+      <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:gap-3">
+        <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan template pesan otomatis..." />
+        <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan parameter pesan..." />
       </div>
     )
   }

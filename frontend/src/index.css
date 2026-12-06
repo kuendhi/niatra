@@ -416,7 +416,71 @@ p, li {
   .niatra-ripple-1,
   .niatra-ripple-2,
   .niatra-ripple-3,
-  .niatra-koi-swim {
+  .niatra-koi-swim,
+  .pond-shimmer::after,
+  .pond-ripple-dot {
     animation: none !important;
   }
+}
+
+/* Animasi Shimmer Gelombang Air & Titik Riak Biru Kolam (TASK_13A) */
+@keyframes pondShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pondRippleDot {
+  0%, 80%, 100% {
+    transform: scale(0.72);
+    opacity: 0.45;
+  }
+  40% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+
+.pond-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: #E6F4FB;
+}
+
+.pond-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    rgba(230, 244, 251, 0) 0%,
+    rgba(46, 197, 230, 0.24) 50%,
+    rgba(230, 244, 251, 0) 100%
+  );
+  animation: pondShimmer 1.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.pond-ripple-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: #0A6EBD;
+  animation: pondRippleDot 1.3s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.pond-ripple-dot-2 {
+  background-color: #2EC5E6;
+  animation-delay: 0.18s;
+}
+
+.pond-ripple-dot-3 {
+  background-color: #0A6EBD;
+  animation-delay: 0.36s;
 }

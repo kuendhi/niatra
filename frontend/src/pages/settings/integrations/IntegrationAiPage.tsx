@@ -161,7 +161,7 @@ export function IntegrationAiPage() {
       headerSubtitle="Atur kunci API, model default, penyedia utama, dan uji koneksi AI Asisten."
       feedback={feedback}
       loading={loading}
-      loadingText="Memuat 6 penyedia AI LLM..."
+      loadingText="Menyiapkan 6 penyedia AI LLM..."
     >
       <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-2 lg:gap-4">
         {items.map((item) => {

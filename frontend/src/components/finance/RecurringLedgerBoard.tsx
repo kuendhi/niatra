@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AccessGuardNotice } from '../AccessGuardNotice'
 import { AppShell } from '../AppShell'
+import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
 import { FinancePageHeader } from './FinancePageHeader'
 import {
   billingCycleLabel,
@@ -155,7 +156,11 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
                 Belum Lunas ({invoices.filter((i) => i.status === 'unpaid').length})
               </p>
               <p className="mt-0.5 text-[16px] font-extrabold text-[#EF4444] lg:text-[22px]">
-                {loading ? '...' : formatRupiah(totalUnpaid)}
+                {loading ? (
+                  <span className="pond-shimmer mt-1 inline-block h-5 w-28 rounded-[6px]" aria-label="Menghitung belum lunas..." />
+                ) : (
+                  formatRupiah(totalUnpaid)
+                )}
               </p>
             </div>
             <div className="pond-card p-2.5 lg:p-4">
@@ -163,7 +168,11 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
                 Sudah Lunas ({invoices.filter((i) => i.status === 'paid').length})
               </p>
               <p className="mt-0.5 text-[16px] font-extrabold text-[#0A6EBD] lg:text-[22px]">
-                {loading ? '...' : formatRupiah(totalPaid)}
+                {loading ? (
+                  <span className="pond-shimmer mt-1 inline-block h-5 w-28 rounded-[6px]" aria-label="Menghitung sudah lunas..." />
+                ) : (
+                  formatRupiah(totalPaid)
+                )}
               </p>
             </div>
           </section>
@@ -177,7 +186,7 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
             </div>
 
             {loading ? (
-              <p className="pond-meta py-2 text-[var(--text-muted)]">Memuat jadwal rutin...</p>
+              <CardLoadingSkeleton variant="list" wrapped={false} rows={2} label="Menyiapkan jadwal rutin..." />
             ) : schedules.length === 0 ? (
               <p className="pond-meta py-2 text-[var(--text-muted)]">
                 Belum ada jadwal rutin. Klik "{createLabel}" jika usaha memiliki tagihan berulang.
@@ -303,7 +312,7 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
             </div>
 
             {loading ? (
-              <p className="pond-meta py-2 text-[var(--text-muted)]">Memuat daftar tagihan...</p>
+              <CardLoadingSkeleton variant="list" wrapped={false} rows={3} label="Menyiapkan daftar tagihan..." />
             ) : invoices.length === 0 ? (
               <p className="pond-meta py-2 text-[var(--text-muted)]">
                 Belum ada tagihan pada filter ini.

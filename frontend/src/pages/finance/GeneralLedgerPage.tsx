@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
@@ -126,8 +127,9 @@ export function GeneralLedgerPage() {
           )}
 
           {loading || !data ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat Buku Besar SAK...
+            <div className="flex flex-col gap-[6px]">
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan Buku Besar SAK..." />
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan mutasi jurnal..." />
             </div>
           ) : data.items.length === 0 ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">

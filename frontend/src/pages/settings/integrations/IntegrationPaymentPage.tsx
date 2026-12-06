@@ -183,7 +183,7 @@ export function IntegrationPaymentPage() {
       headerSubtitle="Konfigurasi QRIS dinamis & Virtual Account otomatis beserta URL Callback."
       feedback={feedback}
       loading={loading}
-      loadingText="Memuat gateway pembayaran Indonesia..."
+      loadingText="Menyiapkan gateway pembayaran Indonesia..."
     >
       <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-2 lg:gap-4">
         {items.map((item) => {

@@ -8,6 +8,7 @@ import type {
 } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
 import { BottomSheetModal } from '../BottomSheetModal'
+import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
 
 interface BranchPondSettingsTabProps {
   isOwner: boolean
@@ -232,8 +233,9 @@ export function BranchPondSettingsTab({
 
   if (loading) {
     return (
-      <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-        Memuat cabang, kolam, dan gudang...
+      <div className="flex flex-col gap-3">
+        <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan daftar cabang..." />
+        <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan kolam & gudang..." />
       </div>
     )
   }

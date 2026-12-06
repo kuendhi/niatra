@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import { getDatePresetRange, type CashPaymentMethod } from '../../services/financeService'
@@ -119,9 +120,11 @@ export function RecurringInvoicePayPage() {
             </div>
           )}
 
-          {loading || !doc || !inv ? (
+          {loading ? (
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan rincian tagihan..." />
+          ) : !doc || !inv ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              {loading ? 'Memuat rincian tagihan...' : 'Tagihan tidak ditemukan.'}
+              Tagihan tidak ditemukan.
             </div>
           ) : (
             <>

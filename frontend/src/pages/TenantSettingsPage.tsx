@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import { useSearchParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
+import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { BranchPondSettingsTab } from '../components/settings/BranchPondSettingsTab'
 import { IntegrationsTab } from '../components/settings/IntegrationsTab'
 import { OperationsTab } from '../components/settings/OperationsTab'
@@ -209,9 +210,7 @@ export function TenantSettingsPage() {
         )}
 
         {loading ? (
-          <div className="pond-card pond-body p-4 text-[var(--text-muted)]">
-            Memuat pengaturan Farm / Usaha...
-          </div>
+          <CardLoadingSkeleton variant="detail" label="Menyiapkan pengaturan Farm / Usaha..." />
         ) : (
           <div role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`}>
             {activeTab === 'profile' && (

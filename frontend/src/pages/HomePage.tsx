@@ -232,13 +232,17 @@ export function HomePage() {
           ) : state === 'loading' ? (
             <div className="flex w-full items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[#2EC5E6]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1" aria-hidden="true">
+                  <span className="pond-ripple-dot" />
+                  <span className="pond-ripple-dot pond-ripple-dot-2" />
+                  <span className="pond-ripple-dot pond-ripple-dot-3" />
+                </span>
                 <span className="text-[12.5px] font-semibold text-[#063A5E]">
                   Menghubungkan layanan...
                 </span>
               </div>
-              <span className="pond-chip bg-[#EFF8FD] px-2.5 py-0.5 text-[11px] font-bold text-[#063A5E]">
-                Memuat
+              <span className="pond-shimmer rounded-full px-3 py-1 text-[11px] font-bold text-[#063A5E]">
+                Memeriksa
               </span>
             </div>
           ) : (

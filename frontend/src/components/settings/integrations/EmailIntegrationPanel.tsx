@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, apiRequest } from '../../../services/api'
 import type { EmailSettingItem, IntegrationTestResult } from '../../../types/niatra'
+import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
 import { SecretInput, TestMessageBox, TestStatusBadge } from './IntegrationShared'
 
 interface EmailIntegrationPanelProps {
@@ -122,8 +123,9 @@ export function EmailIntegrationPanel({ onFeedback }: EmailIntegrationPanelProps
 
   if (loading) {
     return (
-      <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-        Memuat pengaturan Email SMTP...
+      <div className="grid grid-cols-1 gap-[8px] lg:grid-cols-[1.15fr_0.85fr] lg:items-start lg:gap-4">
+        <CardLoadingSkeleton variant="detail" label="Menyiapkan pengaturan Email SMTP..." />
+        <CardLoadingSkeleton variant="detail" label="Menyiapkan status koneksi email..." />
       </div>
     )
   }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   createCustomer,
@@ -146,9 +147,7 @@ export function CustomerFormPage() {
           )}
 
           {loading ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat profil pelanggan...
-            </div>
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan profil pelanggan..." />
           ) : (
             <form
               onSubmit={(e) => void handleSubmit(e)}

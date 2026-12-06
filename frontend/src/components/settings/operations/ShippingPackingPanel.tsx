@@ -7,6 +7,7 @@ import type {
 } from '../../../types/niatra'
 import { formatRupiah } from '../../../utils/formatters'
 import { BottomSheetModal } from '../../BottomSheetModal'
+import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
 
 const METHOD_LABELS: Record<ShippingMethodType, string> = {
   bus: 'Bus',
@@ -240,8 +241,9 @@ export function ShippingPackingPanel({ onFeedback }: ShippingPackingPanelProps) 
 
   if (loading) {
     return (
-      <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-        Memuat tarif ekspedisi &amp; biaya packing...
+      <div className="flex flex-col gap-3">
+        <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan tarif ekspedisi..." />
+        <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan biaya packing..." />
       </div>
     )
   }

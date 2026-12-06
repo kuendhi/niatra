@@ -9,6 +9,7 @@ import {
 } from '../../services/aiRecapService'
 import { formatRupiah } from '../../utils/formatters'
 import { AiRecapA4Print } from '../AiRecapA4Print'
+import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
 
 function formatRecapTime(raw?: string | null): string {
   if (!raw) return '-'
@@ -129,9 +130,13 @@ export function AiRecapDashboardCard() {
       )}
 
       {loading ? (
-        <div className="rounded-[12px] bg-[#EFF8FD] px-3 py-3 text-center text-[12px] text-[#5B7A8C]">
-          Memeriksa koneksi API AI &amp; kuota hari ini...
-        </div>
+        <CardLoadingSkeleton
+          variant="detail"
+          rows={2}
+          wrapped={false}
+          label="Memeriksa API AI..."
+          className="rounded-[12px] bg-[#EFF8FD] p-3"
+        />
       ) : !isConnected ? (
         <div
           data-testid="ai-recap-disconnected-box"

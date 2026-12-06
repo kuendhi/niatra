@@ -1,4 +1,5 @@
 import { Navigate } from 'react-router-dom'
+import { CardLoadingSkeleton } from './CardLoadingSkeleton'
 import { useAuth } from '../stores/authStore'
 import type { UserRole } from '../types/niatra'
 import type { ReactNode } from 'react'
@@ -14,8 +15,8 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
   if (loading) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-[var(--blue-water-bg)] p-4">
-        <div className="pond-card px-5 py-4 text-base font-semibold text-[var(--blue-navy-text)]">
-          Memeriksa sesi Anda...
+        <div className="w-full max-w-[380px]">
+          <CardLoadingSkeleton variant="detail" rows={2} label="Memeriksa sesi Anda..." />
         </div>
       </main>
     )

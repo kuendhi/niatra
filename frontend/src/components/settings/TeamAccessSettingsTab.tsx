@@ -8,6 +8,7 @@ import type {
   TeamRole,
 } from '../../types/niatra'
 import { BottomSheetModal } from '../BottomSheetModal'
+import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
 import { RbacAutoSavePanel } from './RbacAutoSavePanel'
 
 type TeamSubTab = 'members' | 'rbac'
@@ -227,7 +228,10 @@ export function TeamAccessSettingsTab({ isOwner, onFeedback }: TeamAccessSetting
           </div>
 
           {loading ? (
-            <p className="pond-body mt-3 text-[var(--text-muted)]">Memuat daftar tim...</p>
+            <div className="mt-3 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3 lg:gap-3">
+              <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan daftar tim..." />
+              <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan akses cabang..." />
+            </div>
           ) : members.length === 0 ? (
             <div className="mt-3 rounded-[12px] border border-dashed border-[var(--border)] bg-[var(--blue-water-bg-2)] p-4 text-center">
               <p className="pond-body text-[var(--text-muted)]">

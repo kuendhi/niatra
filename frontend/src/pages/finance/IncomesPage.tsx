@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
@@ -143,7 +144,11 @@ export function IncomesPage() {
                 Total Pemasukan Periode Ini
               </p>
               <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-pond)] lg:text-[22px]">
-                {loading ? '...' : formatRupiah(data?.total_amount ?? '0')}
+                {loading ? (
+                  <span className="pond-shimmer mt-1 inline-block h-5 w-28 rounded-[6px]" aria-label="Menghitung pemasukan..." />
+                ) : (
+                  formatRupiah(data?.total_amount ?? '0')
+                )}
               </p>
             </div>
             <div className="pond-card p-2.5 lg:p-4">
@@ -151,7 +156,11 @@ export function IncomesPage() {
                 Tambahan Modal (3101)
               </p>
               <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-deep)] lg:text-[22px]">
-                {loading ? '...' : formatRupiah(data?.total_capital_amount ?? '0')}
+                {loading ? (
+                  <span className="pond-shimmer mt-1 inline-block h-5 w-28 rounded-[6px]" aria-label="Menghitung tambahan modal..." />
+                ) : (
+                  formatRupiah(data?.total_capital_amount ?? '0')
+                )}
               </p>
             </div>
           </section>
@@ -192,9 +201,7 @@ export function IncomesPage() {
           )}
 
           {loading || !data ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat riwayat pemasukan...
-            </div>
+            <CardLoadingSkeleton variant="list" rows={4} label="Menyiapkan riwayat pemasukan..." />
           ) : data.items.length === 0 ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">
               Belum ada pemasukan non-POS tercatat pada rentang tanggal ini.

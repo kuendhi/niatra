@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import {
   getRecurringInvoiceDetail,
@@ -155,9 +156,11 @@ export function InvoiceA4Page() {
             </div>
           )}
 
-          {loading || !doc || !inv || !company ? (
+          {loading ? (
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan dokumen A4 formal..." />
+          ) : !doc || !inv || !company ? (
             <div className="pond-card p-6 text-center text-[var(--text-muted)]">
-              {loading ? 'Menyiapkan dokumen A4 formal...' : 'Dokumen tidak ditemukan.'}
+              Dokumen tidak ditemukan.
             </div>
           ) : (
             <article

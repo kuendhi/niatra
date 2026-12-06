@@ -137,7 +137,7 @@ export function IntegrationEmailPage() {
       headerSubtitle="Atur server SMTP untuk mengirim nota dan notifikasi resmi Farm via email."
       feedback={feedback}
       loading={loading}
-      loadingText="Memuat konfigurasi SMTP Email..."
+      loadingText="Menyiapkan konfigurasi SMTP Email..."
     >
       <div className="flex flex-col gap-[8px] lg:gap-4">
         <form onSubmit={handleSave} className="pond-card space-y-2.5 p-2.5 lg:p-5">

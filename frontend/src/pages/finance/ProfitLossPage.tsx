@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   downloadReportCsv,
@@ -85,8 +86,12 @@ export function ProfitLossPage() {
           )}
 
           {loading || !data ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat rincian Laba Rugi...
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-2 gap-2.5 lg:gap-3">
+                <CardLoadingSkeleton variant="metric" label="Pendapatan" />
+                <CardLoadingSkeleton variant="metric" label="Laba Bersih" />
+              </div>
+              <CardLoadingSkeleton variant="list" rows={4} label="Menyiapkan rincian Laba Rugi..." />
             </div>
           ) : (
             <>

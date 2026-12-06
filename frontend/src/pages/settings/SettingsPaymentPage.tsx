@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -254,8 +255,9 @@ export function SettingsPaymentPage() {
           <SettingsFeedbackBanner feedback={feedback} />
 
           {loading ? (
-            <div className="pond-card pond-body p-4 text-[var(--text-muted)]">
-              Memuat pengaturan pembayaran...
+            <div className="flex flex-col gap-3">
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan metode bayar kasir..." />
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan rekening transfer & QRIS..." />
             </div>
           ) : (
             <>

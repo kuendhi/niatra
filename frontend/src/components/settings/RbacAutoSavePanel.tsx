@@ -7,6 +7,7 @@ import type {
   RolePermissionItem,
 } from '../../types/niatra'
 import { BottomSheetModal } from '../BottomSheetModal'
+import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
 
 const COST_MODULES = new Set(['pos', 'inventory', 'finance_sak', 'tax_report', 'ponds'])
 
@@ -241,11 +242,7 @@ export function RbacAutoSavePanel({ onFeedback, onRolesChanged }: RbacAutoSavePa
   }
 
   if (loading) {
-    return (
-      <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-        Memuat pengaturan Peran &amp; Akses (RBAC)...
-      </div>
-    )
+    return <CardLoadingSkeleton variant="list" rows={4} label="Menyiapkan pengaturan Peran & Akses..." />
   }
 
   const visibleModules = modules.filter((m) => m.addon_active)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiRequest } from '../../../services/api'
 import type { IntegrationTestResult, PaymentGatewayItem } from '../../../types/niatra'
+import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
 import { SecretInput, TestMessageBox, TestStatusBadge } from './IntegrationShared'
 
 interface PgDraft {
@@ -159,8 +160,9 @@ export function PaymentGatewaysPanel({ onFeedback }: PaymentGatewaysPanelProps) 
 
   if (loading) {
     return (
-      <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-        Memuat Payment Gateway Indonesia...
+      <div className="flex flex-col gap-[8px] lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
+        <CardLoadingSkeleton variant="detail" label="Menyiapkan Payment Gateway Indonesia..." />
+        <CardLoadingSkeleton variant="detail" label="Menyiapkan kunci webhook..." />
       </div>
     )
   }

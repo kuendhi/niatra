@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   getReceivables,
@@ -75,7 +76,11 @@ export function ReceivablesPage() {
                 Total Piutang Belum Lunas
               </p>
               <p className="mt-0.5 text-[20px] font-extrabold text-[var(--blue-deep)] lg:text-[24px]">
-                {loading ? '...' : formatRupiah(data?.total_outstanding_debt ?? '0')}
+                {loading ? (
+                  <span className="pond-shimmer mt-1 inline-block h-6 w-32 rounded-[6px]" aria-label="Menghitung total piutang..." />
+                ) : (
+                  formatRupiah(data?.total_outstanding_debt ?? '0')
+                )}
               </p>
             </div>
             {(data?.overdue_count ?? 0) > 0 && (
@@ -121,9 +126,7 @@ export function ReceivablesPage() {
           )}
 
           {loading || !data ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat daftar piutang...
-            </div>
+            <CardLoadingSkeleton variant="list" rows={4} label="Menyiapkan daftar piutang..." />
           ) : data.items.length === 0 ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">
               Tidak ada tagihan piutang pada filter ini.

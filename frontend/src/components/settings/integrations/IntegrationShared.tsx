@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { AccessGuardNotice } from '../../AccessGuardNotice'
 import { AppShell } from '../../AppShell'
+import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
 import { useAuth } from '../../../stores/authStore'
 import { SettingsFeedbackBanner, SettingsPageHeader } from '../SettingsPageHeader'
 
@@ -77,7 +78,7 @@ export function IntegrationOwnerShell({
   headerSubtitle,
   feedback,
   loading = false,
-  loadingText = 'Memuat konfigurasi integrasi...',
+  loadingText = 'Menyiapkan konfigurasi integrasi...',
   children,
 }: IntegrationOwnerShellProps) {
   const { user } = useAuth()
@@ -98,8 +99,9 @@ export function IntegrationOwnerShell({
           <>
             <SettingsFeedbackBanner feedback={feedback} />
             {loading ? (
-              <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-                {loadingText}
+              <div className="grid grid-cols-1 gap-[8px] lg:grid-cols-2 lg:gap-4">
+                <CardLoadingSkeleton variant="detail" label={loadingText} />
+                <CardLoadingSkeleton variant="detail" label="Menyiapkan status koneksi..." />
               </div>
             ) : (
               children

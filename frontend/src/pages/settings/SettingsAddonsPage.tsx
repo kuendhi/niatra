@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -59,9 +60,7 @@ export function SettingsAddonsPage() {
           <SettingsFeedbackBanner feedback={feedback} />
 
           {loading || !summary ? (
-            <div className="pond-card pond-body p-4 text-[var(--text-muted)]">
-              Memuat status paket &amp; add-on...
-            </div>
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan status paket & add-on..." />
           ) : (
             <section className="pond-card p-3 lg:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-3">

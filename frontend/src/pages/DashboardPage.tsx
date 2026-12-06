@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
+import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { AiRecapDashboardCard } from '../components/dashboard/AiRecapDashboardCard'
 import { DailyWizardCard } from '../components/dashboard/DailyWizardCard'
 import {
@@ -211,72 +212,78 @@ export function DashboardPage() {
             )}
 
             {/* Kartu Status Praktis Petani: Untung / Rugi / Impas Hari Ini */}
-            <section
-              data-testid="dashboard-net-card"
-              className={`pond-card border p-3 lg:p-4 ${
-                netStatus === 'loss'
-                  ? 'border-[#DC2626]/35 bg-[#FEE2E2]/70'
-                  : netStatus === 'profit'
-                    ? 'border-[#0A6EBD]/30 bg-[#E6F4FB]'
-                    : 'border-[var(--border)] bg-white'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold text-white ${
-                        netStatus === 'loss'
-                          ? 'bg-[#DC2626]'
-                          : netStatus === 'profit'
-                            ? 'bg-[#0A6EBD]'
-                            : 'bg-[#063A5E]'
+            {loadingStats && !summary ? (
+              <CardLoadingSkeleton
+                variant="detail"
+                rows={2}
+                label="Menghitung untung/rugi hari ini..."
+              />
+            ) : (
+              <section
+                data-testid="dashboard-net-card"
+                className={`pond-card border p-3 lg:p-4 ${
+                  netStatus === 'loss'
+                    ? 'border-[#DC2626]/35 bg-[#FEE2E2]/70'
+                    : netStatus === 'profit'
+                      ? 'border-[#0A6EBD]/30 bg-[#E6F4FB]'
+                      : 'border-[var(--border)] bg-white'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold text-white ${
+                          netStatus === 'loss'
+                            ? 'bg-[#DC2626]'
+                            : netStatus === 'profit'
+                              ? 'bg-[#0A6EBD]'
+                              : 'bg-[#063A5E]'
+                        }`}
+                      >
+                        {netStatus === 'profit'
+                          ? 'UNTUNG HARI INI'
+                          : netStatus === 'loss'
+                            ? 'RUGI / MINUS HARI INI'
+                            : 'IMPAS HARI INI'}
+                      </span>
+                      <span className="pond-meta font-semibold text-[#5B7A8C]">
+                        Pemasukan − Pengeluaran Hari Ini
+                      </span>
+                    </div>
+                    <p
+                      className={`mt-1 text-[20px] font-extrabold leading-tight lg:text-[24px] ${
+                        netStatus === 'loss' ? 'text-[#DC2626]' : 'text-[#063A5E]'
                       }`}
                     >
                       {netStatus === 'profit'
-                        ? 'UNTUNG HARI INI'
-                        : netStatus === 'loss'
-                          ? 'RUGI / MINUS HARI INI'
-                          : 'IMPAS HARI INI'}
-                    </span>
-                    <span className="pond-meta font-semibold text-[#5B7A8C]">
-                      Pemasukan − Pengeluaran Hari Ini
-                    </span>
-                  </div>
-                  <p
-                    className={`mt-1 text-[20px] font-extrabold leading-tight lg:text-[24px] ${
-                      netStatus === 'loss' ? 'text-[#DC2626]' : 'text-[#063A5E]'
-                    }`}
-                  >
-                    {loadingStats
-                      ? '...'
-                      : netStatus === 'profit'
                         ? `+${formatRupiah(netAbs)}`
                         : netStatus === 'loss'
                           ? `-${formatRupiah(netAbs)}`
                           : formatRupiah(0)}
-                  </p>
+                    </p>
+                  </div>
+
+                  <Link
+                    to="/app/finance/profit-loss"
+                    className="pond-btn-secondary inline-flex min-h-[38px] items-center px-3 text-[12px]"
+                  >
+                    Lihat Laba Rugi &rarr;
+                  </Link>
                 </div>
 
-                <Link
-                  to="/app/finance/profit-loss"
-                  className="pond-btn-secondary inline-flex min-h-[38px] items-center px-3 text-[12px]"
-                >
-                  Lihat Laba Rugi &rarr;
-                </Link>
-              </div>
-
-              {summary && summary.attention_notes.length > 0 && (
-                <ul className="mt-2 space-y-1 border-t border-[#063A5E]/10 pt-2 text-[11.5px] font-medium text-[#0B2A3F]">
-                  {summary.attention_notes.map((note, idx) => (
-                    <li key={idx} className="flex items-start gap-1.5">
-                      <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0A6EBD]" />
-                      <span>{note}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                {summary && summary.attention_notes.length > 0 && (
+                  <ul className="mt-2 space-y-1 border-t border-[#063A5E]/10 pt-2 text-[11.5px] font-medium text-[#0B2A3F]">
+                    {summary.attention_notes.map((note, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0A6EBD]" />
+                        <span>{note}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
 
             {/* 6 Kartu Metrik Inti Harian, Piutang & Tanggungan Bulanan */}
             <section
@@ -284,118 +291,147 @@ export function DashboardPage() {
               className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4"
             >
               {/* 1. Transaksi Hari Ini */}
-              <Link
-                to="/app/pos"
-                data-testid="metric-today-sales"
-                className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
-              >
-                <p className="pond-meta font-bold text-[#5B7A8C]">Transaksi Hari Ini</p>
-                <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
-                  {loadingStats ? '...' : `${summary?.today_transactions_count ?? 0} Nota`}
-                </p>
-                <p className="pond-meta mt-0.5 font-bold text-[#0A6EBD]">
-                  Nilai: {loadingStats ? '...' : formatRupiah(summary?.today_transactions_total || '0')}
-                </p>
-              </Link>
+              {loadingStats && !summary ? (
+                <CardLoadingSkeleton variant="metric" label="Menghitung transaksi..." />
+              ) : (
+                <Link
+                  to="/app/pos"
+                  data-testid="metric-today-sales"
+                  className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                >
+                  <p className="pond-meta font-bold text-[#5B7A8C]">Transaksi Hari Ini</p>
+                  <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
+                    {`${summary?.today_transactions_count ?? 0} Nota`}
+                  </p>
+                  <p className="pond-meta mt-0.5 font-bold text-[#0A6EBD]">
+                    Nilai: {formatRupiah(summary?.today_transactions_total || '0')}
+                  </p>
+                </Link>
+              )}
 
               {/* 2. Pemasukan Cash Hari Ini */}
-              <Link
-                to="/app/finance/cash-flow"
-                data-testid="metric-today-cash"
-                className="pond-card flex flex-col justify-between border border-[#2EC5E6]/50 bg-[#EFF8FD] p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
-              >
-                <p className="pond-meta font-bold text-[#063A5E]">Pemasukan Cash Hari Ini</p>
-                <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#0A6EBD] lg:text-[19px]">
-                  {loadingStats ? '...' : formatRupiah(summary?.today_cash_inflow || '0')}
-                </p>
-                <p className="pond-meta mt-0.5 text-[#5B7A8C]">
-                  Uang masuk nyata (tanpa piutang)
-                </p>
-              </Link>
+              {loadingStats && !summary ? (
+                <CardLoadingSkeleton variant="metric" label="Menghitung cash masuk..." />
+              ) : (
+                <Link
+                  to="/app/finance/cash-flow"
+                  data-testid="metric-today-cash"
+                  className="pond-card flex flex-col justify-between border border-[#2EC5E6]/50 bg-[#EFF8FD] p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                >
+                  <p className="pond-meta font-bold text-[#063A5E]">Pemasukan Cash Hari Ini</p>
+                  <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#0A6EBD] lg:text-[19px]">
+                    {formatRupiah(summary?.today_cash_inflow || '0')}
+                  </p>
+                  <p className="pond-meta mt-0.5 text-[#5B7A8C]">
+                    Uang masuk nyata (tanpa piutang)
+                  </p>
+                </Link>
+              )}
 
               {/* 3. Total Pemasukan Hari Ini */}
-              <Link
-                to="/app/finance/incomes"
-                data-testid="metric-today-income"
-                className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
-              >
-                <p className="pond-meta font-bold text-[#5B7A8C]">Pemasukan Hari Ini</p>
-                <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
-                  {loadingStats ? '...' : formatRupiah(summary?.today_income_total || '0')}
-                </p>
-                <p className="pond-meta mt-0.5 text-[#5B7A8C]">POS + pemasukan lain hari ini</p>
-              </Link>
+              {loadingStats && !summary ? (
+                <CardLoadingSkeleton variant="metric" label="Menghitung pemasukan..." />
+              ) : (
+                <Link
+                  to="/app/finance/incomes"
+                  data-testid="metric-today-income"
+                  className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                >
+                  <p className="pond-meta font-bold text-[#5B7A8C]">Pemasukan Hari Ini</p>
+                  <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
+                    {formatRupiah(summary?.today_income_total || '0')}
+                  </p>
+                  <p className="pond-meta mt-0.5 text-[#5B7A8C]">POS + pemasukan lain hari ini</p>
+                </Link>
+              )}
 
               {/* 4. Total Pengeluaran Hari Ini */}
-              <Link
-                to="/app/finance/expenses"
-                data-testid="metric-today-expense"
-                className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
-              >
-                <p className="pond-meta font-bold text-[#5B7A8C]">Pengeluaran Hari Ini</p>
-                <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#B45309] lg:text-[19px]">
-                  {loadingStats ? '...' : formatRupiah(summary?.today_expense_total || '0')}
-                </p>
-                <p className="pond-meta mt-0.5 text-[#5B7A8C]">Biaya pakan, operasional &amp; pajak</p>
-              </Link>
+              {loadingStats && !summary ? (
+                <CardLoadingSkeleton variant="metric" label="Menghitung pengeluaran..." />
+              ) : (
+                <Link
+                  to="/app/finance/expenses"
+                  data-testid="metric-today-expense"
+                  className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                >
+                  <p className="pond-meta font-bold text-[#5B7A8C]">Pengeluaran Hari Ini</p>
+                  <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#B45309] lg:text-[19px]">
+                    {formatRupiah(summary?.today_expense_total || '0')}
+                  </p>
+                  <p className="pond-meta mt-0.5 text-[#5B7A8C]">Biaya pakan, operasional &amp; pajak</p>
+                </Link>
+              )}
 
               {/* 5. Total Piutang Pelanggan */}
-              <Link
-                to="/app/customers/receivables"
-                data-testid="metric-total-receivables"
-                className={`pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4 ${
-                  (summary?.overdue_customers_count ?? 0) > 0
-                    ? 'border-[#DC2626]/35 bg-[#FEE2E2]/45'
-                    : ''
-                }`}
-              >
-                <p className="pond-meta font-bold text-[#5B7A8C]">Piutang Pelanggan</p>
-                <p
-                  className={`mt-1 text-[16px] font-extrabold leading-tight lg:text-[19px] ${
+              {loadingStats && !summary ? (
+                <CardLoadingSkeleton variant="metric" label="Menghitung piutang..." />
+              ) : (
+                <Link
+                  to="/app/customers/receivables"
+                  data-testid="metric-total-receivables"
+                  className={`pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4 ${
                     (summary?.overdue_customers_count ?? 0) > 0
-                      ? 'text-[#DC2626]'
-                      : 'text-[#B45309]'
+                      ? 'border-[#DC2626]/35 bg-[#FEE2E2]/45'
+                      : ''
                   }`}
                 >
-                  {loadingStats ? '...' : formatRupiah(summary?.total_receivables_debt || '0')}
-                </p>
-                <p className="pond-meta mt-0.5 font-semibold text-[#0B2A3F]">
-                  {loadingStats
-                    ? '...'
-                    : `${summary?.receivable_customers_count ?? 0} org hutang`}
-                  {(summary?.overdue_customers_count ?? 0) > 0 && (
-                    <span className="ml-1 font-extrabold text-[#DC2626]">
-                      &bull; {summary?.overdue_customers_count} telat
-                    </span>
-                  )}
-                </p>
-              </Link>
+                  <p className="pond-meta font-bold text-[#5B7A8C]">Piutang Pelanggan</p>
+                  <p
+                    className={`mt-1 text-[16px] font-extrabold leading-tight lg:text-[19px] ${
+                      (summary?.overdue_customers_count ?? 0) > 0
+                        ? 'text-[#DC2626]'
+                        : 'text-[#B45309]'
+                    }`}
+                  >
+                    {formatRupiah(summary?.total_receivables_debt || '0')}
+                  </p>
+                  <p className="pond-meta mt-0.5 font-semibold text-[#0B2A3F]">
+                    {`${summary?.receivable_customers_count ?? 0} org hutang`}
+                    {(summary?.overdue_customers_count ?? 0) > 0 && (
+                      <span className="ml-1 font-extrabold text-[#DC2626]">
+                        &bull; {summary?.overdue_customers_count} telat
+                      </span>
+                    )}
+                  </p>
+                </Link>
+              )}
 
               {/* 6. Akumulasi Tanggungan Per Bulan */}
-              <Link
-                to="/app/finance/recurring-expenses"
-                data-testid="metric-monthly-obligations"
-                className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
-              >
-                <p className="pond-meta font-bold text-[#5B7A8C]">Tanggungan / Bulan</p>
-                <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
-                  {loadingStats
-                    ? '...'
-                    : formatRupiah(summary?.monthly_fixed_obligations_total || '0')}
-                </p>
-                <p className="pond-meta mt-0.5 text-[#5B7A8C]">
-                  {(summary?.active_fixed_expense_count ?? 0) > 0
-                    ? `Dari ${summary?.active_fixed_expense_count} pengeluaran tetap`
-                    : 'Belum ada pengeluaran tetap'}
-                </p>
-              </Link>
+              {loadingStats && !summary ? (
+                <CardLoadingSkeleton variant="metric" label="Menghitung tanggungan..." />
+              ) : (
+                <Link
+                  to="/app/finance/recurring-expenses"
+                  data-testid="metric-monthly-obligations"
+                  className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                >
+                  <p className="pond-meta font-bold text-[#5B7A8C]">Tanggungan / Bulan</p>
+                  <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
+                    {formatRupiah(summary?.monthly_fixed_obligations_total || '0')}
+                  </p>
+                  <p className="pond-meta mt-0.5 text-[#5B7A8C]">
+                    {(summary?.active_fixed_expense_count ?? 0) > 0
+                      ? `Dari ${summary?.active_fixed_expense_count} pengeluaran tetap`
+                      : 'Belum ada pengeluaran tetap'}
+                  </p>
+                </Link>
+              )}
             </section>
 
             {/* Rekapitulasi Kegiatan Hari Ini (AI — Maks 3x/Hari) */}
             <AiRecapDashboardCard />
 
             {/* Grafik Chart 7 Hari Terakhir & Komposisi Cash vs Piutang Hari Ini */}
-            {summary && (
+            {loadingStats && !summary ? (
+              <section className="grid grid-cols-1 gap-[8px] lg:grid-cols-3 lg:gap-4">
+                <div className="lg:col-span-2">
+                  <CardLoadingSkeleton variant="chart" label="Menyiapkan grafik 7 hari..." />
+                </div>
+                <div className="lg:col-span-1">
+                  <CardLoadingSkeleton variant="chart" label="Menyiapkan grafik kas..." />
+                </div>
+              </section>
+            ) : summary ? (
               <section className="grid grid-cols-1 gap-[8px] lg:grid-cols-3 lg:gap-4">
                 <div className="lg:col-span-2">
                   <SevenDayCashflowChart series={summary.last_7_days_series} />
@@ -408,7 +444,7 @@ export function DashboardPage() {
                   />
                 </div>
               </section>
-            )}
+            ) : null}
           </>
         )}
       </div>

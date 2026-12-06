@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type {
@@ -216,7 +217,11 @@ export function PondsPage() {
 
         <section>
           {loading ? (
-            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">Memuat data...</div>
+            <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
+              <CardLoadingSkeleton variant="metric" label="Menyiapkan kolam..." />
+              <CardLoadingSkeleton variant="metric" label="Menyiapkan gudang..." />
+              <CardLoadingSkeleton variant="metric" label="Menyiapkan kapasitas..." />
+            </div>
           ) : items.length === 0 ? (
             <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
               Belum ada kolam atau gudang.

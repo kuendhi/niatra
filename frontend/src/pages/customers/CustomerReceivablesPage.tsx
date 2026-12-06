@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   CustomerCreditBadge,
   formatDueDateShort,
@@ -193,8 +194,9 @@ export function CustomerReceivablesPage() {
 
           {/* Daftar Rinci Piutang per Pelanggan */}
           {loading && !data ? (
-            <div className="pond-card p-5 text-center text-[var(--text-muted)]">
-              Memuat daftar piutang pelanggan...
+            <div className="grid grid-cols-1 gap-[8px] lg:gap-3">
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan rincian piutang..." />
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan status jatuh tempo..." />
             </div>
           ) : (data?.items.length ?? 0) === 0 ? (
             <div className="pond-card p-5 text-center text-[var(--text-muted)]">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   CustomerCreditBadge,
   CustomerCreditBanner,
@@ -386,9 +387,21 @@ export function CustomerDetailPage() {
             </div>
           )}
 
-          {loading || !detail || !cust ? (
+          {loading ? (
+            <div className="flex flex-col gap-3">
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan profil & status piutang pelanggan..." />
+              <div className="grid grid-cols-2 gap-[6px] sm:grid-cols-3 lg:grid-cols-5 lg:gap-3">
+                <CardLoadingSkeleton variant="metric" label="Total Transaksi" />
+                <CardLoadingSkeleton variant="metric" label="Total Belanja" />
+                <CardLoadingSkeleton variant="metric" label="Sisa Piutang" />
+                <CardLoadingSkeleton variant="metric" label="Jatuh Tempo" />
+                <CardLoadingSkeleton variant="metric" label="Kolektibilitas" className="col-span-2 sm:col-span-1" />
+              </div>
+              <CardLoadingSkeleton variant="list" rows={4} label="Menyiapkan riwayat transaksi..." />
+            </div>
+          ) : !detail || !cust ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              {loading ? 'Memuat detail pelanggan...' : 'Data pelanggan tidak ditemukan.'}
+              Data pelanggan tidak ditemukan.
             </div>
           ) : (
             <>

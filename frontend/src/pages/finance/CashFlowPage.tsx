@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
@@ -70,8 +71,15 @@ export function CashFlowPage() {
           )}
 
           {loading || !data ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat mutasi Arus Kas...
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5 lg:gap-3">
+                <CardLoadingSkeleton variant="metric" label="Kas Awal" />
+                <CardLoadingSkeleton variant="metric" label="Kas Masuk" />
+                <CardLoadingSkeleton variant="metric" label="Kas Keluar" />
+                <CardLoadingSkeleton variant="metric" label="Arus Bersih" />
+                <CardLoadingSkeleton variant="metric" label="Kas Akhir" className="col-span-2 lg:col-span-1" />
+              </div>
+              <CardLoadingSkeleton variant="list" rows={4} label="Menyiapkan mutasi Arus Kas..." />
             </div>
           ) : (
             <>

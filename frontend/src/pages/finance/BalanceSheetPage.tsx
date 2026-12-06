@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   downloadReportCsv,
@@ -90,8 +91,10 @@ export function BalanceSheetPage() {
           )}
 
           {loading || !data ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat posisi Neraca SAK...
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan Aset..." />
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan Kewajiban..." />
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan Ekuitas..." />
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-3 lg:gap-4">

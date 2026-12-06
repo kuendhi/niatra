@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormE
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type {
@@ -541,8 +542,11 @@ export function KoiCatalogPage() {
         {/* Grid Katalog Koi: WAJIB 2 Kolom Rapat di HP (gap 6px, padding 6px), 4 Kolom di PC */}
         <section>
           {loading ? (
-            <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-              Memuat katalog koi...
+            <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan koi..." />
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan media koi..." />
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan stok kolam..." />
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan data varietas..." />
             </div>
           ) : items.length === 0 ? (
             <div className="pond-card flex min-h-[108px] flex-col items-center justify-center p-3 text-center">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
 import { RupiahInput } from '../../components/RupiahInput'
@@ -199,8 +200,13 @@ export function TaxReportPage() {
           )}
 
           {loading || !data ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Menghitung ringkasan pajak...
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:gap-3">
+                <CardLoadingSkeleton variant="metric" label="Omzet Kena Pajak" />
+                <CardLoadingSkeleton variant="metric" label="Estimasi Pajak" />
+                <CardLoadingSkeleton variant="metric" label="Status Setoran" />
+              </div>
+              <CardLoadingSkeleton variant="detail" label="Menghitung ringkasan & kewajiban pajak..." />
             </div>
           ) : (
             <>

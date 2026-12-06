@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -182,8 +183,9 @@ export function SettingsProfilePage() {
           <SettingsFeedbackBanner feedback={feedback} />
 
           {loading ? (
-            <div className="pond-card pond-body p-4 text-[var(--text-muted)]">
-              Memuat profil farm...
+            <div className="flex flex-col gap-3">
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan profil farm & logo..." />
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan pengaturan AI & marketplace..." />
             </div>
           ) : (
             <>

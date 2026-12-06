@@ -1,5 +1,6 @@
 import { type CustomerReceivablesSummary } from '../services/customerService'
 import { formatRupiah } from '../utils/formatters'
+import { CardLoadingSkeleton } from './CardLoadingSkeleton'
 
 interface ReceivablesSummaryCardsProps {
   summary: CustomerReceivablesSummary | null
@@ -12,13 +13,16 @@ export function ReceivablesSummaryCards({
 }: ReceivablesSummaryCardsProps) {
   if (loading && !summary) {
     return (
-      <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-3">
-        {[1, 2, 3].map((k) => (
-          <div key={k} className="pond-card p-3">
-            <div className="h-3 w-24 animate-pulse rounded bg-[#E6F4FB]" />
-            <div className="mt-2 h-6 w-32 animate-pulse rounded bg-[#D9F0FB]" />
-          </div>
-        ))}
+      <div className="flex flex-col gap-[8px] lg:gap-3">
+        <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-3">
+          {[1, 2, 3].map((k) => (
+            <CardLoadingSkeleton key={k} variant="metric" label="Menghitung piutang..." />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-2 lg:gap-3">
+          <CardLoadingSkeleton variant="chart" label="Menyiapkan komposisi piutang..." />
+          <CardLoadingSkeleton variant="chart" label="Menyiapkan status KOL..." />
+        </div>
       </div>
     )
   }

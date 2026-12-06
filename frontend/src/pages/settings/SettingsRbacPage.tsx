@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -354,9 +355,7 @@ export function SettingsRbacPage() {
           )}
 
           {loading ? (
-            <div className="pond-card pond-body p-4 text-[var(--text-muted)]">
-              Memuat matriks RBAC...
-            </div>
+            <CardLoadingSkeleton variant="list" rows={4} label="Menyiapkan matriks RBAC..." />
           ) : (
             <>
               {/* Chip Pilihan Peran */}

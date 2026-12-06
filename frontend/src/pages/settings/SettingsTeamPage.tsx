@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -327,8 +328,9 @@ export function SettingsTeamPage() {
           )}
 
           {loading ? (
-            <div className="pond-card pond-body p-4 text-[var(--text-muted)]">
-              Memuat daftar tim...
+            <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3 lg:gap-3">
+              <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan daftar tim..." />
+              <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan akses cabang..." />
             </div>
           ) : members.length === 0 ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">

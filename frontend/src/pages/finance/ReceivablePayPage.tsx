@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import {
@@ -143,9 +144,7 @@ export function ReceivablePayPage() {
           )}
 
           {loading ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat detail tagihan...
-            </div>
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan detail tagihan piutang..." />
           ) : !item ? null : (
             <form onSubmit={(e) => void handleSubmit(e)} className="pond-card flex flex-col gap-3 p-3 lg:p-5">
               {/* Ringkasan Nota */}

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AiRecapA4Print } from '../components/AiRecapA4Print'
 import { AppShell } from '../components/AppShell'
+import { CardLoadingSkeleton, PondRippleIndicator } from '../components/CardLoadingSkeleton'
 import {
   generateAiRecap,
   getAiRecapDetail,
@@ -333,8 +334,9 @@ export function AiRecapLogPage() {
 
           {/* Daftar Accordion per Hari -> Accordion per Item Log */}
           {loading ? (
-            <div className="pond-card p-6 text-center text-[13px] text-[#5B7A8C]">
-              Memuat catatan analisa...
+            <div className="flex flex-col gap-[8px] lg:gap-3">
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan catatan AI..." />
+              <CardLoadingSkeleton variant="list" rows={2} label="Menyusun riwayat harian..." />
             </div>
           ) : groupedDays.length === 0 ? (
             <div className="pond-card p-6 text-center text-[13px] text-[#5B7A8C]">
@@ -444,9 +446,7 @@ export function AiRecapLogPage() {
                                   </div>
 
                                   {loadingItemId === item.public_id && (
-                                    <p className="text-[11.5px] text-[#5B7A8C]">
-                                      Memuat rincian lengkap...
-                                    </p>
+                                    <PondRippleIndicator compact label="Menyegarkan rincian..." />
                                   )}
 
                                   {item.summary_text && (

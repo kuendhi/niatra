@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -299,8 +300,9 @@ export function SettingsTemplatesPage() {
           )}
 
           {loading ? (
-            <div className="pond-card pond-body p-4 text-[var(--text-muted)]">
-              Memuat template pesan otomatis...
+            <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:gap-3">
+              <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan template WhatsApp..." />
+              <CardLoadingSkeleton variant="list" rows={2} label="Menyiapkan template Email..." />
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:gap-3">

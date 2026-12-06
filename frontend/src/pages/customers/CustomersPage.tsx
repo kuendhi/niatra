@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   CustomerCreditBadge,
   formatDueStatusText,
@@ -188,8 +189,9 @@ export function CustomersPage() {
           )}
 
           {loading ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat data pelanggan...
+            <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan daftar pelanggan..." />
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan ringkasan piutang..." />
             </div>
           ) : items.length === 0 ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">

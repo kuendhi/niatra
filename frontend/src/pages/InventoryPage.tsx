@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import {
   createInventoryStockIn,
   getInventoryMovements,
@@ -226,8 +227,9 @@ export function InventoryPage() {
           )}
 
           {loading ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat riwayat pergerakan gudang...
+            <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan pergerakan gudang..." />
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan saldo stok..." />
             </div>
           ) : movements.length === 0 ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">

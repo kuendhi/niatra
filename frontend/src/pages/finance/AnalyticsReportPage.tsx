@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import {
   AllItemsSummaryChartCard,
   HorizontalBarChartCard,
@@ -141,8 +142,15 @@ export function AnalyticsReportPage() {
           )}
 
           {loading || !report ? (
-            <div className="pond-card p-6 text-center text-[13px] text-[#5B7A8C]">
-              Menghitung analitik item &amp; pelanggan...
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 gap-[10px] lg:grid-cols-2 lg:gap-4">
+                <CardLoadingSkeleton variant="chart" label="Menyiapkan grafik item terlaris..." />
+                <CardLoadingSkeleton variant="chart" label="Menyiapkan grafik item paling untung..." />
+              </div>
+              <div className="grid grid-cols-1 gap-[10px] lg:grid-cols-2 lg:gap-4">
+                <CardLoadingSkeleton variant="list" rows={4} label="Menyiapkan peringkat pelanggan..." />
+                <CardLoadingSkeleton variant="list" rows={4} label="Menyiapkan daftar semua item..." />
+              </div>
             </div>
           ) : (
             <>

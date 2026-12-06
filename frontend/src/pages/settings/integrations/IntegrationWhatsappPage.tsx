@@ -172,7 +172,7 @@ export function IntegrationWhatsappPage() {
       headerSubtitle="Kirim nota lunas & pengingat jatuh tempo otomatis lewat WA Farm."
       feedback={feedback}
       loading={loading}
-      loadingText="Memuat WhatsApp Gateway Indonesia..."
+      loadingText="Menyiapkan WhatsApp Gateway Indonesia..."
     >
       <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-2 lg:gap-4">
         {items.map((item) => {

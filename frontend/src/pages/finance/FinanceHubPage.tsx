@@ -189,7 +189,11 @@ export function FinanceHubPage() {
               <div className="pond-card p-2.5 lg:p-4">
                 <p className="pond-meta font-semibold text-[var(--text-muted)]">Omzet Bulan Ini</p>
                 <p className="pond-price mt-0.5">
-                  {loading ? '...' : formatRupiah(monthRevenue)}
+                  {loading ? (
+                    <span className="pond-shimmer mt-1 inline-block h-4 w-24 rounded-[6px]" aria-label="Menyiapkan omzet..." />
+                  ) : (
+                    formatRupiah(monthRevenue)
+                  )}
                 </p>
               </div>
               {canViewCost && (
@@ -202,14 +206,22 @@ export function FinanceHubPage() {
                       Number(monthNetProfit) < 0 ? 'text-[var(--danger)]' : 'text-[var(--blue-pond)]'
                     }`}
                   >
-                    {loading ? '...' : formatRupiah(monthNetProfit)}
+                    {loading ? (
+                      <span className="pond-shimmer mt-1 inline-block h-4 w-24 rounded-[6px]" aria-label="Menyiapkan laba bersih..." />
+                    ) : (
+                      formatRupiah(monthNetProfit)
+                    )}
                   </p>
                 </div>
               )}
               <div className="pond-card p-2.5 lg:p-4">
                 <p className="pond-meta font-semibold text-[var(--text-muted)]">Piutang Aktif</p>
                 <p className="mt-0.5 text-[13px] font-extrabold text-[#B45309] lg:text-[15px]">
-                  {loading ? '...' : formatRupiah(outstandingDebt)}
+                  {loading ? (
+                    <span className="pond-shimmer mt-1 inline-block h-4 w-24 rounded-[6px]" aria-label="Menyiapkan piutang..." />
+                  ) : (
+                    formatRupiah(outstandingDebt)
+                  )}
                 </p>
               </div>
               <div className="pond-card p-2.5 lg:p-4">
@@ -217,7 +229,11 @@ export function FinanceHubPage() {
                   Saldo Kas &amp; Bank
                 </p>
                 <p className="pond-price mt-0.5">
-                  {loading ? '...' : formatRupiah(cashClosing)}
+                  {loading ? (
+                    <span className="pond-shimmer mt-1 inline-block h-4 w-24 rounded-[6px]" aria-label="Menyiapkan saldo kas..." />
+                  ) : (
+                    formatRupiah(cashClosing)
+                  )}
                 </p>
               </div>
             </section>

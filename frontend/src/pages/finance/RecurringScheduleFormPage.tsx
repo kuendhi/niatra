@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { getCustomers, type CustomerDto } from '../../services/customerService'
 import {
@@ -231,9 +232,7 @@ export function RecurringScheduleFormPage({ fixedType }: RecurringScheduleFormPa
           )}
 
           {loading ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat formulir jadwal...
-            </div>
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan formulir jadwal..." />
           ) : (
             <form
               onSubmit={(e) => void handleSubmit(e)}

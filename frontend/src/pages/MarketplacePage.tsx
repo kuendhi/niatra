@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { PublicMarketplaceKoiItem, PublicMarketplaceListResponse } from '../types/niatra'
@@ -201,8 +202,11 @@ export function MarketplacePage() {
 
         {/* Grid Katalog Publik: HP 2 Kolom Rapat (gap 6px, padding 6px), PC 4-5 Kolom */}
         {loading ? (
-          <div className="pond-card pond-body flex min-h-[100px] items-center justify-center p-3 text-[var(--text-muted)]">
-            Memuat koi dari kolam petani...
+          <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 xl:grid-cols-5 lg:gap-4">
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan koi petani..." />
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan foto koi..." />
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan harga jual..." />
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan status kolam..." />
           </div>
         ) : items.length === 0 ? (
           <div className="pond-card flex max-h-[120px] min-h-[100px] flex-col items-center justify-center p-3 text-center">

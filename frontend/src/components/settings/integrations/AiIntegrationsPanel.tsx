@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiRequest } from '../../../services/api'
 import type { AiProviderItem, IntegrationTestResult } from '../../../types/niatra'
+import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
 import { SecretInput, TestMessageBox, TestStatusBadge } from './IntegrationShared'
 
 interface AiDraft {
@@ -140,8 +141,9 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
 
   if (loading) {
     return (
-      <div className="pond-card pond-body p-3 text-[var(--text-muted)]">
-        Memuat penyedia AI LLM...
+      <div className="grid grid-cols-1 gap-[8px] lg:grid-cols-2 lg:gap-4">
+        <CardLoadingSkeleton variant="detail" label="Menyiapkan penyedia AI LLM..." />
+        <CardLoadingSkeleton variant="detail" label="Menyiapkan status API key AI..." />
       </div>
     )
   }

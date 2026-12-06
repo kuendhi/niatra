@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { PosReceiptSettingsTab } from '../../components/settings/PosReceiptSettingsTab'
 import {
   SettingsFeedbackBanner,
@@ -70,9 +71,7 @@ export function SettingsPosTaxPage() {
           />
           <SettingsFeedbackBanner feedback={feedback} />
           {loading ? (
-            <div className="pond-card pond-body p-4 text-[var(--text-muted)]">
-              Memuat pengaturan kasir &amp; pajak...
-            </div>
+            <CardLoadingSkeleton variant="detail" label="Menyiapkan pengaturan kasir, pajak & struk..." />
           ) : (
             <PosReceiptSettingsTab
               posSettings={posSettings}

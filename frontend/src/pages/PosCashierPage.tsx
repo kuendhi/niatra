@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
+import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { CustomerCreditBanner } from '../components/CustomerCreditBanner'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../components/ImagePreviewLightbox'
 import { RupiahInput } from '../components/RupiahInput'
@@ -992,8 +993,12 @@ export function PosCashierPage() {
           )}
 
           {loadingBoot && !bootstrap ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Memuat pengaturan kasir POS...
+            <div className="grid grid-cols-1 gap-[8px] pb-[64px] lg:grid-cols-[minmax(0,1fr)_390px] lg:items-start lg:gap-4 lg:pb-0">
+              <div className="flex flex-col gap-[8px] lg:gap-3">
+                <CardLoadingSkeleton variant="detail" label="Menyiapkan kasir & katalog item..." />
+                <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan keranjang transaksi..." />
+              </div>
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan ringkasan bayar & pajak..." />
             </div>
           ) : activeTab === 'cashier' ? (
             <div className="grid grid-cols-1 gap-[8px] pb-[64px] lg:grid-cols-[minmax(0,1fr)_390px] lg:items-start lg:gap-4 lg:pb-0">
@@ -1479,8 +1484,9 @@ export function PosCashierPage() {
               </section>
 
               {loadingHistory ? (
-                <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-                  Memuat riwayat nota...
+                <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
+                  <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan riwayat nota..." />
+                  <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan rincian transaksi..." />
                 </div>
               ) : historyItems.length === 0 ? (
                 <div className="pond-card p-4 text-center text-[var(--text-muted)]">
