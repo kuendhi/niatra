@@ -29,6 +29,7 @@ from app.services.invoice_import_service import (
     import_customer_invoices_from_bytes,
 )
 from app.services.invoice_service import (
+    build_payment_account_public_map,
     create_customer_invoice,
     get_customer_invoice_summary,
     pay_customer_invoice,
@@ -105,7 +106,10 @@ def list_customer_invoices_endpoint(
     tenant_id = require_user_tenant_id(current_user)
     stmt = (
         select(CustomerInvoice)
-        .options(selectinload(CustomerInvoice.items))
+        .options(
+            selectinload(CustomerInvoice.items),
+            selectinload(CustomerInvoice.payments),
+        )
         .where(CustomerInvoice.tenant_id == tenant_id)
     )
     if status_filter is not None:
@@ -164,8 +168,13 @@ def list_customer_invoices_endpoint(
             .all()
         }
 
+    account_pub_map = build_payment_account_public_map(db, tenant_id, sliced)
     serialized: List[CustomerInvoiceResponse] = [
-        serialize_customer_invoice(row, customer=cust_map.get(row.customer_id))
+        serialize_customer_invoice(
+            row,
+            customer=cust_map.get(row.customer_id),
+            account_pub_map=account_pub_map,
+        )
         for row in sliced
     ]
     return CustomerInvoiceListResponse(items=serialized, total_count=total_count)
@@ -237,7 +246,10 @@ def get_customer_invoice_detail_endpoint(
     tenant_id = require_user_tenant_id(current_user)
     invoice = db.execute(
         select(CustomerInvoice)
-        .options(selectinload(CustomerInvoice.items))
+        .options(
+            selectinload(CustomerInvoice.items),
+            selectinload(CustomerInvoice.payments),
+        )
         .where(
             CustomerInvoice.tenant_id == tenant_id,
             CustomerInvoice.public_id == public_id,
@@ -254,7 +266,12 @@ def get_customer_invoice_detail_endpoint(
             Customer.id == invoice.customer_id,
         )
     ).scalar_one_or_none()
-    return serialize_customer_invoice(invoice, customer=customer)
+    account_pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
+    return serialize_customer_invoice(
+        invoice,
+        customer=customer,
+        account_pub_map=account_pub_map,
+    )
 
 
 @router.post("", response_model=CustomerInvoiceResponse, status_code=status.HTTP_201_CREATED)

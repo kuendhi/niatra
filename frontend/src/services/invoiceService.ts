@@ -22,7 +22,26 @@ export type RecurringFrequency =
   | 'custom'
 export type InvoiceItemType = 'goods' | 'service' | 'other'
 export type InvoiceStatus = 'unpaid' | 'partial' | 'paid'
-export type InvoicePaymentMethod = 'cash' | 'transfer' | 'qris'
+export type InvoicePaymentMethod = 'qris' | 'cash' | 'transfer' | 'other'
+
+export const INVOICE_PAYMENT_METHOD_LABELS: Record<InvoicePaymentMethod, string> = {
+  qris: 'QRIS',
+  cash: 'Tunai',
+  transfer: 'Transfer',
+  other: 'Lainnya',
+}
+
+export function formatInvoicePaymentMethodLabel(
+  method?: InvoicePaymentMethod | null,
+  customLabel?: string | null,
+): string {
+  if (!method) return '-'
+  const base = INVOICE_PAYMENT_METHOD_LABELS[method] || 'Lainnya'
+  if (method === 'other' && customLabel && customLabel.trim()) {
+    return `${base} (${customLabel.trim()})`
+  }
+  return base
+}
 
 export const RECURRING_FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
   weekly: 'Mingguan (7 Hari)',
@@ -59,6 +78,7 @@ export interface CustomerInvoiceCreatePayload {
   is_recurring_active?: boolean
   initial_paid_amount?: string
   payment_method?: InvoicePaymentMethod
+  payment_method_label?: string | null
   payment_account_id?: string | null
   notes?: string | null
   client_request_id?: string | null
@@ -68,9 +88,23 @@ export interface CustomerInvoiceCreatePayload {
 export interface CustomerInvoicePayPayload {
   amount: string
   payment_method: InvoicePaymentMethod
+  payment_method_label?: string | null
   payment_account_id?: string | null
   payment_date?: string | null
   notes?: string | null
+}
+
+export interface CustomerInvoicePaymentDto {
+  public_id: string
+  payment_date: string
+  amount_received: string
+  applied_amount: string
+  overpaid_amount: string
+  payment_method: InvoicePaymentMethod
+  payment_method_label: string | null
+  payment_account_id: string | null
+  notes: string | null
+  created_at: string
 }
 
 export interface CustomerInvoiceItemDto {
@@ -106,10 +140,15 @@ export interface CustomerInvoiceDto {
   total_amount: string
   paid_amount: string
   remaining_amount: string
+  overpaid_amount?: string
+  customer_deposit_balance?: string
+  last_payment_method?: InvoicePaymentMethod | null
+  last_payment_method_label?: string | null
   status: InvoiceStatus
   notes: string | null
   created_at: string
   items: CustomerInvoiceItemDto[]
+  payments?: CustomerInvoicePaymentDto[]
 }
 
 export interface CustomerInvoiceListResponseDto {
@@ -151,6 +190,7 @@ export interface CustomerInvoiceSummaryDto {
   one_time_paid_today?: string
   one_time_paid_count?: number
   one_time_unpaid_count?: number
+  total_customer_deposit_balance?: string
   is_cached_offline?: boolean
 }
 
@@ -379,6 +419,16 @@ export function buildInvoiceWhatsappText(
     `Sisa Tagihan: *${formatRupiah(invoice.remaining_amount)}*`,
     `Status: *${statusText}*`,
   )
+  if (invoice.last_payment_method) {
+    lines.push(
+      `Cara Bayar: ${formatInvoicePaymentMethodLabel(invoice.last_payment_method, invoice.last_payment_method_label)}`,
+    )
+  }
+  if (Number(invoice.overpaid_amount || 0) > 0) {
+    lines.push(
+      `Kelebihan / Titipan Pelanggan: ${formatRupiah(invoice.overpaid_amount || '0')}`,
+    )
+  }
   if (invoice.notes && invoice.notes.trim()) {
     lines.push('', `Catatan: ${invoice.notes.trim()}`)
   }

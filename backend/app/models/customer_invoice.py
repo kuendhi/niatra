@@ -68,6 +68,11 @@ class CustomerInvoice(TenantMixin, Base):
         Numeric(18, 2), nullable=False, default=Decimal("0.00")
     )
     remaining_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    overpaid_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    last_payment_method: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    last_payment_method_label: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="unpaid", index=True
     )
@@ -82,6 +87,12 @@ class CustomerInvoice(TenantMixin, Base):
         back_populates="invoice",
         cascade="all, delete-orphan",
         order_by="CustomerInvoiceItem.id.asc()",
+    )
+    payments: Mapped[List["CustomerInvoicePayment"]] = relationship(
+        "CustomerInvoicePayment",
+        back_populates="invoice",
+        cascade="all, delete-orphan",
+        order_by="CustomerInvoicePayment.id.asc()",
     )
 
 
@@ -121,3 +132,54 @@ class CustomerInvoiceItem(Base):
     source_ref_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
     invoice: Mapped[CustomerInvoice] = relationship("CustomerInvoice", back_populates="items")
+
+
+class CustomerInvoicePayment(TenantMixin, Base):
+    """Riwayat pembayaran tagihan pelanggan (QRIS, Tunai, Transfer, Lainnya) & titipan kelebihan bayar."""
+
+    __tablename__ = "customer_invoice_payments"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.public_id"], ondelete="CASCADE"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    branch_id: Mapped[Optional[str]] = mapped_column(
+        String(36),
+        ForeignKey("branches.public_id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    invoice_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("customer_invoices.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    customer_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("customers.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    payment_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    amount_received: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    applied_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    overpaid_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    payment_method: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="transfer", index=True
+    )
+    payment_method_label: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    payment_account_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    journal_entry_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("journal_entries.id", ondelete="SET NULL"), nullable=True
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    invoice: Mapped[CustomerInvoice] = relationship("CustomerInvoice", back_populates="payments")

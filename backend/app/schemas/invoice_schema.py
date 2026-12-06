@@ -15,7 +15,7 @@ RecurringFrequency = Literal[
 ]
 InvoiceItemType = Literal["goods", "service", "other"]
 InvoiceStatus = Literal["unpaid", "partial", "paid"]
-InvoicePaymentMethod = Literal["cash", "transfer", "qris"]
+InvoicePaymentMethod = Literal["qris", "cash", "transfer", "other"]
 
 
 def _parse_strict_decimal(value: Any, *, field_name: str, allow_zero: bool = True) -> Decimal:
@@ -80,6 +80,7 @@ class CustomerInvoiceCreate(BaseModel):
 
     initial_paid_amount: Decimal = Decimal("0.00")
     payment_method: InvoicePaymentMethod = "transfer"
+    payment_method_label: Optional[str] = Field(default=None, max_length=80)
     payment_account_id: Optional[str] = Field(default=None, max_length=36)
     notes: Optional[str] = Field(default=None, max_length=1000)
     client_request_id: Optional[str] = Field(default=None, max_length=64)
@@ -117,6 +118,7 @@ class CustomerInvoiceCreate(BaseModel):
 class CustomerInvoicePayPayload(BaseModel):
     amount: Decimal
     payment_method: InvoicePaymentMethod = "transfer"
+    payment_method_label: Optional[str] = Field(default=None, max_length=80)
     payment_account_id: Optional[str] = Field(default=None, max_length=36)
     payment_date: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=500)
@@ -145,6 +147,19 @@ class CustomerInvoiceItemResponse(BaseModel):
     source_ref_id: Optional[str] = None
 
 
+class CustomerInvoicePaymentResponse(BaseModel):
+    public_id: str
+    payment_date: date
+    amount_received: Decimal
+    applied_amount: Decimal
+    overpaid_amount: Decimal
+    payment_method: InvoicePaymentMethod
+    payment_method_label: Optional[str] = None
+    payment_account_id: Optional[str] = None
+    notes: Optional[str] = None
+    created_at: datetime
+
+
 class CustomerInvoiceResponse(BaseModel):
     public_id: str
     branch_id: Optional[str] = None
@@ -164,10 +179,15 @@ class CustomerInvoiceResponse(BaseModel):
     total_amount: Decimal
     paid_amount: Decimal
     remaining_amount: Decimal
+    overpaid_amount: Decimal = Decimal("0.00")
+    customer_deposit_balance: Decimal = Decimal("0.00")
+    last_payment_method: Optional[InvoicePaymentMethod] = None
+    last_payment_method_label: Optional[str] = None
     status: InvoiceStatus
     notes: Optional[str] = None
     created_at: datetime
     items: List[CustomerInvoiceItemResponse] = []
+    payments: List[CustomerInvoicePaymentResponse] = []
 
 
 class CustomerInvoiceListResponse(BaseModel):
@@ -209,6 +229,7 @@ class CustomerInvoiceSummaryResponse(BaseModel):
     one_time_paid_today: Decimal = Decimal("0.00")
     one_time_paid_count: int = 0
     one_time_unpaid_count: int = 0
+    total_customer_deposit_balance: Decimal = Decimal("0.00")
 
 
 class CustomerInvoiceImportRowError(BaseModel):

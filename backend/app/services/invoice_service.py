@@ -11,9 +11,14 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
 from app.models.core_operations import InventoryMovement
-from app.models.customer_invoice import CustomerInvoice, CustomerInvoiceItem
+from app.models.customer_invoice import (
+    CustomerInvoice,
+    CustomerInvoiceItem,
+    CustomerInvoicePayment,
+)
 from app.models.customer_recurring import Customer
 from app.models.koi_item import KoiItem
+from app.models.payment_account import PaymentAccount
 from app.models.pond_warehouse import PondWarehouse
 from app.models.user import User
 from app.schemas.invoice_schema import (
@@ -21,6 +26,7 @@ from app.schemas.invoice_schema import (
     CustomerInvoiceItemInput,
     CustomerInvoiceItemResponse,
     CustomerInvoicePayPayload,
+    CustomerInvoicePaymentResponse,
     CustomerInvoiceProcessRecurringResponse,
     CustomerInvoiceResponse,
     CustomerInvoiceSummaryResponse,
@@ -51,10 +57,43 @@ from app.services.security_utils import ensure_utc, utcnow
 _RECURRING_FREQUENCIES = frozenset(
     {"weekly", "monthly", "quarterly", "semi_annual", "annual", "custom"}
 )
+_ALLOWED_PAYMENT_METHODS = frozenset({"qris", "cash", "transfer", "other"})
 
 
 def _q2(value: Decimal) -> Decimal:
     return value.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+
+
+def _normalize_payment_method_label(
+    payment_method: str, raw_label: Optional[str]
+) -> Optional[str]:
+    if payment_method != "other":
+        return None
+    cleaned = (raw_label or "").strip()[:80]
+    return cleaned or None
+
+
+def _resolve_cash_coa_code(
+    payment_method: str, payment_account_id: Optional[int]
+) -> str:
+    if payment_method in ("transfer", "qris") or payment_account_id is not None:
+        return "1102"
+    return "1101"
+
+
+def _format_payment_method_desc(
+    payment_method: str, payment_method_label: Optional[str] = None
+) -> str:
+    labels = {
+        "qris": "QRIS",
+        "cash": "Tunai",
+        "transfer": "Transfer",
+        "other": "Lainnya",
+    }
+    base = labels.get(payment_method, payment_method.upper())
+    if payment_method == "other" and payment_method_label:
+        return f"{base} ({payment_method_label})"
+    return base
 
 
 def _normalize_phone_digits(raw: Optional[str]) -> str:
@@ -452,7 +491,10 @@ def _post_customer_invoice_issue_journal(
     customer_name: str,
     items: List[CustomerInvoiceItem],
     payment_method: str,
+    payment_method_label: Optional[str],
     payment_account_id: Optional[int],
+    initial_received: Decimal,
+    overpaid_amount: Decimal,
     auto_in_cost_total: Decimal,
     cogs_out_total: Decimal,
     created_by: Optional[int],
@@ -462,7 +504,8 @@ def _post_customer_invoice_issue_journal(
     if total_amount <= ZERO_MONEY:
         return None
 
-    paid_amount = _q2(to_decimal(invoice.paid_amount))
+    received_amount = _q2(initial_received)
+    overpaid = _q2(overpaid_amount)
     remaining_amount = _q2(to_decimal(invoice.remaining_amount))
     goods_rev = ZERO_MONEY
     service_rev = ZERO_MONEY
@@ -476,14 +519,15 @@ def _post_customer_invoice_issue_journal(
     service_rev = _q2(service_rev)
 
     lines: List[Dict[str, Any]] = []
-    if paid_amount > ZERO_MONEY:
-        cash_code = "1101" if payment_method == "cash" and payment_account_id is None else "1102"
+    if received_amount > ZERO_MONEY:
+        cash_code = _resolve_cash_coa_code(payment_method, payment_account_id)
+        method_desc = _format_payment_method_desc(payment_method, payment_method_label)
         lines.append(
             {
                 "account_code": cash_code,
-                "debit": paid_amount,
+                "debit": received_amount,
                 "credit": ZERO_MONEY,
-                "memo": f"Pembayaran awal tagihan {invoice.invoice_no} ({customer_name})",
+                "memo": f"Pembayaran awal ({method_desc}) tagihan {invoice.invoice_no} ({customer_name})",
             }
         )
     if remaining_amount > ZERO_MONEY:
@@ -511,6 +555,15 @@ def _post_customer_invoice_issue_journal(
                 "debit": ZERO_MONEY,
                 "credit": service_rev,
                 "memo": f"Pendapatan jasa tagihan {invoice.invoice_no}",
+            }
+        )
+    if overpaid > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "2104",
+                "debit": ZERO_MONEY,
+                "credit": overpaid,
+                "memo": f"Titipan / kelebihan bayar tagihan {invoice.invoice_no} ({customer_name})",
             }
         )
 
@@ -569,15 +622,47 @@ def _post_customer_invoice_payment_journal(
     *,
     invoice: CustomerInvoice,
     customer_name: str,
-    pay_amount: Decimal,
+    amount_received: Decimal,
+    applied_amount: Decimal,
+    overpaid_amount: Decimal,
     payment_method: str,
+    payment_method_label: Optional[str],
     payment_account_id: Optional[int],
     payment_date: date,
     pay_ref_id: str,
     created_by: Optional[int],
 ) -> JournalEntry:
-    cash_code = "1101" if payment_method == "cash" and payment_account_id is None else "1102"
+    cash_code = _resolve_cash_coa_code(payment_method, payment_account_id)
+    method_desc = _format_payment_method_desc(payment_method, payment_method_label)
     ensure_tenant_coa(db, invoice.tenant_id)
+
+    lines: List[Dict[str, Any]] = [
+        {
+            "account_code": cash_code,
+            "debit": _q2(amount_received),
+            "credit": ZERO_MONEY,
+            "memo": f"Terima bayar ({method_desc}) tagihan {invoice.invoice_no}",
+        }
+    ]
+    if applied_amount > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "1103",
+                "debit": ZERO_MONEY,
+                "credit": _q2(applied_amount),
+                "memo": f"Pelunasan piutang tagihan {invoice.invoice_no}",
+            }
+        )
+    if overpaid_amount > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "2104",
+                "debit": ZERO_MONEY,
+                "credit": _q2(overpaid_amount),
+                "memo": f"Titipan / kelebihan bayar pelanggan tagihan {invoice.invoice_no}",
+            }
+        )
+
     return create_balanced_journal(
         db,
         tenant_id=invoice.tenant_id,
@@ -585,23 +670,31 @@ def _post_customer_invoice_payment_journal(
         entry_date=payment_date,
         reference_type="customer_invoice_payment",
         reference_id=pay_ref_id,
-        description=f"Pelunasan tagihan {invoice.invoice_no} - {customer_name}",
-        lines=[
-            {
-                "account_code": cash_code,
-                "debit": pay_amount,
-                "credit": ZERO_MONEY,
-                "memo": f"Terima bayar tagihan {invoice.invoice_no}",
-            },
-            {
-                "account_code": "1103",
-                "debit": ZERO_MONEY,
-                "credit": pay_amount,
-                "memo": f"Pelunasan piutang tagihan {invoice.invoice_no}",
-            },
-        ],
+        description=f"Pembayaran ({method_desc}) tagihan {invoice.invoice_no} - {customer_name}",
+        lines=lines,
         created_by=created_by,
     )
+
+
+def build_payment_account_public_map(
+    db: Session,
+    tenant_id: str,
+    invoices: List[CustomerInvoice],
+) -> Dict[int, str]:
+    acc_ids: Set[int] = set()
+    for inv in invoices:
+        for pay in (inv.payments or []):
+            if pay.payment_account_id is not None:
+                acc_ids.add(int(pay.payment_account_id))
+    if not acc_ids:
+        return {}
+    rows = db.execute(
+        select(PaymentAccount.id, PaymentAccount.public_id).where(
+            PaymentAccount.tenant_id == tenant_id,
+            PaymentAccount.id.in_(acc_ids),
+        )
+    ).all()
+    return {int(row_id): str(row_pub) for row_id, row_pub in rows}
 
 
 def serialize_customer_invoice(
@@ -609,10 +702,16 @@ def serialize_customer_invoice(
     *,
     customer: Optional[Customer] = None,
     auto_created_customer: bool = False,
+    account_pub_map: Optional[Dict[int, str]] = None,
 ) -> CustomerInvoiceResponse:
     cust_name = customer.name if customer is not None else "Pelanggan"
     cust_pub = customer.public_id if customer is not None else ""
     cust_wa = customer.whatsapp if customer is not None else None
+    cust_deposit = (
+        _q2(to_decimal(customer.deposit_balance))
+        if customer is not None and customer.deposit_balance is not None
+        else ZERO_MONEY
+    )
     item_responses = [
         CustomerInvoiceItemResponse(
             id=it.id,
@@ -629,6 +728,35 @@ def serialize_customer_invoice(
         )
         for it in (invoice.items or [])
     ]
+    pub_map = account_pub_map or {}
+    payment_responses = [
+        CustomerInvoicePaymentResponse(
+            public_id=pay.public_id,
+            payment_date=pay.payment_date,
+            amount_received=_q2(to_decimal(pay.amount_received)),
+            applied_amount=_q2(to_decimal(pay.applied_amount)),
+            overpaid_amount=_q2(to_decimal(pay.overpaid_amount)),
+            payment_method=(
+                pay.payment_method
+                if pay.payment_method in _ALLOWED_PAYMENT_METHODS
+                else "other"
+            ),  # type: ignore[arg-type]
+            payment_method_label=pay.payment_method_label,
+            payment_account_id=(
+                pub_map.get(int(pay.payment_account_id))
+                if pay.payment_account_id is not None
+                else None
+            ),
+            notes=pay.notes,
+            created_at=ensure_utc(pay.created_at) or utcnow(),
+        )
+        for pay in (invoice.payments or [])
+    ]
+    last_method = (
+        invoice.last_payment_method
+        if invoice.last_payment_method in _ALLOWED_PAYMENT_METHODS
+        else None
+    )
     return CustomerInvoiceResponse(
         public_id=invoice.public_id,
         branch_id=invoice.branch_id,
@@ -648,10 +776,15 @@ def serialize_customer_invoice(
         total_amount=_q2(to_decimal(invoice.total_amount)),
         paid_amount=_q2(to_decimal(invoice.paid_amount)),
         remaining_amount=_q2(to_decimal(invoice.remaining_amount)),
+        overpaid_amount=_q2(to_decimal(invoice.overpaid_amount or ZERO_MONEY)),
+        customer_deposit_balance=cust_deposit,
+        last_payment_method=last_method,  # type: ignore[arg-type]
+        last_payment_method_label=invoice.last_payment_method_label,
         status=invoice.status,  # type: ignore[arg-type]
         notes=invoice.notes,
         created_at=ensure_utc(invoice.created_at) or utcnow(),
         items=item_responses,
+        payments=payment_responses,
     )
 
 
@@ -668,7 +801,10 @@ def create_customer_invoice(
     if clean_req_id:
         existing_idemp = db.execute(
             select(CustomerInvoice)
-            .options(selectinload(CustomerInvoice.items))
+            .options(
+                selectinload(CustomerInvoice.items),
+                selectinload(CustomerInvoice.payments),
+            )
             .where(
                 CustomerInvoice.tenant_id == tenant_id,
                 CustomerInvoice.client_request_id == clean_req_id,
@@ -681,7 +817,10 @@ def create_customer_invoice(
                     Customer.id == existing_idemp.customer_id,
                 )
             ).scalar_one_or_none()
-            return serialize_customer_invoice(existing_idemp, customer=cust)
+            pub_map = build_payment_account_public_map(db, tenant_id, [existing_idemp])
+            return serialize_customer_invoice(
+                existing_idemp, customer=cust, account_pub_map=pub_map
+            )
 
     branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_id)
     default_wh = get_or_create_default_warehouse(db, tenant_id, branch.public_id)
@@ -717,19 +856,20 @@ def create_customer_invoice(
         )
 
     initial_paid = _q2(to_decimal(payload.initial_paid_amount))
-    if initial_paid > total_amount:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Pembayaran awal / DP tidak boleh melebihi total tagihan.",
-        )
-    remaining_amount = _q2(total_amount - initial_paid)
-    if remaining_amount <= ZERO_MONEY or initial_paid >= total_amount:
+    applied_init_paid = min(initial_paid, total_amount)
+    overpaid_init = _q2(initial_paid - applied_init_paid)
+    remaining_amount = _q2(total_amount - applied_init_paid)
+    if remaining_amount <= ZERO_MONEY or applied_init_paid >= total_amount:
         remaining_amount = ZERO_MONEY
         inv_status = "paid"
-    elif initial_paid > ZERO_MONEY:
+    elif applied_init_paid > ZERO_MONEY:
         inv_status = "partial"
     else:
         inv_status = "unpaid"
+
+    init_method_label = _normalize_payment_method_label(
+        payload.payment_method, getattr(payload, "payment_method_label", None)
+    )
 
     next_run_date: Optional[date] = None
     is_rec_active = False
@@ -781,8 +921,11 @@ def create_customer_invoice(
         parent_recurring_id=None,
         recurring_cycle_date=None,
         total_amount=total_amount,
-        paid_amount=initial_paid,
+        paid_amount=applied_init_paid,
         remaining_amount=remaining_amount,
+        overpaid_amount=overpaid_init,
+        last_payment_method=payload.payment_method if initial_paid > ZERO_MONEY else None,
+        last_payment_method_label=init_method_label if initial_paid > ZERO_MONEY else None,
         status=inv_status,
         notes=(payload.notes or "").strip() or None,
         client_request_id=clean_req_id,
@@ -792,17 +935,45 @@ def create_customer_invoice(
     db.add(invoice)
     db.flush()
 
-    _post_customer_invoice_issue_journal(
+    if overpaid_init > ZERO_MONEY:
+        customer.deposit_balance = _q2(
+            to_decimal(customer.deposit_balance or ZERO_MONEY) + overpaid_init
+        )
+
+    issue_journal = _post_customer_invoice_issue_journal(
         db,
         invoice=invoice,
         customer_name=customer.name,
         items=built_items,
         payment_method=payload.payment_method,
+        payment_method_label=init_method_label,
         payment_account_id=payment_account.id if payment_account else None,
+        initial_received=initial_paid,
+        overpaid_amount=overpaid_init,
         auto_in_cost_total=auto_in_cost_total,
         cogs_out_total=cogs_out_total,
         created_by=current_user.id,
     )
+
+    if initial_paid > ZERO_MONEY:
+        db.add(
+            CustomerInvoicePayment(
+                tenant_id=tenant_id,
+                branch_id=branch.public_id,
+                invoice_id=invoice.id,
+                customer_id=customer.id,
+                payment_date=issue_date,
+                amount_received=initial_paid,
+                applied_amount=applied_init_paid,
+                overpaid_amount=overpaid_init,
+                payment_method=payload.payment_method,
+                payment_method_label=init_method_label,
+                payment_account_id=payment_account.id if payment_account else None,
+                journal_entry_id=issue_journal.id if issue_journal else None,
+                notes="Pembayaran awal / DP saat tagihan dibuat.",
+                created_by=current_user.id,
+            )
+        )
 
     log_audit(
         db,
@@ -818,6 +989,7 @@ def create_customer_invoice(
             "total_amount": str(invoice.total_amount),
             "paid_amount": str(invoice.paid_amount),
             "remaining_amount": str(invoice.remaining_amount),
+            "overpaid_amount": str(invoice.overpaid_amount),
             "status": invoice.status,
             "stock_actions": [it.stock_action for it in built_items],
         },
@@ -825,10 +997,12 @@ def create_customer_invoice(
     )
     db.commit()
     db.refresh(invoice)
+    pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
     return serialize_customer_invoice(
         invoice,
         customer=customer,
         auto_created_customer=auto_created_cust,
+        account_pub_map=pub_map,
     )
 
 
@@ -841,10 +1015,13 @@ def pay_customer_invoice(
     payload: CustomerInvoicePayPayload,
     ip_address: Optional[str] = None,
 ) -> CustomerInvoiceResponse:
-    """Catat pembayaran/pelunasan tagihan & perbarui status lunas + jurnal kas/bank SAK."""
+    """Catat pembayaran/pelunasan tagihan (kurang bayar sebagian maupun kelebihan bayar/titipan) + jurnal kas/bank SAK."""
     invoice = db.execute(
         select(CustomerInvoice)
-        .options(selectinload(CustomerInvoice.items))
+        .options(
+            selectinload(CustomerInvoice.items),
+            selectinload(CustomerInvoice.payments),
+        )
         .where(
             CustomerInvoice.tenant_id == tenant_id,
             CustomerInvoice.public_id == invoice_public_id,
@@ -869,11 +1046,9 @@ def pay_customer_invoice(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Nominal pembayaran harus lebih besar dari Rp 0.",
         )
-    if pay_amount > remaining:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Nominal pembayaran melebihi sisa tagihan ({remaining}).",
-        )
+
+    applied_amount = min(pay_amount, remaining)
+    overpaid_amount = _q2(pay_amount - applied_amount)
 
     payment_account = resolve_payment_account(
         db,
@@ -890,11 +1065,13 @@ def pay_customer_invoice(
     before_snapshot = {
         "paid_amount": str(invoice.paid_amount),
         "remaining_amount": str(invoice.remaining_amount),
+        "overpaid_amount": str(invoice.overpaid_amount or ZERO_MONEY),
         "status": invoice.status,
+        "customer_deposit_balance": str(customer.deposit_balance or ZERO_MONEY) if customer else "0.00",
     }
 
     total_amount = _q2(to_decimal(invoice.total_amount))
-    new_paid = _q2(to_decimal(invoice.paid_amount) + pay_amount)
+    new_paid = _q2(to_decimal(invoice.paid_amount) + applied_amount)
     new_remaining = _q2(total_amount - new_paid)
     if new_remaining <= ZERO_MONEY or new_paid >= total_amount:
         new_remaining = ZERO_MONEY
@@ -902,26 +1079,70 @@ def pay_customer_invoice(
     else:
         new_status = "partial"
 
+    method_label = _normalize_payment_method_label(
+        payload.payment_method, payload.payment_method_label
+    )
+    method_desc = _format_payment_method_desc(payload.payment_method, method_label)
+
     invoice.paid_amount = new_paid
     invoice.remaining_amount = new_remaining
+    invoice.overpaid_amount = _q2(
+        to_decimal(invoice.overpaid_amount or ZERO_MONEY) + overpaid_amount
+    )
+    invoice.last_payment_method = payload.payment_method
+    invoice.last_payment_method_label = method_label
     invoice.status = new_status
+
+    if overpaid_amount > ZERO_MONEY and customer is not None:
+        customer.deposit_balance = _q2(
+            to_decimal(customer.deposit_balance or ZERO_MONEY) + overpaid_amount
+        )
+
+    note_parts: List[str] = []
     if payload.notes and payload.notes.strip():
+        note_parts.append(payload.notes.strip())
+    if overpaid_amount > ZERO_MONEY:
+        note_parts.append(f"Titipan / kelebihan bayar: {overpaid_amount}")
+    if note_parts:
         prev_notes = (invoice.notes or "").strip()
-        pay_note = f"[Bayar {pay_amount}]: {payload.notes.strip()}"
+        pay_note = f"[Bayar {pay_amount} via {method_desc}]: {' | '.join(note_parts)}"
         invoice.notes = f"{prev_notes}\n{pay_note}".strip() if prev_notes else pay_note
 
     pay_date = payload.payment_date or utcnow().date()
-    _post_customer_invoice_payment_journal(
+    pay_journal = _post_customer_invoice_payment_journal(
         db,
         invoice=invoice,
         customer_name=customer.name if customer else "Pelanggan",
-        pay_amount=pay_amount,
+        amount_received=pay_amount,
+        applied_amount=applied_amount,
+        overpaid_amount=overpaid_amount,
         payment_method=payload.payment_method,
+        payment_method_label=method_label,
         payment_account_id=payment_account.id if payment_account else None,
         payment_date=pay_date,
         pay_ref_id=f"{invoice.public_id}:{uuid.uuid4().hex[:8]}"[:36],
         created_by=current_user.id,
     )
+
+    if customer is not None:
+        db.add(
+            CustomerInvoicePayment(
+                tenant_id=tenant_id,
+                branch_id=invoice.branch_id,
+                invoice_id=invoice.id,
+                customer_id=customer.id,
+                payment_date=pay_date,
+                amount_received=pay_amount,
+                applied_amount=applied_amount,
+                overpaid_amount=overpaid_amount,
+                payment_method=payload.payment_method,
+                payment_method_label=method_label,
+                payment_account_id=payment_account.id if payment_account else None,
+                journal_entry_id=pay_journal.id,
+                notes=(payload.notes or "").strip() or None,
+                created_by=current_user.id,
+            )
+        )
 
     log_audit(
         db,
@@ -932,16 +1153,23 @@ def pay_customer_invoice(
         entity_public_id=invoice.public_id,
         before_data=before_snapshot,
         after_data={
-            "pay_amount": str(pay_amount),
+            "payment_method": payload.payment_method,
+            "payment_method_label": method_label,
+            "amount_received": str(pay_amount),
+            "applied_amount": str(applied_amount),
+            "overpaid_amount": str(overpaid_amount),
             "paid_amount": str(invoice.paid_amount),
             "remaining_amount": str(invoice.remaining_amount),
+            "invoice_overpaid_total": str(invoice.overpaid_amount),
+            "customer_deposit_balance": str(customer.deposit_balance or ZERO_MONEY) if customer else "0.00",
             "status": invoice.status,
         },
         ip_address=ip_address,
     )
     db.commit()
     db.refresh(invoice)
-    return serialize_customer_invoice(invoice, customer=customer)
+    pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
+    return serialize_customer_invoice(invoice, customer=customer, account_pub_map=pub_map)
 
 
 def process_due_recurring_invoices(
@@ -1116,7 +1344,10 @@ def process_due_recurring_invoices(
                 customer_name=customer.name,
                 items=child_items,
                 payment_method="transfer",
+                payment_method_label=None,
                 payment_account_id=None,
+                initial_received=ZERO_MONEY,
+                overpaid_amount=ZERO_MONEY,
                 auto_in_cost_total=auto_in_cost_total,
                 cogs_out_total=cogs_out_total,
                 created_by=user_id,
@@ -1328,6 +1559,13 @@ def get_customer_invoice_summary(
                 else:
                     one_time_paid_today += row_paid_amt
 
+    dep_stmt = select(func.coalesce(func.sum(Customer.deposit_balance), 0)).where(
+        Customer.tenant_id == tenant_id
+    )
+    if branch_public_id:
+        dep_stmt = dep_stmt.where(Customer.branch_id == branch_public_id)
+    total_customer_deposit_balance = _q2(to_decimal(db.execute(dep_stmt).scalar_one()))
+
     return CustomerInvoiceSummaryResponse(
         active_recurring_count=active_recurring_count,
         total_invoices_count=total_invoices_count,
@@ -1356,4 +1594,5 @@ def get_customer_invoice_summary(
         one_time_paid_today=_q2(one_time_paid_today),
         one_time_paid_count=one_time_paid_count,
         one_time_unpaid_count=one_time_unpaid_count,
+        total_customer_deposit_balance=total_customer_deposit_balance,
     )

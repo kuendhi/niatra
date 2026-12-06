@@ -621,9 +621,10 @@ export function DashboardInvoiceSection({
                     onChange={(e) => setPaymentMethod(e.target.value as InvoicePaymentMethod)}
                     className="pond-input min-h-[44px] w-full px-3"
                   >
-                    <option value="transfer">Transfer Bank</option>
-                    <option value="cash">Tunai / Kas</option>
                     <option value="qris">QRIS</option>
+                    <option value="cash">Tunai / Cash</option>
+                    <option value="transfer">Transfer Bank</option>
+                    <option value="other">Lainnya</option>
                   </select>
                 </div>
                 <div className="flex flex-col gap-1.5">

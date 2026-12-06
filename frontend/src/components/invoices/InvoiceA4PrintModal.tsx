@@ -4,6 +4,7 @@ import {
   RECURRING_FREQUENCY_LABELS,
   buildInvoiceThermalReceiptPayload,
   buildInvoiceWhatsappUrl,
+  formatInvoicePaymentMethodLabel,
   type CustomerInvoiceDto,
 } from '../../services/invoiceService'
 import { triggerReceiptPrint, type PosBootstrapReceiptSettings } from '../../services/posService'
@@ -318,6 +319,23 @@ export function InvoiceA4PrintModal({
                 <span>Sisa Tagihan</span>
                 <span>{formatRupiah(invoice.remaining_amount)}</span>
               </div>
+              {Number(invoice.overpaid_amount || 0) > 0 && (
+                <div className="flex justify-between font-bold text-[#0A6EBD]">
+                  <span>Titipan / Lebih Bayar</span>
+                  <span>{formatRupiah(invoice.overpaid_amount || '0')}</span>
+                </div>
+              )}
+              {invoice.last_payment_method && (
+                <div className="flex justify-between text-[10px]">
+                  <span>Cara Bayar</span>
+                  <span>
+                    {formatInvoicePaymentMethodLabel(
+                      invoice.last_payment_method,
+                      invoice.last_payment_method_label,
+                    )}
+                  </span>
+                </div>
+              )}
               <p className="pt-1 text-center font-extrabold">STATUS: {statusLabel}</p>
             </div>
 
@@ -544,6 +562,25 @@ export function InvoiceA4PrintModal({
                     {isPaid ? 'LUNAS' : formatRupiah(invoice.remaining_amount)}
                   </span>
                 </div>
+                {Number(invoice.overpaid_amount || 0) > 0 && (
+                  <div className="flex justify-between rounded-[6px] bg-[#EFF8FD] px-2 py-1 font-bold text-[#0A6EBD]">
+                    <span>Titipan / Kelebihan Bayar</span>
+                    <span className="font-mono">
+                      {formatRupiah(invoice.overpaid_amount || '0')}
+                    </span>
+                  </div>
+                )}
+                {invoice.last_payment_method && (
+                  <div className="flex justify-between px-1 pt-0.5 text-[11px] text-[#486581]">
+                    <span>Cara Bayar Terakhir</span>
+                    <span className="font-bold text-[#063A5E]">
+                      {formatInvoicePaymentMethodLabel(
+                        invoice.last_payment_method,
+                        invoice.last_payment_method_label,
+                      )}
+                    </span>
+                  </div>
+                )}
               </div>
             </section>
 

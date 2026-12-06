@@ -33,6 +33,7 @@ STANDARD_SAK_COA: List[Tuple[str, str, str, str]] = [
     ("2101", "Utang Usaha", "liability", "credit"),
     ("2102", "Utang PPN Keluaran", "liability", "credit"),
     ("2103", "Titipan Ongkir (Pass-Through)", "liability", "credit"),
+    ("2104", "Titipan / Uang Muka Pelanggan", "liability", "credit"),
     ("3101", "Modal Pemilik", "equity", "credit"),
     ("3102", "Penyesuaian Persediaan (Pengadaan Langsung)", "equity", "credit"),
     ("4101", "Pendapatan Penjualan", "revenue", "credit"),

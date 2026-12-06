@@ -24,10 +24,12 @@ import {
   type CustomerSuggestionDto,
 } from '../../services/customerService'
 import {
+  INVOICE_PAYMENT_METHOD_LABELS,
   RECURRING_FREQUENCY_LABELS,
   buildInvoiceThermalReceiptPayload,
   buildInvoiceWhatsappUrl,
   createCustomerInvoice,
+  formatInvoicePaymentMethodLabel,
   getCustomerInvoiceSummary,
   getCustomerInvoices,
   importCustomerInvoicesFile,
@@ -108,6 +110,7 @@ export function CustomerInvoicesPage() {
   ])
   const [initialPaidInput, setInitialPaidInput] = useState('0')
   const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('transfer')
+  const [paymentMethodLabel, setPaymentMethodLabel] = useState('')
   const [paymentAccountId, setPaymentAccountId] = useState('')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -128,7 +131,8 @@ export function CustomerInvoicesPage() {
   } | null>(null)
   const [payTarget, setPayTarget] = useState<CustomerInvoiceDto | null>(null)
   const [payAmountInput, setPayAmountInput] = useState('0')
-  const [payMethod, setPayMethod] = useState<InvoicePaymentMethod>('transfer')
+  const [payMethod, setPayMethod] = useState<InvoicePaymentMethod>('qris')
+  const [payMethodLabel, setPayMethodLabel] = useState('')
   const [payAccountId, setPayAccountId] = useState('')
   const [payNotes, setPayNotes] = useState('')
   const [paying, setPaying] = useState(false)
@@ -292,6 +296,8 @@ export function CustomerInvoicesPage() {
             : null,
         initial_paid_amount: String(Math.max(0, Number(initialPaidInput) || 0)),
         payment_method: paymentMethod,
+        payment_method_label:
+          paymentMethod === 'other' ? paymentMethodLabel.trim() || null : null,
         payment_account_id: paymentMethod === 'transfer' ? paymentAccountId || null : null,
         notes: notes.trim() || null,
         client_request_id: generateClientRequestId(),
@@ -323,6 +329,7 @@ export function CustomerInvoicesPage() {
       setDueDate('')
       setDraftItems([createEmptyInvoiceDraftRow()])
       setInitialPaidInput('0')
+      setPaymentMethodLabel('')
       setNotes('')
       setFormOpen(false)
 
@@ -367,27 +374,52 @@ export function CustomerInvoicesPage() {
   function openPayModal(inv: CustomerInvoiceDto) {
     setPayTarget(inv)
     setPayAmountInput(String(Math.round(Number(inv.remaining_amount) || 0)))
-    setPayMethod('transfer')
+    setPayMethod('qris')
+    setPayMethodLabel('')
     setPayNotes('')
   }
 
   async function handleConfirmPayment(e: FormEvent) {
     e.preventDefault()
     if (!payTarget) return
+    const enteredAmount = Math.max(0, Number(payAmountInput) || 0)
+    if (enteredAmount <= 0) {
+      setErrorMsg('Masukkan nominal pembayaran lebih besar dari Rp 0.')
+      return
+    }
     setPaying(true)
     setErrorMsg('')
     try {
+      const prevOverpaid = Number(payTarget.overpaid_amount || 0)
       const updated = await payCustomerInvoice(payTarget.public_id, {
-        amount: String(Math.max(1, Number(payAmountInput) || 0)),
+        amount: String(enteredAmount),
         payment_method: payMethod,
+        payment_method_label:
+          payMethod === 'other' ? payMethodLabel.trim() || null : null,
         payment_account_id: payMethod === 'transfer' ? payAccountId || null : null,
         notes: payNotes.trim() || null,
       })
-      setNoticeMsg(
-        updated.status === 'paid'
-          ? `Tagihan ${updated.invoice_no} LUNAS (selesai) & kas/bank laporan keuangan diperbarui.`
-          : `Pembayaran untuk ${updated.invoice_no} tercatat. Sisa tagihan: ${formatRupiah(updated.remaining_amount)}.`,
+      const addedOverpaid = Math.max(
+        0,
+        (Number(updated.overpaid_amount || 0) - prevOverpaid),
       )
+      const methodLabel = formatInvoicePaymentMethodLabel(
+        payMethod,
+        payMethod === 'other' ? payMethodLabel.trim() || null : null,
+      )
+      if (addedOverpaid > 0) {
+        setNoticeMsg(
+          `Tagihan ${updated.invoice_no} LUNAS via ${methodLabel} & kelebihan ${formatRupiah(addedOverpaid)} dicatat sebagai Titipan / Saldo Lebih Pelanggan di SAK.`,
+        )
+      } else if (updated.status === 'paid') {
+        setNoticeMsg(
+          `Tagihan ${updated.invoice_no} LUNAS via ${methodLabel} & kas/bank laporan keuangan diperbarui.`,
+        )
+      } else {
+        setNoticeMsg(
+          `Pembayaran sebagian via ${methodLabel} untuk ${updated.invoice_no} tercatat. Sisa belum lunas: ${formatRupiah(updated.remaining_amount)}.`,
+        )
+      }
       setPayTarget(null)
       await loadData(true)
     } catch (err) {
@@ -1046,11 +1078,28 @@ export function CustomerInvoicesPage() {
                     onChange={(e) => setPaymentMethod(e.target.value as InvoicePaymentMethod)}
                     className="pond-input min-h-[44px] w-full px-3"
                   >
-                    <option value="transfer">Transfer Bank</option>
-                    <option value="cash">Tunai / Kas</option>
                     <option value="qris">QRIS</option>
+                    <option value="cash">Tunai / Cash</option>
+                    <option value="transfer">Transfer Bank</option>
+                    <option value="other">Lainnya</option>
                   </select>
                 </div>
+
+                {paymentMethod === 'other' && (
+                  <div>
+                    <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
+                      Keterangan Metode Lainnya (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={paymentMethodLabel}
+                      onChange={(e) => setPaymentMethodLabel(e.target.value)}
+                      placeholder="Misal: OVO / Dana / Potong Saldo"
+                      className="pond-input min-h-[44px] w-full px-3"
+                    />
+                  </div>
+                )}
 
                 {paymentMethod === 'transfer' && (bootstrap?.payment_accounts.length || 0) > 0 && (
                   <div>
@@ -1335,6 +1384,54 @@ export function CustomerInvoicesPage() {
                                     </p>
                                   )}
 
+                                  {Number(inv.overpaid_amount || 0) > 0 && (
+                                    <div className="rounded-[10px] border border-[#2EC5E6]/60 bg-[#EFF8FD] px-2.5 py-2 text-[11.5px] text-[#063A5E]">
+                                      <p className="font-extrabold">
+                                        Titipan / Kelebihan Bayar: {formatRupiah(inv.overpaid_amount || '0')}
+                                      </p>
+                                      {Number(inv.customer_deposit_balance || 0) > 0 && (
+                                        <p className="mt-0.5 text-[11px] text-[#355E78]">
+                                          Total saldo titipan pelanggan ini:{' '}
+                                          <strong className="text-[#0A6EBD]">
+                                            {formatRupiah(inv.customer_deposit_balance || '0')}
+                                          </strong>
+                                        </p>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {inv.payments && inv.payments.length > 0 && (
+                                    <div className="rounded-[10px] border border-[#D6EBF7] bg-white p-2.5">
+                                      <p className="text-[11px] font-extrabold text-[#063A5E]">
+                                        Riwayat Pembayaran
+                                      </p>
+                                      <ul className="mt-1 space-y-1">
+                                        {inv.payments.map((pay) => (
+                                          <li
+                                            key={pay.public_id}
+                                            className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#EAF4FA] pt-1 text-[11px] text-[#355E78] first:border-t-0 first:pt-0"
+                                          >
+                                            <span>
+                                              {formatTanggalId(pay.payment_date)} &bull;{' '}
+                                              <strong className="text-[#063A5E]">
+                                                {formatInvoicePaymentMethodLabel(
+                                                  pay.payment_method,
+                                                  pay.payment_method_label,
+                                                )}
+                                              </strong>
+                                              {Number(pay.overpaid_amount) > 0
+                                                ? ` (Titipan +${formatRupiah(pay.overpaid_amount)})`
+                                                : ''}
+                                            </span>
+                                            <span className="font-extrabold text-[#0A6EBD] tabular-nums">
+                                              {formatRupiah(pay.amount_received)}
+                                            </span>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+
                                   {/* Tombol Aksi Dokumen & WA Ramah Jempol (min-h-[44px]) */}
                                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                                     <button
@@ -1393,91 +1490,176 @@ export function CustomerInvoicesPage() {
             onClose={() => setPayTarget(null)}
             title={payTarget ? `Bayar Tagihan ${payTarget.invoice_no}` : 'Bayar Tagihan'}
           >
-            {payTarget && (
-              <form onSubmit={(e) => void handleConfirmPayment(e)} className="space-y-3 pb-2">
-                <div className="rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] p-3 text-[12px]">
-                  <p className="font-extrabold text-[#063A5E]">{payTarget.customer_name}</p>
-                  <p className="mt-0.5 text-[#355E78]">
-                    Total: {formatRupiah(payTarget.total_amount)} &bull; Sisa Belum Lunas:{' '}
-                    <strong className="text-[#DC2626]">
-                      {formatRupiah(payTarget.remaining_amount)}
-                    </strong>
-                  </p>
-                </div>
+            {payTarget && (() => {
+              const remainingNum = Math.max(0, Number(payTarget.remaining_amount) || 0)
+              const enteredNum = Math.max(0, Number(payAmountInput) || 0)
+              const diffAfterPay = remainingNum - enteredNum
+              const overpaidPreview = enteredNum > remainingNum ? enteredNum - remainingNum : 0
 
-                <div>
-                  <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
-                    Nominal Dibayar (Rp) *
-                  </label>
-                  <RupiahInput
-                    value={payAmountInput}
-                    onChange={setPayAmountInput}
-                    className="pond-input min-h-[44px] w-full px-3 text-[15px] font-extrabold text-[#063A5E]"
-                  />
-                </div>
-
-                <div>
-                  <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
-                    Metode Pembayaran
-                  </label>
-                  <select
-                    value={payMethod}
-                    onChange={(e) => setPayMethod(e.target.value as InvoicePaymentMethod)}
-                    className="pond-input min-h-[44px] w-full px-3"
-                  >
-                    <option value="transfer">Transfer Bank</option>
-                    <option value="cash">Tunai / Kas</option>
-                    <option value="qris">QRIS</option>
-                  </select>
-                </div>
-
-                {payMethod === 'transfer' && (bootstrap?.payment_accounts.length || 0) > 0 && (
-                  <div>
-                    <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
-                      Rekening Penerima
-                    </label>
-                    <select
-                      value={payAccountId}
-                      onChange={(e) => setPayAccountId(e.target.value)}
-                      className="pond-input min-h-[44px] w-full px-3"
-                    >
-                      {bootstrap?.payment_accounts.map((acc) => (
-                        <option key={acc.public_id} value={acc.public_id}>
-                          {acc.bank_name} · {acc.account_number}
-                        </option>
-                      ))}
-                    </select>
+              return (
+                <form onSubmit={(e) => void handleConfirmPayment(e)} className="space-y-3 pb-2">
+                  <div className="rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] p-3 text-[12px]">
+                    <p className="font-extrabold text-[#063A5E]">{payTarget.customer_name}</p>
+                    <p className="mt-0.5 text-[#355E78]">
+                      Total: {formatRupiah(payTarget.total_amount)} &bull; Sisa Belum Lunas:{' '}
+                      <strong className="text-[#DC2626]">
+                        {formatRupiah(payTarget.remaining_amount)}
+                      </strong>
+                    </p>
+                    {Number(payTarget.customer_deposit_balance || 0) > 0 && (
+                      <p className="mt-0.5 text-[11px] font-bold text-[#0A6EBD]">
+                        Saldo Titipan Pelanggan Saat Ini:{' '}
+                        {formatRupiah(payTarget.customer_deposit_balance || '0')}
+                      </p>
+                    )}
                   </div>
-                )}
 
-                <div className="flex flex-col gap-1.5">
-                  <label className="pond-meta block font-bold text-[#0B2A3F]">
-                    Catatan Pembayaran (Opsional)
-                  </label>
-                  <input
-                    type="text"
-                    value={payNotes}
-                    onChange={(e) => setPayNotes(e.target.value)}
-                    placeholder="Contoh: Transfer pelunasan via BCA"
-                    className="pond-input min-h-[44px] w-full px-3"
-                  />
-                  <VoiceMicButton
-                    value={payNotes}
-                    onChange={setPayNotes}
-                    label="Dikte Catatan Bayar"
-                  />
-                </div>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label className="pond-meta font-bold text-[#0B2A3F]">
+                        Nominal Dibayar (Rp) *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setPayAmountInput(String(Math.round(remainingNum)))}
+                        className="inline-flex min-h-[32px] items-center rounded-full border border-[#0A6EBD]/35 bg-[#E6F4FB] px-2.5 text-[11px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA]"
+                      >
+                        Bayar Pas ({formatRupiah(remainingNum)})
+                      </button>
+                    </div>
+                    <RupiahInput
+                      value={payAmountInput}
+                      onChange={setPayAmountInput}
+                      className="pond-input min-h-[44px] w-full px-3 text-[15px] font-extrabold text-[#063A5E]"
+                    />
+                  </div>
 
-                <button
-                  type="submit"
-                  disabled={paying}
-                  data-testid="invoice-confirm-pay-btn"
-                  className="pond-btn-primary min-h-[48px] w-full px-4 text-[13.5px] font-extrabold disabled:opacity-55"
-                >
-                  {paying ? 'Menyimpan Pembayaran...' : 'Konfirmasi Pembayaran'}
-                </button>
-              </form>
-            )}
+                  {enteredNum > 0 && diffAfterPay > 0 && (
+                    <div
+                      data-testid="invoice-pay-partial-info"
+                      className="rounded-[12px] border border-[#F59E0B]/60 bg-[#FEF3C7] px-3 py-2 text-[11.5px] font-bold text-[#92400E]"
+                    >
+                      Pembayaran sebagian (belum lunas). Sisa tagihan setelah bayar ini:{' '}
+                      <span className="font-extrabold">{formatRupiah(diffAfterPay)}</span>
+                    </div>
+                  )}
+
+                  {enteredNum > 0 && diffAfterPay === 0 && (
+                    <div
+                      data-testid="invoice-pay-exact-info"
+                      className="rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3 py-2 text-[11.5px] font-bold text-[#063A5E]"
+                    >
+                      Pembayaran pas. Tagihan ini langsung berstatus <strong>Lunas</strong>.
+                    </div>
+                  )}
+
+                  {overpaidPreview > 0 && (
+                    <div
+                      data-testid="invoice-pay-overpaid-info"
+                      className="rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3 py-2 text-[11.5px] font-bold text-[#063A5E]"
+                    >
+                      Ada kelebihan bayar{' '}
+                      <span className="font-extrabold text-[#0A6EBD]">
+                        {formatRupiah(overpaidPreview)}
+                      </span>
+                      . Tagihan langsung <strong>Lunas</strong> dan kelebihannya otomatis dicatat sebagai{' '}
+                      <strong>Titipan / Saldo Lebih Pelanggan</strong> di SAK.
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="pond-meta mb-1.5 block font-bold text-[#0B2A3F]">
+                      Pilih Cara Bayar *
+                    </label>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {(['qris', 'cash', 'transfer', 'other'] as InvoicePaymentMethod[]).map(
+                        (method) => {
+                          const active = payMethod === method
+                          return (
+                            <button
+                              key={method}
+                              type="button"
+                              data-testid={`invoice-pay-method-${method}`}
+                              onClick={() => setPayMethod(method)}
+                              className={`min-h-[44px] rounded-[12px] border px-3 text-[12.5px] font-extrabold transition ${
+                                active
+                                  ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                                  : 'border-[#D6EBF7] bg-white text-[#063A5E] hover:bg-[#EFF8FD]'
+                              }`}
+                            >
+                              {INVOICE_PAYMENT_METHOD_LABELS[method]}
+                            </button>
+                          )
+                        },
+                      )}
+                    </div>
+                  </div>
+
+                  {payMethod === 'other' && (
+                    <div>
+                      <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
+                        Keterangan Cara Bayar Lainnya (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={payMethodLabel}
+                        onChange={(e) => setPayMethodLabel(e.target.value)}
+                        data-testid="invoice-pay-method-other-label"
+                        placeholder="Misal: E-Wallet OVO / Dana / Potong Saldo"
+                        className="pond-input min-h-[44px] w-full px-3"
+                      />
+                    </div>
+                  )}
+
+                  {payMethod === 'transfer' && (bootstrap?.payment_accounts.length || 0) > 0 && (
+                    <div>
+                      <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
+                        Rekening Penerima
+                      </label>
+                      <select
+                        value={payAccountId}
+                        onChange={(e) => setPayAccountId(e.target.value)}
+                        className="pond-input min-h-[44px] w-full px-3"
+                      >
+                        {bootstrap?.payment_accounts.map((acc) => (
+                          <option key={acc.public_id} value={acc.public_id}>
+                            {acc.bank_name} · {acc.account_number}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="pond-meta block font-bold text-[#0B2A3F]">
+                      Catatan Pembayaran (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={payNotes}
+                      onChange={(e) => setPayNotes(e.target.value)}
+                      placeholder="Contoh: Transfer pelunasan via BCA"
+                      className="pond-input min-h-[44px] w-full px-3"
+                    />
+                    <VoiceMicButton
+                      value={payNotes}
+                      onChange={setPayNotes}
+                      label="Dikte Catatan Bayar"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={paying || enteredNum <= 0}
+                    data-testid="invoice-confirm-pay-btn"
+                    className="pond-btn-primary min-h-[48px] w-full px-4 text-[13.5px] font-extrabold disabled:opacity-55"
+                  >
+                    {paying ? 'Menyimpan Pembayaran...' : 'Konfirmasi Pembayaran'}
+                  </button>
+                </form>
+              )
+            })()}
           </BottomSheetModal>
         </div>
       )}

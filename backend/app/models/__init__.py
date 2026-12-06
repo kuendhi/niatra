@@ -12,7 +12,11 @@ from app.models.core_operations import (
     SalesTransaction,
     TaxRecord,
 )
-from app.models.customer_invoice import CustomerInvoice, CustomerInvoiceItem
+from app.models.customer_invoice import (
+    CustomerInvoice,
+    CustomerInvoiceItem,
+    CustomerInvoicePayment,
+)
 from app.models.customer_recurring import (
     Customer,
     RecurringInvoice,
@@ -53,6 +57,7 @@ __all__ = [
     "Customer",
     "CustomerInvoice",
     "CustomerInvoiceItem",
+    "CustomerInvoicePayment",
     "InventoryMovement",
     "JournalEntry",
     "JournalLine",

@@ -1,7 +1,7 @@
 import sys
 from datetime import timedelta
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -20,6 +20,7 @@ from app.models import (
     Customer,
     CustomerInvoice,
     CustomerInvoiceItem,
+    CustomerInvoicePayment,
     InventoryMovement,
     JournalEntry,
     JournalLine,
@@ -850,6 +851,39 @@ def _ensure_superadmin_pin_task38a(db: Session, settings_obj: object) -> None:
         global_migrated = True
 
 
+def _ensure_phase40a_invoice_payment_columns() -> None:
+    """Tambahkan kolom kelebihan bayar, metode bayar terakhir, & saldo titipan pelanggan secara idempoten (TASK_40A)."""
+    inspector = inspect(engine)
+    statements: List[str] = []
+
+    if inspector.has_table("customers"):
+        cust_cols = {c["name"] for c in inspector.get_columns("customers")}
+        if "deposit_balance" not in cust_cols:
+            statements.append(
+                "ALTER TABLE customers ADD COLUMN deposit_balance NUMERIC(18, 2) NOT NULL DEFAULT 0.00"
+            )
+
+    if inspector.has_table("customer_invoices"):
+        ci_cols = {c["name"] for c in inspector.get_columns("customer_invoices")}
+        if "overpaid_amount" not in ci_cols:
+            statements.append(
+                "ALTER TABLE customer_invoices ADD COLUMN overpaid_amount NUMERIC(18, 2) NOT NULL DEFAULT 0.00"
+            )
+        if "last_payment_method" not in ci_cols:
+            statements.append(
+                "ALTER TABLE customer_invoices ADD COLUMN last_payment_method VARCHAR(20) NULL"
+            )
+        if "last_payment_method_label" not in ci_cols:
+            statements.append(
+                "ALTER TABLE customer_invoices ADD COLUMN last_payment_method_label VARCHAR(80) NULL"
+            )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -874,6 +908,7 @@ def run_migrations() -> None:
     _ensure_phase27a_pin_and_biometric_columns()
     _ensure_phase30a_stock_opname_columns()
     _ensure_phase32b_barcode_columns()
+    _ensure_phase40a_invoice_payment_columns()
     _ensure_all_tenants_coa()
 
 
