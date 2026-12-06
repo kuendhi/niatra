@@ -106,6 +106,7 @@ export function PosCashierPage() {
 
   // Mode input item cepat
   const [inputMode, setInputMode] = useState<SaleSourceMode>('direct')
+  const [scanDirectNoWarehouse, setScanDirectNoWarehouse] = useState(true)
   const [directName, setDirectName] = useState('')
   const [directQty, setDirectQty] = useState('1')
   const [directHpp, setDirectHpp] = useState('')
@@ -113,6 +114,9 @@ export function PosCashierPage() {
   const [directAttachmentUrl, setDirectAttachmentUrl] = useState<string | null>(null)
   const [directImageBusy, setDirectImageBusy] = useState(false)
   const [directStockLink, setDirectStockLink] = useState<DirectStockLinkState | null>(null)
+  const [unregisteredBarcodeNotice, setUnregisteredBarcodeNotice] = useState<{
+    code: string
+  } | null>(null)
   const [catalogSearch, setCatalogSearch] = useState('')
 
   // Keranjang & rincian transaksi
@@ -465,8 +469,10 @@ export function PosCashierPage() {
     scannedCode?: string | null,
   ) {
     setErrorMsg('')
+    setUnregisteredBarcodeNotice(null)
     const priceCents = toMoneyCents(match.sell_price)
     const hppCents = canViewCost && match.unit_cost ? toMoneyCents(match.unit_cost) : 0
+    const linkWarehouse = !scanDirectNoWarehouse && match.use_existing_stock
 
     if (priceCents <= 0) {
       setDirectName(match.item_name)
@@ -474,7 +480,7 @@ export function PosCashierPage() {
       setDirectHpp(hppCents > 0 ? String(Math.round(hppCents / 100)) : '')
       setDirectPrice('')
       setDirectStockLink(
-        match.use_existing_stock
+        linkWarehouse
           ? {
               sourceMode: match.match_source === 'koi_catalog' ? 'catalog' : 'direct',
               koiItemPublicId: match.koi_item_public_id,
@@ -501,7 +507,7 @@ export function PosCashierPage() {
     let resolvedKey = ''
     const existingMatch = cart.find(
       (c) =>
-        (match.koi_item_public_id && c.koiItemPublicId === match.koi_item_public_id) ||
+        (linkWarehouse && match.koi_item_public_id && c.koiItemPublicId === match.koi_item_public_id) ||
         (scannedCode && c.barcode && c.barcode.toLowerCase() === scannedCode.toLowerCase() &&
           c.itemName.trim().toLowerCase() === match.item_name.trim().toLowerCase()) ||
         (c.itemName.trim().toLowerCase() === match.item_name.trim().toLowerCase() &&
@@ -510,7 +516,7 @@ export function PosCashierPage() {
 
     if (existingMatch) {
       if (
-        match.use_existing_stock &&
+        linkWarehouse &&
         match.available_qty > 0 &&
         existingMatch.qty >= match.available_qty
       ) {
@@ -529,20 +535,20 @@ export function PosCashierPage() {
       })
     } else {
       resolvedKey =
-        match.koi_item_public_id
+        linkWarehouse && match.koi_item_public_id
           ? `cat-${match.koi_item_public_id}`
           : `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
       setCart((prev) => [
         ...prev,
         {
           localKey: resolvedKey,
-          sourceMode: match.koi_item_public_id ? 'catalog' : 'direct',
-          koiItemPublicId: match.koi_item_public_id,
-          maxStock: match.use_existing_stock && match.available_qty > 0 ? match.available_qty : null,
-          warehousePublicId: match.warehouse_public_id,
-          sourceModule: match.source_module,
-          sourceRefId: match.source_ref_id,
-          useExistingStock: Boolean(match.use_existing_stock && !match.koi_item_public_id),
+          sourceMode: linkWarehouse && match.koi_item_public_id ? 'catalog' : 'direct',
+          koiItemPublicId: linkWarehouse ? match.koi_item_public_id : null,
+          maxStock: linkWarehouse && match.available_qty > 0 ? match.available_qty : null,
+          warehousePublicId: linkWarehouse ? match.warehouse_public_id : null,
+          sourceModule: linkWarehouse ? match.source_module : 'core',
+          sourceRefId: linkWarehouse ? match.source_ref_id : null,
+          useExistingStock: Boolean(linkWarehouse && !match.koi_item_public_id),
           itemName: match.item_name,
           qty: 1,
           unitHppCents: hppCents,
@@ -560,7 +566,7 @@ export function PosCashierPage() {
     setDirectStockLink(null)
     setSuccessMsg(
       scannedCode
-        ? `${match.item_name} ditambahkan (${formatBarcodeLabel(match.barcode_format)}). Ketik Qty atau Enter untuk lanjut cari.`
+        ? `${match.item_name} (${linkWarehouse ? 'Potong Gudang' : 'Penjualan Langsung'}). Ketik Qty atau klik Ubah harga, lalu Enter untuk cari/scan lagi.`
         : `${match.item_name} ditambahkan ke nota.`,
     )
     focusCartQtyInput(resolvedKey)
@@ -571,13 +577,11 @@ export function PosCashierPage() {
     if (!clean || barcodeLookupBusy) return
     setBarcodeLookupBusy(true)
     setErrorMsg('')
+    setUnregisteredBarcodeNotice(null)
     try {
       const res = await lookupPosBarcode(clean)
       if (res.matches.length === 0) {
-        setDirectName(clean)
-        setErrorMsg(
-          `Barcode '${clean}' belum terdaftar di Gudang/Master. Isi nama barang atau klik ikon Barcode di Gudang.`,
-        )
+        setUnregisteredBarcodeNotice({ code: clean })
         focusSmartSearch()
         return
       }
@@ -1126,6 +1130,7 @@ export function PosCashierPage() {
                     {isEditingLine && (
                       <div className="mt-1.5 border-t border-[var(--border-soft)] pt-1.5">
                         <RupiahInput
+                          autoFocus
                           testId={`pos-cart-price-input-${line.localKey}`}
                           value={String(Math.round(line.unitPriceCents / 100))}
                           onChange={(raw) => handleCartPriceChange(line.localKey, raw)}
@@ -1500,6 +1505,33 @@ export function PosCashierPage() {
 
                   {inputMode === 'direct' ? (
                     <form onSubmit={handleAddDirectItem} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="sm:col-span-2 flex flex-wrap items-center gap-1.5 pb-0.5">
+                        <button
+                          type="button"
+                          data-testid="pos-scan-mode-direct-btn"
+                          onClick={() => setScanDirectNoWarehouse(true)}
+                          className={`min-h-[34px] rounded-[999px] border px-2.5 text-[11px] font-bold transition ${
+                            scanDirectNoWarehouse
+                              ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                              : 'border-[var(--border)] bg-white text-[#5B7A8C]'
+                          }`}
+                        >
+                          Penjualan Langsung (Tanpa Potong Gudang)
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="pos-scan-mode-warehouse-btn"
+                          onClick={() => setScanDirectNoWarehouse(false)}
+                          className={`min-h-[34px] rounded-[999px] border px-2.5 text-[11px] font-bold transition ${
+                            !scanDirectNoWarehouse
+                              ? 'border-[#0A6EBD] bg-[#D9F0FB] text-[#063A5E]'
+                              : 'border-[var(--border)] bg-white text-[#5B7A8C]'
+                          }`}
+                        >
+                          Scan Potong Stok Gudang
+                        </button>
+                      </div>
+
                       <div className="sm:col-span-2">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <label
@@ -1550,6 +1582,12 @@ export function PosCashierPage() {
                           value={directName}
                           onChange={(nextVal) => {
                             setDirectName(nextVal)
+                            if (
+                              unregisteredBarcodeNotice &&
+                              nextVal.trim() !== unregisteredBarcodeNotice.code
+                            ) {
+                              setUnregisteredBarcodeNotice(null)
+                            }
                             if (directStockLink && nextVal.trim() !== directName.trim()) {
                               setDirectStockLink(null)
                             }
@@ -1590,6 +1628,40 @@ export function PosCashierPage() {
                             </button>
                           }
                         />
+                        {unregisteredBarcodeNotice && (
+                          <div
+                            role="alert"
+                            data-testid="pos-barcode-unregistered-alert"
+                            className="mt-1.5 flex flex-col gap-1.5 rounded-[12px] border border-[#F59E0B] bg-[#FEF3C7] p-2.5 text-[#0B2A3F]"
+                          >
+                            <p className="text-[12px] font-extrabold text-[#92400E]">
+                              Kode "{unregisteredBarcodeNotice.code}" belum terdata di barang toko/gudang.
+                            </p>
+                            <p className="text-[11.5px] font-medium text-[#0B2A3F]">
+                              Ketik <strong>minimal 2 karakter</strong> nama item pada Smart Search untuk memilih dari <strong>Master Barang</strong>, lalu isi harga &amp; jumlahnya.
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setUnregisteredBarcodeNotice(null)
+                                  setDirectName('')
+                                  focusSmartSearch()
+                                }}
+                                className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-bold text-white"
+                              >
+                                Cari di Master Barang (Min. 2 Huruf)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setUnregisteredBarcodeNotice(null)}
+                                className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#F59E0B]/60 bg-white px-3 text-[12px] font-bold text-[#92400E]"
+                              >
+                                Tutup
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       <div>

@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent } from 'react'
+import { useRef, type ChangeEvent, type Ref } from 'react'
 
 interface RupiahInputProps {
   id?: string
@@ -11,6 +11,7 @@ interface RupiahInputProps {
   autoFocus?: boolean
   testId?: string
   ariaLabel?: string
+  inputRef?: Ref<HTMLInputElement>
   className?: string
   inputClassName?: string
 }
@@ -43,6 +44,7 @@ export function RupiahInput({
   autoFocus = false,
   testId,
   ariaLabel,
+  inputRef: externalInputRef,
   className = '',
   inputClassName = '',
 }: RupiahInputProps) {
@@ -90,7 +92,14 @@ export function RupiahInput({
         Rp
       </span>
       <input
-        ref={inputRef}
+        ref={(el) => {
+          inputRef.current = el
+          if (typeof externalInputRef === 'function') {
+            externalInputRef(el)
+          } else if (externalInputRef && typeof externalInputRef === 'object') {
+            ;(externalInputRef as { current: HTMLInputElement | null }).current = el
+          }
+        }}
         id={id}
         name={name}
         type="text"

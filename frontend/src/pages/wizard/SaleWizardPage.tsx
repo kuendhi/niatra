@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { BarcodeCameraScannerModal } from '../../components/BarcodeCameraScannerModal'
+import { BottomSheetModal } from '../../components/BottomSheetModal'
 import { CustomerCreditBanner } from '../../components/CustomerCreditBanner'
 import { RupiahInput } from '../../components/RupiahInput'
 import {
@@ -17,13 +19,16 @@ import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
 import { WizardShell } from '../../components/wizard/WizardShell'
 import { type CustomerSuggestionDto } from '../../services/customerService'
 import { getDatePresetRange } from '../../services/financeService'
+import { type MasterItemLookupDto } from '../../services/masterItemService'
 import {
   centsToDecimalString,
   createPosSale,
   generateClientRequestId,
   getPosBootstrap,
+  lookupPosBarcode,
   toMoneyCents,
   triggerReceiptPrint,
+  type BarcodeLookupMatchDto,
   type PosBootstrapDto,
   type PosSaleDto,
   type SaleDpChannel,
@@ -40,6 +45,11 @@ import {
   checkSaleAntiLoss,
   formatRupiahDot,
 } from '../../utils/antiLoss'
+import {
+  formatBarcodeLabel,
+  isLikelyBarcodeQuery,
+  normalizeBarcodeInput,
+} from '../../utils/barcodeFormat'
 import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
 import { resolveMediaUrl } from '../../utils/media'
 
@@ -59,6 +69,7 @@ interface WizardSaleRow {
   unitHpp: string
   attachmentUrl: string | null
   showCatalogPicker: boolean
+  scannedBarcode?: string | null
 }
 
 function makeEmptyRow(): WizardSaleRow {
@@ -90,6 +101,24 @@ export function SaleWizardPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1)
 
   const [rows, setRows] = useState<WizardSaleRow[]>(() => [makeEmptyRow()])
+  const [activeRowId, setActiveRowId] = useState<string>('')
+  const [directScanNoWarehouse, setDirectScanNoWarehouse] = useState(true)
+  const [scannerTargetRowId, setScannerTargetRowId] = useState<string | null>(null)
+  const [barcodeLookupBusy, setBarcodeLookupBusy] = useState(false)
+  const [unregisteredBarcodeNotice, setUnregisteredBarcodeNotice] = useState<{
+    rowId: string
+    code: string
+  } | null>(null)
+  const [duplicateScanState, setDuplicateScanState] = useState<{
+    rowId: string
+    code: string
+    detectedFormat: string
+    matches: BarcodeLookupMatchDto[]
+  } | null>(null)
+  const rowSearchRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const rowQtyRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const rowPriceRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const didInitialWizardFocusRef = useRef(false)
   const [deliveryMode, setDeliveryMode] = useState<'pickup' | 'delivery'>('pickup')
   const [customerPublicId, setCustomerPublicId] = useState<string | null>(null)
   const [customerName, setCustomerName] = useState('')
@@ -150,6 +179,68 @@ export function SaleWizardPage() {
   useEffect(() => {
     loadBootstrap()
   }, [loadBootstrap])
+
+  useEffect(() => {
+    if (!rows.some((r) => r.rowId === activeRowId) && rows[0]) {
+      setActiveRowId(rows[0].rowId)
+    }
+  }, [activeRowId, rows])
+
+  useEffect(() => {
+    if (!canCreate || step !== 1 || createdSale || didInitialWizardFocusRef.current) return
+    const firstRowId = rows[0]?.rowId
+    if (!firstRowId) return
+    didInitialWizardFocusRef.current = true
+    window.requestAnimationFrame(() => {
+      rowSearchRefs.current[firstRowId]?.focus({ preventScroll: true })
+    })
+  }, [canCreate, createdSale, rows, step])
+
+  const focusWizardRowSearch = useCallback(
+    (targetRowId?: string) => {
+      const idToFocus = targetRowId || activeRowId || rows[0]?.rowId
+      if (!idToFocus) return
+      setActiveRowId(idToFocus)
+      window.requestAnimationFrame(() => {
+        const el = rowSearchRefs.current[idToFocus]
+        if (el) {
+          el.focus({ preventScroll: true })
+          el.select()
+        }
+      })
+    },
+    [activeRowId, rows],
+  )
+
+  useEffect(() => {
+    if (!canCreate || step !== 1 || createdSale) return
+    const handleKey = (ev: globalThis.KeyboardEvent) => {
+      if (scannerTargetRowId !== null || duplicateScanState !== null || receiptModalOpen) return
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+        const k = ev.key.toLowerCase()
+        if (k === 's') {
+          ev.preventDefault()
+          focusWizardRowSearch()
+        } else if (k === 'b') {
+          ev.preventDefault()
+          const targetId = activeRowId || rows[0]?.rowId
+          if (targetId) setScannerTargetRowId(targetId)
+        }
+      }
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [
+    activeRowId,
+    canCreate,
+    createdSale,
+    duplicateScanState,
+    focusWizardRowSearch,
+    receiptModalOpen,
+    rows,
+    scannerTargetRowId,
+    step,
+  ])
 
   useEffect(() => {
     if (!canCreate) return
@@ -234,6 +325,121 @@ export function SaleWizardPage() {
 
   function updateRow(rowId: string, patch: Partial<WizardSaleRow>) {
     setRows((prev) => prev.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)))
+  }
+
+  function focusWizardQtyOrPrice(rowId: string, hasSellPrice: boolean) {
+    setActiveRowId(rowId)
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        const el = hasSellPrice ? rowQtyRefs.current[rowId] : rowPriceRefs.current[rowId]
+        if (el) {
+          el.focus({ preventScroll: true })
+          el.select()
+        }
+      }, 20)
+    })
+  }
+
+  function applyWizardMatchedItem(
+    rowId: string,
+    match: BarcodeLookupMatchDto,
+    scannedCode?: string | null,
+  ) {
+    setErrorMsg('')
+    setUnregisteredBarcodeNotice(null)
+
+    const currentRow = rows.find((r) => r.rowId === rowId)
+    const cleanScan = (scannedCode || match.barcode || '').trim()
+    const priceCents = toMoneyCents(match.sell_price)
+    const hppCents = canViewCost && match.unit_cost ? toMoneyCents(match.unit_cost) : 0
+    const nextPriceStr = priceCents > 0 ? String(Math.round(priceCents / 100)) : ''
+    const nextHppStr = hppCents > 0 ? String(Math.round(hppCents / 100)) : ''
+
+    const sameScannedItem =
+      currentRow &&
+      cleanScan &&
+      currentRow.scannedBarcode?.toLowerCase() === cleanScan.toLowerCase() &&
+      currentRow.itemName.trim().toLowerCase() === match.item_name.trim().toLowerCase()
+
+    if (sameScannedItem && currentRow) {
+      updateRow(rowId, { qty: Math.max(1, currentRow.qty + 1) })
+      focusWizardQtyOrPrice(rowId, toMoneyCents(currentRow.unitPrice || nextPriceStr) > 0)
+      return
+    }
+
+    const linkWarehouse = !directScanNoWarehouse && match.use_existing_stock
+    updateRow(rowId, {
+      itemName: match.item_name,
+      sourceMode: linkWarehouse && match.match_source === 'koi_catalog' ? 'catalog' : 'direct',
+      koiItemPublicId: linkWarehouse ? match.koi_item_public_id : null,
+      warehousePublicId: linkWarehouse ? match.warehouse_public_id : null,
+      sourceModule: linkWarehouse ? match.source_module : 'core',
+      sourceRefId: linkWarehouse ? match.source_ref_id : null,
+      useExistingStock: linkWarehouse && match.match_source !== 'koi_catalog',
+      maxStock: linkWarehouse ? match.available_qty : null,
+      stockBadge: linkWarehouse
+        ? `Terhubung: ${match.warehouse_name || 'Gudang'} · Sisa ${match.available_qty} ${match.unit_label}`
+        : null,
+      qty: 1,
+      unitPrice: nextPriceStr,
+      unitHpp: nextHppStr,
+      showCatalogPicker: false,
+      scannedBarcode: cleanScan || null,
+    })
+    focusWizardQtyOrPrice(rowId, priceCents > 0)
+  }
+
+  async function handleWizardBarcodeLookup(rowId: string, rawCode: string) {
+    const clean = normalizeBarcodeInput(rawCode)
+    if (!clean || barcodeLookupBusy) return
+    setBarcodeLookupBusy(true)
+    setErrorMsg('')
+    setUnregisteredBarcodeNotice(null)
+    try {
+      const res = await lookupPosBarcode(clean)
+      if (res.matches.length === 0) {
+        setUnregisteredBarcodeNotice({ rowId, code: clean })
+        focusWizardRowSearch(rowId)
+        return
+      }
+      if (res.duplicate_barcode || res.matches.length > 1) {
+        setDuplicateScanState({
+          rowId,
+          code: res.code || clean,
+          detectedFormat: res.detected_format,
+          matches: res.matches,
+        })
+        return
+      }
+      applyWizardMatchedItem(rowId, res.matches[0], res.code || clean)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memeriksa kode barcode/QR.')
+    } finally {
+      setBarcodeLookupBusy(false)
+    }
+  }
+
+  function handleWizardMasterItemSelect(rowId: string, item: MasterItemLookupDto) {
+    setErrorMsg('')
+    setUnregisteredBarcodeNotice(null)
+    const priceCents = toMoneyCents(item.default_sell_price)
+    const hppCents = canViewCost && item.default_cost_price ? toMoneyCents(item.default_cost_price) : 0
+    updateRow(rowId, {
+      itemName: item.name,
+      sourceMode: 'direct',
+      koiItemPublicId: null,
+      warehousePublicId: null,
+      sourceModule: 'core',
+      sourceRefId: null,
+      useExistingStock: false,
+      maxStock: null,
+      stockBadge: null,
+      qty: 1,
+      unitPrice: priceCents > 0 ? String(Math.round(priceCents / 100)) : '',
+      unitHpp: hppCents > 0 ? String(Math.round(hppCents / 100)) : '',
+      scannedBarcode: item.barcode || item.item_code || null,
+    })
+    focusWizardQtyOrPrice(rowId, priceCents > 0)
   }
 
   function handleNextFromStep1() {
@@ -602,6 +808,61 @@ export function SaleWizardPage() {
         </section>
       ) : step === 1 ? (
         <section className="flex flex-col gap-[8px]">
+          {/* Bar Mode Tanpa Ambil Gudang + Pintasan Keyboard Ramah Petani */}
+          <div className="pond-card flex flex-wrap items-center justify-between gap-2 p-[8px] sm:px-3 sm:py-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="wizard-scan-mode-direct-btn"
+                onClick={() => setDirectScanNoWarehouse(true)}
+                className={`min-h-[36px] rounded-[999px] border px-2.5 text-[11px] font-bold transition ${
+                  directScanNoWarehouse
+                    ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                    : 'border-[var(--border)] bg-white text-[#5B7A8C]'
+                }`}
+              >
+                Penjualan Langsung (Tanpa Potong Gudang)
+              </button>
+              <button
+                type="button"
+                data-testid="wizard-scan-mode-warehouse-btn"
+                onClick={() => setDirectScanNoWarehouse(false)}
+                className={`min-h-[36px] rounded-[999px] border px-2.5 text-[11px] font-bold transition ${
+                  !directScanNoWarehouse
+                    ? 'border-[#0A6EBD] bg-[#D9F0FB] text-[#063A5E]'
+                    : 'border-[var(--border)] bg-white text-[#5B7A8C]'
+                }`}
+              >
+                Hubungkan Stok Gudang
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => focusWizardRowSearch()}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-[999px] border border-[#0A6EBD]/30 bg-[#EFF8FD] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+              >
+                <kbd className="rounded bg-white px-1 font-mono text-[9.5px] font-extrabold text-[#0A6EBD]">
+                  Alt+S
+                </kbd>
+                <span>Cari</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = activeRowId || rows[0]?.rowId
+                  if (target) setScannerTargetRowId(target)
+                }}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-[999px] border border-[#2EC5E6]/55 bg-[#D9F0FB] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#BAE6FD]"
+              >
+                <kbd className="rounded bg-white px-1 font-mono text-[9.5px] font-extrabold text-[#0A6EBD]">
+                  Alt+B
+                </kbd>
+                <span>Scan Kamera</span>
+              </button>
+            </div>
+          </div>
+
           {rows.map((row, idx) => (
             <div key={row.rowId} className="pond-card flex flex-col gap-2.5 p-[8px] sm:p-3">
               <div className="flex items-center justify-between gap-2">
@@ -664,11 +925,35 @@ export function SaleWizardPage() {
               )}
 
               <div>
-                <label className="pond-meta font-bold text-[#0B2A3F]">Nama Barang / Ikan</label>
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <label
+                    htmlFor={`wizard-sale-search-${row.rowId}`}
+                    className="pond-meta font-bold text-[#0B2A3F]"
+                  >
+                    Nama Barang / Ikan atau Scan Barcode/QR
+                  </label>
+                  {row.scannedBarcode && (
+                    <span className="pond-chip bg-[#D9F0FB] px-2 py-0.5 text-[10px] font-bold text-[#063A5E]">
+                      Scan: {row.scannedBarcode} ·{' '}
+                      {row.useExistingStock ? 'Potong Gudang' : 'Tanpa Potong Gudang'}
+                    </span>
+                  )}
+                </div>
                 <SmartItemNameInput
+                  id={`wizard-sale-search-${row.rowId}`}
                   testId={`wizard-sale-item-name-${idx}`}
+                  inputRef={(el) => {
+                    rowSearchRefs.current[row.rowId] = el
+                  }}
                   value={row.itemName}
-                  onChange={(nextName) =>
+                  onChange={(nextName) => {
+                    setActiveRowId(row.rowId)
+                    if (
+                      unregisteredBarcodeNotice?.rowId === row.rowId &&
+                      nextName.trim() !== unregisteredBarcodeNotice.code
+                    ) {
+                      setUnregisteredBarcodeNotice(null)
+                    }
                     updateRow(row.rowId, {
                       itemName: nextName,
                       sourceMode: 'direct',
@@ -679,7 +964,41 @@ export function SaleWizardPage() {
                       useExistingStock: false,
                       stockBadge: null,
                       maxStock: null,
+                      scannedBarcode: null,
                     })
+                  }}
+                  onSelectMasterItem={(item) => handleWizardMasterItemSelect(row.rowId, item)}
+                  onEnterWithoutSelection={(raw) => {
+                    const clean = normalizeBarcodeInput(raw)
+                    if (!clean) return
+                    if (isLikelyBarcodeQuery(clean) || !row.unitPrice.trim()) {
+                      void handleWizardBarcodeLookup(row.rowId, clean)
+                    }
+                  }}
+                  rightAccessory={
+                    <button
+                      type="button"
+                      data-testid={`wizard-sale-camera-btn-${idx}`}
+                      onClick={() => {
+                        setActiveRowId(row.rowId)
+                        setScannerTargetRowId(row.rowId)
+                      }}
+                      aria-label={`Scan barcode atau QR untuk baris ${idx + 1}`}
+                      className="mt-0.5 inline-flex min-h-[46px] min-w-[46px] shrink-0 items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3 text-[#063A5E] hover:bg-[#D9F0FB]"
+                    >
+                      <svg
+                        width="19"
+                        height="19"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
+                        <circle cx="12" cy="13" r="3.5" />
+                      </svg>
+                    </button>
                   }
                   activeStockBadge={row.stockBadge}
                   onClearStockLink={() =>
@@ -729,9 +1048,44 @@ export function SaleWizardPage() {
                           : row.unitHpp,
                     })
                   }}
-                  placeholder="Contoh: Ikan Koi Kohaku 35cm / Pelet 1 Sak"
-                  className="pond-input mt-0.5 min-h-[46px] w-full px-3 text-[14px] font-bold"
+                  placeholder="Ketik min. 2 huruf atau scan barcode/QR"
+                  className="pond-input mt-0.5 min-h-[46px] w-full flex-1 px-3 text-[14px] font-bold"
                 />
+                {unregisteredBarcodeNotice?.rowId === row.rowId && (
+                  <div
+                    role="alert"
+                    data-testid={`wizard-barcode-unregistered-${idx}`}
+                    className="mt-1.5 flex flex-col gap-1.5 rounded-[12px] border border-[#F59E0B] bg-[#FEF3C7] p-2.5 text-[#0B2A3F]"
+                  >
+                    <p className="text-[12px] font-extrabold text-[#92400E]">
+                      Kode "{unregisteredBarcodeNotice.code}" belum terdata di barang toko/gudang.
+                    </p>
+                    <p className="text-[11.5px] font-medium text-[#0B2A3F]">
+                      Ketik <strong>minimal 2 karakter</strong> nama barang di kotak atas untuk mencari dari <strong>Master Barang</strong>, lalu isi harga &amp; jumlahnya.
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetRowId = row.rowId
+                          setUnregisteredBarcodeNotice(null)
+                          updateRow(targetRowId, { itemName: '' })
+                          focusWizardRowSearch(targetRowId)
+                        }}
+                        className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-bold text-white"
+                      >
+                        Ketik Nama Item (Min. 2 Huruf)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUnregisteredBarcodeNotice(null)}
+                        className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#F59E0B]/60 bg-white px-3 text-[12px] font-bold text-[#92400E]"
+                      >
+                        Tutup
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2">
@@ -746,12 +1100,26 @@ export function SaleWizardPage() {
                       −
                     </button>
                     <input
+                      ref={(el) => {
+                        rowQtyRefs.current[row.rowId] = el
+                      }}
                       type="number"
                       min={1}
+                      data-testid={`wizard-sale-item-qty-${idx}`}
                       value={row.qty}
+                      onFocus={(e) => {
+                        setActiveRowId(row.rowId)
+                        e.currentTarget.select()
+                      }}
                       onChange={(e) =>
                         updateRow(row.rowId, { qty: Math.max(1, Number(e.target.value) || 1) })
                       }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                          e.preventDefault()
+                          focusWizardRowSearch(row.rowId)
+                        }
+                      }}
                       className="pond-input min-h-[46px] w-full text-center text-[16px] font-extrabold"
                     />
                     <button
@@ -770,6 +1138,9 @@ export function SaleWizardPage() {
                   </label>
                   <RupiahInput
                     testId={`wizard-sale-item-price-${idx}`}
+                    inputRef={(el) => {
+                      rowPriceRefs.current[row.rowId] = el
+                    }}
                     value={row.unitPrice}
                     onChange={(raw) => updateRow(row.rowId, { unitPrice: raw })}
                     placeholder="250.000"
@@ -1188,6 +1559,62 @@ export function SaleWizardPage() {
         settings={boot?.settings || null}
         onClose={() => setShippingLabelSale(null)}
       />
+
+      <BarcodeCameraScannerModal
+        open={scannerTargetRowId !== null}
+        title="Scan Barcode / QR Penjualan"
+        subtitle="Scan barang untuk langsung isi nama, harga, & jumlah tanpa potong gudang."
+        onDetected={(code) => {
+          const targetRowId = scannerTargetRowId
+          setScannerTargetRowId(null)
+          if (targetRowId) {
+            void handleWizardBarcodeLookup(targetRowId, code)
+          }
+        }}
+        onClose={() => setScannerTargetRowId(null)}
+      />
+
+      <BottomSheetModal
+        open={duplicateScanState !== null}
+        title={
+          duplicateScanState ? `Pilih Item (${duplicateScanState.code})` : 'Pilih Item Barcode'
+        }
+        onClose={() => setDuplicateScanState(null)}
+      >
+        {duplicateScanState && (
+          <div className="flex flex-col gap-2">
+            <p className="pond-body text-[var(--text-muted)]">
+              Ada {duplicateScanState.matches.length} item yang memakai kode{' '}
+              <strong className="text-[#063A5E]">{duplicateScanState.code}</strong> (
+              {formatBarcodeLabel(duplicateScanState.detectedFormat)}). Pilih item yang dimaksud:
+            </p>
+            {duplicateScanState.matches.map((m) => (
+              <button
+                key={`${m.match_source}-${m.public_id}`}
+                type="button"
+                data-testid={`wizard-dup-pick-${m.public_id}`}
+                onClick={() => {
+                  const targetRowId = duplicateScanState.rowId
+                  const usedCode = duplicateScanState.code
+                  setDuplicateScanState(null)
+                  applyWizardMatchedItem(targetRowId, m, usedCode)
+                }}
+                className="flex min-h-[52px] items-center justify-between gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 py-2 text-left transition hover:border-[#0A6EBD] hover:bg-[#D9F0FB]"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-bold text-[#063A5E]">{m.item_name}</p>
+                  <p className="pond-meta text-[#5B7A8C]">
+                    {m.warehouse_name || 'Master Barang'} · {m.unit_label}
+                  </p>
+                </div>
+                <span className="pond-price shrink-0 text-[13px] text-[#0A6EBD]">
+                  {formatRupiah(m.sell_price)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </BottomSheetModal>
     </WizardShell>
   )
 }

@@ -6,7 +6,7 @@ import {
   useState,
   type KeyboardEvent,
   type ReactNode,
-  type RefObject,
+  type Ref,
 } from 'react'
 import { DIRECT_SALE_ITEM_SUGGESTIONS } from '../data/directSaleItemSuggestions'
 import { lookupMasterItems, type MasterItemLookupDto } from '../services/masterItemService'
@@ -37,7 +37,7 @@ interface SmartItemNameInputProps {
   onClearStockLink?: () => void
   onSelectStockAction?: (choice: StockChoiceResult) => void
   onSelectMasterItem?: (item: MasterItemLookupDto) => void
-  inputRef?: RefObject<HTMLInputElement | null>
+  inputRef?: Ref<HTMLInputElement>
   onEnterWithoutSelection?: (rawValue: string) => void
   rightAccessory?: ReactNode
 }
