@@ -487,24 +487,43 @@ export function LoginPage() {
           {/* Tautan Legal Publik Pra-Login (Google Play Compliance) */}
           <footer
             aria-label="Tautan Legal & Dukungan Publik"
-            className="pond-card flex flex-col gap-2 px-3 py-2.5 lg:px-4"
+            className="pond-card flex flex-col items-center justify-center gap-2.5 px-4 py-3 text-center lg:px-5"
           >
-            <p className="text-center text-[11px] font-semibold text-[var(--text-muted)] lg:text-[12px]">
-              Dengan masuk atau memakai layanan ini, Anda menyetujui ketentuan resmi{' '}
-              <span className="font-bold text-[#063A5E]">AI Lab Blitar</span>:
-            </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="space-y-1 text-center">
+              <p className="text-[12px] font-extrabold text-[#063A5E] lg:text-[13px]">
+                Ketentuan Resmi &amp; Dukungan Niatra
+              </p>
+              <p className="text-[11px] leading-relaxed font-medium text-[var(--text-muted)] lg:text-[12px]">
+                Dikembangkan oleh AI Lab Blitar / Abadi Innovation Lab Blitar &bull; Support:{' '}
+                <a
+                  href="mailto:quendhi@gmail.com"
+                  className="font-bold text-[#0A6EBD] underline hover:text-[#063A5E]"
+                >
+                  quendhi@gmail.com
+                </a>{' '}
+                &bull; Website:{' '}
+                <a
+                  href="https://www.aplikasi.cv"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-[#0A6EBD] underline hover:text-[#063A5E]"
+                >
+                  www.aplikasi.cv
+                </a>
+              </p>
+            </div>
+            <div className="flex w-full flex-wrap items-center justify-center gap-2">
               <Link
                 to="/terms-and-conditions"
                 data-testid="login-link-tc"
-                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-3 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-4 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
               >
                 Terms &amp; Conditions
               </Link>
               <Link
                 to="/terms-of-service"
                 data-testid="login-link-tos"
-                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-3 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-4 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
               >
                 Terms of Service
               </Link>

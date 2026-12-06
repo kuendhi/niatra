@@ -15,6 +15,8 @@ const DEVELOPER_INFO = {
   email: 'quendhi@gmail.com',
   whatsappDisplay: '085646555212',
   whatsappUrl: 'https://wa.me/6285646555212',
+  websiteDisplay: 'www.aplikasi.cv',
+  websiteUrl: 'https://www.aplikasi.cv',
   updatedAt: '6 Desember 2026',
 }
 
@@ -281,6 +283,22 @@ export function LegalDocumentPage({ initialDoc }: LegalDocumentPageProps) {
                 </a>
               </dd>
             </div>
+
+            <div className="rounded-[12px] bg-[#EFF8FD] p-2.5 sm:col-span-2">
+              <dt className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                Website Resmi
+              </dt>
+              <dd className="mt-1">
+                <a
+                  href={DEVELOPER_INFO.websiteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-3 font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                >
+                  {DEVELOPER_INFO.websiteDisplay}
+                </a>
+              </dd>
+            </div>
           </dl>
         </section>
 
@@ -329,6 +347,15 @@ export function LegalDocumentPage({ initialDoc }: LegalDocumentPageProps) {
                 className="font-bold text-[#0A6EBD] underline"
               >
                 {DEVELOPER_INFO.whatsappDisplay}
+              </a>{' '}
+              &bull; Website:{' '}
+              <a
+                href={DEVELOPER_INFO.websiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-[#0A6EBD] underline"
+              >
+                {DEVELOPER_INFO.websiteDisplay}
               </a>
               .
             </p>

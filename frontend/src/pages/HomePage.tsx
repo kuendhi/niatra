@@ -275,31 +275,46 @@ export function HomePage() {
           </footer>
         )}
 
-        {/* Footer Legal Publik (Terbuka Tanpa Login — Google Play Store) */}
+        {/* Card Footer Kecil Rata Tengah (Terbuka Tanpa Login — Google Play Store) */}
         <footer
           aria-label="Informasi Legal Publik Niatra"
-          className="pond-card flex flex-col gap-2.5 px-3 py-3 lg:flex-row lg:items-center lg:justify-between lg:px-4"
+          className="pond-card mx-auto mt-1 flex w-full max-w-xl flex-col items-center justify-center gap-2.5 px-4 py-3.5 text-center lg:px-5 lg:py-4"
         >
-          <div className="min-w-0">
-            <p className="text-[12px] font-extrabold text-[#063A5E] lg:text-[13px]">
+          <div className="space-y-1 text-center">
+            <p className="text-[12.5px] font-extrabold text-[#063A5E] lg:text-[13.5px]">
               Ketentuan Resmi &amp; Dukungan Niatra
             </p>
-            <p className="text-[11px] font-medium text-[var(--text-muted)] lg:text-[12px]">
-              Dikembangkan oleh AI Lab Blitar / Abadi Innovation Lab Blitar &bull; Support: quendhi@gmail.com
+            <p className="text-[11px] leading-relaxed font-medium text-[var(--text-muted)] lg:text-[12px]">
+              Dikembangkan oleh AI Lab Blitar / Abadi Innovation Lab Blitar &bull; Support:{' '}
+              <a
+                href="mailto:quendhi@gmail.com"
+                className="font-bold text-[#0A6EBD] underline hover:text-[#063A5E]"
+              >
+                quendhi@gmail.com
+              </a>{' '}
+              &bull; Website:{' '}
+              <a
+                href="https://www.aplikasi.cv"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-[#0A6EBD] underline hover:text-[#063A5E]"
+              >
+                www.aplikasi.cv
+              </a>
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <Link
               to="/terms-and-conditions"
               data-testid="home-link-tc"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-4 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
             >
               Terms &amp; Conditions
             </Link>
             <Link
               to="/terms-of-service"
               data-testid="home-link-tos"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-4 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
             >
               Terms of Service
             </Link>
