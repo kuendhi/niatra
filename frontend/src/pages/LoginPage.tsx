@@ -23,6 +23,14 @@ import {
   saveWebOfflineLoginProfile,
   verifyWebOfflineLogin,
 } from '../utils/localOfflineStore'
+import { resolveMediaUrl } from '../utils/media'
+import {
+  readSavedLoginProfiles,
+  removeSavedLoginProfile,
+  saveLoginProfile,
+  type SaveLoginProfileInput,
+  type SavedLoginProfile,
+} from '../utils/savedLoginProfiles'
 
 const LAST_LOGIN_STORAGE_KEY = 'niatra_last_login_identity'
 const REMEMBER_PREF_STORAGE_KEY = 'niatra_remember_pref'
@@ -130,9 +138,20 @@ export function LoginPage() {
   const location = useLocation()
   const [searchParams] = useSearchParams()
 
-  const initialSavedIdentifier = readLastLoginIdentity()
+  const [savedProfiles, setSavedProfiles] = useState<SavedLoginProfile[]>(() =>
+    readSavedLoginProfiles(),
+  )
+  const legacyIdentifier = readLastLoginIdentity()
+  const initialSavedIdentifier =
+    savedProfiles.find(
+      (p) => legacyIdentifier && p.identifier.toLowerCase() === legacyIdentifier.toLowerCase(),
+    )?.identifier ||
+    savedProfiles[0]?.identifier ||
+    legacyIdentifier
   const [identifier, setIdentifier] = useState(initialSavedIdentifier)
   const [hasSavedIdentity, setHasSavedIdentity] = useState(Boolean(initialSavedIdentifier))
+  const [useOtherAccount, setUseOtherAccount] = useState(false)
+  const profileMode = savedProfiles.length > 0 && !useOtherAccount
   const [pinDigits, setPinDigits] = useState<string[]>(EMPTY_DIGITS)
   const [showPinDigits, setShowPinDigits] = useState(false)
   const [rememberMe, setRememberMe] = useState<boolean>(() => readRememberPref())
@@ -242,9 +261,55 @@ export function LoginPage() {
     setIdentifier('')
     setPinDigits(EMPTY_DIGITS)
     setHasSavedIdentity(false)
+    setUseOtherAccount(true)
     setBiometricPolicyEnabled(false)
     setHasDeviceBiometricBinding(false)
     window.setTimeout(() => identifierInputRef.current?.focus(), 30)
+  }
+
+  function handleSelectSavedProfile(profile: SavedLoginProfile) {
+    setIdentifier(profile.identifier)
+    setUseOtherAccount(false)
+    setErrorMessage('')
+    resetPinBoxes(true)
+  }
+
+  function handleUseOtherAccount() {
+    setUseOtherAccount(true)
+    setIdentifier('')
+    setErrorMessage('')
+    setPinDigits(EMPTY_DIGITS)
+    setBiometricPolicyEnabled(false)
+    setHasDeviceBiometricBinding(false)
+    window.setTimeout(() => identifierInputRef.current?.focus(), 30)
+  }
+
+  function handleBackToSavedProfiles() {
+    const first = savedProfiles[0]
+    setUseOtherAccount(false)
+    setErrorMessage('')
+    setPinDigits(EMPTY_DIGITS)
+    if (first) setIdentifier(first.identifier)
+    window.setTimeout(() => pinInputRefs.current[0]?.focus(), 30)
+  }
+
+  function handleForgetSavedProfile(profile: SavedLoginProfile) {
+    const next = removeSavedLoginProfile(profile.identifier)
+    setSavedProfiles(next)
+    setPinDigits(EMPTY_DIGITS)
+    if (next.length > 0) {
+      setIdentifier(next[0].identifier)
+    } else {
+      removeLastLoginIdentity()
+      setIdentifier('')
+      setHasSavedIdentity(false)
+      setUseOtherAccount(true)
+    }
+  }
+
+  function rememberLoginProfile(cleanIdentifier: string, info: Omit<SaveLoginProfileInput, 'identifier'>) {
+    setSavedProfiles(saveLoginProfile({ identifier: cleanIdentifier, ...info }))
+    setUseOtherAccount(false)
   }
 
   async function tryOfflineDeviceLogin(
@@ -263,6 +328,7 @@ export function LoginPage() {
         }
         if (rememberMe && cleanIdentifier) {
           saveLastLoginIdentity(cleanIdentifier)
+          rememberLoginProfile(cleanIdentifier, restored)
           setHasSavedIdentity(true)
         }
         setPinDigits(EMPTY_DIGITS)
@@ -294,6 +360,7 @@ export function LoginPage() {
     }
     if (rememberMe && cleanIdentifier) {
       saveLastLoginIdentity(cleanIdentifier)
+      rememberLoginProfile(cleanIdentifier, restored)
       setHasSavedIdentity(true)
     }
     setPinDigits(EMPTY_DIGITS)
@@ -348,6 +415,7 @@ export function LoginPage() {
 
       if (rememberMe && cleanIdentifier) {
         saveLastLoginIdentity(cleanIdentifier)
+        rememberLoginProfile(cleanIdentifier, profile)
         setHasSavedIdentity(true)
       } else {
         removeLastLoginIdentity(false)
@@ -493,6 +561,7 @@ export function LoginPage() {
       const profile = await biometricLogin(cleanIdentifier, deviceId, result.biometricToken, rememberMe)
       if (rememberMe && cleanIdentifier) {
         saveLastLoginIdentity(cleanIdentifier)
+        rememberLoginProfile(cleanIdentifier, profile)
         setHasSavedIdentity(true)
       }
       navigate(resolveSafeRedirect(redirectParam, stateFrom, profile.role), { replace: true })
@@ -583,7 +652,7 @@ export function LoginPage() {
                   Niatra Koi ERP
                 </span>
               </div>
-              {hasSavedIdentity && (
+              {hasSavedIdentity && !profileMode && (
                 <button
                   type="button"
                   data-testid="login-clear-saved"
@@ -597,7 +666,9 @@ export function LoginPage() {
 
             <h1 className="pond-h1 mt-2 text-[var(--blue-navy-text)]">Masuk dengan PIN 6 Angka</h1>
             <p className="pond-body mt-0.5 text-[var(--text-muted)]">
-              Masukkan No. HP / WA atau Email lalu ketik 6 angka PIN untuk otomatis masuk.
+              {profileMode
+                ? 'Ketuk akun Anda lalu ketik 6 angka PIN untuk otomatis masuk.'
+                : 'Masukkan No. HP / WA atau Email lalu ketik 6 angka PIN untuk otomatis masuk.'}
             </p>
 
             {sessionNeedsReauth && (
@@ -627,27 +698,118 @@ export function LoginPage() {
             )}
 
             <div className="mt-3.5 space-y-3">
-              <div className="flex flex-col gap-1">
-                <label htmlFor="username" className="pond-body font-bold text-[var(--blue-navy-text)]">
-                  No. HP / WA atau Email
-                </label>
-                <input
-                  ref={identifierInputRef}
-                  id="username"
-                  name="username"
-                  type="text"
-                  autoComplete="username"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  enterKeyHint="next"
-                  required
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Contoh: 081234567890 atau email"
-                  className="pond-input min-h-[46px] w-full px-3 py-2"
-                />
-              </div>
+              {profileMode ? (
+                <div data-testid="login-saved-profiles" className="flex flex-col gap-1.5">
+                  <span className="pond-body font-bold text-[var(--blue-navy-text)]">
+                    Pilih akun Anda lalu ketik PIN
+                  </span>
+                  <ul className="flex flex-col gap-1.5">
+                    {savedProfiles.map((profile) => {
+                      const isActive = profile.identifier.toLowerCase() === identifier.trim().toLowerCase()
+                      const avatarSrc = resolveMediaUrl(profile.avatar_url)
+                      const initial = (profile.full_name || profile.identifier).trim().charAt(0).toUpperCase() || '?'
+                      return (
+                        <li key={profile.identifier}>
+                          <button
+                            type="button"
+                            data-testid="login-saved-profile"
+                            aria-pressed={isActive}
+                            onClick={() => handleSelectSavedProfile(profile)}
+                            className={`flex min-h-[56px] w-full items-center gap-3 rounded-[14px] border-[1.5px] px-3 py-2 text-left transition ${
+                              isActive
+                                ? 'border-[#0A6EBD] bg-[#E6F4FB]'
+                                : 'border-[var(--border)] bg-white hover:border-[#0A6EBD]'
+                            }`}
+                          >
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0A6EBD] text-[16px] font-extrabold text-white">
+                              {avatarSrc ? (
+                                <img
+                                  src={avatarSrc}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                  onError={(ev) => {
+                                    ev.currentTarget.style.display = 'none'
+                                  }}
+                                />
+                              ) : (
+                                initial
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[14px] font-extrabold text-[#063A5E]">
+                                {profile.full_name}
+                              </span>
+                              <span className="block truncate text-[12px] font-semibold text-[var(--text-muted)]">
+                                {profile.contact}
+                              </span>
+                            </span>
+                            {isActive && (
+                              <span aria-hidden="true" className="text-[16px] font-extrabold text-[#0A6EBD]">
+                                &#10003;
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      data-testid="login-other-account"
+                      onClick={handleUseOtherAccount}
+                      className="inline-flex min-h-[44px] items-center rounded-[10px] px-2 text-[12.5px] font-extrabold text-[#0A6EBD] underline underline-offset-4 hover:text-[#063A5E]"
+                    >
+                      Ganti Akun / Input Akun Lain
+                    </button>
+                    {savedProfiles
+                      .filter((p) => p.identifier.toLowerCase() === identifier.trim().toLowerCase())
+                      .map((p) => (
+                        <button
+                          key={p.identifier}
+                          type="button"
+                          data-testid="login-forget-profile"
+                          onClick={() => handleForgetSavedProfile(p)}
+                          className="inline-flex min-h-[44px] items-center rounded-[10px] px-2 text-[12px] font-bold text-[var(--text-muted)] hover:text-[var(--danger)]"
+                        >
+                          Hapus dari HP ini
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="username" className="pond-body font-bold text-[var(--blue-navy-text)]">
+                    No. HP / WA atau Email
+                  </label>
+                  <input
+                    ref={identifierInputRef}
+                    id="username"
+                    name="username"
+                    type="text"
+                    autoComplete="username"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="next"
+                    required
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="Contoh: 081234567890 atau email"
+                    className="pond-input min-h-[46px] w-full px-3 py-2"
+                  />
+                  {savedProfiles.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="login-back-saved"
+                      onClick={handleBackToSavedProfiles}
+                      className="inline-flex min-h-[44px] items-center self-start rounded-[10px] px-2 text-[12.5px] font-extrabold text-[#0A6EBD] underline underline-offset-4 hover:text-[#063A5E]"
+                    >
+                      Pilih Akun Tersimpan
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2">

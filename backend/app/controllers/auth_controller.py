@@ -57,9 +57,17 @@ settings = get_settings()
 
 REMEMBER_ME_REFRESH_DAYS = 30
 DEFAULT_REFRESH_DAYS = 1
+NON_SUPERADMIN_SESSION_DAYS = 90
 LOGIN_LOCKOUT_MAX_FAILS = 5
 LOGIN_LOCKOUT_WINDOW_SECONDS = 15 * 60
 GENERIC_LOGIN_FAILED_MSG = "Email/No. WA atau PIN 6 angka salah."
+
+def resolve_refresh_days(role: Optional[str], remember_me: bool) -> int:
+    """Durasi sesi: non-superadmin 90 hari; superadmin tetap normal (1 hari, atau 30 hari bila remember_me)."""
+    if role != "superadmin":
+        return NON_SUPERADMIN_SESSION_DAYS
+    return REMEMBER_ME_REFRESH_DAYS if remember_me else DEFAULT_REFRESH_DAYS
+
 
 _DUMMY_PASSWORD_HASH: str = hash_password("948271")
 _login_fail_lock = threading.Lock()
@@ -348,7 +356,7 @@ def login(
 
     now = utcnow()
     remember_me = bool(payload.remember_me)
-    refresh_days = REMEMBER_ME_REFRESH_DAYS if remember_me else DEFAULT_REFRESH_DAYS
+    refresh_days = resolve_refresh_days(user.role, remember_me)
     refresh_max_age = refresh_days * 86400
     raw_refresh = generate_opaque_token()
     token_family = generate_uuid()
@@ -466,7 +474,7 @@ def refresh_session(
 
     token_row.revoked_at = now
     remember_me = bool(getattr(token_row, "remember_me", False))
-    refresh_days = REMEMBER_ME_REFRESH_DAYS if remember_me else DEFAULT_REFRESH_DAYS
+    refresh_days = resolve_refresh_days(user.role, remember_me)
     refresh_max_age = refresh_days * 86400
     new_raw_refresh = generate_opaque_token()
     db.add(
@@ -580,7 +588,7 @@ def change_pin(
             token_family = token_row.token_family
             token_row.revoked_at = now
 
-    refresh_days = REMEMBER_ME_REFRESH_DAYS if remember_me else DEFAULT_REFRESH_DAYS
+    refresh_days = resolve_refresh_days(current_user.role, remember_me)
     refresh_max_age = refresh_days * 86400
     new_raw_refresh = generate_opaque_token()
     db.add(
@@ -784,7 +792,7 @@ def biometric_login(
     now = utcnow()
     cred.last_used_at = now
     remember_me = bool(payload.remember_me)
-    refresh_days = REMEMBER_ME_REFRESH_DAYS if remember_me else DEFAULT_REFRESH_DAYS
+    refresh_days = resolve_refresh_days(user.role, remember_me)
     refresh_max_age = refresh_days * 86400
     raw_refresh = generate_opaque_token()
     token_family = generate_uuid()

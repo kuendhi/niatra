@@ -184,6 +184,8 @@ declare global {
         sessionJson: string,
       ) => boolean
       verifyOfflineLogin?: (identifier: string, password: string) => string
+      saveLoginProfiles?: (profilesJson: string) => boolean
+      getLoginProfiles?: () => string
       updateOfflineSessionSnapshot?: (sessionJson: string) => boolean
       endOfflineSessionOnLogout?: () => void
       clearOfflineSessionOnLogout?: () => void
@@ -489,6 +491,30 @@ export function saveAndroidOfflineLoginProfile(
     )
   } catch {
     return false
+  }
+}
+
+/** Simpan daftar profil login (nama, kontak, foto — TANPA PIN) ke penyimpanan lokal aplikasi Android. */
+export function writeAndroidSavedLoginProfiles(profilesJson: string): boolean {
+  if (!isAndroidHybridApp() || typeof window.NiatraBridge?.saveLoginProfiles !== 'function') {
+    return false
+  }
+  try {
+    return Boolean(window.NiatraBridge.saveLoginProfiles(profilesJson))
+  } catch {
+    return false
+  }
+}
+
+/** Baca daftar profil login tersimpan dari penyimpanan lokal aplikasi Android (JSON array). */
+export function readAndroidSavedLoginProfiles(): string {
+  if (!isAndroidHybridApp() || typeof window.NiatraBridge?.getLoginProfiles !== 'function') {
+    return ''
+  }
+  try {
+    return String(window.NiatraBridge.getLoginProfiles() || '')
+  } catch {
+    return ''
   }
 }
 
