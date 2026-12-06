@@ -42,26 +42,24 @@ INVOICE_HEADER_ALIASES: Dict[str, Set[str]] = {
         "anggota",
         "member",
         "customer",
-        "customer_name",
+        "customer name",
         "name",
     },
     "customer_whatsapp": {
         "wa",
         "whatsapp",
         "no wa",
-        "no_wa",
         "hp",
         "no hp",
-        "no_hp",
         "telepon",
         "telp",
         "phone",
-        "customer_whatsapp",
+        "customer whatsapp",
     },
     "customer_address": {
         "alamat",
         "address",
-        "customer_address",
+        "customer address",
     },
     "item_name": {
         "paket",
@@ -72,20 +70,21 @@ INVOICE_HEADER_ALIASES: Dict[str, Set[str]] = {
         "jasa",
         "layanan",
         "paket wifi",
-        "item_name",
-        "paket_item",
+        "item name",
+        "paket item",
     },
     "item_notes": {
         "keterangan item",
+        "catatan item",
         "detail",
         "deskripsi",
-        "item_notes",
+        "item notes",
     },
     "item_type": {
         "jenis",
         "jenis item",
         "tipe",
-        "item_type",
+        "item type",
     },
     "qty": {
         "qty",
@@ -98,48 +97,90 @@ INVOICE_HEADER_ALIASES: Dict[str, Set[str]] = {
         "unit",
     },
     "unit_price": {
+        "unit price",
+        "harga satuan",
+        "price",
+        "amount",
         "nominal",
         "harga",
         "tarif",
         "tagihan",
         "jumlah tagihan",
         "total",
+        "subtotal",
         "biaya",
-        "unit_price",
-        "price",
-        "amount",
     },
     "billing_mode": {
         "mode",
+        "mode tagihan",
         "siklus",
         "jenis tagihan",
-        "billing_mode",
+        "billing mode",
         "rutin",
     },
     "recurring_frequency": {
         "frekuensi",
         "periode ulang",
         "frequency",
-        "recurring_frequency",
+        "recurring frequency",
     },
     "invoice_date": {
         "tanggal",
         "tgl",
         "tanggal tagihan",
-        "invoice_date",
+        "tgl tagihan",
+        "invoice date",
         "periode",
     },
     "due_date": {
         "jatuh tempo",
         "tgl jatuh tempo",
-        "due_date",
+        "due date",
+    },
+    "status": {
+        "status",
+        "status bayar",
+        "status tagihan",
     },
     "notes": {
         "catatan",
+        "catatan tagihan",
         "keterangan",
         "notes",
     },
 }
+
+_UNIT_PRICE_PRIORITY_TOKENS = frozenset(
+    {"unit price", "harga satuan", "price", "nominal", "harga", "tarif", "tagihan", "jumlah tagihan"}
+)
+
+
+def _norm_header_token(raw: Any) -> str:
+    return " ".join(_clean_text(raw, 80).lower().replace("_", " ").replace("-", " ").split())
+
+
+def _parse_invoice_money_decimal(raw: Any) -> Decimal:
+    """Konversi nominal tagihan (angka biasa, 150000.00, Rp 150.000, maupun notasi E Excel) ke Decimal(18,2)."""
+    if raw is None:
+        return ZERO_MONEY
+    if isinstance(raw, Decimal):
+        val = raw.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+        return val if val >= ZERO_MONEY else ZERO_MONEY
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        val = Decimal(raw).quantize(MONEY_QUANT)
+        return val if val >= ZERO_MONEY else ZERO_MONEY
+
+    s = str(raw).strip()
+    if not s:
+        return ZERO_MONEY
+    # Jika string adalah notasi ilmiah Excel (mis. 1.5E+5) atau angka desimal polos titik tanpa koma/Rp
+    if ("e" in s.lower() or "+" in s) and "rp" not in s.lower():
+        try:
+            dec = Decimal(s).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+            return dec if dec >= ZERO_MONEY else ZERO_MONEY
+        except (InvalidOperation, ValueError):
+            pass
+    return parse_money_decimal(s)
 
 
 def _clean_text(raw: Any, max_len: int = 150) -> str:
@@ -240,13 +281,16 @@ def _detect_header_cols(row_cells: List[str]) -> Optional[Dict[str, int]]:
     mapping: Dict[str, int] = {}
     hits = 0
     for idx, val in enumerate(row_cells):
-        norm = " ".join(_clean_text(val, 80).lower().replace("_", " ").replace("-", " ").split())
+        norm = _norm_header_token(val)
         if not norm:
             continue
         for field_name, aliases in INVOICE_HEADER_ALIASES.items():
-            if norm in aliases and field_name not in mapping:
-                mapping[field_name] = idx
-                hits += 1
+            if norm in aliases:
+                if field_name not in mapping:
+                    mapping[field_name] = idx
+                    hits += 1
+                elif field_name == "unit_price" and norm in _UNIT_PRICE_PRIORITY_TOKENS:
+                    mapping[field_name] = idx
                 break
     if "customer_name" in mapping and ("unit_price" in mapping or hits >= 2):
         return mapping
@@ -314,6 +358,8 @@ def _parse_csv_records(raw_bytes: bytes) -> List[Tuple[int, Dict[str, Any]]]:
 
     records: List[Tuple[int, Dict[str, Any]]] = []
     for r_num, cols in raw_rows[start_idx:]:
+        if _detect_header_cols(cols) is not None:
+            continue
         records.append((r_num, _row_to_normalized_dict(cols, header_map)))
     return records
 
@@ -344,6 +390,8 @@ def _parse_xlsx_records(raw_bytes: bytes) -> List[Tuple[int, Dict[str, Any]]]:
 
     records: List[Tuple[int, Dict[str, Any]]] = []
     for r_num, cols in raw_rows[start_idx:]:
+        if _detect_header_cols(cols) is not None:
+            continue
         records.append((r_num, _row_to_normalized_dict(cols, header_map)))
     return records
 
@@ -369,15 +417,10 @@ def _parse_json_records(raw_bytes: bytes) -> List[Tuple[int, Dict[str, Any]]]:
         if isinstance(entry, dict):
             normalized: Dict[str, Any] = {}
             for k, v in entry.items():
-                raw_norm = _clean_text(k, 80).lower()
-                spaced_norm = " ".join(raw_norm.replace("_", " ").replace("-", " ").split())
-                mapped_key = raw_norm
+                spaced_norm = _norm_header_token(k)
+                mapped_key = spaced_norm
                 for std_field, aliases in INVOICE_HEADER_ALIASES.items():
-                    if (
-                        raw_norm == std_field
-                        or raw_norm in aliases
-                        or spaced_norm in aliases
-                    ):
+                    if spaced_norm == std_field.replace("_", " ") or spaced_norm in aliases:
                         mapped_key = std_field
                         break
                 normalized[mapped_key] = v
@@ -484,7 +527,7 @@ def import_customer_invoices_from_bytes(
             )
             continue
 
-        unit_price = parse_money_decimal(raw_row.get("unit_price"))
+        unit_price = _parse_invoice_money_decimal(raw_row.get("unit_price"))
         qty = _parse_qty_decimal(raw_row.get("qty"))
         row_total = (unit_price * qty).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
         if row_total <= ZERO_MONEY:
@@ -496,6 +539,13 @@ def import_customer_invoices_from_bytes(
                 )
             )
             continue
+
+        raw_status = _clean_text(raw_row.get("status"), 30).lower()
+        init_paid = (
+            row_total
+            if raw_status in ("paid", "lunas", "selesai")
+            else ZERO_MONEY
+        )
 
         item_name = _clean_text(raw_row.get("item_name"), 150) or "Tagihan Bulanan"
         item_notes = _clean_text(raw_row.get("item_notes"), 450) or None
@@ -561,7 +611,7 @@ def import_customer_invoices_from_bytes(
             billing_mode=billing_mode,
             recurring_frequency=recurring_freq,
             is_recurring_active=(billing_mode == "recurring"),
-            initial_paid_amount=ZERO_MONEY,
+            initial_paid_amount=init_paid,
             payment_method="transfer",
             notes=inv_notes,
             client_request_id=det_req_id,

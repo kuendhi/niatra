@@ -334,7 +334,45 @@ def run() -> None:
             assert res_imp_b.status_code == 200
             assert res_imp_b.json()["imported_count"] == 3
 
-        print("SEMUA UJI TASK_35A (CSV/XLSX/JSON, IDEMPOTENCY, SAK & ISOLASI TENANT) LULUS!")
+            # 8. Uji TASK_35B: CSV 50 baris format penuh (customer_name,item_type,item_name,item_notes,qty,unit_price,billing_mode,recurring_frequency,invoice_date,status)
+            lines_50 = [
+                "customer_name,item_type,item_name,item_notes,qty,unit_price,billing_mode,recurring_frequency,invoice_date,status"
+            ]
+            for idx_150 in range(1, 6):
+                lines_50.append(
+                    f"ANGGOTA KHUSUS {idx_150},service,Tagihan Bulanan,Iuran khusus,1,150000.00,recurring,monthly,2026-12-07,unpaid"
+                )
+            for idx_100 in range(1, 46):
+                lines_50.append(
+                    f"WARGA WIFI {idx_100},service,Wifi 5Mb,Internet bulanan,1,100000.00,recurring,monthly,2026-12-07,unpaid"
+                )
+            csv_50_bytes = ("\r\n".join(lines_50) + "\r\n").encode("utf-8")
+
+            res_50_first = client_b.post(
+                "/api/v1/invoices/import",
+                files={"file": ("tagihan_50_wifi.csv", csv_50_bytes, "text/csv")},
+                headers=hb,
+            )
+            assert res_50_first.status_code == 200, res_50_first.text
+            d50 = res_50_first.json()
+            assert d50["error_count"] == 0, f"Tidak boleh ada baris error (header harus dilewati): {d50['errors']}"
+            assert d50["imported_count"] == 50, d50
+            assert d50["skipped_duplicate_count"] == 0, d50
+            assert Decimal(str(d50["total_amount"])) == Decimal("5250000.00"), d50
+
+            # Upload ulang file 50 baris yang sama -> idempoten (50 skipped, 0 imported, 0 error)
+            res_50_second = client_b.post(
+                "/api/v1/invoices/import",
+                files={"file": ("tagihan_50_wifi.csv", csv_50_bytes, "text/csv")},
+                headers=hb,
+            )
+            assert res_50_second.status_code == 200, res_50_second.text
+            d50_2 = res_50_second.json()
+            assert d50_2["error_count"] == 0
+            assert d50_2["imported_count"] == 0
+            assert d50_2["skipped_duplicate_count"] == 50
+
+        print("SEMUA UJI TASK_35A & TASK_35B (CSV 50 BARIS, XLSX, JSON, IDEMPOTENCY, SAK & ISOLASI TENANT) LULUS!")
     finally:
         _cleanup_tenant(ta["tenant_id"])
         _cleanup_tenant(tb["tenant_id"])
