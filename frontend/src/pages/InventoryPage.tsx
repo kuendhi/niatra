@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
@@ -182,15 +183,23 @@ export function InventoryPage() {
                 Pantau pergerakan Gudang Default (POS Sales-First) dan stok masuk konvensional.
               </p>
             </div>
-            {canEditInv && (
-              <button
-                type="button"
-                onClick={() => setModalOpen(true)}
-                className="pond-btn-primary min-h-[42px] w-full px-4 text-[13px] sm:w-auto"
+            <div className="flex flex-wrap gap-[6px]">
+              <Link
+                to="/app/stock-opname"
+                className="pond-btn-secondary inline-flex min-h-[42px] items-center px-3 text-[13px]"
               >
-                + Catat Stok Masuk
-              </button>
-            )}
+                Stock Opname
+              </Link>
+              {canEditInv && (
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(true)}
+                  className="pond-btn-primary min-h-[42px] px-4 text-[13px]"
+                >
+                  + Catat Stok Masuk
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Filter Jenis Pergerakan */}

@@ -24,6 +24,7 @@ from app.controllers.rbac_addons_controller import rbac_router, superadmin_addon
 from app.controllers.recurring_controller import router as recurring_router
 from app.controllers.reports_controller import router as reports_router
 from app.controllers.settings_controller import router as settings_router
+from app.controllers.stock_opname_controller import router as stock_opname_router
 from app.controllers.superadmin_controller import router as superadmin_router
 from app.controllers.tenant_controller import router as tenant_router
 from app.core.auto_migrate import run_safe_startup_migration
@@ -67,6 +68,7 @@ app.include_router(rbac_router)
 app.include_router(integrations_router)
 app.include_router(operations_router)
 app.include_router(pos_router)
+app.include_router(stock_opname_router)
 app.include_router(customer_router)
 app.include_router(dashboard_router)
 app.include_router(finance_router)

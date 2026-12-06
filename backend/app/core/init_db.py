@@ -30,6 +30,8 @@ from app.models import (
     RecurringSchedule,
     SalesItem,
     SalesTransaction,
+    StockOpnameItem,
+    StockOpnameSession,
     TaxRecord,
     Tenant,
     TenantAddon,
@@ -695,6 +697,8 @@ if __name__ == "__main__":
         RecurringSchedule,
         SalesItem,
         SalesTransaction,
+        StockOpnameItem,
+        StockOpnameSession,
         TaxRecord,
         TenantSetting,
     )

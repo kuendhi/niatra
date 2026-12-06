@@ -10,6 +10,7 @@ import { CustomersPage } from './pages/customers/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { HomePage } from './pages/HomePage'
 import { InventoryPage } from './pages/InventoryPage'
+import { StockOpnamePage } from './pages/inventory/StockOpnamePage'
 import { KoiCatalogPage } from './pages/KoiCatalogPage'
 import { LoginPage } from './pages/LoginPage'
 import { MarketplacePage } from './pages/MarketplacePage'
@@ -103,6 +104,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <InventoryPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/stock-opname"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <StockOpnamePage />
               </ProtectedRoute>
             }
           />

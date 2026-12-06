@@ -221,6 +221,15 @@ function CalendarSvg() {
   )
 }
 
+function StockOpnameSvg() {
+  return (
+    <IconSvg>
+      <rect x="4" y="4" width="16" height="17" rx="2" />
+      <path d="M9 3h6v3H9zM8 12l2 2 5-5M8 17h8" />
+    </IconSvg>
+  )
+}
+
 function isRouteActive(pathname: string, target: string): boolean {
   if (target === '/app') {
     return pathname === '/app' || pathname === '/app/dashboard'
@@ -346,6 +355,7 @@ export function MobileBottomNavModal() {
     }
     if (canAccess('inventory', 'view')) {
       items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })
+      items.push({ to: '/app/stock-opname', label: 'Stock Opname', icon: <StockOpnameSvg /> })
       items.push({ to: '/app/koi', label: 'Katalog Koi', icon: <KoiSvg /> })
     }
 

@@ -67,6 +67,12 @@ export function SettingsHubPage() {
       desc: 'Item terlaris, margin laba, & pelanggan loyal/bermasalah',
     },
     {
+      to: '/app/stock-opname',
+      badge: 'Stok & SAK',
+      title: 'Stock Opname',
+      desc: 'Cek stok fisik gudang/kolam & sinkronkan ke Laba Rugi',
+    },
+    {
       to: '/app/settings/branches',
       badge: 'Lokasi',
       title: 'Cabang & Kolam',

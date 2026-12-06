@@ -18,6 +18,7 @@ from app.models.core_operations import (
 from app.models.customer_recurring import RecurringInvoice
 from app.models.koi_item import KoiItem
 from app.models.pond_warehouse import PondWarehouse
+from app.models.stock_opname import StockOpnameItem, StockOpnameSession
 from app.services.inventory_service import get_or_create_default_warehouse
 
 ZERO_MONEY = Decimal("0.00")
@@ -1090,4 +1091,82 @@ def post_tax_payment_journal(
         ],
         created_by=created_by if created_by is not None else tax_record.paid_by,
         attachment_url=tax_record.payment_proof_url,
+    )
+
+
+def post_stock_opname_journal(
+    db: Session,
+    *,
+    session: StockOpnameSession,
+    items: Sequence[StockOpnameItem],
+    created_by: Optional[int] = None,
+) -> Optional[JournalEntry]:
+    """
+    Buat Jurnal Penyesuaian SAK seimbang dari hasil Stock Opname:
+    - Selisih Kurang (shortage > 0): Debit 6101 Beban Operasional / Selisih Stok, Kredit 1104 Persediaan Barang & Ikan.
+    - Selisih Lebih (surplus > 0): Debit 1104 Persediaan Barang & Ikan, Kredit 4109 Pendapatan Lain-Lain / Penyesuaian Opname.
+    """
+    total_surplus = ZERO_MONEY
+    total_shortage = ZERO_MONEY
+    for item in items:
+        dv = to_decimal(item.diff_value)
+        if dv > ZERO_MONEY:
+            total_surplus += dv
+        elif dv < ZERO_MONEY:
+            total_shortage += abs(dv)
+
+    total_surplus = total_surplus.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    total_shortage = total_shortage.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+
+    if total_surplus <= ZERO_MONEY and total_shortage <= ZERO_MONEY:
+        return None
+
+    ensure_tenant_coa(db, session.tenant_id)
+    lines: List[Dict[str, Any]] = []
+    if total_shortage > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "6101",
+                "debit": total_shortage,
+                "credit": ZERO_MONEY,
+                "memo": f"Selisih kurang Stock Opname ({session.source_module})",
+            }
+        )
+        lines.append(
+            {
+                "account_code": "1104",
+                "debit": ZERO_MONEY,
+                "credit": total_shortage,
+                "memo": f"Penurunan nilai persediaan Stock Opname ({session.source_module})",
+            }
+        )
+
+    if total_surplus > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "1104",
+                "debit": total_surplus,
+                "credit": ZERO_MONEY,
+                "memo": f"Penambahan nilai persediaan Stock Opname ({session.source_module})",
+            }
+        )
+        lines.append(
+            {
+                "account_code": "4109",
+                "debit": ZERO_MONEY,
+                "credit": total_surplus,
+                "memo": f"Selisih lebih Stock Opname ({session.source_module})",
+            }
+        )
+
+    return create_balanced_journal(
+        db,
+        tenant_id=session.tenant_id,
+        branch_id=session.branch_id,
+        entry_date=session.opname_date,
+        reference_type="stock_opname",
+        reference_id=session.public_id,
+        description=f"Penyesuaian Stock Opname ({session.source_module}) tgl {session.opname_date.isoformat()}",
+        lines=lines,
+        created_by=created_by if created_by is not None else session.created_by,
     )

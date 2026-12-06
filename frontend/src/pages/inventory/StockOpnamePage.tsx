@@ -1,0 +1,930 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AccessGuardNotice } from '../../components/AccessGuardNotice'
+import { AppShell } from '../../components/AppShell'
+import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { RupiahInput } from '../../components/RupiahInput'
+import {
+  createStockOpname,
+  getStockOpnameHistory,
+  getStockOpnameSources,
+  type StockOpnameSessionDto,
+  type StockOpnameSourceModuleMetaDto,
+  type StockOpnameSourceStockItemDto,
+} from '../../services/stockOpnameService'
+import { useAccess } from '../../utils/access'
+import { formatRupiah } from '../../utils/formatters'
+
+interface OpnameDraftRow {
+  rowKey: string
+  itemName: string
+  sourceRefId: string | null
+  warehousePublicId: string | null
+  koiItemPublicId: string | null
+  warehouseName: string
+  unitLabel: string
+  systemQty: number
+  physicalQtyInput: string
+  unitCostInput: string
+  reason: string
+}
+
+const REASON_OPTIONS = [
+  { code: 'sesuai', label: 'Sesuai' },
+  { code: 'susut', label: 'Susut / Mati' },
+  { code: 'hilang', label: 'Hilang' },
+  { code: 'rusak', label: 'Rusak' },
+  { code: 'lebih_hitung', label: 'Lebih Hitung' },
+] as const
+
+function todayWibIso(): string {
+  const now = new Date()
+  const wibMs = now.getTime() + 7 * 3600 * 1000
+  return new Date(wibMs).toISOString().slice(0, 10)
+}
+
+function formatDayHeadingIndo(dateStr: string): string {
+  const parts = dateStr.split('-').map((p) => Number(p))
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return dateStr
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]))
+  return dt.toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
+function formatQtyText(val: string | number): string {
+  const num = typeof val === 'number' ? val : Number(val)
+  if (!Number.isFinite(num)) return '0'
+  return Number.isInteger(num) ? String(num) : num.toFixed(2)
+}
+
+function buildSessionCompactTitle(sess: StockOpnameSessionDto, canViewCost: boolean): string {
+  const diffNum = Number(sess.total_discrepancy_value || 0)
+  const hasDiff = sess.items.some((i) => Math.abs(Number(i.diff_qty)) > 0)
+  let statusPart = 'Sesuai'
+  if (canViewCost && sess.total_discrepancy_value !== null && Math.abs(diffNum) > 0) {
+    statusPart =
+      diffNum > 0
+        ? `Lebih ${formatRupiah(diffNum)}`
+        : `Selisih -${formatRupiah(Math.abs(diffNum))}`
+  } else if (hasDiff) {
+    statusPart = 'Ada Penyesuaian Stok'
+  }
+  return `${sess.source_badge} — ${sess.item_count} Item (${statusPart})`
+}
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={`h-5 w-5 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  )
+}
+
+export function StockOpnamePage() {
+  const { canAccess } = useAccess()
+  const canView = canAccess('inventory', 'view')
+  const canEdit = canAccess('inventory', 'create_edit')
+
+  const [sources, setSources] = useState<StockOpnameSourceModuleMetaDto[]>([])
+  const [sourceItems, setSourceItems] = useState<StockOpnameSourceStockItemDto[]>([])
+  const [canViewCost, setCanViewCost] = useState(false)
+  const [selectedSource, setSelectedSource] = useState('warehouse')
+
+  const [opnameDate, setOpnameDate] = useState(() => todayWibIso())
+  const [notes, setNotes] = useState('')
+  const [draftRows, setDraftRows] = useState<OpnameDraftRow[]>([])
+
+  // Picker tambah item baru yang belum ada di sistem
+  const [customItemName, setCustomItemName] = useState('')
+  const [customPhysicalQty, setCustomPhysicalQty] = useState('1')
+  const [customUnitCost, setCustomUnitCost] = useState('')
+  const [showCustomForm, setShowCustomForm] = useState(false)
+
+  // Riwayat ber-accordion per hari -> per item log
+  const [history, setHistory] = useState<StockOpnameSessionDto[]>([])
+  const [openDays, setOpenDays] = useState<Record<string, boolean>>({})
+  const [openSessions, setOpenSessions] = useState<Record<string, boolean>>({})
+
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [successMsg, setSuccessMsg] = useState('')
+
+  const loadAll = useCallback(async () => {
+    if (!canView) return
+    setLoading(true)
+    setErrorMsg('')
+    try {
+      const [srcRes, histRes] = await Promise.all([
+        getStockOpnameSources(),
+        getStockOpnameHistory({ limit: 80 }),
+      ])
+      setSources(srcRes.sources)
+      setSourceItems(srcRes.items)
+      setCanViewCost(srcRes.can_view_cost)
+      setHistory(histRes.items)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat data Stock Opname.')
+    } finally {
+      setLoading(false)
+    }
+  }, [canView])
+
+  useEffect(() => {
+    void loadAll()
+  }, [loadAll])
+
+  const filteredSourceItems = useMemo(
+    () => sourceItems.filter((it) => it.source_module === selectedSource),
+    [selectedSource, sourceItems],
+  )
+
+  function handleSelectSource(code: string) {
+    setSelectedSource(code)
+    setDraftRows([])
+    setErrorMsg('')
+  }
+
+  function handleAddSystemItem(item: StockOpnameSourceStockItemDto) {
+    const uniqueKey = `${item.stock_source}:${item.koi_item_public_id || item.item_name}:${item.warehouse_public_id || 'default'}`
+    if (draftRows.some((r) => r.rowKey === uniqueKey)) {
+      return
+    }
+    const sysQtyNum = Number(item.system_qty) || 0
+    setDraftRows((prev) => [
+      ...prev,
+      {
+        rowKey: uniqueKey,
+        itemName: item.item_name,
+        sourceRefId: item.source_ref_id,
+        warehousePublicId: item.warehouse_public_id,
+        koiItemPublicId: item.koi_item_public_id,
+        warehouseName: item.warehouse_name || 'Gudang Farm',
+        unitLabel: item.unit_label || 'unit',
+        systemQty: sysQtyNum,
+        physicalQtyInput: formatQtyText(sysQtyNum),
+        unitCostInput: item.unit_cost ? String(Math.round(Number(item.unit_cost))) : '0',
+        reason: 'sesuai',
+      },
+    ])
+  }
+
+  function handleAddAllInSource() {
+    if (filteredSourceItems.length === 0) return
+    setDraftRows((prev) => {
+      const existingKeys = new Set(prev.map((r) => r.rowKey))
+      const added: OpnameDraftRow[] = []
+      for (const item of filteredSourceItems) {
+        const key = `${item.stock_source}:${item.koi_item_public_id || item.item_name}:${item.warehouse_public_id || 'default'}`
+        if (existingKeys.has(key)) continue
+        const sysNum = Number(item.system_qty) || 0
+        added.push({
+          rowKey: key,
+          itemName: item.item_name,
+          sourceRefId: item.source_ref_id,
+          warehousePublicId: item.warehouse_public_id,
+          koiItemPublicId: item.koi_item_public_id,
+          warehouseName: item.warehouse_name || 'Gudang Farm',
+          unitLabel: item.unit_label || 'unit',
+          systemQty: sysNum,
+          physicalQtyInput: formatQtyText(sysNum),
+          unitCostInput: item.unit_cost ? String(Math.round(Number(item.unit_cost))) : '0',
+          reason: 'sesuai',
+        })
+      }
+      return [...prev, ...added]
+    })
+  }
+
+  function handleAddCustomItem() {
+    const clean = customItemName.trim()
+    if (!clean) {
+      setErrorMsg('Nama item baru wajib diisi.')
+      return
+    }
+    const physNum = Math.max(0, Number(customPhysicalQty) || 0)
+    const rowKey = `custom:${clean.toLowerCase()}:${Date.now()}`
+    setDraftRows((prev) => [
+      ...prev,
+      {
+        rowKey,
+        itemName: clean,
+        sourceRefId: null,
+        warehousePublicId: null,
+        koiItemPublicId: null,
+        warehouseName: 'Gudang Utama',
+        unitLabel: 'unit',
+        systemQty: 0,
+        physicalQtyInput: formatQtyText(physNum),
+        unitCostInput: customUnitCost.trim() || '0',
+        reason: physNum > 0 ? 'lebih_hitung' : 'sesuai',
+      },
+    ])
+    setCustomItemName('')
+    setCustomPhysicalQty('1')
+    setCustomUnitCost('')
+    setShowCustomForm(false)
+    setErrorMsg('')
+  }
+
+  function updateRow(rowKey: string, patch: Partial<OpnameDraftRow>) {
+    setDraftRows((prev) =>
+      prev.map((r) => {
+        if (r.rowKey !== rowKey) return r
+        const next = { ...r, ...patch }
+        if (patch.physicalQtyInput !== undefined && patch.reason === undefined) {
+          const pNum = Number(patch.physicalQtyInput)
+          if (Number.isFinite(pNum)) {
+            if (pNum === r.systemQty) next.reason = 'sesuai'
+            else if (pNum > r.systemQty) next.reason = 'lebih_hitung'
+            else if (r.reason === 'sesuai' || r.reason === 'lebih_hitung') next.reason = 'susut'
+          }
+        }
+        return next
+      }),
+    )
+  }
+
+  const totalDraftDiscrepancyValue = useMemo(() => {
+    return draftRows.reduce((sum, r) => {
+      const phys = Number(r.physicalQtyInput)
+      if (!Number.isFinite(phys)) return sum
+      const diff = phys - r.systemQty
+      const cost = Number(r.unitCostInput) || 0
+      return sum + diff * cost
+    }, 0)
+  }, [draftRows])
+
+  async function handleSaveOpname(event: React.FormEvent) {
+    event.preventDefault()
+    if (!canEdit || submitting) return
+    setErrorMsg('')
+    setSuccessMsg('')
+
+    if (draftRows.length === 0) {
+      setErrorMsg('Pilih atau tambahkan minimal 1 item untuk dihitung fisiknya.')
+      return
+    }
+
+    for (const row of draftRows) {
+      const phys = Number(row.physicalQtyInput)
+      if (!Number.isFinite(phys) || phys < 0) {
+        setErrorMsg(`Stok fisik '${row.itemName}' tidak boleh kurang dari 0.`)
+        return
+      }
+    }
+
+    setSubmitting(true)
+    try {
+      const saved = await createStockOpname({
+        source_module: selectedSource,
+        opname_date: opnameDate,
+        notes: notes.trim() || null,
+        items: draftRows.map((row) => ({
+          item_name: row.itemName,
+          source_ref_id: row.sourceRefId,
+          warehouse_public_id: row.warehousePublicId,
+          koi_item_public_id: row.koiItemPublicId,
+          physical_qty: Number(row.physicalQtyInput).toFixed(2),
+          unit_cost:
+            canViewCost && Number(row.unitCostInput) > 0
+              ? Number(row.unitCostInput).toFixed(2)
+              : null,
+          reason: row.reason,
+        })),
+      })
+
+      setSuccessMsg(
+        saved.journal_entry_id
+          ? `Stock Opname (${saved.item_count} item) tersimpan, stok diperbarui, dan Jurnal Penyesuaian SAK otomatis tercatat!`
+          : `Stock Opname (${saved.item_count} item) berhasil disimpan & stok sistem telah diverifikasi.`,
+      )
+      setDraftRows([])
+      setNotes('')
+      await loadAll()
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan hasil Stock Opname.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const groupedDays = useMemo(() => {
+    const map = new Map<string, StockOpnameSessionDto[]>()
+    for (const sess of history) {
+      const dayKey = sess.opname_date
+      const arr = map.get(dayKey) || []
+      arr.push(sess)
+      map.set(dayKey, arr)
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([dateKey, sessions]) => ({ dateKey, sessions }))
+  }, [history])
+
+  const todayIso = todayWibIso()
+
+  return (
+    <AppShell title="Stock Opname" subtitle="Hitung Fisik Stok & Sinkron Keuangan">
+      {!canView ? (
+        <AccessGuardNotice
+          badgeText="Akses Terbatas"
+          title="Halaman Stock Opname Terkunci"
+          message="Peran akun Anda belum memiliki izin melihat menu Katalog & Gudang."
+        />
+      ) : (
+        <div className="flex flex-col gap-[8px] pb-6 lg:gap-4">
+          {/* Header Navigasi Cepat */}
+          <section className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
+            <div className="min-w-0">
+              <h1 className="pond-h1 text-[var(--blue-deep)]">Stock Opname Fisik</h1>
+              <p className="pond-meta text-[var(--text-muted)]">
+                Bandingkan stok aplikasi dengan stok nyata di lapangan — selisih otomatis masuk ke Laporan Keuangan.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-[6px]">
+              <Link
+                to="/app/inventory"
+                className="pond-btn-secondary inline-flex min-h-[42px] items-center px-3 text-[12px]"
+              >
+                Kartu Gudang
+              </Link>
+              <Link
+                to="/app/finance/profit-loss"
+                className="pond-btn-secondary inline-flex min-h-[42px] items-center px-3 text-[12px]"
+              >
+                Lihat Laba Rugi
+              </Link>
+            </div>
+          </section>
+
+          {errorMsg && (
+            <div
+              role="alert"
+              className="rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 py-2 text-[12px] font-semibold text-[var(--danger)]"
+            >
+              {errorMsg}
+            </div>
+          )}
+
+          {successMsg && (
+            <div
+              data-testid="opname-success-banner"
+              className="rounded-[12px] border border-[#0A6EBD]/30 bg-[#D9F0FB] px-3 py-2 text-[12px] font-bold text-[#063A5E]"
+            >
+              {successMsg}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="flex flex-col gap-3">
+              <CardLoadingSkeleton variant="detail" label="Menyiapkan sumber stok & daftar item..." />
+              <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan riwayat Stock Opname..." />
+            </div>
+          ) : (
+            <>
+              {/* Formulir Penghitungan Fisik Ramah Petani */}
+              {canEdit && (
+                <form
+                  onSubmit={(e) => void handleSaveOpname(e)}
+                  className="pond-card flex flex-col gap-3 p-2.5 lg:p-4"
+                >
+                  <div>
+                    <p className="pond-meta font-extrabold uppercase text-[#0A6EBD]">
+                      1. Pilih Sumber Stok / Add-On
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-[6px]">
+                      {sources.map((src) => {
+                        const active = selectedSource === src.code
+                        return (
+                          <button
+                            key={src.code}
+                            type="button"
+                            data-testid={`opname-source-${src.code}`}
+                            onClick={() => handleSelectSource(src.code)}
+                            className={`min-h-[44px] rounded-[12px] border px-3.5 py-2 text-left text-[12.5px] font-extrabold transition ${
+                              active
+                                ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white shadow-sm'
+                                : 'border-[var(--border)] bg-[#EFF8FD] text-[#063A5E] hover:bg-[#D9F0FB]'
+                            }`}
+                          >
+                            <span>{src.short_label}</span>{' '}
+                            <span
+                              className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] ${
+                                active ? 'bg-white/20 text-white' : 'bg-white text-[#0A6EBD]'
+                              }`}
+                            >
+                              {src.item_count} item
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Pilih Item dari Sumber Terpilih */}
+                  <div className="rounded-[12px] border border-[var(--border)] bg-[#EFF8FD]/60 p-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="pond-meta font-extrabold text-[#063A5E]">
+                        2. Ketuk Item yang Ingin Dihitung Fisiknya ({filteredSourceItems.length})
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {filteredSourceItems.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleAddAllInSource}
+                            className="min-h-[36px] rounded-[10px] border border-[#0A6EBD] bg-white px-2.5 text-[11px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                          >
+                            + Pilih Semua
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowCustomForm((v) => !v)}
+                          className="min-h-[36px] rounded-[10px] border border-[#D6EBF7] bg-white px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                        >
+                          {showCustomForm ? 'Tutup Form Baru' : '+ Item Baru Belum Tercatat'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {showCustomForm && (
+                      <div className="mt-2 grid grid-cols-1 gap-2 rounded-[12px] border border-[#2EC5E6] bg-white p-2.5 sm:grid-cols-3">
+                        <div className="sm:col-span-3">
+                          <label className="pond-meta font-bold text-[#0B2A3F]">
+                            Nama Item di Lapangan
+                          </label>
+                          <input
+                            type="text"
+                            value={customItemName}
+                            onChange={(e) => setCustomItemName(e.target.value)}
+                            placeholder="Contoh: Garam Kolam 10kg"
+                            className="pond-input mt-0.5 min-h-[42px] w-full px-2.5"
+                          />
+                        </div>
+                        <div>
+                          <label className="pond-meta font-bold text-[#0B2A3F]">
+                            Jumlah Fisik Ditemukan
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={customPhysicalQty}
+                            onChange={(e) => setCustomPhysicalQty(e.target.value)}
+                            className="pond-input mt-0.5 min-h-[42px] w-full px-2.5"
+                          />
+                        </div>
+                        {canViewCost && (
+                          <div>
+                            <label className="pond-meta font-bold text-[#0B2A3F]">
+                              Nilai / HPP per Unit (Rp)
+                            </label>
+                            <RupiahInput
+                              value={customUnitCost}
+                              onChange={setCustomUnitCost}
+                              placeholder="50.000"
+                              className="mt-0.5 min-h-[42px]"
+                            />
+                          </div>
+                        )}
+                        <div className="flex items-end">
+                          <button
+                            type="button"
+                            onClick={handleAddCustomItem}
+                            className="pond-btn-primary min-h-[42px] w-full px-3 text-[12px]"
+                          >
+                            Masukkan ke Daftar Hitung
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {filteredSourceItems.length === 0 ? (
+                      <p className="pond-meta mt-2 text-[var(--text-muted)]">
+                        Belum ada stok tercatat pada sumber ini. Gunakan tombol &ldquo;+ Item Baru Belum Tercatat&rdquo; jika ditemukan barang fisik.
+                      </p>
+                    ) : (
+                      <div className="mt-2 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3">
+                        {filteredSourceItems.map((item) => {
+                          const key = `${item.stock_source}:${item.koi_item_public_id || item.item_name}:${item.warehouse_public_id || 'default'}`
+                          const alreadyAdded = draftRows.some((r) => r.rowKey === key)
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => handleAddSystemItem(item)}
+                              disabled={alreadyAdded}
+                              className={`flex min-h-[46px] items-center justify-between gap-2 rounded-[12px] border px-3 py-2 text-left transition ${
+                                alreadyAdded
+                                  ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] opacity-75'
+                                  : 'border-[var(--border)] bg-white hover:border-[#0A6EBD]'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-[12.5px] font-extrabold text-[#0B2A3F]">
+                                  {item.item_name}
+                                </p>
+                                <p className="pond-meta truncate text-[#5B7A8C]">
+                                  {item.warehouse_name || 'Gudang'}
+                                </p>
+                              </div>
+                              <span className="shrink-0 rounded-full bg-[#E6F4FB] px-2.5 py-0.5 text-[11px] font-extrabold text-[#0A6EBD]">
+                                Stok: {formatQtyText(item.system_qty)} {item.unit_label}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Daftar Hitung Fisik & Selisih Otomatis */}
+                  {draftRows.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      <p className="pond-meta font-extrabold uppercase text-[#0A6EBD]">
+                        3. Masukkan Hasil Hitung Fisik ({draftRows.length} Item)
+                      </p>
+                      <div className="grid grid-cols-1 gap-2">
+                        {draftRows.map((row) => {
+                          const physNum = Number(row.physicalQtyInput)
+                          const validPhys = Number.isFinite(physNum) ? physNum : 0
+                          const diff = validPhys - row.systemQty
+                          const diffValue = diff * (Number(row.unitCostInput) || 0)
+
+                          return (
+                            <div
+                              key={row.rowKey}
+                              data-testid={`opname-row-${row.itemName}`}
+                              className="rounded-[14px] border border-[var(--border)] bg-white p-3"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                  <p className="text-[14px] font-extrabold text-[#063A5E]">
+                                    {row.itemName}
+                                  </p>
+                                  <p className="pond-meta text-[#5B7A8C]">
+                                    {row.warehouseName} · Stok Aplikasi:{' '}
+                                    <strong className="text-[#0B2A3F]">
+                                      {formatQtyText(row.systemQty)} {row.unitLabel}
+                                    </strong>
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`pond-chip px-2.5 py-1 text-[11px] font-extrabold ${
+                                      diff === 0
+                                        ? 'bg-[#D9F0FB] text-[#0A6EBD]'
+                                        : diff > 0
+                                          ? 'bg-[#0A6EBD] text-white'
+                                          : 'bg-[#FEE2E2] text-[#DC2626]'
+                                    }`}
+                                  >
+                                    {diff === 0
+                                      ? 'Sesuai (0)'
+                                      : diff > 0
+                                        ? `Lebih +${formatQtyText(diff)}`
+                                        : `Kurang ${formatQtyText(diff)}`}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDraftRows((prev) =>
+                                        prev.filter((item) => item.rowKey !== row.rowKey),
+                                      )
+                                    }
+                                    className="rounded-[8px] bg-[#FEE2E2] px-2 py-1 text-[11px] font-bold text-[#DC2626]"
+                                  >
+                                    Hapus
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                <div>
+                                  <label className="pond-meta font-bold text-[#0B2A3F]">
+                                    Stok Fisik di Lapangan ({row.unitLabel})
+                                  </label>
+                                  <div className="mt-0.5 flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateRow(row.rowKey, {
+                                          physicalQtyInput: String(Math.max(0, validPhys - 1)),
+                                        })
+                                      }
+                                      className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] text-[18px] font-extrabold text-[#063A5E]"
+                                    >
+                                      −
+                                    </button>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="any"
+                                      data-testid={`opname-phys-${row.itemName}`}
+                                      value={row.physicalQtyInput}
+                                      onChange={(e) =>
+                                        updateRow(row.rowKey, {
+                                          physicalQtyInput: e.target.value,
+                                        })
+                                      }
+                                      className="pond-input min-h-[44px] w-full text-center text-[15px] font-extrabold text-[#0A6EBD]"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateRow(row.rowKey, {
+                                          physicalQtyInput: String(validPhys + 1),
+                                        })
+                                      }
+                                      className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] text-[18px] font-extrabold text-[#063A5E]"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="pond-meta font-bold text-[#0B2A3F]">
+                                    Alasan Selisih
+                                  </label>
+                                  <select
+                                    value={row.reason}
+                                    onChange={(e) =>
+                                      updateRow(row.rowKey, { reason: e.target.value })
+                                    }
+                                    className="pond-input mt-0.5 min-h-[44px] w-full px-2.5 font-semibold"
+                                  >
+                                    {REASON_OPTIONS.map((opt) => (
+                                      <option key={opt.code} value={opt.code}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {canViewCost && (
+                                  <div>
+                                    <label className="pond-meta font-bold text-[#0B2A3F]">
+                                      Nilai Selisih Keuangan
+                                    </label>
+                                    <div className="mt-0.5 flex min-h-[44px] items-center justify-between rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3">
+                                      <span className="pond-meta text-[#5B7A8C]">Dampak SAK:</span>
+                                      <span
+                                        className={`text-[13px] font-extrabold ${
+                                          diffValue < 0 ? 'text-[#DC2626]' : 'text-[#0A6EBD]'
+                                        }`}
+                                      >
+                                        {diffValue === 0
+                                          ? 'Rp 0'
+                                          : diffValue > 0
+                                            ? `+${formatRupiah(diffValue)}`
+                                            : `-${formatRupiah(Math.abs(diffValue))}`}
+                                      </span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <label className="pond-meta font-bold text-[#0B2A3F]">
+                            Tanggal Cek Stok
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            value={opnameDate}
+                            onChange={(e) => setOpnameDate(e.target.value)}
+                            className="pond-input mt-0.5 min-h-[44px] w-full px-3"
+                          />
+                        </div>
+                        <div>
+                          <label className="pond-meta font-bold text-[#0B2A3F]">
+                            Catatan Lapangan (Opsional)
+                          </label>
+                          <input
+                            type="text"
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            placeholder="Contoh: Cek rutin akhir pekan gudang utama"
+                            className="pond-input mt-0.5 min-h-[44px] w-full px-3"
+                          />
+                        </div>
+                      </div>
+
+                      {canViewCost && totalDraftDiscrepancyValue !== 0 && (
+                        <div className="rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3 py-2 text-[12px] font-bold text-[#063A5E]">
+                          Total dampak laporan keuangan:{' '}
+                          <span
+                            className={
+                              totalDraftDiscrepancyValue < 0 ? 'text-[#DC2626]' : 'text-[#0A6EBD]'
+                            }
+                          >
+                            {totalDraftDiscrepancyValue > 0
+                              ? `+${formatRupiah(totalDraftDiscrepancyValue)} (Masuk Pendapatan Penyesuaian)`
+                              : `-${formatRupiah(Math.abs(totalDraftDiscrepancyValue))} (Masuk Beban Selisih Stok)`}
+                          </span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        data-testid="opname-submit-btn"
+                        disabled={submitting}
+                        className="pond-btn-primary min-h-[48px] w-full px-4 text-[14.5px] font-extrabold disabled:opacity-55"
+                      >
+                        {submitting ? 'Menyimpan Hasil Stock Opname...' : 'Simpan Hasil Stock Opname'}
+                      </button>
+                    </div>
+                  )}
+                </form>
+              )}
+
+              {/* Riwayat Stock Opname (Accordion Per Hari -> Accordion Per Item Log) */}
+              <section className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h2 className="pond-h2 text-[#063A5E]">Riwayat Hasil Stock Opname</h2>
+                  <span className="pond-meta font-semibold text-[#5B7A8C]">
+                    Ketuk hari lalu ketuk catatan untuk melihat rincian
+                  </span>
+                </div>
+
+                {groupedDays.length === 0 ? (
+                  <div className="pond-card p-5 text-center text-[13px] text-[#5B7A8C]">
+                    Belum ada riwayat Stock Opname tercatat.
+                  </div>
+                ) : (
+                  <div data-testid="opname-day-accordions" className="flex flex-col gap-[8px]">
+                    {groupedDays.map(({ dateKey, sessions }) => {
+                      const isDayOpen = Boolean(openDays[dateKey])
+                      const isToday = dateKey === todayIso
+
+                      return (
+                        <section
+                          key={dateKey}
+                          data-testid={`opname-day-group-${dateKey}`}
+                          className="pond-card overflow-hidden border border-[var(--border)] bg-white"
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={isDayOpen}
+                            onClick={() =>
+                              setOpenDays((prev) => ({ ...prev, [dateKey]: !prev[dateKey] }))
+                            }
+                            className={`flex min-h-[50px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition ${
+                              isDayOpen
+                                ? 'bg-[#E6F4FB] text-[#063A5E]'
+                                : 'bg-white text-[#0B2A3F] hover:bg-[#EFF8FD]'
+                            }`}
+                          >
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
+                              <span className="text-[14px] font-extrabold text-[#063A5E]">
+                                {formatDayHeadingIndo(dateKey)}
+                              </span>
+                              {isToday && (
+                                <span className="rounded-full bg-[#0A6EBD] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                  Hari Ini
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2 text-[#0A6EBD]">
+                              <span className="rounded-full bg-[#D9F0FB] px-2.5 py-0.5 text-[11px] font-extrabold text-[#063A5E]">
+                                {sessions.length} Sesi
+                              </span>
+                              <ChevronIcon open={isDayOpen} />
+                            </div>
+                          </button>
+
+                          {isDayOpen && (
+                            <div className="flex flex-col gap-2 border-t border-[var(--border-soft)] bg-[#EFF8FD]/55 p-2.5 lg:p-3.5">
+                              {sessions.map((sess) => {
+                                const isSessOpen = Boolean(openSessions[sess.public_id])
+                                return (
+                                  <div
+                                    key={sess.public_id}
+                                    data-testid={`opname-session-card-${sess.public_id}`}
+                                    className="overflow-hidden rounded-[12px] border border-[var(--border)] bg-white"
+                                  >
+                                    {/* Tertutup: Tampil Judulnya Saja */}
+                                    <button
+                                      type="button"
+                                      aria-expanded={isSessOpen}
+                                      onClick={() =>
+                                        setOpenSessions((prev) => ({
+                                          ...prev,
+                                          [sess.public_id]: !prev[sess.public_id],
+                                        }))
+                                      }
+                                      className={`flex min-h-[46px] w-full items-center justify-between gap-2 px-3 py-2 text-left transition ${
+                                        isSessOpen ? 'bg-[#D9F0FB]/70' : 'hover:bg-[#EFF8FD]'
+                                      }`}
+                                    >
+                                      <span className="truncate text-[13px] font-extrabold text-[#063A5E]">
+                                        {buildSessionCompactTitle(sess, canViewCost)}
+                                      </span>
+                                      <div className="flex shrink-0 items-center gap-1.5 text-[#0A6EBD]">
+                                        <span className="text-[11px] font-bold">
+                                          {isSessOpen ? 'Tutup' : 'Buka'}
+                                        </span>
+                                        <ChevronIcon open={isSessOpen} />
+                                      </div>
+                                    </button>
+
+                                    {isSessOpen && (
+                                      <div className="flex flex-col gap-2 border-t border-[var(--border-soft)] p-3">
+                                        {sess.notes && (
+                                          <p className="rounded-[10px] bg-[#E6F4FB] px-2.5 py-1.5 text-[12px] font-semibold text-[#063A5E]">
+                                            Catatan: {sess.notes}
+                                          </p>
+                                        )}
+                                        <div className="flex flex-col gap-1.5">
+                                          {sess.items.map((it) => {
+                                            const dq = Number(it.diff_qty)
+                                            const dv = Number(it.diff_value || 0)
+                                            return (
+                                              <div
+                                                key={it.id}
+                                                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--border-soft)] bg-[#EFF8FD]/60 px-2.5 py-2 text-[12px]"
+                                              >
+                                                <div className="min-w-0">
+                                                  <p className="font-extrabold text-[#0B2A3F]">
+                                                    {it.item_name}
+                                                  </p>
+                                                  <p className="text-[11px] text-[#5B7A8C]">
+                                                    Sistem: {formatQtyText(it.system_qty)} · Fisik:{' '}
+                                                    {formatQtyText(it.physical_qty)}
+                                                    {it.reason ? ` · Alasan: ${it.reason}` : ''}
+                                                  </p>
+                                                </div>
+                                                <div className="text-right">
+                                                  <p
+                                                    className={`font-extrabold ${
+                                                      dq < 0
+                                                        ? 'text-[#DC2626]'
+                                                        : dq > 0
+                                                          ? 'text-[#0A6EBD]'
+                                                          : 'text-[#5B7A8C]'
+                                                    }`}
+                                                  >
+                                                    {dq === 0
+                                                      ? 'Sesuai'
+                                                      : dq > 0
+                                                        ? `+${formatQtyText(dq)}`
+                                                        : formatQtyText(dq)}
+                                                  </p>
+                                                  {canViewCost && it.diff_value !== null && Math.abs(dv) > 0 && (
+                                                    <p className="text-[11px] font-bold text-[#063A5E]">
+                                                      {dv > 0
+                                                        ? `+${formatRupiah(dv)}`
+                                                        : `-${formatRupiah(Math.abs(dv))}`}
+                                                    </p>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            )
+                                          })}
+                                        </div>
+                                        {sess.journal_entry_id && (
+                                          <p className="text-[11px] font-bold text-[#0A6EBD]">
+                                            Tersinkron ke Jurnal &amp; Laporan Keuangan SAK (ID #{sess.journal_entry_id}).
+                                          </p>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          )}
+                        </section>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      )}
+    </AppShell>
+  )
+}

@@ -134,6 +134,15 @@ function AnalyticsPieIcon() {
   )
 }
 
+function StockOpnameIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="4" y="4" width="16" height="17" rx="2" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 3h6v3H9zM8 12l2 2 5-5M8 17h8" />
+    </svg>
+  )
+}
+
 function getAccountInitials(name?: string): string {
   const clean = (name || 'NP').trim()
   if (!clean) return 'NP'
@@ -207,6 +216,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             ]
           : []),
         { to: '/app/inventory', label: 'Gudang', icon: <WarehouseIcon />, moduleCode: 'inventory' },
+        { to: '/app/stock-opname', label: 'Stock Opname', icon: <StockOpnameIcon />, moduleCode: 'inventory' },
         { to: '/app/koi', label: 'Koi', icon: <KoiIcon />, moduleCode: 'inventory' },
         {
           to: '/app/branches',

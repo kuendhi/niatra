@@ -21,6 +21,7 @@ from app.models.koi_media import KoiMedia
 from app.models.payment_account import PaymentAccount
 from app.models.pond_warehouse import PondWarehouse
 from app.models.refresh_token import RefreshToken
+from app.models.stock_opname import StockOpnameItem, StockOpnameSession
 from app.models.tenant import Tenant
 from app.models.tenant_entitlement import (
     TenantAddon,
@@ -62,6 +63,8 @@ __all__ = [
     "RefreshToken",
     "SalesItem",
     "SalesTransaction",
+    "StockOpnameItem",
+    "StockOpnameSession",
     "TaxRecord",
     "Tenant",
     "TenantAddon",
