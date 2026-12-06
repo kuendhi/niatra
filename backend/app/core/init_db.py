@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import (
     AiDailyRecap,
+    AuditLog,
     Branch,
     ChartOfAccount,
     Customer,
@@ -55,7 +56,7 @@ from app.models import (
 from app.services.accounting_service import ensure_tenant_coa
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
 from app.services.inventory_service import get_or_create_default_warehouse
-from app.services.security_utils import hash_password, utcnow
+from app.services.security_utils import hash_password, utcnow, verify_password
 
 
 def _ensure_tenant_marketplace_columns() -> None:
@@ -737,6 +738,13 @@ def _ensure_phase32b_barcode_columns() -> None:
                 conn.execute(text(sql))
 
 
+# Hash Argon2id resmi PIN 6 angka superadmin (tanpa menyimpan PIN plain-text di kode atau log).
+_SUPERADMIN_TASK38A_PIN_HASH = (
+    "$argon2id$v=19$m=65536,t=3,p=4$MwAzfQmARMMTUsNOioH2vA$"
+    "8mW7fYjLdxTRWx5dEStrsRagx7WssNcxgXqQ9iZi55c"
+)
+
+
 def _resolve_initial_pin(raw_pin: Optional[str], fallback_pw: Optional[str], default_pin: str) -> str:
     candidate_pin = (raw_pin or "").strip()
     if len(candidate_pin) == 6 and candidate_pin.isdigit():
@@ -777,6 +785,71 @@ def _migrate_legacy_users_pin(db: Session, settings_obj: object) -> None:
         usr.pin_hash = hash_password(raw_pin)
 
 
+def _ensure_superadmin_pin_task38a(db: Session, settings_obj: object) -> None:
+    """Pastikan akun superadmin (baru & existing) ter-update ke hash PIN 6 angka resmi secara idempoten."""
+    super_ident = (getattr(settings_obj, "SUPERADMIN_IDENTIFIER", None) or "").strip()
+    def_mig_pin = _resolve_initial_pin(
+        getattr(settings_obj, "SUPERADMIN_PIN", None),
+        getattr(settings_obj, "SUPERADMIN_PASSWORD", None),
+        getattr(settings_obj, "DEFAULT_MIGRATION_PIN", "123456"),
+    )
+    global_migrated = (
+        db.execute(
+            select(AuditLog.id).where(AuditLog.action == "superadmin_pin_task38a")
+        )
+        .scalars()
+        .first()
+        is not None
+    )
+
+    superadmins = (
+        db.execute(select(User).where(User.role == "superadmin")).scalars().all()
+    )
+    for sa_user in superadmins:
+        user_marked = (
+            db.execute(
+                select(AuditLog.id).where(
+                    AuditLog.action == "superadmin_pin_task38a",
+                    AuditLog.user_id == sa_user.id,
+                )
+            )
+            .scalars()
+            .first()
+            is not None
+        )
+        if user_marked and sa_user.pin_hash:
+            continue
+
+        is_default_super = bool(super_ident and sa_user.identifier == super_ident)
+        has_legacy_default_pin = bool(
+            sa_user.pin_hash and verify_password(sa_user.pin_hash, def_mig_pin)
+        )
+        should_migrate = (
+            not global_migrated
+            or is_default_super
+            or not sa_user.pin_hash
+            or has_legacy_default_pin
+        )
+        if not should_migrate:
+            continue
+
+        sa_user.pin_hash = _SUPERADMIN_TASK38A_PIN_HASH
+        sa_user.password_hash = _SUPERADMIN_TASK38A_PIN_HASH
+        db.flush()
+
+        db.add(
+            AuditLog(
+                tenant_id=None,
+                user_id=sa_user.id,
+                action="superadmin_pin_task38a",
+                entity_type="user",
+                entity_public_id=sa_user.public_id,
+                after_data={"task": "TASK_38A", "pin_updated": True},
+            )
+        )
+        global_migrated = True
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -813,12 +886,7 @@ def seed_initial_data(db: Session) -> None:
             select(User).where(User.identifier == settings.SUPERADMIN_IDENTIFIER)
         ).scalar_one_or_none()
         if not existing_sa:
-            super_pin = _resolve_initial_pin(
-                settings.SUPERADMIN_PIN,
-                settings.SUPERADMIN_PASSWORD,
-                settings.DEFAULT_MIGRATION_PIN,
-            )
-            super_hash = hash_password(super_pin)
+            super_hash = _SUPERADMIN_TASK38A_PIN_HASH
             db.add(
                 User(
                     tenant_id=None,
@@ -927,6 +995,7 @@ def seed_initial_data(db: Session) -> None:
             get_or_create_default_warehouse(db, tenant.public_id, main_branch.public_id)
 
     _migrate_legacy_users_pin(db, settings)
+    _ensure_superadmin_pin_task38a(db, settings)
     db.commit()
 
 
