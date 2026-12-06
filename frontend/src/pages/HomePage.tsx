@@ -162,7 +162,7 @@ export function HomePage() {
                 <span className="inline-flex items-center rounded-full bg-[#063A5E] px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
                   VERSI BETA
                 </span>
-                <span className="text-[11px] font-bold text-[#0A6EBD]">Android APK • 12,1 MB</span>
+                <span className="text-[11px] font-bold text-[#0A6EBD]">Android APK • 13,3 MB</span>
               </div>
               <span className="text-[11px] font-semibold text-[#476B84]">
                 {platform.isAndroidBrowser ? 'Terdeteksi HP Android' : 'Akses via Browser'}
