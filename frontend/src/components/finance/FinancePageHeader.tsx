@@ -16,6 +16,7 @@ interface FinancePageHeaderProps {
   onExportCsv?: () => void
   exportingCsv?: boolean
   exportLabel?: string
+  allowAllTime?: boolean
   primaryAction?: ReactNode
 }
 
@@ -33,13 +34,20 @@ export function FinancePageHeader({
   onExportCsv,
   exportingCsv = false,
   exportLabel = 'Unduh CSV',
+  allowAllTime = false,
   primaryAction,
 }: FinancePageHeaderProps) {
-  function applyPreset(preset: 'today' | 'this_month' | 'last_month') {
+  function applyPreset(preset: 'all_time' | 'today' | 'this_month' | 'last_month') {
     if (!onDateRangeChange) return
+    if (preset === 'all_time') {
+      onDateRangeChange('', '')
+      return
+    }
     const range = getDatePresetRange(preset)
     onDateRangeChange(range.startDate, range.endDate)
   }
+
+  const isAllTimeActive = allowAllTime && !startDate && !endDate
 
   return (
     <section className="pond-card flex flex-col gap-2 p-2.5 lg:p-4">
@@ -77,24 +85,38 @@ export function FinancePageHeader({
       {dateMode === 'range' && onDateRangeChange && (
         <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--border-soft)] pt-2">
           <div className="flex flex-wrap items-center gap-1">
+            {allowAllTime && (
+              <button
+                type="button"
+                data-testid="finance-preset-all-time"
+                onClick={() => applyPreset('all_time')}
+                className={`pond-chip min-h-[34px] border px-2.5 text-[11px] font-bold transition ${
+                  isAllTimeActive
+                    ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                    : 'border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
+                }`}
+              >
+                Semua Data
+              </button>
+            )}
             <button
               type="button"
               onClick={() => applyPreset('today')}
-              className="pond-chip min-h-[32px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+              className="pond-chip min-h-[34px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
             >
               Hari Ini
             </button>
             <button
               type="button"
               onClick={() => applyPreset('this_month')}
-              className="pond-chip min-h-[32px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+              className="pond-chip min-h-[34px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
             >
               Bulan Ini
             </button>
             <button
               type="button"
               onClick={() => applyPreset('last_month')}
-              className="pond-chip min-h-[32px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+              className="pond-chip min-h-[34px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
             >
               Bulan Lalu
             </button>

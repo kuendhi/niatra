@@ -1,6 +1,7 @@
-import { apiDownloadBlob, apiRequest } from './api'
+import { apiDownloadBlob, apiFetchBinaryBlob, apiRequest } from './api'
 import { generateClientRequestId } from './posService'
 import {
+  dispatchPdfToAndroidOrBrowser,
   enqueueAndroidOfflineAction,
   isAndroidHybridApp,
   isDeviceOffline,
@@ -230,9 +231,23 @@ export interface CashFlowMovementDto {
   attachment_url?: string | null
 }
 
+export interface CashFlowSakActivityDto {
+  operating_in: string
+  operating_out: string
+  operating_net: string
+  investing_in: string
+  investing_out: string
+  investing_net: string
+  financing_in: string
+  financing_out: string
+  financing_net: string
+}
+
 export interface CashFlowDto {
   start_date: string
   end_date: string
+  is_all_time?: boolean
+  period_label?: string
   opening_balance: string
   total_cash_in: string
   total_cash_out: string
@@ -240,6 +255,7 @@ export interface CashFlowDto {
   closing_balance: string
   accounts: CashFlowAccountSummaryDto[]
   movements: CashFlowMovementDto[]
+  sak_activities?: CashFlowSakActivityDto | null
   is_cached_offline?: boolean
   cached_at?: number | null
 }
@@ -763,8 +779,17 @@ function mergeTaxSummaryWithOffline(summary: TaxSummaryDto): TaxSummaryDto {
 export async function getCashFlow(params?: {
   start_date?: string
   end_date?: string
+  all_time?: boolean
+  branch_public_id?: string
+  flow_type?: string
+  account_code?: string
+  q?: string
 }): Promise<CashFlowDto> {
-  const key = `cash_flow:${params?.start_date || 'all'}:${params?.end_date || 'all'}`
+  const isAllTime =
+    params?.all_time !== undefined
+      ? params.all_time
+      : !params?.start_date && !params?.end_date
+  const key = `cash_flow:${isAllTime ? 'all_time' : `${params?.start_date || 'm'}:${params?.end_date || 'now'}`}:${params?.flow_type || 'all'}:${params?.account_code || 'all'}:${(params?.q || '').trim().toLowerCase()}`
   const readFallback = (): CashFlowDto | null => {
     const exact = readTenantLocalCache<CashFlowDto>(null, 'cash_summary', key)
     const cached = exact?.data
@@ -784,9 +809,13 @@ export async function getCashFlow(params?: {
   }
 
   try {
-    const res = await apiRequest<CashFlowDto>(`/v1/reports/cash-flow${buildQuery(params || {})}`)
+    const res = await apiRequest<CashFlowDto>(
+      `/v1/reports/cash-flow${buildQuery({ ...params, all_time: isAllTime })}`,
+    )
     writeTenantLocalCache(null, 'cash_summary', key, res)
-    writeTenantLocalCache(null, 'cash_summary', 'cash_flow:latest', res)
+    if (!params?.flow_type && !params?.account_code && !params?.q) {
+      writeTenantLocalCache(null, 'cash_summary', 'cash_flow:latest', res)
+    }
     return { ...res, is_cached_offline: false, cached_at: Date.now() }
   } catch (err) {
     if (isNetworkDisconnectError(err)) {
@@ -795,6 +824,30 @@ export async function getCashFlow(params?: {
     }
     throw err
   }
+}
+
+export async function exportCashFlowPdf(params?: {
+  start_date?: string
+  end_date?: string
+  all_time?: boolean
+  branch_public_id?: string
+  flow_type?: string
+  account_code?: string
+  q?: string
+}): Promise<'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'> {
+  if (isDeviceOffline()) {
+    throw new Error('Cetak PDF A4 membutuhkan koneksi internet untuk menarik data lengkap dari server.')
+  }
+  const isAllTime =
+    params?.all_time !== undefined
+      ? params.all_time
+      : !params?.start_date && !params?.end_date
+  const qs = buildQuery({ ...params, all_time: isAllTime })
+  const { blob, filename, absoluteUrl } = await apiFetchBinaryBlob(
+    `/v1/finance/cashflow/export-pdf${qs}`,
+    'laporan-arus-kas-a4.pdf',
+  )
+  return dispatchPdfToAndroidOrBrowser(blob, absoluteUrl, filename)
 }
 
 export async function getGeneralLedger(params?: {

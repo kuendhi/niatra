@@ -266,9 +266,23 @@ class CashFlowMovementItem(BaseModel):
     attachment_url: Optional[str] = None
 
 
+class CashFlowSakActivitySummary(BaseModel):
+    operating_in: Decimal = Decimal("0.00")
+    operating_out: Decimal = Decimal("0.00")
+    operating_net: Decimal = Decimal("0.00")
+    investing_in: Decimal = Decimal("0.00")
+    investing_out: Decimal = Decimal("0.00")
+    investing_net: Decimal = Decimal("0.00")
+    financing_in: Decimal = Decimal("0.00")
+    financing_out: Decimal = Decimal("0.00")
+    financing_net: Decimal = Decimal("0.00")
+
+
 class CashFlowResponse(BaseModel):
     start_date: date
     end_date: date
+    is_all_time: bool = False
+    period_label: str = ""
     opening_balance: Decimal
     total_cash_in: Decimal
     total_cash_out: Decimal
@@ -276,6 +290,7 @@ class CashFlowResponse(BaseModel):
     closing_balance: Decimal
     accounts: List[CashFlowAccountSummary]
     movements: List[CashFlowMovementItem]
+    sak_activities: Optional[CashFlowSakActivitySummary] = None
 
 
 class GeneralLedgerLineItem(BaseModel):

@@ -9,12 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.middlewares.auth_guard import require_permission
+from app.models.branch import Branch
 from app.models.core_operations import (
     OperationalExpense,
     OperationalIncome,
     ReceivablePayment,
     SalesTransaction,
 )
+from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.finance_schema import (
     FinanceCategoryItem,
@@ -46,6 +48,10 @@ from app.services.accounting_service import (
 )
 from app.schemas.analytics_schema import FinanceAnalyticsReportResponse
 from app.services.audit_service import log_audit
+from app.services.cashflow_pdf_service import (
+    compute_sak_cash_flow,
+    generate_cashflow_sak_a4_pdf,
+)
 from app.services.entitlement_service import get_effective_permissions
 from app.services.finance_analytics_service import (
     MAX_ANALYTICS_PAGE_SIZE,
@@ -893,4 +899,82 @@ def get_finance_analytics_report(
         q=q,
         days=days,
         branch_public_id=scoped_branch_id,
+    )
+
+
+@router.get("/cashflow/export-pdf")
+def export_cashflow_pdf_a4(
+    request: Request,
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+    all_time: Optional[bool] = Query(default=None),
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    flow_type: Optional[str] = Query(default=None, max_length=10),
+    account_code: Optional[str] = Query(default=None, max_length=20),
+    q: Optional[str] = Query(default=None, max_length=100),
+    current_user: User = Depends(require_permission("finance_sak", "view")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Cetak/ekspor Laporan Arus Kas ukuran A4 berstandar SAK dari query data penuh."""
+    tenant_id = require_user_tenant_id(current_user)
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Data vendor / farm tidak ditemukan.",
+        )
+
+    scoped_branch: Optional[Branch] = None
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        scoped_branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = scoped_branch.public_id
+
+    use_all_time = bool(all_time) if all_time is not None else (start_date is None and end_date is None)
+    report = compute_sak_cash_flow(
+        db,
+        tenant_id,
+        start_date=None if use_all_time else start_date,
+        end_date=None if use_all_time else end_date,
+        all_time=use_all_time,
+        branch_public_id=scoped_branch_id,
+        flow_type=flow_type,
+        account_code=account_code,
+        search_query=q,
+    )
+    pdf_bytes = generate_cashflow_sak_a4_pdf(
+        report,
+        tenant=tenant,
+        branch=scoped_branch,
+        flow_type=flow_type,
+        account_code=account_code,
+        search_query=q,
+    )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="CASHFLOW_PDF_EXPORT",
+        entity_type="cash_flow_report",
+        entity_public_id=scoped_branch_id or tenant_id,
+        after_data={
+            "period_label": report.period_label,
+            "is_all_time": report.is_all_time,
+            "flow_type": flow_type or "all",
+            "account_code": account_code or "all",
+            "movements_count": len(report.movements),
+            "closing_balance": report.closing_balance,
+        },
+        ip_address=client_ip(request),
+    )
+    db.commit()
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'inline; filename="laporan-arus-kas-a4.pdf"',
+            "Cache-Control": "no-store",
+        },
     )

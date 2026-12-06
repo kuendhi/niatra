@@ -112,12 +112,13 @@ export async function apiRequest<T>(
   return (await response.json()) as T
 }
 
-export async function apiDownloadBlob(
+export async function apiFetchBinaryBlob(
   path: string,
   fallbackFilename: string,
   allowRefresh = true,
-): Promise<string> {
-  const response = await fetch(`${API_BASE}${path}`, {
+): Promise<{ blob: Blob; filename: string; absoluteUrl: string }> {
+  const targetUrl = `${API_BASE}${path}`
+  const response = await fetch(targetUrl, {
     method: 'GET',
     credentials: 'include',
   })
@@ -125,7 +126,7 @@ export async function apiDownloadBlob(
   if (response.status === 401 && allowRefresh) {
     const refreshed = await tryRefreshSession()
     if (refreshed) {
-      return apiDownloadBlob(path, fallbackFilename, false)
+      return apiFetchBinaryBlob(path, fallbackFilename, false)
     }
   }
 
@@ -145,8 +146,20 @@ export async function apiDownloadBlob(
   const disposition = response.headers.get('Content-Disposition') || ''
   const match = disposition.match(/filename="?([^"]+)"?/i)
   const filename = match?.[1] || fallbackFilename
-
   const blob = await response.blob()
+  const absoluteUrl =
+    targetUrl.startsWith('http://') || targetUrl.startsWith('https://')
+      ? targetUrl
+      : `${window.location.origin}${targetUrl.startsWith('/') ? '' : '/'}${targetUrl}`
+  return { blob, filename, absoluteUrl }
+}
+
+export async function apiDownloadBlob(
+  path: string,
+  fallbackFilename: string,
+  allowRefresh = true,
+): Promise<string> {
+  const { blob, filename } = await apiFetchBinaryBlob(path, fallbackFilename, allowRefresh)
   const objectUrl = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = objectUrl

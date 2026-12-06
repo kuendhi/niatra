@@ -167,6 +167,9 @@ declare global {
       deleteLocalCacheNamespace?: (tenantId: string, namespace: string) => boolean
       clearTenantLocalCache?: (tenantId: string) => boolean
       getLocalStorageSummary?: (tenantId: string) => string
+      saveOrOpenPdfBase64?: (filename: string, base64Data: string, mimeType: string) => boolean
+      downloadPdfFromUrl?: (fullUrl: string, filename: string) => boolean
+      openPdfUrl?: (fullUrl: string, filename: string) => boolean
     }
     onNiatraPrinterResult?: (result: RawAndroidPrinterResult) => void
   }
@@ -674,6 +677,69 @@ export function showNiatraToast(
       toast.remove()
     }
   }, 4500)
+}
+
+function blobToPureBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const raw = String(reader.result || '')
+      const commaIdx = raw.indexOf(',')
+      resolve(commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw)
+    }
+    reader.onerror = () => reject(new Error('Gagal membaca file PDF.'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+export async function dispatchPdfToAndroidOrBrowser(
+  blob: Blob,
+  absoluteUrl: string,
+  filename: string,
+): Promise<'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'> {
+  if (isAndroidHybridApp()) {
+    try {
+      if (typeof window.NiatraBridge?.saveOrOpenPdfBase64 === 'function') {
+        const b64 = await blobToPureBase64(blob)
+        if (window.NiatraBridge.saveOrOpenPdfBase64(filename, b64, 'application/pdf')) {
+          return 'android_bridge'
+        }
+      }
+      if (typeof window.NiatraBridge?.downloadPdfFromUrl === 'function') {
+        if (window.NiatraBridge.downloadPdfFromUrl(absoluteUrl, filename)) {
+          return 'android_url'
+        }
+      }
+      if (typeof window.NiatraBridge?.openPdfUrl === 'function') {
+        if (window.NiatraBridge.openPdfUrl(absoluteUrl, filename)) {
+          return 'android_url'
+        }
+      }
+    } catch {
+      // Lanjut fallback URL langsung WebView
+    }
+    const opened = window.open(absoluteUrl, '_blank', 'noopener')
+    if (!opened) {
+      window.location.assign(absoluteUrl)
+    }
+    return 'android_url'
+  }
+
+  const objectUrl = URL.createObjectURL(blob)
+  const previewTab = window.open(objectUrl, '_blank', 'noopener')
+  if (previewTab) {
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000)
+    return 'browser_preview'
+  }
+
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 3000)
+  return 'browser_download'
 }
 
 export function showAndroidPrinterToast(result: PrinterTestResult): void {

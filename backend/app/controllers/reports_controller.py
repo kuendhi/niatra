@@ -31,6 +31,7 @@ from app.services.accounting_service import (
     to_decimal,
 )
 from app.services.audit_service import log_audit
+from app.services.cashflow_pdf_service import compute_sak_cash_flow
 from app.services.tax_record_service import (
     list_tenant_tax_records,
     serialize_tax_record,
@@ -41,6 +42,7 @@ from app.services.pos_finance_helpers import (
     client_ip,
     get_or_create_tenant_setting,
     require_user_tenant_id,
+    resolve_tenant_branch,
 )
 from app.services.security_utils import ensure_utc, utcnow
 
@@ -262,113 +264,12 @@ def _compute_balance_sheet(
 def _compute_cash_flow(
     db: Session, tenant_id: str, start_date: date, end_date: date
 ) -> CashFlowResponse:
-    coa_map = ensure_tenant_coa(db, tenant_id)
-    db.flush()
-    cash_codes = ("1101", "1102")
-    cash_acc_ids = [coa_map[c].id for c in cash_codes if c in coa_map]
-
-    opening_rows = db.execute(
-        select(
-            JournalLine.account_id,
-            func.coalesce(func.sum(JournalLine.debit), 0),
-            func.coalesce(func.sum(JournalLine.credit), 0),
-        )
-        .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
-        .where(
-            JournalEntry.tenant_id == tenant_id,
-            JournalEntry.entry_date < start_date,
-            JournalLine.account_id.in_(cash_acc_ids),
-        )
-        .group_by(JournalLine.account_id)
-    ).all()
-
-    opening_by_id: Dict[int, Decimal] = {
-        int(acc_id): (to_decimal(deb) - to_decimal(cred)).quantize(Decimal("0.01"))
-        for acc_id, deb, cred in opening_rows
-    }
-
-    period_rows = db.execute(
-        select(JournalLine, JournalEntry, ChartOfAccount)
-        .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
-        .join(ChartOfAccount, ChartOfAccount.id == JournalLine.account_id)
-        .where(
-            JournalEntry.tenant_id == tenant_id,
-            JournalEntry.entry_date >= start_date,
-            JournalEntry.entry_date <= end_date,
-            ChartOfAccount.code.in_(cash_codes),
-        )
-        .order_by(
-            JournalEntry.entry_date.asc(),
-            JournalEntry.id.asc(),
-            JournalLine.id.asc(),
-        )
-    ).all()
-
-    in_by_code: Dict[str, Decimal] = {c: ZERO_MONEY for c in cash_codes}
-    out_by_code: Dict[str, Decimal] = {c: ZERO_MONEY for c in cash_codes}
-    movements: List[CashFlowMovementItem] = []
-
-    for line, entry, acc in period_rows:
-        cash_in = to_decimal(line.debit)
-        cash_out = to_decimal(line.credit)
-        in_by_code[acc.code] += cash_in
-        out_by_code[acc.code] += cash_out
-        movements.append(
-            CashFlowMovementItem(
-                entry_date=entry.entry_date,
-                entry_number=entry.entry_number,
-                account_code=acc.code,
-                account_name=acc.name,
-                reference_type=entry.reference_type,
-                description=entry.description,
-                cash_in=cash_in,
-                cash_out=cash_out,
-                memo=line.memo,
-                attachment_url=entry.attachment_url,
-            )
-        )
-
-    accounts_summary: List[CashFlowAccountSummary] = []
-    opening_total = ZERO_MONEY
-    total_in = ZERO_MONEY
-    total_out = ZERO_MONEY
-
-    for code in cash_codes:
-        acc = coa_map[code]
-        open_bal = opening_by_id.get(acc.id, ZERO_MONEY)
-        c_in = in_by_code[code].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        c_out = out_by_code[code].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        close_bal = (open_bal + c_in - c_out).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        accounts_summary.append(
-            CashFlowAccountSummary(
-                account_code=acc.code,
-                account_name=acc.name,
-                opening_balance=open_bal,
-                cash_in=c_in,
-                cash_out=c_out,
-                closing_balance=close_bal,
-            )
-        )
-        opening_total += open_bal
-        total_in += c_in
-        total_out += c_out
-
-    opening_total = opening_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    total_in = total_in.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    total_out = total_out.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    net_flow = (total_in - total_out).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    closing_total = (opening_total + net_flow).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-    return CashFlowResponse(
+    return compute_sak_cash_flow(
+        db,
+        tenant_id,
         start_date=start_date,
         end_date=end_date,
-        opening_balance=opening_total,
-        total_cash_in=total_in,
-        total_cash_out=total_out,
-        net_cash_flow=net_flow,
-        closing_balance=closing_total,
-        accounts=accounts_summary,
-        movements=movements,
+        all_time=False,
     )
 
 
@@ -626,12 +527,46 @@ def get_balance_sheet_report(
 def get_cash_flow_report(
     start_date: Optional[date] = Query(default=None),
     end_date: Optional[date] = Query(default=None),
+    all_time: bool = Query(default=False),
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    flow_type: Optional[str] = Query(default=None, max_length=10),
+    account_code: Optional[str] = Query(default=None, max_length=20),
+    q: Optional[str] = Query(default=None, max_length=100),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> CashFlowResponse:
     tenant_id = require_user_tenant_id(current_user)
-    s_date, e_date = _default_month_range(start_date, end_date)
-    res = _compute_cash_flow(db, tenant_id, s_date, e_date)
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = branch.public_id
+
+    use_all_time = bool(all_time and start_date is None and end_date is None)
+    if use_all_time:
+        res = compute_sak_cash_flow(
+            db,
+            tenant_id,
+            start_date=None,
+            end_date=None,
+            all_time=True,
+            branch_public_id=scoped_branch_id,
+            flow_type=flow_type,
+            account_code=account_code,
+            search_query=q,
+        )
+    else:
+        s_date, e_date = _default_month_range(start_date, end_date)
+        res = compute_sak_cash_flow(
+            db,
+            tenant_id,
+            start_date=s_date,
+            end_date=e_date,
+            all_time=False,
+            branch_public_id=scoped_branch_id,
+            flow_type=flow_type,
+            account_code=account_code,
+            search_query=q,
+        )
     db.commit()
     return res
 
