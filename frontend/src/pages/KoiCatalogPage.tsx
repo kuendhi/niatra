@@ -3,6 +3,7 @@ import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
+import { VoiceMicButton } from '../components/VoiceMicButton'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type {
@@ -950,7 +951,7 @@ export function KoiCatalogPage() {
               />
             </div>
 
-            <div className="col-span-2 flex flex-col gap-1">
+            <div className="col-span-2 flex flex-col gap-1.5">
               <label htmlFor="koi_desc" className="text-xs font-bold text-[var(--blue-navy-text)]">
                 Catatan / Keterangan Ikan
               </label>
@@ -960,6 +961,11 @@ export function KoiCatalogPage() {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 className="pond-input px-3 py-2 text-sm"
+              />
+              <VoiceMicButton
+                value={description}
+                onChange={setDescription}
+                label="Dikte Keterangan Ikan"
               />
             </div>
           </div>

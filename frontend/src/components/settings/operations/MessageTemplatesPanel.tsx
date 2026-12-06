@@ -3,6 +3,7 @@ import { ApiError, apiRequest } from '../../../services/api'
 import type { MessageChannel, MessageTemplateItem } from '../../../types/niatra'
 import { BottomSheetModal } from '../../BottomSheetModal'
 import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
+import { VoiceMicButton } from '../../VoiceMicButton'
 
 const TEMPLATE_LABELS: Record<string, { label: string; desc: string }> = {
   receipt_paid: {
@@ -260,8 +261,8 @@ export function MessageTemplatesPanel({ farmName, onFeedback }: MessageTemplates
             </div>
           )}
 
-          <div>
-            <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+          <div className="flex flex-col gap-1.5">
+            <label className="block text-[12px] font-bold text-[var(--blue-navy-text)]">
               Isi Pesan
             </label>
             <textarea
@@ -271,10 +272,15 @@ export function MessageTemplatesPanel({ farmName, onFeedback }: MessageTemplates
               minLength={5}
               maxLength={3000}
               value={bodyText}
-              onChange={(e) => setBodyText(e.target.value)}
+              onChange={(e) => setBodyText(e.target.value.slice(0, 3000))}
               className="w-full rounded-[12px] border-[1.5px] border-[var(--border)] bg-white px-3 py-2 text-[13.5px] text-[var(--blue-navy-text)] outline-none focus:border-[var(--blue-pond)]"
             />
-            <p className="mt-1.5 text-[11px] font-bold text-[var(--text-muted)]">
+            <VoiceMicButton
+              value={bodyText}
+              onChange={(nextVal) => setBodyText(nextVal.slice(0, 3000))}
+              label="Dikte Isi Pesan"
+            />
+            <p className="mt-0.5 text-[11px] font-bold text-[var(--text-muted)]">
               Chip Variabel Cepat (klik untuk sisipkan):
             </p>
             <div className="mt-1 flex flex-wrap gap-1.5">

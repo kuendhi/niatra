@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, apiRequest } from '../../services/api'
 import type { PosSettings, ProfileSettings } from '../../types/niatra'
 import { resolveMediaUrl } from '../../utils/media'
+import { VoiceMicButton } from '../VoiceMicButton'
 import { ThermalPrinterTesterCard } from './ThermalPrinterTesterCard'
 
 interface PosReceiptSettingsTabProps {
@@ -335,8 +336,8 @@ export function PosReceiptSettingsTab({
           </div>
 
           <div className="mt-3 space-y-2.5">
-            <div>
-              <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+            <div className="flex flex-col gap-1.5">
+              <label className="block text-[12px] font-bold text-[var(--blue-navy-text)]">
                 Header / Sapaan Atas Struk
               </label>
               <input
@@ -344,14 +345,20 @@ export function PosReceiptSettingsTab({
                 maxLength={255}
                 disabled={!canEdit}
                 value={headerNote}
-                onChange={(e) => setHeaderNote(e.target.value)}
+                onChange={(e) => setHeaderNote(e.target.value.slice(0, 255))}
                 placeholder="Spesialis Koi Berkualitas & Karantina Terjamin"
                 className="pond-input w-full px-3 text-[13.5px]"
               />
+              <VoiceMicButton
+                value={headerNote}
+                disabled={!canEdit}
+                onChange={(nextVal) => setHeaderNote(nextVal.slice(0, 255))}
+                label="Dikte Header Struk"
+              />
             </div>
 
-            <div>
-              <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+            <div className="flex flex-col gap-1.5">
+              <label className="block text-[12px] font-bold text-[var(--blue-navy-text)]">
                 Footer / Catatan Doa Bawah Struk
               </label>
               <textarea
@@ -359,9 +366,15 @@ export function PosReceiptSettingsTab({
                 maxLength={1000}
                 disabled={!canEdit}
                 value={footerNote}
-                onChange={(e) => setFooterNote(e.target.value)}
+                onChange={(e) => setFooterNote(e.target.value.slice(0, 1000))}
                 placeholder="Terima kasih telah berbelanja. Semoga koi sehat & membawa berkah."
                 className="w-full rounded-[12px] border-[1.5px] border-[var(--border)] bg-white px-3 py-2 text-[13.5px] text-[var(--blue-navy-text)] outline-none focus:border-[var(--blue-pond)]"
+              />
+              <VoiceMicButton
+                value={footerNote}
+                disabled={!canEdit}
+                onChange={(nextVal) => setFooterNote(nextVal.slice(0, 1000))}
+                label="Dikte Footer Struk"
               />
             </div>
           </div>

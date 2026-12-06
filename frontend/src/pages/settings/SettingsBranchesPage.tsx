@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { GpsAddressCaptureButton } from '../../components/GpsAddressCaptureButton'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -336,14 +338,19 @@ export function SettingsBranchesPage() {
                           className="pond-input w-full px-3"
                         />
                       </div>
-                      <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[12px] font-bold">Alamat Cabang</label>
+                      <div className="flex flex-col gap-1.5 sm:col-span-2">
+                        <label className="block text-[12px] font-bold">Alamat Cabang</label>
                         <textarea
                           rows={2}
                           maxLength={500}
                           value={branchAddress}
-                          onChange={(e) => setBranchAddress(e.target.value)}
+                          onChange={(e) => setBranchAddress(e.target.value.slice(0, 500))}
                           className="w-full rounded-[12px] border border-[var(--border)] bg-white px-3 py-2 text-[13px]"
+                        />
+                        <GpsAddressCaptureButton
+                          value={branchAddress}
+                          onChange={(nextAddr) => setBranchAddress(nextAddr.slice(0, 500))}
+                          label="Ambil Alamat GPS"
                         />
                       </div>
                     </div>
@@ -527,15 +534,20 @@ export function SettingsBranchesPage() {
                           className="pond-input w-full px-3"
                         />
                       </div>
-                      <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[12px] font-bold">Catatan (Opsional)</label>
+                      <div className="flex flex-col gap-1.5 sm:col-span-2">
+                        <label className="block text-[12px] font-bold">Catatan (Opsional)</label>
                         <input
                           type="text"
                           maxLength={500}
                           value={pondNotes}
-                          onChange={(e) => setPondNotes(e.target.value)}
+                          onChange={(e) => setPondNotes(e.target.value.slice(0, 500))}
                           placeholder="Filter vortex, siap tebar bibit"
                           className="pond-input w-full px-3"
+                        />
+                        <VoiceMicButton
+                          value={pondNotes}
+                          onChange={(nextVal) => setPondNotes(nextVal.slice(0, 500))}
+                          label="Dikte Catatan Unit"
                         />
                       </div>
                     </div>

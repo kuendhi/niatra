@@ -10,8 +10,10 @@ import {
   formatDueStatusText,
 } from '../../components/CustomerCreditBanner'
 import { CustomerTransactionDetailModal } from '../../components/CustomerTransactionDetailModal'
+import { GpsAddressCaptureButton } from '../../components/GpsAddressCaptureButton'
 import { ReceiptA4ModernPrint } from '../../components/ReceiptA4ModernPrint'
 import { ShippingLabelA5Print } from '../../components/ShippingLabelA5Print'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
 import {
@@ -660,7 +662,7 @@ export function CustomerDetailPage() {
                     </div>
                   </div>
 
-                  <div>
+                  <div className="flex flex-col gap-1.5">
                     <label htmlFor="det-address" className="pond-meta font-bold text-[var(--blue-navy-text)]">
                       Alamat Lengkap
                     </label>
@@ -671,11 +673,17 @@ export function CustomerDetailPage() {
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       placeholder="Alamat pengiriman atau lokasi usaha pelanggan"
-                      className="pond-input mt-0.5 w-full p-2.5"
+                      className="pond-input w-full p-2.5"
+                    />
+                    <GpsAddressCaptureButton
+                      value={address}
+                      disabled={!canCreateEdit}
+                      onChange={(nextAddress) => setAddress(nextAddress)}
+                      label="Ambil Alamat GPS"
                     />
                   </div>
 
-                  <div>
+                  <div className="flex flex-col gap-1.5">
                     <label htmlFor="det-notes" className="pond-meta font-bold text-[var(--blue-navy-text)]">
                       Catatan
                     </label>
@@ -686,7 +694,13 @@ export function CustomerDetailPage() {
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       placeholder="Catatan tambahan"
-                      className="pond-input mt-0.5 w-full p-2.5"
+                      className="pond-input w-full p-2.5"
+                    />
+                    <VoiceMicButton
+                      value={notes}
+                      disabled={!canCreateEdit}
+                      onChange={setNotes}
+                      label="Dikte Catatan Pelanggan"
                     />
                   </div>
 

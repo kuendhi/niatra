@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { getCustomers, type CustomerDto } from '../../services/customerService'
 import {
@@ -342,7 +343,7 @@ export function RecurringScheduleFormPage({ fixedType }: RecurringScheduleFormPa
                 />
               </div>
 
-              <div>
+              <div className="flex flex-col gap-1.5">
                 <label htmlFor="rec-desc" className="pond-meta font-bold text-[var(--blue-navy-text)]">
                   Deskripsi Detail Layanan (Tampil di Invoice A4)
                 </label>
@@ -352,7 +353,12 @@ export function RecurringScheduleFormPage({ fixedType }: RecurringScheduleFormPa
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Rincian layanan, frekuensi kunjungan, atau keterangan kontrak"
-                  className="pond-input mt-0.5 w-full p-2.5"
+                  className="pond-input w-full p-2.5"
+                />
+                <VoiceMicButton
+                  value={description}
+                  onChange={setDescription}
+                  label="Dikte Deskripsi Layanan"
                 />
               </div>
 

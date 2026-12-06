@@ -4,8 +4,10 @@ import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { CustomerCreditBanner } from '../components/CustomerCreditBanner'
+import { GpsAddressCaptureButton } from '../components/GpsAddressCaptureButton'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../components/ImagePreviewLightbox'
 import { RupiahInput } from '../components/RupiahInput'
+import { VoiceMicButton } from '../components/VoiceMicButton'
 import {
   SaleShippingSection,
   getTodayLocalIsoDate,
@@ -958,13 +960,20 @@ export function PosCashierPage() {
             </div>
           )}
 
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Catatan nota (opsional, misal garansi DOA perjalanan)"
-            className="pond-input w-full px-2.5"
-          />
+          <div className="flex flex-col gap-1.5">
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Catatan nota (opsional, misal garansi DOA perjalanan)"
+              className="pond-input w-full px-2.5"
+            />
+            <VoiceMicButton
+              value={notes}
+              onChange={setNotes}
+              label="Dikte Catatan Nota"
+            />
+          </div>
 
           {cart.length > 0 && cartAntiLoss.isLoss && (
             <div
@@ -1426,13 +1435,20 @@ export function PosCashierPage() {
                       </div>
                       <div className="sm:col-span-2">
                         <label className="pond-meta font-bold">Alamat / Stasiun Tujuan Kirim</label>
-                        <input
-                          type="text"
-                          value={shippingAddress}
-                          onChange={(e) => setShippingAddress(e.target.value)}
-                          placeholder="Contoh: Jl. Merdeka No. 10 / Stasiun Gambir"
-                          className="pond-input mt-0.5 w-full px-2.5"
-                        />
+                        <div className="mt-0.5 flex flex-col gap-1.5">
+                          <input
+                            type="text"
+                            value={shippingAddress}
+                            onChange={(e) => setShippingAddress(e.target.value)}
+                            placeholder="Contoh: Jl. Merdeka No. 10 / Stasiun Gambir"
+                            className="pond-input w-full px-2.5"
+                          />
+                          <GpsAddressCaptureButton
+                            value={shippingAddress}
+                            onChange={(nextAddress) => setShippingAddress(nextAddress)}
+                            label="Ambil Alamat GPS"
+                          />
+                        </div>
                       </div>
                     </div>
                   )}

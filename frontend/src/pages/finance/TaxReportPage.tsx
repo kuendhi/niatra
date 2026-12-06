@@ -7,6 +7,7 @@ import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
 import { RupiahInput } from '../../components/RupiahInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import {
   confirmTaxPayment,
   downloadReportCsv,
@@ -493,18 +494,23 @@ export function TaxReportPage() {
                       </select>
                     </div>
 
-                    <div>
-                      <label className="mb-1 block text-[11.5px] font-bold text-[#063A5E]">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="block text-[11.5px] font-bold text-[#063A5E]">
                         Catatan / Nomor NTPN (Opsional)
                       </label>
                       <input
                         type="text"
                         maxLength={250}
                         value={paymentNotes}
-                        onChange={(e) => setPaymentNotes(e.target.value)}
+                        onChange={(e) => setPaymentNotes(e.target.value.slice(0, 250))}
                         placeholder="Misal: NTPN / ID Billing / Bank"
                         data-testid="tax-payment-notes-input"
                         className="pond-input w-full"
+                      />
+                      <VoiceMicButton
+                        value={paymentNotes}
+                        onChange={(nextVal) => setPaymentNotes(nextVal.slice(0, 250))}
+                        label="Dikte Catatan Pajak"
                       />
                     </div>
 

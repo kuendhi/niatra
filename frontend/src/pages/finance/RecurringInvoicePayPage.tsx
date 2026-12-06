@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import { getDatePresetRange, type CashPaymentMethod } from '../../services/financeService'
@@ -226,7 +227,7 @@ export function RecurringInvoicePayPage() {
                     </div>
                   )}
 
-                  <div>
+                  <div className="flex flex-col gap-1.5">
                     <label
                       htmlFor="pay-rec-notes"
                       className="pond-meta font-bold text-[var(--blue-navy-text)]"
@@ -239,7 +240,12 @@ export function RecurringInvoicePayPage() {
                       value={paymentNotes}
                       onChange={(e) => setPaymentNotes(e.target.value)}
                       placeholder="Contoh: Transfer BCA a.n. Pelanggan / Lunas Tunai"
-                      className="pond-input mt-0.5 w-full px-3"
+                      className="pond-input w-full px-3"
+                    />
+                    <VoiceMicButton
+                      value={paymentNotes}
+                      onChange={setPaymentNotes}
+                      label="Dikte Catatan Bayar"
                     />
                   </div>
 

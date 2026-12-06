@@ -8,6 +8,7 @@ import type {
 import { formatRupiah } from '../../../utils/formatters'
 import { BottomSheetModal } from '../../BottomSheetModal'
 import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
+import { VoiceMicButton } from '../../VoiceMicButton'
 
 const METHOD_LABELS: Record<ShippingMethodType, string> = {
   bus: 'Bus',
@@ -448,17 +449,22 @@ export function ShippingPackingPanel({ onFeedback }: ShippingPackingPanelProps) 
               className="pond-input w-full px-3 text-[14px]"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-[12.5px] font-bold text-[var(--blue-navy-text)]">
+          <div className="flex flex-col gap-1.5">
+            <label className="block text-[12.5px] font-bold text-[var(--blue-navy-text)]">
               Catatan Wilayah
             </label>
             <input
               type="text"
               maxLength={120}
               value={regionNote}
-              onChange={(e) => setRegionNote(e.target.value)}
+              onChange={(e) => setRegionNote(e.target.value.slice(0, 120))}
               placeholder="Pulau Jawa / Dalam Kota"
               className="pond-input w-full px-3 text-[14px]"
+            />
+            <VoiceMicButton
+              value={regionNote}
+              onChange={(nextVal) => setRegionNote(nextVal.slice(0, 120))}
+              label="Dikte Wilayah"
             />
           </div>
           <div>
@@ -518,17 +524,22 @@ export function ShippingPackingPanel({ onFeedback }: ShippingPackingPanelProps) 
               className="pond-input w-full px-3 text-[14px]"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-[12.5px] font-bold text-[var(--blue-navy-text)]">
+          <div className="flex flex-col gap-1.5">
+            <label className="block text-[12.5px] font-bold text-[var(--blue-navy-text)]">
               Catatan Kapasitas Ikan
             </label>
             <input
               type="text"
               maxLength={120}
               value={capacityNote}
-              onChange={(e) => setCapacityNote(e.target.value)}
+              onChange={(e) => setCapacityNote(e.target.value.slice(0, 120))}
               placeholder="1-3 ekor ukuran < 35 cm"
               className="pond-input w-full px-3 text-[14px]"
+            />
+            <VoiceMicButton
+              value={capacityNote}
+              onChange={(nextVal) => setCapacityNote(nextVal.slice(0, 120))}
+              label="Dikte Kapasitas"
             />
           </div>
           <div>

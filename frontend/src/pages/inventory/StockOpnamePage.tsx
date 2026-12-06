@@ -4,6 +4,7 @@ import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { RupiahInput } from '../../components/RupiahInput'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import {
   createStockOpname,
   getStockOpnameHistory,
@@ -776,7 +777,7 @@ export function StockOpnamePage() {
                             className="pond-input mt-0.5 min-h-[44px] w-full px-3"
                           />
                         </div>
-                        <div>
+                        <div className="flex flex-col gap-1.5">
                           <label className="pond-meta font-bold text-[#0B2A3F]">
                             Catatan Lapangan (Opsional)
                           </label>
@@ -785,7 +786,12 @@ export function StockOpnamePage() {
                             value={notes}
                             onChange={(e) => setNotes(e.target.value)}
                             placeholder="Contoh: Cek rutin akhir pekan gudang utama"
-                            className="pond-input mt-0.5 min-h-[44px] w-full px-3"
+                            className="pond-input min-h-[44px] w-full px-3"
+                          />
+                          <VoiceMicButton
+                            value={notes}
+                            onChange={setNotes}
+                            label="Dikte Catatan Opname"
                           />
                         </div>
                       </div>

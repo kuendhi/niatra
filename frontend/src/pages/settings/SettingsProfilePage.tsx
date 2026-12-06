@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { GpsAddressCaptureButton } from '../../components/GpsAddressCaptureButton'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -287,8 +288,8 @@ export function SettingsProfilePage() {
                     </div>
                   </div>
 
-                  <div className="lg:col-span-2">
-                    <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+                  <div className="flex flex-col gap-1.5 lg:col-span-2">
+                    <label className="block text-[12px] font-bold text-[var(--blue-navy-text)]">
                       Alamat Lengkap Farm
                     </label>
                     <textarea
@@ -296,9 +297,15 @@ export function SettingsProfilePage() {
                       maxLength={500}
                       disabled={!isOwner}
                       value={farmAddress}
-                      onChange={(e) => setFarmAddress(e.target.value)}
+                      onChange={(e) => setFarmAddress(e.target.value.slice(0, 500))}
                       placeholder="Jl. Raya Kolam Koi No. 12, Kec. Sanankulon, Blitar"
                       className="w-full rounded-[12px] border-[1.5px] border-[var(--border)] bg-white px-3 py-2 text-[13.5px] font-medium text-[var(--blue-navy-text)] outline-none focus:border-[var(--blue-pond)] disabled:opacity-65"
+                    />
+                    <GpsAddressCaptureButton
+                      value={farmAddress}
+                      disabled={!isOwner}
+                      onChange={(nextAddr) => setFarmAddress(nextAddr.slice(0, 500))}
+                      label="Ambil Alamat GPS Farm"
                     />
                   </div>
                 </div>

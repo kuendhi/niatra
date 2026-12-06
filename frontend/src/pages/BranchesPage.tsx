@@ -3,6 +3,7 @@ import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
+import { GpsAddressCaptureButton } from '../components/GpsAddressCaptureButton'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { BranchItem } from '../types/niatra'
@@ -236,7 +237,7 @@ export function BranchesPage() {
               className="pond-input px-3.5 py-2"
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1.5">
             <label htmlFor="branch_address" className="text-xs font-bold text-[var(--blue-navy-text)]">
               Alamat Cabang
             </label>
@@ -247,6 +248,11 @@ export function BranchesPage() {
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               className="pond-input px-3.5 py-2"
+            />
+            <GpsAddressCaptureButton
+              value={address}
+              onChange={(nextAddr) => setAddress(nextAddr)}
+              label="Ambil Alamat GPS"
             />
           </div>
           <button

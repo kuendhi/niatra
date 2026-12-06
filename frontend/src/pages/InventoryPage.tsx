@@ -4,6 +4,7 @@ import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
+import { VoiceMicButton } from '../components/VoiceMicButton'
 import {
   createInventoryStockIn,
   getInventoryMovements,
@@ -439,14 +440,19 @@ export function InventoryPage() {
                 </select>
               </div>
 
-              <div>
+              <div className="flex flex-col gap-1.5">
                 <label className="pond-meta font-bold">Catatan</label>
                 <input
                   type="text"
                   value={notesInput}
                   onChange={(e) => setNotesInput(e.target.value)}
                   placeholder="Catatan stok masuk (opsional)"
-                  className="pond-input mt-0.5 w-full px-2.5"
+                  className="pond-input w-full px-2.5"
+                />
+                <VoiceMicButton
+                  value={notesInput}
+                  onChange={setNotesInput}
+                  label="Dikte Catatan Stok"
                 />
               </div>
 

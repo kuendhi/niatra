@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -349,15 +350,20 @@ export function SettingsShippingPackingPage() {
                           className="pond-input w-full px-3"
                         />
                       </div>
-                      <div>
-                        <label className="mb-1 block text-[12px] font-bold">Catatan Wilayah</label>
+                      <div className="flex flex-col gap-1.5">
+                        <label className="block text-[12px] font-bold">Catatan Wilayah</label>
                         <input
                           type="text"
                           maxLength={120}
                           value={regionNote}
-                          onChange={(e) => setRegionNote(e.target.value)}
+                          onChange={(e) => setRegionNote(e.target.value.slice(0, 120))}
                           placeholder="Pulau Jawa / Dalam Kota"
                           className="pond-input w-full px-3"
+                        />
+                        <VoiceMicButton
+                          value={regionNote}
+                          onChange={(nextVal) => setRegionNote(nextVal.slice(0, 120))}
+                          label="Dikte Wilayah"
                         />
                       </div>
                       <div>
@@ -509,17 +515,22 @@ export function SettingsShippingPackingPage() {
                           className="pond-input w-full px-3"
                         />
                       </div>
-                      <div>
-                        <label className="mb-1 block text-[12px] font-bold">
+                      <div className="flex flex-col gap-1.5">
+                        <label className="block text-[12px] font-bold">
                           Catatan Kapasitas Ikan
                         </label>
                         <input
                           type="text"
                           maxLength={120}
                           value={capacityNote}
-                          onChange={(e) => setCapacityNote(e.target.value)}
+                          onChange={(e) => setCapacityNote(e.target.value.slice(0, 120))}
                           placeholder="1-3 ekor ukuran < 35 cm"
                           className="pond-input w-full px-3"
+                        />
+                        <VoiceMicButton
+                          value={capacityNote}
+                          onChange={(nextVal) => setCapacityNote(nextVal.slice(0, 120))}
+                          label="Dikte Kapasitas"
                         />
                       </div>
                       <div>

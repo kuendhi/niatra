@@ -4,6 +4,7 @@ import {
   type ShippingPayer,
 } from '../services/posService'
 import { formatRupiah } from '../utils/formatters'
+import { GpsAddressCaptureButton } from './GpsAddressCaptureButton'
 import { RupiahInput } from './RupiahInput'
 import { TransactionImagePicker } from './TransactionImagePicker'
 
@@ -465,7 +466,7 @@ export function SaleShippingSection({
                 </div>
               )}
               {onShippingAddressChange && (
-                <div>
+                <div className="flex flex-col gap-1.5">
                   <label className="pond-meta font-bold text-[#0B2A3F]">
                     Alamat Lengkap Tujuan Pengiriman
                   </label>
@@ -475,7 +476,12 @@ export function SaleShippingSection({
                     value={shippingAddress}
                     onChange={(e) => onShippingAddressChange(e.target.value)}
                     placeholder="Contoh: Jl. Merdeka No. 10, Kec..., Kota..., / Stasiun Tujuan"
-                    className="pond-input mt-0.5 w-full p-2.5"
+                    className="pond-input w-full p-2.5"
+                  />
+                  <GpsAddressCaptureButton
+                    value={shippingAddress}
+                    onChange={(nextAddr) => onShippingAddressChange(nextAddr)}
+                    label="Ambil Alamat GPS"
                   />
                 </div>
               )}

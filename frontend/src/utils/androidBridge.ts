@@ -133,6 +133,38 @@ export interface OfflineLoginBridgeResult {
   message: string
 }
 
+export interface NativeSpeechResultDetail {
+  text?: string
+  transcript?: string
+  isFinal?: boolean
+  is_final?: boolean
+  seq?: number
+}
+
+export interface NativeSpeechErrorDetail {
+  code?: number | string
+  message?: string
+  fatal?: boolean
+}
+
+export interface NativeSpeechStateDetail {
+  state?: 'listening' | 'ended' | 'stopped' | 'ready'
+}
+
+export interface NativeGpsCaptureResult {
+  success: boolean
+  latitude?: number
+  longitude?: number
+  accuracyMeters?: number
+  address?: string
+  formattedAddress?: string
+  city?: string
+  province?: string
+  country?: string
+  message?: string
+  source?: 'android_native' | 'web_geolocation'
+}
+
 declare global {
   interface Window {
     NiatraBridge?: {
@@ -170,8 +202,19 @@ declare global {
       saveOrOpenPdfBase64?: (filename: string, base64Data: string, mimeType: string) => boolean
       downloadPdfFromUrl?: (fullUrl: string, filename: string) => boolean
       openPdfUrl?: (fullUrl: string, filename: string) => boolean
+      isSpeechRecognitionAvailable?: () => boolean
+      startSpeechRecognition?: (langCode: string) => boolean
+      stopSpeechRecognition?: () => boolean
+      isGpsLocationAvailable?: () => boolean
+      captureGpsAddress?: () => string | boolean | void
+      requestGpsLocation?: (timeoutMs?: number) => string | boolean | void
+      getCurrentGpsLocation?: () => string
     }
     onNiatraPrinterResult?: (result: RawAndroidPrinterResult) => void
+    onNiatraSpeechResult?: (detail: NativeSpeechResultDetail | string) => void
+    onNiatraSpeechError?: (detail: NativeSpeechErrorDetail | string) => void
+    onNiatraSpeechState?: (detail: NativeSpeechStateDetail | string) => void
+    onNiatraGpsResult?: (result: NativeGpsCaptureResult | string) => void
   }
 }
 
@@ -750,4 +793,312 @@ export function showAndroidPrinterToast(result: PrinterTestResult): void {
   } else {
     showNiatraToast(result.message, 'error')
   }
+}
+
+export interface AndroidSpeechHandlers {
+  onResult: (text: string, isFinal: boolean, seq?: number) => void
+  onError: (message: string, fatal: boolean) => void
+  onEnd?: () => void
+}
+
+function parseJsonObjectSafe<T>(raw: unknown): T | null {
+  if (!raw) return null
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    try {
+      return JSON.parse(trimmed) as T
+    } catch {
+      return null
+    }
+  }
+  if (typeof raw === 'object') {
+    return raw as T
+  }
+  return null
+}
+
+export function hasAndroidNativeSpeechBridge(): boolean {
+  if (typeof window === 'undefined' || !isAndroidHybridApp()) return false
+  try {
+    const bridge = window.NiatraBridge
+    if (!bridge || typeof bridge.startSpeechRecognition !== 'function') {
+      return false
+    }
+    if (typeof bridge.isSpeechRecognitionAvailable === 'function') {
+      return Boolean(bridge.isSpeechRecognitionAvailable())
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function stopAndroidSpeechRecognition(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.NiatraBridge?.stopSpeechRecognition?.()
+  } catch {
+    // Abaikan error saat menghentikan mic native Android
+  }
+}
+
+export function startAndroidSpeechRecognition(
+  langCode: string,
+  handlers: AndroidSpeechHandlers,
+): () => void {
+  if (typeof window === 'undefined' || !hasAndroidNativeSpeechBridge()) {
+    handlers.onError('Mikrofon bawaan aplikasi Android tidak tersedia.', true)
+    return () => undefined
+  }
+
+  let disposed = false
+  const prevOnResult = window.onNiatraSpeechResult
+  const prevOnError = window.onNiatraSpeechError
+  const prevOnState = window.onNiatraSpeechState
+
+  const handleParsedResult = (payload: NativeSpeechResultDetail | string) => {
+    if (disposed) return
+    if (typeof payload === 'string') {
+      const parsed = parseJsonObjectSafe<NativeSpeechResultDetail>(payload)
+      if (parsed) {
+        handleParsedResult(parsed)
+        return
+      }
+      const trimmed = payload.trim()
+      if (trimmed) {
+        handlers.onResult(trimmed, true)
+      }
+      return
+    }
+    const text = (payload.text ?? payload.transcript ?? '').trim()
+    if (!text) return
+    const isFinal = Boolean(payload.isFinal ?? payload.is_final ?? true)
+    handlers.onResult(text, isFinal, payload.seq)
+  }
+
+  const handleParsedError = (payload: NativeSpeechErrorDetail | string) => {
+    if (disposed) return
+    if (typeof payload === 'string') {
+      const parsed = parseJsonObjectSafe<NativeSpeechErrorDetail>(payload)
+      if (parsed) {
+        handleParsedError(parsed)
+        return
+      }
+      handlers.onError(payload || 'Gagal menangkap suara di aplikasi Android.', false)
+      return
+    }
+    const msg = payload.message || 'Gagal menangkap suara di aplikasi Android.'
+    const codeStr = String(payload.code ?? '').toLowerCase()
+    const fatal = Boolean(
+      payload.fatal ??
+        (codeStr === '9' ||
+          codeStr.includes('permission') ||
+          codeStr.includes('not-allowed') ||
+          codeStr.includes('audio')),
+    )
+    handlers.onError(msg, fatal)
+  }
+
+  const handleParsedState = (payload: NativeSpeechStateDetail | string) => {
+    if (disposed) return
+    const stateValue =
+      typeof payload === 'string'
+        ? parseJsonObjectSafe<NativeSpeechStateDetail>(payload)?.state ?? payload
+        : payload?.state
+    if (stateValue === 'ended' || stateValue === 'stopped') {
+      handlers.onEnd?.()
+    }
+  }
+
+  const resultEventListener = (ev: Event) => {
+    const customEv = ev as CustomEvent<NativeSpeechResultDetail | string>
+    if (customEv.detail !== undefined) handleParsedResult(customEv.detail)
+  }
+  const errorEventListener = (ev: Event) => {
+    const customEv = ev as CustomEvent<NativeSpeechErrorDetail | string>
+    if (customEv.detail !== undefined) handleParsedError(customEv.detail)
+  }
+  const stateEventListener = (ev: Event) => {
+    const customEv = ev as CustomEvent<NativeSpeechStateDetail | string>
+    if (customEv.detail !== undefined) handleParsedState(customEv.detail)
+  }
+
+  window.onNiatraSpeechResult = handleParsedResult
+  window.onNiatraSpeechError = handleParsedError
+  window.onNiatraSpeechState = handleParsedState
+  window.addEventListener('niatra:speech-result', resultEventListener)
+  window.addEventListener('niatra:speech-error', errorEventListener)
+  window.addEventListener('niatra:speech-state', stateEventListener)
+
+  try {
+    const started = window.NiatraBridge?.startSpeechRecognition?.(langCode || 'id-ID')
+    if (started === false) {
+      handlers.onError('Mikrofon Android menolak memulai rekaman suara.', false)
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal menjalankan mikrofon Android.'
+    handlers.onError(message, false)
+  }
+
+  return () => {
+    if (disposed) return
+    disposed = true
+    window.removeEventListener('niatra:speech-result', resultEventListener)
+    window.removeEventListener('niatra:speech-error', errorEventListener)
+    window.removeEventListener('niatra:speech-state', stateEventListener)
+    if (window.onNiatraSpeechResult === handleParsedResult) {
+      window.onNiatraSpeechResult = prevOnResult
+    }
+    if (window.onNiatraSpeechError === handleParsedError) {
+      window.onNiatraSpeechError = prevOnError
+    }
+    if (window.onNiatraSpeechState === handleParsedState) {
+      window.onNiatraSpeechState = prevOnState
+    }
+    stopAndroidSpeechRecognition()
+  }
+}
+
+export function hasAndroidNativeGpsBridge(): boolean {
+  if (typeof window === 'undefined' || !isAndroidHybridApp()) return false
+  try {
+    const bridge = window.NiatraBridge
+    if (!bridge) return false
+    const hasFn =
+      typeof bridge.captureGpsAddress === 'function' ||
+      typeof bridge.requestGpsLocation === 'function' ||
+      typeof bridge.getCurrentGpsLocation === 'function'
+    if (!hasFn) return false
+    if (typeof bridge.isGpsLocationAvailable === 'function') {
+      return Boolean(bridge.isGpsLocationAvailable())
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function normalizeAndroidGpsPayload(raw: unknown): NativeGpsCaptureResult | null {
+  const obj = parseJsonObjectSafe<Record<string, unknown>>(raw)
+  if (!obj) return null
+  const lat = Number(obj.latitude ?? obj.lat)
+  const lng = Number(obj.longitude ?? obj.lng ?? obj.lon)
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)
+  const address = String(obj.address ?? obj.formattedAddress ?? '').trim()
+  const successFlag = obj.success === undefined ? hasCoords : Boolean(obj.success)
+  return {
+    success: successFlag && (hasCoords || Boolean(address)),
+    latitude: hasCoords ? lat : undefined,
+    longitude: hasCoords ? lng : undefined,
+    accuracyMeters: Number.isFinite(Number(obj.accuracyMeters ?? obj.accuracy))
+      ? Number(obj.accuracyMeters ?? obj.accuracy)
+      : undefined,
+    address: address || undefined,
+    formattedAddress: String(obj.formattedAddress ?? address).trim() || undefined,
+    city: typeof obj.city === 'string' ? obj.city.trim() : undefined,
+    province: typeof obj.province === 'string' ? obj.province.trim() : undefined,
+    country: typeof obj.country === 'string' ? obj.country.trim() : undefined,
+    message: typeof obj.message === 'string' ? obj.message.trim() : undefined,
+    source: 'android_native',
+  }
+}
+
+export function requestAndroidGpsAddress(timeoutMs = 15000): Promise<NativeGpsCaptureResult> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !hasAndroidNativeGpsBridge()) {
+      resolve({
+        success: false,
+        message: 'Jembatan GPS bawaan Android belum tersedia.',
+        source: 'android_native',
+      })
+      return
+    }
+
+    const bridge = window.NiatraBridge
+    try {
+      if (typeof bridge?.getCurrentGpsLocation === 'function') {
+        const syncRes = normalizeAndroidGpsPayload(bridge.getCurrentGpsLocation())
+        if (syncRes?.success) {
+          resolve(syncRes)
+          return
+        }
+      }
+    } catch {
+      // Lanjut ke mode async callback
+    }
+
+    let settled = false
+    const prevCallback = window.onNiatraGpsResult
+
+    const finish = (result: NativeGpsCaptureResult) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      window.removeEventListener('niatra:gps-result', domListener)
+      if (window.onNiatraGpsResult === globalListener) {
+        window.onNiatraGpsResult = prevCallback
+      }
+      resolve(result)
+    }
+
+    const globalListener = (raw: NativeGpsCaptureResult | string) => {
+      const normalized = normalizeAndroidGpsPayload(raw)
+      if (normalized) {
+        finish(normalized)
+      } else {
+        finish({
+          success: false,
+          message: 'Data lokasi GPS dari aplikasi Android tidak terbaca.',
+          source: 'android_native',
+        })
+      }
+    }
+
+    const domListener = (ev: Event) => {
+      const customEv = ev as CustomEvent<NativeGpsCaptureResult | string>
+      if (customEv.detail !== undefined) {
+        globalListener(customEv.detail)
+      }
+    }
+
+    const timer = window.setTimeout(() => {
+      finish({
+        success: false,
+        message: 'Waktu mengambil lokasi GPS habis. Pastikan GPS HP aktif.',
+        source: 'android_native',
+      })
+    }, timeoutMs)
+
+    window.onNiatraGpsResult = globalListener
+    window.addEventListener('niatra:gps-result', domListener)
+
+    try {
+      const directResult =
+        typeof bridge?.captureGpsAddress === 'function'
+          ? bridge.captureGpsAddress()
+          : bridge?.requestGpsLocation?.(timeoutMs)
+
+      if (typeof directResult === 'string' && directResult.trim()) {
+        const parsedSync = normalizeAndroidGpsPayload(directResult)
+        if (parsedSync?.success) {
+          finish(parsedSync)
+          return
+        }
+      }
+      if (directResult === false) {
+        finish({
+          success: false,
+          message: 'Izin lokasi GPS ditolak oleh sistem Android.',
+          source: 'android_native',
+        })
+      }
+    } catch (err) {
+      finish({
+        success: false,
+        message: err instanceof Error ? err.message : 'Gagal meminta GPS dari aplikasi Android.',
+        source: 'android_native',
+      })
+    }
+  })
 }

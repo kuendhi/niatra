@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { GpsAddressCaptureButton } from '../../components/GpsAddressCaptureButton'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   createCustomer,
@@ -234,7 +236,7 @@ export function CustomerFormPage() {
                 </div>
               </div>
 
-              <div>
+              <div className="flex flex-col gap-1.5">
                 <label htmlFor="cust-address" className="pond-meta font-bold text-[var(--blue-navy-text)]">
                   Alamat Lengkap (Opsional)
                 </label>
@@ -244,11 +246,16 @@ export function CustomerFormPage() {
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="Alamat lengkap pengiriman atau lokasi usaha pelanggan"
-                  className="pond-input mt-0.5 w-full p-2.5"
+                  className="pond-input w-full p-2.5"
+                />
+                <GpsAddressCaptureButton
+                  value={address}
+                  onChange={(nextAddress) => setAddress(nextAddress)}
+                  label="Ambil Alamat GPS"
                 />
               </div>
 
-              <div>
+              <div className="flex flex-col gap-1.5">
                 <label htmlFor="cust-notes" className="pond-meta font-bold text-[var(--blue-navy-text)]">
                   Catatan (Opsional)
                 </label>
@@ -258,7 +265,12 @@ export function CustomerFormPage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Preferensi ikan, jam kirim, atau catatan tambahan"
-                  className="pond-input mt-0.5 w-full p-2.5"
+                  className="pond-input w-full p-2.5"
+                />
+                <VoiceMicButton
+                  value={notes}
+                  onChange={setNotes}
+                  label="Dikte Catatan Pelanggan"
                 />
               </div>
 

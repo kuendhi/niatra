@@ -9,6 +9,8 @@ import type {
 import { useAccess } from '../../utils/access'
 import { BottomSheetModal } from '../BottomSheetModal'
 import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
+import { GpsAddressCaptureButton } from '../GpsAddressCaptureButton'
+import { VoiceMicButton } from '../VoiceMicButton'
 
 interface BranchPondSettingsTabProps {
   isOwner: boolean
@@ -495,17 +497,22 @@ export function BranchPondSettingsTab({
               className="pond-input w-full px-3 text-[14px]"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-[12.5px] font-bold text-[var(--blue-navy-text)]">
+          <div className="flex flex-col gap-1.5">
+            <label className="block text-[12.5px] font-bold text-[var(--blue-navy-text)]">
               Alamat Cabang
             </label>
             <textarea
               rows={2}
               maxLength={500}
               value={branchAddress}
-              onChange={(e) => setBranchAddress(e.target.value)}
+              onChange={(e) => setBranchAddress(e.target.value.slice(0, 500))}
               placeholder="Alamat lengkap cabang..."
               className="w-full rounded-[12px] border-[1.5px] border-[var(--border)] bg-white px-3 py-2 text-[14px] text-[var(--blue-navy-text)] outline-none focus:border-[var(--blue-pond)]"
+            />
+            <GpsAddressCaptureButton
+              value={branchAddress}
+              onChange={(nextAddr) => setBranchAddress(nextAddr.slice(0, 500))}
+              label="Ambil Alamat GPS"
             />
           </div>
           {editingBranch && !editingBranch.is_main && (
@@ -612,17 +619,22 @@ export function BranchPondSettingsTab({
               className="pond-input w-full px-3 text-[14px]"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-[12.5px] font-bold text-[var(--blue-navy-text)]">
+          <div className="flex flex-col gap-1.5">
+            <label className="block text-[12.5px] font-bold text-[var(--blue-navy-text)]">
               Catatan (Opsional)
             </label>
             <input
               type="text"
               maxLength={500}
               value={pondNotes}
-              onChange={(e) => setPondNotes(e.target.value)}
+              onChange={(e) => setPondNotes(e.target.value.slice(0, 500))}
               placeholder="Filter vortex, siap tebar bibit"
               className="pond-input w-full px-3 text-[14px]"
+            />
+            <VoiceMicButton
+              value={pondNotes}
+              onChange={(nextVal) => setPondNotes(nextVal.slice(0, 500))}
+              label="Dikte Catatan Unit"
             />
           </div>
           <button

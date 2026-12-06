@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import {
@@ -246,7 +247,7 @@ export function ReceivablePayPage() {
                 </div>
               )}
 
-              <div>
+              <div className="flex flex-col gap-1.5">
                 <label htmlFor="pay-notes" className="pond-meta font-bold text-[var(--blue-navy-text)]">
                   Catatan (Opsional)
                 </label>
@@ -256,7 +257,12 @@ export function ReceivablePayPage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Contoh: Transfer pelunasan tahap 2"
-                  className="pond-input mt-0.5 w-full px-3"
+                  className="pond-input w-full px-3"
+                />
+                <VoiceMicButton
+                  value={notes}
+                  onChange={setNotes}
+                  label="Dikte Catatan Piutang"
                 />
               </div>
 

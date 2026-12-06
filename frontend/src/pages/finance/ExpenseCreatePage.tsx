@@ -5,6 +5,7 @@ import { AppShell } from '../../components/AppShell'
 import { RupiahInput } from '../../components/RupiahInput'
 import { SmartItemNameInput, type StockChoiceResult } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
+import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import {
@@ -385,7 +386,7 @@ export function ExpenseCreatePage() {
               </div>
             )}
 
-            <div>
+            <div className="flex flex-col gap-1.5">
               <label htmlFor="exp-notes" className="pond-meta font-bold text-[var(--blue-navy-text)]">
                 Catatan Tambahan (Opsional)
               </label>
@@ -395,7 +396,12 @@ export function ExpenseCreatePage() {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Nomor resi, nama ekspedisi, atau keterangan tambahan"
-                className="pond-input mt-0.5 w-full p-2.5"
+                className="pond-input w-full p-2.5"
+              />
+              <VoiceMicButton
+                value={notes}
+                onChange={setNotes}
+                label="Dikte Catatan Pengeluaran"
               />
             </div>
 
