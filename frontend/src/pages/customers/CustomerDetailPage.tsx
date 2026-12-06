@@ -8,6 +8,8 @@ import {
   formatDueDateShort,
   formatDueStatusText,
 } from '../../components/CustomerCreditBanner'
+import { CustomerTransactionDetailModal } from '../../components/CustomerTransactionDetailModal'
+import { ReceiptA4ModernPrint } from '../../components/ReceiptA4ModernPrint'
 import { ShippingLabelA5Print } from '../../components/ShippingLabelA5Print'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
@@ -17,11 +19,18 @@ import {
   refreshCustomerSuggestionsCache,
   updateCustomer,
   type CustomerDetailDto,
+  type CustomerDto,
+  type CustomerPosSaleHistoryDto,
 } from '../../services/customerService'
-import { getPosSaleDetail, type PosSaleDto } from '../../services/posService'
+import {
+  triggerReceiptPrint,
+  type PosSaleDto,
+  type SalePaymentMethod,
+  type SalePaymentStatus,
+} from '../../services/posService'
 import { billingCycleLabel } from '../../services/recurringService'
 import { useAccess } from '../../utils/access'
-import { formatRupiah } from '../../utils/formatters'
+import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
 
 function formatWaHref(waRaw: string | null | undefined): string | null {
   if (!waRaw) return null
@@ -29,6 +38,142 @@ function formatWaHref(waRaw: string | null | undefined): string | null {
   if (!digits) return null
   const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits
   return `https://wa.me/${normalized}`
+}
+
+function buildWhatsappShareUrl(
+  sale: CustomerPosSaleHistoryDto,
+  customer: CustomerDto | null,
+): string {
+  const invoiceNo = sale.invoice_no || sale.invoice_number
+  const vendorName = sale.vendor_info?.name || 'Niatra Farm'
+  const dateText = new Date(sale.transaction_date || sale.sale_date).toLocaleDateString(
+    'id-ID',
+    {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    },
+  )
+  const itemsText = (sale.items || []).map(
+    (it) =>
+      `- ${it.item_name} (${it.qty} ${it.unit || 'pcs'}) = ${formatRupiah(
+        it.subtotal || it.subtotal_price,
+      )}`,
+  )
+  const debtNum = Number(sale.remaining_debt || 0)
+  const statusLines =
+    debtNum <= 0
+      ? ['Status: *LUNAS*']
+      : [
+          `Sudah Dibayar / DP: ${formatRupiah(sale.paid_amount)}`,
+          `Sisa Kekurangan / Piutang: *${formatRupiah(sale.remaining_debt)}*`,
+          sale.due_date ? `Jatuh Tempo: ${formatDueDateShort(sale.due_date)}` : '',
+        ].filter(Boolean)
+
+  const lines = [
+    `*${vendorName}*`,
+    `No. Kuitansi: *${invoiceNo}*`,
+    `Tanggal: ${dateText}`,
+    `Pembeli: ${customer?.name || sale.shipping_recipient_name || 'Pelanggan'}`,
+    ...(itemsText.length > 0 ? ['Rincian:', ...itemsText] : []),
+    `Total Transaksi: *${formatRupiah(sale.grand_total)}*`,
+    ...statusLines,
+    sale.has_shipping
+      ? `Pengiriman: ${sale.shipping_provider || 'Ekspedisi'}${
+          sale.shipping_address ? ` (${sale.shipping_address})` : ''
+        }`
+      : '',
+  ].filter(Boolean)
+
+  const text = encodeURIComponent(lines.join('\n'))
+  const normalizedPhone = normalizeWhatsappNumber(
+    customer?.whatsapp || customer?.phone || sale.shipping_recipient_phone,
+  )
+  return normalizedPhone
+    ? `https://wa.me/${normalizedPhone}?text=${text}`
+    : `https://wa.me/?text=${text}`
+}
+
+function toPosSaleDto(
+  sale: CustomerPosSaleHistoryDto,
+  customer: CustomerDto | null,
+): PosSaleDto {
+  const invoiceNo = sale.invoice_no || sale.invoice_number
+  const waText = decodeURIComponent(
+    buildWhatsappShareUrl(sale, customer).split('text=')[1] || '',
+  )
+  return {
+    public_id: sale.public_id,
+    branch_id: customer?.branch_id || '',
+    client_request_id: sale.public_id,
+    invoice_number: invoiceNo,
+    invoice_no: invoiceNo,
+    transaction_code: invoiceNo,
+    sale_date: sale.transaction_date || sale.sale_date,
+    customer_public_id: customer?.public_id ?? null,
+    customer_name: customer?.name || sale.shipping_recipient_name || 'Pelanggan',
+    customer_company_name: customer?.company_name ?? null,
+    customer_whatsapp:
+      customer?.whatsapp || customer?.phone || sale.shipping_recipient_phone || null,
+    shipping_recipient_name:
+      sale.shipping_recipient_name || customer?.name || null,
+    shipping_recipient_phone:
+      sale.shipping_recipient_phone || customer?.whatsapp || customer?.phone || null,
+    shipping_address: sale.shipping_address || customer?.address || null,
+    vendor_info: sale.vendor_info
+      ? {
+          name: sale.vendor_info.name,
+          address: sale.vendor_info.address,
+          phone: sale.vendor_info.phone,
+          whatsapp: sale.vendor_info.whatsapp,
+          logo_url: sale.vendor_info.logo_url,
+        }
+      : null,
+    shipping_provider: sale.shipping_provider ?? null,
+    shipping_fee: sale.shipping_cost ?? '0.00',
+    packing_name: null,
+    packing_fee: sale.packing_cost ?? '0.00',
+    has_shipping: Boolean(sale.has_shipping),
+    shipping_payer: sale.shipping_payer || 'buyer',
+    packing_payer: sale.packing_payer || 'buyer',
+    estimated_shipping_days: sale.estimated_shipping_days ?? null,
+    shipping_date: sale.shipping_date ?? null,
+    estimated_arrival_date: sale.estimated_arrival_date ?? null,
+    shipping_receipt_url: sale.shipping_receipt_url ?? null,
+    subtotal_sales: sale.subtotal_amount ?? sale.grand_total,
+    discount_amount: sale.discount_amount ?? '0.00',
+    dpp_amount: sale.subtotal_amount ?? sale.grand_total,
+    is_pkp_applied: Boolean(sale.is_pkp_applied),
+    tax_percent: sale.tax_percent ?? '0.00',
+    tax_amount: sale.tax_amount ?? '0.00',
+    grand_total: sale.grand_total,
+    total_hpp: null,
+    gross_profit: null,
+    payment_method: (sale.payment_method || 'cash') as SalePaymentMethod,
+    payment_account_id: null,
+    paid_amount: sale.paid_amount,
+    remaining_debt: sale.remaining_debt,
+    due_date: sale.due_date ?? null,
+    payment_status: sale.payment_status as SalePaymentStatus,
+    notes: sale.notes ?? null,
+    attachment_url: sale.attachment_url ?? null,
+    whatsapp_receipt_text: waText,
+    can_view_cost: false,
+    items: (sale.items || []).map((it) => ({
+      id: it.id,
+      source_mode: it.unit === 'ekor' ? 'catalog' : 'direct',
+      koi_item_id: null,
+      warehouse_id: null,
+      item_name: it.item_name,
+      qty: it.qty,
+      unit_hpp: null,
+      unit_price: it.unit_price,
+      subtotal_hpp: null,
+      subtotal_price: it.subtotal || it.subtotal_price,
+      attachment_url: it.attachment_url ?? null,
+    })),
+    created_at: sale.transaction_date || sale.sale_date,
+  }
 }
 
 export function CustomerDetailPage() {
@@ -48,6 +193,8 @@ export function CustomerDetailPage() {
   const [deleting, setDeleting] = useState(false)
   const [receiptSale, setReceiptSale] = useState<PosSaleDto | null>(null)
   const [shippingLabelSale, setShippingLabelSale] = useState<PosSaleDto | null>(null)
+  const [detailSale, setDetailSale] = useState<CustomerPosSaleHistoryDto | null>(null)
+  const [a4ReceiptSale, setA4ReceiptSale] = useState<CustomerPosSaleHistoryDto | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState(flashSuccess)
 
@@ -124,20 +271,50 @@ export function CustomerDetailPage() {
     }
   }
 
-  async function handleOpenSaleDetail(salePublicId: string, openShippingLabel: boolean) {
+  function handleThermalPrint(sale: CustomerPosSaleHistoryDto) {
     setErrorMsg('')
-    try {
-      const fullSale = await getPosSaleDetail(salePublicId)
-      if (openShippingLabel) {
-        setShippingLabelSale(fullSale)
-      } else {
-        setReceiptSale(fullSale)
-      }
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal memuat detail transaksi penjualan.',
+    setSuccessMsg('')
+    const posDto = toPosSaleDto(sale, detail?.customer || null)
+    const mode = triggerReceiptPrint(
+      {
+        paperSize: '58mm',
+        farmName: sale.vendor_info?.name || 'Niatra Farm',
+        farmAddress: sale.vendor_info?.address ?? null,
+        storeWhatsapp: sale.vendor_info?.whatsapp ?? sale.vendor_info?.phone ?? null,
+        show_whatsapp: Boolean(
+          sale.vendor_info?.whatsapp || sale.vendor_info?.phone,
+        ),
+        headerNote: null,
+        footerNote: null,
+        sale: posDto,
+      },
+      (res) => {
+        if (res.success) {
+          setSuccessMsg(
+            `Struk ${posDto.invoice_number} dicetak ke ${res.printerName || 'Printer Thermal'}.`,
+          )
+        } else {
+          setErrorMsg(res.message)
+        }
+      },
+    )
+    if (mode === 'browser') {
+      setDetailSale(null)
+      setReceiptSale(posDto)
+    } else {
+      setSuccessMsg(
+        `Mengirim struk ${posDto.invoice_number} ke printer thermal Bluetooth...`,
       )
     }
+  }
+
+  function handleSendSaleWhatsapp(sale: CustomerPosSaleHistoryDto) {
+    const url = buildWhatsappShareUrl(sale, detail?.customer || null)
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
+  function handleOpenShippingLabelA5(sale: CustomerPosSaleHistoryDto) {
+    setShippingLabelSale(toPosSaleDto(sale, detail?.customer || null))
   }
 
   async function handleDeactivate() {
@@ -615,39 +792,69 @@ export function CustomerDetailPage() {
                     {detail.pos_sales.map((sale) => (
                       <div
                         key={sale.public_id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12.5px]"
+                        data-testid={`customer-tx-card-${sale.public_id}`}
+                        className="flex flex-col gap-2 py-3 text-[12.5px]"
                       >
-                        <div className="min-w-0 flex-1">
-                          <p className="font-bold text-[var(--blue-navy-text)]">
-                            {sale.invoice_number}
-                          </p>
-                          <p className="pond-meta text-[var(--text-muted)]">
-                            {sale.sale_date.slice(0, 10)} · Status: {sale.payment_status}
-                            {Number(sale.remaining_debt) > 0
-                              ? ` · Sisa ${formatRupiah(sale.remaining_debt)}`
-                              : ' · Lunas'}
-                            {sale.due_date ? ` (Tempo ${formatDueDateShort(sale.due_date)})` : ''}
-                            {sale.has_shipping
-                              ? ` · Kirim: ${sale.shipping_provider || 'Ekspedisi'}`
-                              : ''}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="mr-1 shrink-0 font-extrabold text-[#0A6EBD]">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-extrabold text-[var(--blue-navy-text)]">
+                              {sale.invoice_no || sale.invoice_number}
+                            </p>
+                            <p className="pond-meta text-[var(--text-muted)]">
+                              {sale.sale_date.slice(0, 10)} · Status: {sale.payment_status}
+                              {Number(sale.remaining_debt) > 0
+                                ? ` · Sisa ${formatRupiah(sale.remaining_debt)}`
+                                : ' · Lunas'}
+                              {sale.due_date ? ` (Tempo ${formatDueDateShort(sale.due_date)})` : ''}
+                              {sale.has_shipping
+                                ? ` · Kirim: ${sale.shipping_provider || 'Ekspedisi'}`
+                                : ''}
+                            </p>
+                          </div>
+                          <p className="shrink-0 text-[14px] font-extrabold text-[#0A6EBD]">
                             {formatRupiah(sale.grand_total)}
                           </p>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
                           <button
                             type="button"
-                            onClick={() => void handleOpenSaleDetail(sale.public_id, false)}
-                            className="min-h-[34px] rounded-[8px] border border-[var(--border)] bg-[#EFF8FD] px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                            data-testid="tx-action-detail"
+                            onClick={() => setDetailSale(sale)}
+                            className="min-h-[38px] rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
                           >
-                            Kwitansi / Detail
+                            Cetak Detail
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="tx-action-thermal"
+                            onClick={() => handleThermalPrint(sale)}
+                            className="min-h-[38px] rounded-[10px] border border-[var(--border)] bg-white px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#EFF8FD]"
+                          >
+                            Cetak Thermal
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="tx-action-a4-qr"
+                            onClick={() => setA4ReceiptSale(sale)}
+                            className="min-h-[38px] rounded-[10px] bg-[#0A6EBD] px-2.5 text-[11px] font-extrabold text-white hover:bg-[#085A9C]"
+                          >
+                            Kuitansi A4 + QR
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="tx-action-whatsapp"
+                            onClick={() => handleSendSaleWhatsapp(sale)}
+                            className="min-h-[38px] rounded-[10px] border border-[#0A6EBD]/40 bg-[#E6F4FB] px-2.5 text-[11px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                          >
+                            Kirim via WA
                           </button>
                           {sale.has_shipping && (
                             <button
                               type="button"
-                              onClick={() => void handleOpenSaleDetail(sale.public_id, true)}
-                              className="min-h-[34px] rounded-[8px] bg-[#0A6EBD] px-2.5 text-[11px] font-extrabold text-white hover:bg-[#085A9C]"
+                              data-testid="tx-action-shipping-a5"
+                              onClick={() => handleOpenShippingLabelA5(sale)}
+                              className="col-span-2 min-h-[38px] rounded-[10px] border border-[#063A5E] bg-[#063A5E] px-2.5 text-[11px] font-extrabold text-white hover:bg-[#0A3552] sm:col-span-1"
                             >
                               Resi A5
                             </button>
@@ -662,6 +869,24 @@ export function CustomerDetailPage() {
           )}
         </div>
       )}
+
+      <CustomerTransactionDetailModal
+        open={detailSale !== null}
+        sale={detailSale}
+        customer={detail?.customer ?? null}
+        onClose={() => setDetailSale(null)}
+        onPrintThermal={handleThermalPrint}
+        onOpenA4={(s) => setA4ReceiptSale(s)}
+        onSendWa={handleSendSaleWhatsapp}
+        onOpenShippingA5={handleOpenShippingLabelA5}
+      />
+
+      <ReceiptA4ModernPrint
+        open={a4ReceiptSale !== null}
+        sale={a4ReceiptSale}
+        customer={detail?.customer ?? null}
+        onClose={() => setA4ReceiptSale(null)}
+      />
 
       <ReceiptPreviewModal
         open={receiptSale !== null}

@@ -147,19 +147,60 @@ class CustomerSummaryStats(BaseModel):
     unpaid_recurring_total: Decimal
 
 
+class CustomerPosSaleItemDetail(BaseModel):
+    id: int
+    item_name: str
+    qty: int
+    unit: str = "pcs"
+    unit_price: Decimal
+    subtotal: Decimal
+    subtotal_price: Decimal
+    attachment_url: Optional[str] = None
+
+
+class CustomerPosVendorInfo(BaseModel):
+    name: str
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    whatsapp: Optional[str] = None
+    logo_url: Optional[str] = None
+
+
 class CustomerPosSaleHistoryItem(BaseModel):
     public_id: str
     invoice_number: str
+    invoice_no: str = ""
     sale_date: datetime
+    transaction_date: datetime
+    payment_method: str = "cash"
+    payment_status: str
+    subtotal_amount: Decimal = Decimal("0.00")
+    discount_amount: Decimal = Decimal("0.00")
+    shipping_cost: Decimal = Decimal("0.00")
+    packing_cost: Decimal = Decimal("0.00")
+    shipping_payer: str = "buyer"
+    packing_payer: str = "buyer"
+    is_pkp_applied: bool = False
+    tax_percent: Decimal = Decimal("0.00")
+    tax_amount: Decimal = Decimal("0.00")
     grand_total: Decimal
     paid_amount: Decimal
     remaining_debt: Decimal
     due_date: Optional[date] = None
     overdue_days: int = 0
-    payment_status: str
+    notes: Optional[str] = None
+    attachment_url: Optional[str] = None
     has_shipping: bool = False
     shipping_provider: Optional[str] = None
     shipping_date: Optional[date] = None
+    estimated_arrival_date: Optional[date] = None
+    estimated_shipping_days: Optional[int] = None
+    shipping_recipient_name: Optional[str] = None
+    shipping_recipient_phone: Optional[str] = None
+    shipping_address: Optional[str] = None
+    shipping_receipt_url: Optional[str] = None
+    items: List[CustomerPosSaleItemDetail] = []
+    vendor_info: Optional[CustomerPosVendorInfo] = None
 
 
 class RecurringScheduleCreate(BaseModel):

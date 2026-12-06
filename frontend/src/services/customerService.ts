@@ -79,19 +79,60 @@ export interface CustomerUpdatePayload extends Partial<CustomerCreatePayload> {
   is_active?: boolean
 }
 
+export interface CustomerPosSaleItemDto {
+  id: number
+  item_name: string
+  qty: number
+  unit: string
+  unit_price: string
+  subtotal: string
+  subtotal_price: string
+  attachment_url?: string | null
+}
+
+export interface CustomerPosVendorInfoDto {
+  name: string
+  address: string | null
+  phone: string | null
+  whatsapp: string | null
+  logo_url: string | null
+}
+
 export interface CustomerPosSaleHistoryDto {
   public_id: string
   invoice_number: string
+  invoice_no?: string
   sale_date: string
+  transaction_date?: string
+  payment_method?: string
+  payment_status: string
+  subtotal_amount?: string
+  discount_amount?: string
+  shipping_cost?: string
+  packing_cost?: string
+  shipping_payer?: 'buyer' | 'vendor'
+  packing_payer?: 'buyer' | 'vendor'
+  is_pkp_applied?: boolean
+  tax_percent?: string
+  tax_amount?: string
   grand_total: string
   paid_amount: string
   remaining_debt: string
   due_date?: string | null
   overdue_days?: number
-  payment_status: string
+  notes?: string | null
+  attachment_url?: string | null
   has_shipping?: boolean
   shipping_provider?: string | null
   shipping_date?: string | null
+  estimated_arrival_date?: string | null
+  estimated_shipping_days?: number | null
+  shipping_recipient_name?: string | null
+  shipping_recipient_phone?: string | null
+  shipping_address?: string | null
+  shipping_receipt_url?: string | null
+  items?: CustomerPosSaleItemDto[]
+  vendor_info?: CustomerPosVendorInfoDto | null
 }
 
 export interface CustomerDetailDto {

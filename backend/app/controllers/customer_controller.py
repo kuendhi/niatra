@@ -4,18 +4,22 @@ from typing import Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
 from app.middlewares.auth_guard import get_current_user
+from app.models.branch import Branch
 from app.models.core_operations import SalesTransaction
 from app.models.customer_recurring import Customer, RecurringInvoice, RecurringSchedule
+from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.customer_recurring_schema import (
     CustomerCreate,
     CustomerDetailResponse,
     CustomerListResponse,
     CustomerPosSaleHistoryItem,
+    CustomerPosSaleItemDetail,
+    CustomerPosVendorInfo,
     CustomerResponse,
     CustomerSuggestionItem,
     CustomerSuggestionListResponse,
@@ -592,6 +596,7 @@ def get_customer_detail(
     pos_rows = (
         db.execute(
             select(SalesTransaction)
+            .options(selectinload(SalesTransaction.items))
             .where(SalesTransaction.tenant_id == tenant_id, or_(*sales_filters))
             .order_by(SalesTransaction.sale_date.desc(), SalesTransaction.id.desc())
             .limit(50)
@@ -599,6 +604,51 @@ def get_customer_detail(
         .scalars()
         .all()
     )
+
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    branch_map: Dict[str, Branch] = {
+        b.public_id: b
+        for b in db.execute(
+            select(Branch).where(Branch.tenant_id == tenant_id)
+        )
+        .scalars()
+        .all()
+    }
+
+    def _build_sale_vendor_info(branch_pub_id: str) -> Optional[CustomerPosVendorInfo]:
+        if tenant is None:
+            return None
+        br = branch_map.get(branch_pub_id)
+        v_name = (
+            f"{tenant.name} — {br.name}"
+            if br is not None and not br.is_main and br.name
+            else tenant.name
+        )
+        v_addr = (
+            (br.address.strip() if br and br.address and br.address.strip() else None)
+            or (
+                tenant.farm_address.strip()
+                if tenant.farm_address and tenant.farm_address.strip()
+                else None
+            )
+            or (tenant.address.strip() if tenant.address and tenant.address.strip() else None)
+        )
+        v_phone = (
+            (
+                tenant.store_whatsapp.strip()
+                if tenant.store_whatsapp and tenant.store_whatsapp.strip()
+                else None
+            )
+            or (br.phone.strip() if br and br.phone and br.phone.strip() else None)
+            or (tenant.phone_wa.strip() if tenant.phone_wa and tenant.phone_wa.strip() else None)
+        )
+        return CustomerPosVendorInfo(
+            name=v_name,
+            address=v_addr,
+            phone=v_phone,
+            whatsapp=v_phone,
+            logo_url=f"/{tenant.logo_path}" if tenant.logo_path else None,
+        )
 
     credit_metrics = evaluate_customer_credit_status(db, tenant_id, customer.id)
     if credit_metrics.total_orders == 0 and pos_rows:
@@ -680,25 +730,66 @@ def get_customer_detail(
     ]
 
     wib_today = datetime.now(timezone(timedelta(hours=7))).date()
-    pos_items = [
-        CustomerPosSaleHistoryItem(
-            public_id=s.public_id,
-            invoice_number=s.invoice_number,
-            sale_date=ensure_utc(s.sale_date) or utcnow(),
-            grand_total=s.grand_total,
-            paid_amount=s.paid_amount,
-            remaining_debt=s.remaining_debt,
-            due_date=s.due_date,
-            overdue_days=max((wib_today - s.due_date).days, 0)
-            if (s.remaining_debt > ZERO_MONEY and s.due_date is not None)
-            else 0,
-            payment_status=s.payment_status,
-            has_shipping=bool(getattr(s, "has_shipping", False)),
-            shipping_provider=getattr(s, "shipping_provider", None),
-            shipping_date=getattr(s, "shipping_date", None),
+    pos_items: List[CustomerPosSaleHistoryItem] = []
+    for s in pos_rows:
+        s_dt = ensure_utc(s.sale_date) or utcnow()
+        ship_payer = getattr(s, "shipping_payer", "buyer") or "buyer"
+        pack_payer = getattr(s, "packing_payer", "buyer") or "buyer"
+        ship_cost = s.shipping_fee if ship_payer == "buyer" else ZERO_MONEY
+        pack_cost = s.packing_fee if pack_payer == "buyer" else ZERO_MONEY
+        item_details = [
+            CustomerPosSaleItemDetail(
+                id=it.id,
+                item_name=it.item_name,
+                qty=it.qty,
+                unit="ekor" if it.source_mode == "catalog" else "pcs",
+                unit_price=it.unit_price,
+                subtotal=it.subtotal_price,
+                subtotal_price=it.subtotal_price,
+                attachment_url=it.attachment_url,
+            )
+            for it in s.items
+        ]
+        pos_items.append(
+            CustomerPosSaleHistoryItem(
+                public_id=s.public_id,
+                invoice_number=s.invoice_number,
+                invoice_no=s.invoice_number,
+                sale_date=s_dt,
+                transaction_date=s_dt,
+                payment_method=s.payment_method,
+                payment_status=s.payment_status,
+                subtotal_amount=s.subtotal_sales,
+                discount_amount=s.discount_amount,
+                shipping_cost=ship_cost,
+                packing_cost=pack_cost,
+                shipping_payer=ship_payer,
+                packing_payer=pack_payer,
+                is_pkp_applied=s.is_pkp_applied,
+                tax_percent=s.tax_percent,
+                tax_amount=s.tax_amount,
+                grand_total=s.grand_total,
+                paid_amount=s.paid_amount,
+                remaining_debt=s.remaining_debt,
+                due_date=s.due_date,
+                overdue_days=max((wib_today - s.due_date).days, 0)
+                if (s.remaining_debt > ZERO_MONEY and s.due_date is not None)
+                else 0,
+                notes=s.notes,
+                attachment_url=s.attachment_url,
+                has_shipping=bool(getattr(s, "has_shipping", False)),
+                shipping_provider=getattr(s, "shipping_provider", None),
+                shipping_date=getattr(s, "shipping_date", None),
+                estimated_arrival_date=getattr(s, "estimated_arrival_date", None),
+                estimated_shipping_days=getattr(s, "estimated_shipping_days", None),
+                shipping_recipient_name=getattr(s, "shipping_recipient_name", None),
+                shipping_recipient_phone=getattr(s, "shipping_recipient_phone", None),
+                shipping_address=getattr(s, "shipping_address", None),
+                shipping_receipt_url=getattr(s, "shipping_receipt_url", None),
+                items=item_details,
+                vendor_info=_build_sale_vendor_info(s.branch_id),
+            )
         )
-        for s in pos_rows
-    ]
     unpaid_pos_items = [it for it in pos_items if it.remaining_debt > ZERO_MONEY]
 
     return CustomerDetailResponse(
