@@ -12,6 +12,7 @@ import { HomePage } from './pages/HomePage'
 import { InventoryPage } from './pages/InventoryPage'
 import { StockOpnamePage } from './pages/inventory/StockOpnamePage'
 import { KoiCatalogPage } from './pages/KoiCatalogPage'
+import { LegalDocumentPage } from './pages/LegalDocumentPage'
 import { LoginPage } from './pages/LoginPage'
 import { MarketplacePage } from './pages/MarketplacePage'
 import { NotFoundPage } from './pages/NotFoundPage'
@@ -67,6 +68,14 @@ export function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/marketplace" element={<MarketplacePage />} />
+          <Route
+            path="/terms-and-conditions"
+            element={<LegalDocumentPage initialDoc="terms-and-conditions" />}
+          />
+          <Route
+            path="/terms-of-service"
+            element={<LegalDocumentPage initialDoc="terms-of-service" />}
+          />
           <Route
             path="/superadmin"
             element={

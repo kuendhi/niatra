@@ -481,6 +481,33 @@ export function LoginPage() {
               </button>
             </form>
           </div>
+
+          {/* Tautan Legal Publik Pra-Login (Google Play Compliance) */}
+          <footer
+            aria-label="Tautan Legal & Dukungan Publik"
+            className="pond-card flex flex-col gap-2 px-3 py-2.5 lg:px-4"
+          >
+            <p className="text-center text-[11px] font-semibold text-[var(--text-muted)] lg:text-[12px]">
+              Dengan masuk atau memakai layanan ini, Anda menyetujui ketentuan resmi{' '}
+              <span className="font-bold text-[#063A5E]">AI Lab Blitar</span>:
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Link
+                to="/terms-and-conditions"
+                data-testid="login-link-tc"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-3 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
+              >
+                Terms &amp; Conditions
+              </Link>
+              <Link
+                to="/terms-of-service"
+                data-testid="login-link-tos"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-3 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
+              >
+                Terms of Service
+              </Link>
+            </div>
+          </footer>
         </div>
       </section>
     </main>

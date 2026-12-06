@@ -279,6 +279,37 @@ export function HomePage() {
             </a>
           </footer>
         )}
+
+        {/* Footer Legal Publik (Terbuka Tanpa Login — Google Play Store) */}
+        <footer
+          aria-label="Informasi Legal Publik Niatra"
+          className="pond-card flex flex-col gap-2.5 px-3 py-3 lg:flex-row lg:items-center lg:justify-between lg:px-4"
+        >
+          <div className="min-w-0">
+            <p className="text-[12px] font-extrabold text-[#063A5E] lg:text-[13px]">
+              Ketentuan Resmi &amp; Dukungan Niatra
+            </p>
+            <p className="text-[11px] font-medium text-[var(--text-muted)] lg:text-[12px]">
+              Dikembangkan oleh AI Lab Blitar / Abadi Innovation Lab Blitar &bull; Support: quendhi@gmail.com
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              to="/terms-and-conditions"
+              data-testid="home-link-tc"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
+            >
+              Terms &amp; Conditions
+            </Link>
+            <Link
+              to="/terms-of-service"
+              data-testid="home-link-tos"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
+            >
+              Terms of Service
+            </Link>
+          </div>
+        </footer>
       </div>
     </main>
   )

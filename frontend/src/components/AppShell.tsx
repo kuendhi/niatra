@@ -565,11 +565,25 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         </div>
 
         {/* Footer Sidebar PC */}
-        <div className="hidden border-t border-[var(--border)] p-3.5 lg:block">
+        <div className="hidden space-y-2 border-t border-[var(--border)] p-3.5 lg:block">
+          <div className="flex items-center justify-between gap-1.5">
+            <Link
+              to="/terms-and-conditions"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-2 text-center text-[11px] font-bold text-[#063A5E] hover:border-[#0A6EBD] hover:text-[#0A6EBD]"
+            >
+              T&amp;C
+            </Link>
+            <Link
+              to="/terms-of-service"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-2 text-center text-[11px] font-bold text-[#063A5E] hover:border-[#0A6EBD] hover:text-[#0A6EBD]"
+            >
+              ToS
+            </Link>
+          </div>
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="flex min-h-[42px] w-full items-center justify-center rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 text-[13px] font-bold text-[var(--danger)] hover:brightness-95"
+            className="flex min-h-[44px] w-full items-center justify-center rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 text-[13px] font-bold text-[var(--danger)] hover:brightness-95"
           >
             Keluar Aplikasi
           </button>
@@ -621,6 +635,27 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             </div>
           ) : null}
           {children}
+
+          {/* Footer Legal Ringkas Dalam Aplikasi (Ramah HP & Non-Print) */}
+          <footer className="no-print mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              Niatra &bull; AI Lab Blitar
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/terms-and-conditions"
+                className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/25 bg-white px-3 text-[11.5px] font-bold text-[#063A5E] hover:bg-[#E6F4FB]"
+              >
+                Terms &amp; Conditions
+              </Link>
+              <Link
+                to="/terms-of-service"
+                className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/25 bg-white px-3 text-[11.5px] font-bold text-[#063A5E] hover:bg-[#E6F4FB]"
+              >
+                Terms of Service
+              </Link>
+            </div>
+          </footer>
         </main>
       </div>
     </div>
