@@ -285,14 +285,7 @@ export function HomePage() {
               Ketentuan Resmi &amp; Dukungan Niatra
             </p>
             <p className="text-[11px] leading-relaxed font-medium text-[var(--text-muted)] lg:text-[12px]">
-              Dikembangkan oleh AI Lab Blitar / Abadi Innovation Lab Blitar &bull; Support:{' '}
-              <a
-                href="mailto:quendhi@gmail.com"
-                className="font-bold text-[#0A6EBD] underline hover:text-[#063A5E]"
-              >
-                quendhi@gmail.com
-              </a>{' '}
-              &bull; Website:{' '}
+              By AI Lab Blitar / Abadi Innovation Lab Blitar &nbsp;&bull; Website:{' '}
               <a
                 href="https://www.aplikasi.cv"
                 target="_blank"
