@@ -5,11 +5,13 @@ import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
+  exportFinancialReportPdf,
   getReceivables,
   type ReceivableListResponseDto,
 } from '../../services/financeService'
 import { paymentStatusMeta } from '../../components/pos/ReceiptPreviewModal'
 import { useAccess } from '../../utils/access'
+import { showNiatraToast } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
@@ -25,6 +27,7 @@ export function ReceivablesPage() {
   const [includePaid, setIncludePaid] = useState(false)
   const [data, setData] = useState<ReceivableListResponseDto | null>(null)
   const [loading, setLoading] = useState(true)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
   const loadData = useCallback(async () => {
@@ -49,6 +52,29 @@ export function ReceivablesPage() {
     void loadData()
   }, [loadData])
 
+  async function handleExportPdf() {
+    if (exportingPdf) return
+    setExportingPdf(true)
+    setErrorMsg('')
+    try {
+      const mode = await exportFinancialReportPdf('receivables', {
+        include_paid: includePaid,
+        overdue_only: overdueOnly,
+        q: search.trim() || undefined,
+      })
+      showNiatraToast(
+        mode === 'android_bridge' || mode === 'android_url'
+          ? 'File Laporan Piutang PDF (A4) telah dikirim ke Aplikasi Android.'
+          : 'Laporan Piutang PDF (A4) siap dicetak/disimpan.',
+        'info',
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file PDF Piutang A4.')
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   return (
     <AppShell title="Piutang / Kasbon" subtitle="Tagihan Pelanggan Tempo">
       {!canView ? (
@@ -62,6 +88,8 @@ export function ReceivablesPage() {
           <FinancePageHeader
             title="Daftar Piutang / Kasbon"
             subtitle="Pantau jatuh tempo dan catat pelunasan cicilan pelanggan."
+            onExportPdf={() => void handleExportPdf()}
+            exportingPdf={exportingPdf}
           />
 
           {flashSuccess && (

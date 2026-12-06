@@ -693,6 +693,46 @@ def generate_cashflow_sak_a4_pdf(
     pdf.draw_text(MARGIN_X + 430.0, y + 5.0, _format_rupiah_id(report.closing_balance), size=8.5, bold=True, rgb=DEEP_BLUE, align="right", max_width=91.0)
     y += 28.0
 
+    # --- GRAFIK VEKTOR ARUS KAS PER AKTIVITAS SAK ---
+    chart_bars = [
+        ("Operasi - Masuk", sak.operating_in, POND_BLUE),
+        ("Operasi - Keluar", sak.operating_out, RED_ALERT),
+        ("Investasi - Masuk", sak.investing_in, POND_BLUE),
+        ("Investasi - Keluar", sak.investing_out, RED_ALERT),
+        ("Pendanaan - Masuk", sak.financing_in, AQUA),
+        ("Pendanaan - Keluar", sak.financing_out, RED_ALERT),
+    ]
+    non_zero_bars = [b for b in chart_bars if b[1] > ZERO_MONEY]
+    if non_zero_bars:
+        chart_h = 24.0 + len(non_zero_bars) * 14.0
+        if y + chart_h > A4_HEIGHT_PT - 42.0:
+            pdf.new_page()
+            y = 30.0
+        pdf.draw_rect(MARGIN_X, y, CONTENT_W, chart_h, fill_rgb=WHITE, stroke_rgb=BORDER, line_width=0.5)
+        pdf.draw_text(MARGIN_X + 8.0, y + 5.0, "GRAFIK PERBANDINGAN ARUS KAS AKTIVITAS SAK", size=8.2, bold=True, rgb=DEEP_BLUE)
+        max_bar_val = max(b[1] for b in non_zero_bars)
+        bar_track_x = MARGIN_X + 125.0
+        bar_track_w = CONTENT_W - 235.0
+        row_y = y + 20.0
+        for lbl_b, val_b, rgb_b in non_zero_bars:
+            pdf.draw_text(MARGIN_X + 8.0, row_y + 1.0, lbl_b, size=7.4, bold=True, rgb=TEXT_DARK)
+            pdf.draw_rect(bar_track_x, row_y + 1.5, bar_track_w, 8.0, fill_rgb=SOFT_BG)
+            ratio = float(val_b / max_bar_val) if max_bar_val > ZERO_MONEY else 0.0
+            fill_w = max(2.0, bar_track_w * min(1.0, ratio))
+            pdf.draw_rect(bar_track_x, row_y + 1.5, fill_w, 8.0, fill_rgb=rgb_b)
+            pdf.draw_text(
+                bar_track_x + bar_track_w + 6.0,
+                row_y + 1.0,
+                _format_rupiah_id(val_b),
+                size=7.3,
+                bold=True,
+                rgb=rgb_b,
+                align="right",
+                max_width=96.0,
+            )
+            row_y += 14.0
+        y += chart_h + 12.0
+
     # --- BAGIAN II: POSISI PER AKUN KAS & BANK ---
     pdf.draw_text(MARGIN_X, y, "II. POSISI KAS & BANK PER AKUN", size=9.5, bold=True, rgb=DEEP_BLUE)
     y += 14.0

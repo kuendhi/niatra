@@ -8,12 +8,13 @@ import {
   HorizontalBarChartCard,
 } from '../../components/finance/AnalyticsChartCard'
 import {
+  exportFinancialReportPdf,
   getFinanceAnalyticsReport,
   type FinanceAnalyticsReportDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
 import { useSyncStatus } from '../../stores/syncStore'
-import { type SyncStatusEventDetail } from '../../utils/androidBridge'
+import { showNiatraToast, type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
 
 export function AnalyticsReportPage() {
@@ -27,6 +28,7 @@ export function AnalyticsReportPage() {
   const [daysFilter, setDaysFilter] = useState('all')
   const [report, setReport] = useState<FinanceAnalyticsReportDto | null>(null)
   const [loading, setLoading] = useState(true)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
   const loadAnalytics = useCallback(async () => {
@@ -83,6 +85,28 @@ export function AnalyticsReportPage() {
     setAppliedSearch(searchInput.trim())
   }
 
+  async function handleExportPdf() {
+    if (exportingPdf) return
+    setExportingPdf(true)
+    setErrorMsg('')
+    try {
+      const mode = await exportFinancialReportPdf('analytics_report', {
+        days: daysFilter,
+        q: appliedSearch || undefined,
+      })
+      showNiatraToast(
+        mode === 'android_bridge' || mode === 'android_url'
+          ? 'File Analitik & Grafik PDF (A4) telah dikirim ke Aplikasi Android.'
+          : 'Laporan Analitik & Grafik PDF (A4) siap dicetak/disimpan.',
+        'info',
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file PDF Analitik A4.')
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   return (
     <AppShell title="Analitik Item & Pelanggan" subtitle="Terlaris, Laba, Loyal & Risiko Keuangan">
       {!canViewFinance ? (
@@ -103,12 +127,37 @@ export function AnalyticsReportPage() {
                   pelanggan bermasalah keuangan.
                 </p>
               </div>
-              <Link
-                to="/app/finance"
-                className="pond-btn-secondary inline-flex min-h-[38px] items-center px-3 text-[12px]"
-              >
-                &larr; Pusat Keuangan
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="analytics-export-pdf-btn"
+                  disabled={exportingPdf || loading}
+                  onClick={() => void handleExportPdf()}
+                  className="pond-btn-primary inline-flex min-h-[44px] items-center gap-1.5 px-3.5 text-[12.5px] font-extrabold disabled:opacity-60"
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4 shrink-0"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 9V4h10v5M7 14h10v6H7v-6Z"
+                    />
+                  </svg>
+                  <span>{exportingPdf ? 'Menyiapkan PDF A4...' : 'Cetak PDF (A4)'}</span>
+                </button>
+                <Link
+                  to="/app/finance"
+                  className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3 text-[12px]"
+                >
+                  &larr; Pusat Keuangan
+                </Link>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

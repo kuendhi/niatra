@@ -67,11 +67,12 @@ def build_finance_analytics_report(
     days: Optional[str] = None,
     branch_public_id: Optional[str] = None,
     reference_date: Optional[date] = None,
+    unbounded: bool = False,
 ) -> FinanceAnalyticsReportResponse:
     """Bangun laporan analitik item & pelanggan presisi Decimal terisolasi tenant_id."""
     today_wib = reference_date or datetime.now(WIB_TZ).date()
     days_key, period_label, cutoff_date = _parse_days_filter(days, today_wib)
-    safe_page = max(1, int(page))
+    safe_page = 1 if unbounded else max(1, int(page))
     safe_page_size = min(max(1, int(page_size)), MAX_ANALYTICS_PAGE_SIZE)
     q_clean = q.strip() if q and q.strip() else None
     q_lower = q_clean.lower() if q_clean else ""
@@ -270,9 +271,14 @@ def build_finance_analytics_report(
         )
     ]
     total_items = len(sorted_all_items)
-    total_pages = math.ceil(total_items / safe_page_size) if total_items > 0 else 0
-    offset = (safe_page - 1) * safe_page_size
-    paged_items = sorted_all_items[offset : offset + safe_page_size]
+    if unbounded:
+        safe_page_size = max(1, total_items)
+        total_pages = 1 if total_items > 0 else 0
+        paged_items = sorted_all_items
+    else:
+        total_pages = math.ceil(total_items / safe_page_size) if total_items > 0 else 0
+        offset = (safe_page - 1) * safe_page_size
+        paged_items = sorted_all_items[offset : offset + safe_page_size]
 
     # 3. Analitik Pelanggan (Loyal/Menguntungkan & Performa Keuangan Terburuk)
     cust_stmt = select(Customer).where(

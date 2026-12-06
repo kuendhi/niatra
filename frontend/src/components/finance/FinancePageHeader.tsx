@@ -16,6 +16,9 @@ interface FinancePageHeaderProps {
   onExportCsv?: () => void
   exportingCsv?: boolean
   exportLabel?: string
+  onExportPdf?: () => void
+  exportingPdf?: boolean
+  exportPdfLabel?: string
   allowAllTime?: boolean
   primaryAction?: ReactNode
 }
@@ -34,6 +37,9 @@ export function FinancePageHeader({
   onExportCsv,
   exportingCsv = false,
   exportLabel = 'Unduh CSV',
+  onExportPdf,
+  exportingPdf = false,
+  exportPdfLabel = 'Cetak PDF (A4)',
   allowAllTime = false,
   primaryAction,
 }: FinancePageHeaderProps) {
@@ -68,12 +74,37 @@ export function FinancePageHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {onExportPdf && (
+            <button
+              type="button"
+              data-testid="finance-export-pdf-btn"
+              disabled={exportingPdf}
+              onClick={onExportPdf}
+              className="pond-btn-primary inline-flex min-h-[44px] items-center gap-1.5 px-3.5 text-[12.5px] font-extrabold disabled:opacity-60"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="h-4 w-4 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 9V4h10v5M7 14h10v6H7v-6Z"
+                />
+              </svg>
+              <span>{exportingPdf ? 'Menyiapkan PDF A4...' : exportPdfLabel}</span>
+            </button>
+          )}
           {onExportCsv && (
             <button
               type="button"
               disabled={exportingCsv}
               onClick={onExportCsv}
-              className="pond-btn-secondary min-h-[38px] px-3 text-[12px] disabled:opacity-55"
+              className="pond-btn-secondary min-h-[44px] px-3 text-[12px] disabled:opacity-55"
             >
               {exportingCsv ? 'Mengunduh...' : exportLabel}
             </button>

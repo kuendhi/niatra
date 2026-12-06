@@ -5,11 +5,13 @@ import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   downloadReportCsv,
+  exportFinancialReportPdf,
   getDatePresetRange,
   getProfitLoss,
   type ProfitLossDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { showNiatraToast } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
 
 export function ProfitLossPage() {
@@ -22,6 +24,7 @@ export function ProfitLossPage() {
   const [data, setData] = useState<ProfitLossDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
   const loadReport = useCallback(async () => {
@@ -53,6 +56,28 @@ export function ProfitLossPage() {
     }
   }
 
+  async function handleExportPdf() {
+    if (exportingPdf) return
+    setExportingPdf(true)
+    setErrorMsg('')
+    try {
+      const mode = await exportFinancialReportPdf('profit_loss', {
+        start_date: startDate,
+        end_date: endDate,
+      })
+      showNiatraToast(
+        mode === 'android_bridge' || mode === 'android_url'
+          ? 'File Laba Rugi PDF (A4) telah dikirim ke Aplikasi Android.'
+          : 'Laporan Laba Rugi PDF (A4) siap dicetak/disimpan.',
+        'info',
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file PDF Laba Rugi A4.')
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   const netProfitNum = Number(data?.net_profit ?? 0)
 
   return (
@@ -77,6 +102,8 @@ export function ProfitLossPage() {
             }}
             onExportCsv={() => void handleExport()}
             exportingCsv={exporting}
+            onExportPdf={() => void handleExportPdf()}
+            exportingPdf={exportingPdf}
           />
 
           {errorMsg && (

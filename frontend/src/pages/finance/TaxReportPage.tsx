@@ -11,6 +11,7 @@ import { VoiceMicButton } from '../../components/VoiceMicButton'
 import {
   confirmTaxPayment,
   downloadReportCsv,
+  exportFinancialReportPdf,
   getDatePresetRange,
   getTaxSummary,
   type CashPaymentMethod,
@@ -19,7 +20,7 @@ import {
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
 import { useSyncStatus } from '../../stores/syncStore'
-import { type SyncStatusEventDetail } from '../../utils/androidBridge'
+import { showNiatraToast, type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
@@ -55,6 +56,7 @@ export function TaxReportPage() {
   const [data, setData] = useState<TaxSummaryDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
   const [payingRecord, setPayingRecord] = useState<TaxRecordDto | null>(null)
@@ -181,6 +183,28 @@ export function TaxReportPage() {
     }
   }
 
+  async function handleExportPdf() {
+    if (exportingPdf) return
+    setExportingPdf(true)
+    setErrorMsg('')
+    try {
+      const mode = await exportFinancialReportPdf('tax_summary', {
+        start_date: startDate,
+        end_date: endDate,
+      })
+      showNiatraToast(
+        mode === 'android_bridge' || mode === 'android_url'
+          ? 'File Laporan Pajak PDF (A4) telah dikirim ke Aplikasi Android.'
+          : 'Laporan Pajak PKP/UMKM PDF (A4) siap dicetak/disimpan.',
+        'info',
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file PDF Pajak A4.')
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   const activeRec = data?.active_record ?? null
   const historyList = data?.tax_history ?? []
 
@@ -207,6 +231,8 @@ export function TaxReportPage() {
             onExportCsv={canExport ? () => void handleExport() : undefined}
             exportingCsv={exporting}
             exportLabel="Unduh Rekap Pajak (CSV)"
+            onExportPdf={() => void handleExportPdf()}
+            exportingPdf={exportingPdf}
           />
 
           {(!isOnline || data?.is_cached_offline || pendingCount > 0 || syncing) && (

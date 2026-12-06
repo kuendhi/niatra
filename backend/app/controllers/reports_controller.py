@@ -3,14 +3,16 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
-from app.middlewares.auth_guard import require_permission
+from app.middlewares.auth_guard import get_current_user, require_permission
 from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
+from app.models.branch import Branch
 from app.models.core_operations import OperationalExpense, OperationalIncome, SalesTransaction
-from app.models.customer_recurring import RecurringInvoice
+from app.models.customer_recurring import RecurringInvoice, RecurringSchedule
+from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.finance_schema import (
     AccountBalanceLine,
@@ -31,7 +33,20 @@ from app.services.accounting_service import (
     to_decimal,
 )
 from app.services.audit_service import log_audit
-from app.services.cashflow_pdf_service import compute_sak_cash_flow
+from app.services.cashflow_pdf_service import compute_sak_cash_flow, generate_cashflow_sak_a4_pdf
+from app.services.entitlement_service import get_effective_permissions
+from app.services.finance_analytics_service import build_finance_analytics_report
+from app.services.financial_report_pdf_service import (
+    generate_analytics_report_a4_pdf,
+    generate_balance_sheet_a4_pdf,
+    generate_expenses_a4_pdf,
+    generate_general_ledger_a4_pdf,
+    generate_incomes_a4_pdf,
+    generate_profit_loss_a4_pdf,
+    generate_receivables_a4_pdf,
+    generate_recurring_ledger_a4_pdf,
+    generate_tax_summary_a4_pdf,
+)
 from app.services.tax_record_service import (
     list_tenant_tax_records,
     serialize_tax_record,
@@ -56,6 +71,20 @@ ReportExportType = Literal[
     "sales",
     "expenses",
     "incomes",
+]
+
+PdfReportExportType = Literal[
+    "profit_loss",
+    "balance_sheet",
+    "general_ledger",
+    "cash_flow",
+    "tax_summary",
+    "analytics_report",
+    "expenses",
+    "incomes",
+    "receivables",
+    "recurring_incomes",
+    "recurring_expenses",
 ]
 
 
@@ -848,3 +877,355 @@ def export_report_csv(
 
     date_suffix = utcnow().strftime("%Y%m%d")
     return build_csv_response(rows, f"niatra_{report_type}_{date_suffix}.csv")
+
+
+def _fetch_all_general_ledger_entries(
+    db: Session,
+    tenant_id: str,
+    start_date: date,
+    end_date: date,
+    *,
+    account_code: Optional[str] = None,
+) -> List[GeneralLedgerEntryItem]:
+    """Query seluruh baris jurnal Buku Besar SAK tanpa batas paginasi untuk ekspor A4 penuh."""
+    base_filters = [
+        JournalEntry.tenant_id == tenant_id,
+        JournalEntry.entry_date >= start_date,
+        JournalEntry.entry_date <= end_date,
+    ]
+    clean_code = account_code.strip() if account_code and account_code.strip() else None
+    if clean_code:
+        matching_entry_ids = (
+            select(JournalLine.journal_entry_id)
+            .join(ChartOfAccount, ChartOfAccount.id == JournalLine.account_id)
+            .where(
+                JournalLine.tenant_id == tenant_id,
+                ChartOfAccount.tenant_id == tenant_id,
+                ChartOfAccount.code == clean_code,
+            )
+        )
+        base_filters.append(JournalEntry.id.in_(matching_entry_ids))
+
+    entries = (
+        db.execute(
+            select(JournalEntry)
+            .options(selectinload(JournalEntry.lines).selectinload(JournalLine.account))
+            .where(*base_filters)
+            .order_by(JournalEntry.entry_date.desc(), JournalEntry.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+    items: List[GeneralLedgerEntryItem] = []
+    for entry in entries:
+        items.append(
+            GeneralLedgerEntryItem(
+                public_id=entry.public_id,
+                entry_number=entry.entry_number,
+                entry_date=entry.entry_date,
+                reference_type=entry.reference_type,
+                reference_id=entry.reference_id,
+                description=entry.description,
+                total_debit=entry.total_debit,
+                total_credit=entry.total_credit,
+                attachment_url=entry.attachment_url,
+                lines=[
+                    GeneralLedgerLineItem(
+                        account_code=line.account.code if line.account else "",
+                        account_name=line.account.name if line.account else "",
+                        debit=line.debit,
+                        credit=line.credit,
+                        memo=line.memo,
+                    )
+                    for line in entry.lines
+                ],
+            )
+        )
+    return items
+
+
+@router.get("/export-pdf/{report_type}")
+def export_report_pdf_a4(
+    report_type: PdfReportExportType,
+    request: Request,
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+    as_of_date: Optional[date] = Query(default=None),
+    all_time: Optional[bool] = Query(default=None),
+    account_code: Optional[str] = Query(default=None, max_length=20),
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    flow_type: Optional[str] = Query(default=None, max_length=10),
+    q: Optional[str] = Query(default=None, max_length=120),
+    days: Optional[str] = Query(default=None, max_length=16),
+    include_paid: bool = Query(default=False),
+    overdue_only: bool = Query(default=False),
+    status_filter: Optional[str] = Query(default=None, alias="status", max_length=20),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Cetak/ekspor PDF ukuran A4 berstandar SAK dari query data penuh lintas laporan keuangan."""
+    tenant_id = require_user_tenant_id(current_user)
+    if current_user.role in ("owner", "superadmin"):
+        can_view_cost = True
+        can_view_finance = True
+        can_view_tax = True
+    else:
+        perms, _ = get_effective_permissions(db, current_user)
+        can_view_finance = bool(perms.get("finance_sak", {}).get("can_view", False))
+        can_view_tax = bool(perms.get("tax_report", {}).get("can_view", False))
+        can_view_cost = bool(perms.get("finance_sak", {}).get("can_view_cost", False))
+
+    if report_type == "tax_summary":
+        if not (can_view_tax or can_view_finance):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Peran Anda belum memiliki izin melihat Laporan Pajak.",
+            )
+    elif not can_view_finance:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Peran Anda belum memiliki izin melihat Laporan Keuangan & SAK.",
+        )
+
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Data vendor / farm tidak ditemukan.",
+        )
+
+    scoped_branch: Optional[Branch] = None
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        scoped_branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = scoped_branch.public_id
+
+    s_date, e_date = _default_month_range(start_date, end_date)
+    target_date = as_of_date or utcnow().date()
+    pdf_bytes = b""
+
+    if report_type == "profit_loss":
+        pl = _compute_profit_loss(db, tenant_id, s_date, e_date)
+        pdf_bytes = generate_profit_loss_a4_pdf(pl, tenant=tenant)
+    elif report_type == "balance_sheet":
+        bs = _compute_balance_sheet(db, tenant_id, target_date)
+        pdf_bytes = generate_balance_sheet_a4_pdf(bs, tenant=tenant)
+    elif report_type == "general_ledger":
+        gl_entries = _fetch_all_general_ledger_entries(
+            db, tenant_id, s_date, e_date, account_code=account_code
+        )
+        pdf_bytes = generate_general_ledger_a4_pdf(
+            gl_entries,
+            start_date=s_date,
+            end_date=e_date,
+            account_code=account_code.strip() if account_code and account_code.strip() else None,
+            tenant=tenant,
+        )
+    elif report_type == "cash_flow":
+        use_all_time = (
+            bool(all_time) if all_time is not None else (start_date is None and end_date is None)
+        )
+        cf = compute_sak_cash_flow(
+            db,
+            tenant_id,
+            start_date=None if use_all_time else start_date,
+            end_date=None if use_all_time else end_date,
+            all_time=use_all_time,
+            branch_public_id=scoped_branch_id,
+            flow_type=flow_type,
+            account_code=account_code,
+            search_query=q,
+        )
+        pdf_bytes = generate_cashflow_sak_a4_pdf(
+            cf,
+            tenant=tenant,
+            branch=scoped_branch,
+            flow_type=flow_type,
+            account_code=account_code,
+            search_query=q,
+        )
+    elif report_type == "tax_summary":
+        tax = _compute_tax_summary(db, tenant_id, s_date, e_date)
+        pdf_bytes = generate_tax_summary_a4_pdf(tax, tenant=tenant)
+    elif report_type == "analytics_report":
+        analytics = build_finance_analytics_report(
+            db,
+            tenant_id,
+            can_view_cost=can_view_cost,
+            page=1,
+            q=q,
+            days=days,
+            branch_public_id=scoped_branch_id,
+            unbounded=True,
+        )
+        pdf_bytes = generate_analytics_report_a4_pdf(analytics, tenant=tenant)
+    elif report_type == "expenses":
+        coa_map = ensure_tenant_coa(db, tenant_id)
+        stmt_exp = select(OperationalExpense).where(
+            OperationalExpense.tenant_id == tenant_id,
+            OperationalExpense.expense_date >= s_date,
+            OperationalExpense.expense_date <= e_date,
+        )
+        clean_acc = account_code.strip() if account_code and account_code.strip() else None
+        if clean_acc:
+            stmt_exp = stmt_exp.where(OperationalExpense.category_account_code == clean_acc)
+        exp_list = (
+            db.execute(
+                stmt_exp.order_by(
+                    OperationalExpense.expense_date.desc(), OperationalExpense.id.desc()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        exp_rows = [
+            (
+                item,
+                coa_map[item.category_account_code].name
+                if item.category_account_code in coa_map
+                else item.category_account_code,
+            )
+            for item in exp_list
+        ]
+        pdf_bytes = generate_expenses_a4_pdf(
+            exp_rows, start_date=s_date, end_date=e_date, account_code=clean_acc, tenant=tenant
+        )
+    elif report_type == "incomes":
+        coa_map = ensure_tenant_coa(db, tenant_id)
+        stmt_inc = select(OperationalIncome).where(
+            OperationalIncome.tenant_id == tenant_id,
+            OperationalIncome.income_date >= s_date,
+            OperationalIncome.income_date <= e_date,
+        )
+        clean_acc = account_code.strip() if account_code and account_code.strip() else None
+        if clean_acc:
+            stmt_inc = stmt_inc.where(OperationalIncome.category_account_code == clean_acc)
+        inc_list = (
+            db.execute(
+                stmt_inc.order_by(
+                    OperationalIncome.income_date.desc(), OperationalIncome.id.desc()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        inc_rows = [
+            (
+                item,
+                coa_map[item.category_account_code].name
+                if item.category_account_code in coa_map
+                else item.category_account_code,
+            )
+            for item in inc_list
+        ]
+        pdf_bytes = generate_incomes_a4_pdf(
+            inc_rows, start_date=s_date, end_date=e_date, account_code=clean_acc, tenant=tenant
+        )
+    elif report_type == "receivables":
+        stmt_rec = select(SalesTransaction).where(SalesTransaction.tenant_id == tenant_id)
+        if not include_paid:
+            stmt_rec = stmt_rec.where(SalesTransaction.remaining_debt > ZERO_MONEY)
+        else:
+            stmt_rec = stmt_rec.where(
+                or_(
+                    SalesTransaction.remaining_debt > ZERO_MONEY,
+                    SalesTransaction.payment_status.in_(["tempo", "dp"]),
+                )
+            )
+        if overdue_only:
+            stmt_rec = stmt_rec.where(
+                SalesTransaction.remaining_debt > ZERO_MONEY,
+                SalesTransaction.due_date.is_not(None),
+                SalesTransaction.due_date < utcnow().date(),
+            )
+        if q and q.strip():
+            like_q = f"%{q.strip()}%"
+            stmt_rec = stmt_rec.where(
+                or_(
+                    SalesTransaction.customer_name.ilike(like_q),
+                    SalesTransaction.invoice_number.ilike(like_q),
+                )
+            )
+        rec_rows = (
+            db.execute(
+                stmt_rec.order_by(SalesTransaction.due_date.asc(), SalesTransaction.id.desc())
+            )
+            .scalars()
+            .all()
+        )
+        pdf_bytes = generate_receivables_a4_pdf(
+            list(rec_rows),
+            include_paid=include_paid,
+            overdue_only=overdue_only,
+            search=q,
+            tenant=tenant,
+        )
+    elif report_type in ("recurring_incomes", "recurring_expenses"):
+        rec_mode = "income" if report_type == "recurring_incomes" else "expense"
+        sched_rows = (
+            db.execute(
+                select(RecurringSchedule)
+                .where(
+                    RecurringSchedule.tenant_id == tenant_id,
+                    RecurringSchedule.schedule_type == rec_mode,
+                )
+                .order_by(RecurringSchedule.next_run_date.asc(), RecurringSchedule.id.desc())
+            )
+            .scalars()
+            .all()
+        )
+        inv_stmt = select(RecurringInvoice).where(
+            RecurringInvoice.tenant_id == tenant_id,
+            RecurringInvoice.invoice_type == rec_mode,
+        )
+        clean_status = status_filter.strip() if status_filter and status_filter.strip() else None
+        if clean_status and clean_status in ("unpaid", "paid", "cancelled"):
+            inv_stmt = inv_stmt.where(RecurringInvoice.status == clean_status)
+        inv_rows = (
+            db.execute(
+                inv_stmt.order_by(RecurringInvoice.issue_date.desc(), RecurringInvoice.id.desc())
+            )
+            .scalars()
+            .all()
+        )
+        total_paid = Decimal("0.00")
+        total_unpaid = Decimal("0.00")
+        for inv in inv_rows:
+            if inv.status == "paid":
+                total_paid += to_decimal(inv.grand_total)
+            elif inv.status == "unpaid":
+                total_unpaid += to_decimal(inv.grand_total)
+        pdf_bytes = generate_recurring_ledger_a4_pdf(
+            rec_mode,
+            list(sched_rows),
+            list(inv_rows),
+            total_paid=total_paid.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            total_unpaid=total_unpaid.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            status_filter=clean_status,
+            tenant=tenant,
+        )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="REPORT_PDF_EXPORT",
+        entity_type="report_export",
+        entity_public_id=report_type,
+        after_data={"report_type": report_type, "bytes_len": len(pdf_bytes)},
+        ip_address=client_ip(request),
+    )
+    db.commit()
+
+    date_suffix = utcnow().strftime("%Y%m%d")
+    safe_slug = report_type.replace("_", "-")
+    filename = f"niatra-{safe_slug}-a4-{date_suffix}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

@@ -969,6 +969,50 @@ export async function confirmTaxPayment(
   }
 }
 
+export type PdfReportExportType =
+  | 'profit_loss'
+  | 'balance_sheet'
+  | 'general_ledger'
+  | 'cash_flow'
+  | 'tax_summary'
+  | 'analytics_report'
+  | 'expenses'
+  | 'incomes'
+  | 'receivables'
+  | 'recurring_incomes'
+  | 'recurring_expenses'
+
+export async function exportFinancialReportPdf(
+  reportType: PdfReportExportType,
+  params?: {
+    start_date?: string
+    end_date?: string
+    as_of_date?: string
+    all_time?: boolean
+    account_code?: string
+    branch_public_id?: string
+    flow_type?: string
+    q?: string
+    days?: string
+    include_paid?: boolean
+    overdue_only?: boolean
+    status?: string
+  },
+): Promise<'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'> {
+  if (isDeviceOffline()) {
+    throw new Error(
+      'Cetak PDF A4 membutuhkan koneksi internet untuk menarik data lengkap dari server.',
+    )
+  }
+  const qs = buildQuery(params || {})
+  const safeSlug = reportType.replace(/_/g, '-')
+  const { blob, filename, absoluteUrl } = await apiFetchBinaryBlob(
+    `/v1/reports/export-pdf/${encodeURIComponent(reportType)}${qs}`,
+    `niatra-${safeSlug}-a4.pdf`,
+  )
+  return dispatchPdfToAndroidOrBrowser(blob, absoluteUrl, filename)
+}
+
 export async function downloadReportCsv(
   reportType: ReportExportType,
   params?: {

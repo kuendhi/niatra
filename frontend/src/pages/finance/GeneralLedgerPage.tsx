@@ -7,11 +7,13 @@ import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   COA_FILTER_OPTIONS,
   downloadReportCsv,
+  exportFinancialReportPdf,
   getDatePresetRange,
   getGeneralLedger,
   type GeneralLedgerDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { showNiatraToast } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
@@ -29,6 +31,7 @@ export function GeneralLedgerPage() {
   const [data, setData] = useState<GeneralLedgerDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
@@ -71,6 +74,29 @@ export function GeneralLedgerPage() {
     }
   }
 
+  async function handleExportPdf() {
+    if (exportingPdf) return
+    setExportingPdf(true)
+    setErrorMsg('')
+    try {
+      const mode = await exportFinancialReportPdf('general_ledger', {
+        start_date: startDate,
+        end_date: endDate,
+        account_code: accountCode || undefined,
+      })
+      showNiatraToast(
+        mode === 'android_bridge' || mode === 'android_url'
+          ? 'File Buku Besar SAK PDF (A4) telah dikirim ke Aplikasi Android.'
+          : 'Buku Besar Lengkap PDF (A4) siap dicetak/disimpan.',
+        'info',
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file PDF Buku Besar A4.')
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   const totalPages = data ? Math.max(1, Math.ceil(data.total / pageSize)) : 1
 
   return (
@@ -96,6 +122,8 @@ export function GeneralLedgerPage() {
             }}
             onExportCsv={() => void handleExport()}
             exportingCsv={exporting}
+            onExportPdf={() => void handleExportPdf()}
+            exportingPdf={exportingPdf}
           />
 
           {/* Filter COA */}

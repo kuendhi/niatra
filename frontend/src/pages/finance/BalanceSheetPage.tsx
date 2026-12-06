@@ -5,11 +5,13 @@ import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   downloadReportCsv,
+  exportFinancialReportPdf,
   getBalanceSheet,
   getDatePresetRange,
   type BalanceSheetDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { showNiatraToast } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
 
 export function BalanceSheetPage() {
@@ -20,6 +22,7 @@ export function BalanceSheetPage() {
   const [data, setData] = useState<BalanceSheetDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
   const loadReport = useCallback(async () => {
@@ -51,6 +54,25 @@ export function BalanceSheetPage() {
     }
   }
 
+  async function handleExportPdf() {
+    if (exportingPdf) return
+    setExportingPdf(true)
+    setErrorMsg('')
+    try {
+      const mode = await exportFinancialReportPdf('balance_sheet', { as_of_date: asOfDate })
+      showNiatraToast(
+        mode === 'android_bridge' || mode === 'android_url'
+          ? 'File Neraca SAK PDF (A4) telah dikirim ke Aplikasi Android.'
+          : 'Laporan Neraca Keuangan PDF (A4) siap dicetak/disimpan.',
+        'info',
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file PDF Neraca A4.')
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   return (
     <AppShell title="Neraca SAK" subtitle="Aset, Kewajiban & Ekuitas">
       {!canView ? (
@@ -69,6 +91,8 @@ export function BalanceSheetPage() {
             onAsOfDateChange={(val) => setAsOfDate(val)}
             onExportCsv={() => void handleExport()}
             exportingCsv={exporting}
+            onExportPdf={() => void handleExportPdf()}
+            exportingPdf={exportingPdf}
             primaryAction={
               data && (
                 <span

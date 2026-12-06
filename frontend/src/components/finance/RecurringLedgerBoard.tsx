@@ -15,7 +15,9 @@ import {
   type RecurringScheduleDto,
   type RecurringScheduleType,
 } from '../../services/recurringService'
+import { exportFinancialReportPdf } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { showNiatraToast } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
@@ -38,6 +40,7 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
   const [newlyGenerated, setNewlyGenerated] = useState(0)
   const [statusFilter, setStatusFilter] = useState<'all' | RecurringInvoiceStatus>('all')
   const [loading, setLoading] = useState(true)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [noticeMsg, setNoticeMsg] = useState(flashSuccess)
   const [errorMsg, setErrorMsg] = useState('')
@@ -102,6 +105,28 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
     }
   }
 
+  async function handleExportPdf() {
+    if (exportingPdf) return
+    setExportingPdf(true)
+    setErrorMsg('')
+    try {
+      const reportType = isIncome ? 'recurring_incomes' : 'recurring_expenses'
+      const mode = await exportFinancialReportPdf(reportType, {
+        status: statusFilter === 'all' ? undefined : statusFilter,
+      })
+      showNiatraToast(
+        mode === 'android_bridge' || mode === 'android_url'
+          ? `File ${pageTitle} PDF (A4) telah dikirim ke Aplikasi Android.`
+          : `Laporan ${pageTitle} PDF (A4) siap dicetak/disimpan.`,
+        'info',
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : `Gagal membuat file PDF ${pageTitle} A4.`)
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   const pageTitle = isIncome ? 'Pemasukan Tetap' : 'Pengeluaran Tetap'
   const pageSubtitle = isIncome
     ? 'Opsional — cocok untuk perawatan kolam rutin, sewa, atau jasa berlangganan yang ditagihkan otomatis.'
@@ -126,6 +151,8 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
           <FinancePageHeader
             title={isIncome ? 'Pemasukan Tetap (Tagihan Pelanggan)' : 'Pengeluaran Tetap (Tagihan Rutin)'}
             subtitle={pageSubtitle}
+            onExportPdf={() => void handleExportPdf()}
+            exportingPdf={exportingPdf}
             primaryAction={
               canEdit ? (
                 <Link

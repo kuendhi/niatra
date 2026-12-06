@@ -9,12 +9,14 @@ import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import {
   INCOME_CATEGORY_OPTIONS,
   downloadReportCsv,
+  exportFinancialReportPdf,
   getDatePresetRange,
   getFinanceCategories,
   getIncomes,
   type OperationalIncomeListResponseDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { showNiatraToast } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
@@ -43,6 +45,7 @@ export function IncomesPage() {
   const [data, setData] = useState<OperationalIncomeListResponseDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
@@ -97,6 +100,29 @@ export function IncomesPage() {
     }
   }
 
+  async function handleExportPdf() {
+    if (exportingPdf) return
+    setExportingPdf(true)
+    setErrorMsg('')
+    try {
+      const mode = await exportFinancialReportPdf('incomes', {
+        start_date: startDate,
+        end_date: endDate,
+        account_code: categoryFilter || undefined,
+      })
+      showNiatraToast(
+        mode === 'android_bridge' || mode === 'android_url'
+          ? 'File Laporan Pemasukan PDF (A4) telah dikirim ke Aplikasi Android.'
+          : 'Laporan Pemasukan PDF (A4) siap dicetak/disimpan.',
+        'info',
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file PDF Pemasukan A4.')
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   return (
     <AppShell title="Pemasukan Non-POS" subtitle="Jasa, Komisi & Modal Pemilik">
       {!canView ? (
@@ -120,6 +146,8 @@ export function IncomesPage() {
             onExportCsv={() => void handleExportCsv()}
             exportingCsv={exporting}
             exportLabel="Unduh CSV"
+            onExportPdf={() => void handleExportPdf()}
+            exportingPdf={exportingPdf}
             primaryAction={
               canCreate ? (
                 <Link
