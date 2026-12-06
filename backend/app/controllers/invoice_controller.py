@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -11,7 +11,9 @@ from app.models.customer_invoice import CustomerInvoice
 from app.models.customer_recurring import Customer
 from app.models.user import User
 from app.schemas.invoice_schema import (
+    BillingMode,
     CustomerInvoiceCreate,
+    CustomerInvoiceImportResponse,
     CustomerInvoiceListResponse,
     CustomerInvoicePayPayload,
     CustomerInvoiceProcessRecurringPayload,
@@ -19,8 +21,13 @@ from app.schemas.invoice_schema import (
     CustomerInvoiceResponse,
     CustomerInvoiceSummaryResponse,
     InvoiceStatus,
+    RecurringFrequency,
 )
 from app.services.entitlement_service import get_effective_permissions
+from app.services.invoice_import_service import (
+    MAX_INVOICE_IMPORT_BYTES,
+    import_customer_invoices_from_bytes,
+)
 from app.services.invoice_service import (
     create_customer_invoice,
     get_customer_invoice_summary,
@@ -162,6 +169,63 @@ def list_customer_invoices_endpoint(
         for row in sliced
     ]
     return CustomerInvoiceListResponse(items=serialized, total_count=total_count)
+
+
+@router.post("/import", response_model=CustomerInvoiceImportResponse)
+async def import_customer_invoices_endpoint(
+    request: Request,
+    file: UploadFile = File(...),
+    dry_run: bool = Query(default=False),
+    default_billing_mode: BillingMode = Query(default="recurring"),
+    default_recurring_frequency: RecurringFrequency = Query(default="monthly"),
+    default_invoice_date: Optional[date] = Query(default=None),
+    current_user: User = Depends(_require_invoice_permission("create_edit")),
+    db: Session = Depends(get_db),
+) -> CustomerInvoiceImportResponse:
+    """Impor massal tagihan/invoice anggota (.csv / .xlsx / .json) dari UI web secara idempoten + Jurnal SAK."""
+    tenant_id = require_user_tenant_id(current_user)
+    filename = (file.filename or "").strip()
+    lower_name = filename.lower()
+    if not (
+        lower_name.endswith(".csv")
+        or lower_name.endswith(".xlsx")
+        or lower_name.endswith(".json")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Format file impor wajib .csv, .xlsx (Excel), atau .json.",
+        )
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File yang diunggah kosong.",
+        )
+    if len(raw_bytes) > MAX_INVOICE_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Ukuran file impor maksimal 5 MB.",
+        )
+
+    try:
+        return import_customer_invoices_from_bytes(
+            db,
+            raw_bytes=raw_bytes,
+            filename=filename,
+            tenant_id=tenant_id,
+            current_user=current_user,
+            dry_run=dry_run,
+            default_billing_mode=default_billing_mode,
+            default_recurring_frequency=default_recurring_frequency,
+            default_invoice_date=default_invoice_date,
+            ip_address=client_ip(request),
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get("/{public_id}", response_model=CustomerInvoiceResponse)

@@ -196,3 +196,23 @@ class CustomerInvoiceSummaryResponse(BaseModel):
     unbilled_month_amount: Decimal = Decimal("0.00")
     paid_customers_this_month_count: int = 0
     paid_amount_this_month: Decimal = Decimal("0.00")
+
+
+class CustomerInvoiceImportRowError(BaseModel):
+    row_number: int
+    customer_name: Optional[str] = None
+    message: str
+
+
+class CustomerInvoiceImportResponse(BaseModel):
+    filename: str
+    file_format: str
+    dry_run: bool = False
+    total_rows_read: int
+    imported_count: int
+    skipped_duplicate_count: int
+    error_count: int
+    total_amount: Decimal = Decimal("0.00")
+    errors: List[CustomerInvoiceImportRowError] = []
+    sample_invoices: List[str] = []
+    message: str

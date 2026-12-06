@@ -141,6 +141,26 @@ export interface CustomerInvoiceSummaryDto {
   is_cached_offline?: boolean
 }
 
+export interface CustomerInvoiceImportRowErrorDto {
+  row_number: number
+  customer_name: string | null
+  message: string
+}
+
+export interface CustomerInvoiceImportResultDto {
+  filename: string
+  file_format: string
+  dry_run: boolean
+  total_rows_read: number
+  imported_count: number
+  skipped_duplicate_count: number
+  error_count: number
+  total_amount: string
+  errors: CustomerInvoiceImportRowErrorDto[]
+  sample_invoices: string[]
+  message: string
+}
+
 const CACHE_NAMESPACE = 'customers_kol' as const
 const CACHE_KEY_LIST = 'customer_invoices_list'
 const CACHE_KEY_SUMMARY = 'customer_invoices_summary'
@@ -242,6 +262,31 @@ export async function getCustomerInvoiceSummary(): Promise<CustomerInvoiceSummar
     }
     throw err
   }
+}
+
+export async function importCustomerInvoicesFile(
+  file: File,
+  options?: {
+    dryRun?: boolean
+    defaultBillingMode?: BillingMode
+    defaultRecurringFrequency?: RecurringFrequency
+    defaultInvoiceDate?: string
+  },
+): Promise<CustomerInvoiceImportResultDto> {
+  const formData = new FormData()
+  formData.append('file', file)
+  const qs = new URLSearchParams()
+  if (options?.dryRun) qs.set('dry_run', 'true')
+  if (options?.defaultBillingMode) qs.set('default_billing_mode', options.defaultBillingMode)
+  if (options?.defaultRecurringFrequency) {
+    qs.set('default_recurring_frequency', options.defaultRecurringFrequency)
+  }
+  if (options?.defaultInvoiceDate) qs.set('default_invoice_date', options.defaultInvoiceDate)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiRequest<CustomerInvoiceImportResultDto>(`/v1/invoices/import${suffix}`, {
+    method: 'POST',
+    body: formData,
+  })
 }
 
 export function invoiceStatusMeta(status: InvoiceStatus): {

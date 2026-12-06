@@ -30,11 +30,13 @@ import {
   createCustomerInvoice,
   getCustomerInvoiceSummary,
   getCustomerInvoices,
+  importCustomerInvoicesFile,
   invoiceStatusMeta,
   payCustomerInvoice,
   processDueRecurringInvoices,
   type BillingMode,
   type CustomerInvoiceDto,
+  type CustomerInvoiceImportResultDto,
   type CustomerInvoiceSummaryDto,
   type InvoicePaymentMethod,
   type InvoiceStatus,
@@ -109,6 +111,15 @@ export function CustomerInvoicesPage() {
   const [paymentAccountId, setPaymentAccountId] = useState('')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  // Impor Tagihan langsung dari halaman web (CSV / XLSX / JSON)
+  const [importOpen, setImportOpen] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importDryRun, setImportDryRun] = useState(false)
+  const [importDefaultMode, setImportDefaultMode] = useState<BillingMode>('recurring')
+  const [importDefaultDate, setImportDefaultDate] = useState(getTodayIso)
+  const [importing, setImporting] = useState(false)
+  const [importSummary, setImportSummary] = useState<CustomerInvoiceImportResultDto | null>(null)
 
   // Print & Payment Modals
   const [printState, setPrintState] = useState<{
@@ -386,6 +397,67 @@ export function CustomerInvoicesPage() {
     }
   }
 
+  function buildInvoiceTemplateCsvText(): string {
+    return [
+      'nama_anggota,paket_item,nominal,mode,tanggal,keterangan',
+      `PAK MUHAROM,Tagihan Bulanan,150000,bulanan,${importDefaultDate || getTodayIso()},Tagihan bulanan rutin`,
+      `AAN SEMUT,Wifi 5Mb,100000,bulanan,${importDefaultDate || getTodayIso()},Paket layanan Wifi 5Mb`,
+    ].join('\r\n')
+  }
+
+  function handleDownloadImportTemplate() {
+    const csvBody = `\ufeff${buildInvoiceTemplateCsvText()}\r\n`
+    const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'template_impor_tagihan_niatra.csv'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+    setNoticeMsg('File contoh template_impor_tagihan_niatra.csv siap diisi.')
+  }
+
+  async function handleCopyImportTemplate() {
+    const sample = buildInvoiceTemplateCsvText()
+    try {
+      await navigator.clipboard.writeText(sample)
+      setNoticeMsg('Contoh kolom CSV tagihan disalin. Tinggal tempel di Excel/Notepad.')
+    } catch {
+      setErrorMsg('Gagal menyalin contoh teks. Silakan gunakan tombol Unduh Contoh CSV.')
+    }
+  }
+
+  async function handleImportInvoicesSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!importFile) {
+      setErrorMsg('Pilih file .csv, .xlsx (Excel), atau .json terlebih dahulu.')
+      return
+    }
+    setImporting(true)
+    setErrorMsg('')
+    setNoticeMsg('')
+    setImportSummary(null)
+    try {
+      const res = await importCustomerInvoicesFile(importFile, {
+        dryRun: importDryRun,
+        defaultBillingMode: importDefaultMode,
+        defaultRecurringFrequency: 'monthly',
+        defaultInvoiceDate: importDefaultDate || undefined,
+      })
+      setImportSummary(res)
+      setNoticeMsg(res.message)
+      if (!res.dry_run && res.imported_count > 0) {
+        await loadData(true)
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengimpor file tagihan.')
+    } finally {
+      setImporting(false)
+    }
+  }
+
   const groupedByDay = useMemo(() => {
     const groups: Array<{
       dateKey: string
@@ -442,11 +514,25 @@ export function CustomerInvoicesPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setFormOpen((prev) => !prev)}
+                      onClick={() => {
+                        setFormOpen((prev) => !prev)
+                        setImportOpen(false)
+                      }}
                       data-testid="invoice-toggle-form-btn"
                       className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center px-4 text-[12.5px] font-extrabold"
                     >
                       {formOpen ? 'Tutup Form' : '+ Buat Kuitansi Baru'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportOpen((prev) => !prev)
+                        setFormOpen(false)
+                      }}
+                      data-testid="invoice-toggle-import-btn"
+                      className="pond-btn-secondary inline-flex min-h-[44px] items-center justify-center px-3.5 text-[12px] font-extrabold"
+                    >
+                      {importOpen ? 'Tutup Impor' : 'Impor Tagihan (CSV/Excel)'}
                     </button>
                   </>
                 )}
@@ -580,6 +666,185 @@ export function CustomerInvoicesPage() {
                 </p>
               </div>
             </section>
+          )}
+
+          {/* Panel Impor Massal Tagihan CSV / Excel / JSON dari Halaman Web */}
+          {importOpen && canCreateEdit && (
+            <form
+              onSubmit={(e) => void handleImportInvoicesSubmit(e)}
+              data-testid="invoice-import-panel"
+              className="pond-card space-y-3 border-[#2EC5E6] bg-white p-3 lg:p-5"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-soft)] pb-2">
+                <div className="min-w-0">
+                  <h2 className="pond-h2 text-[#063A5E]">
+                    Impor Tagihan / Invoice dari CSV, Excel (.xlsx), atau JSON
+                  </h2>
+                  <p className="pond-meta text-[#5B7A8C]">
+                    Otomatis mendaftarkan anggota, membuat tagihan + jurnal SAK, dan melewati data ganda agar tidak dobel.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(false)}
+                  className="inline-flex min-h-[40px] shrink-0 items-center rounded-[10px] border border-[var(--border)] px-3 text-[12px] font-bold text-[#063A5E]"
+                >
+                  Tutup
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] p-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] font-bold text-[#063A5E]">Belum punya format kolomnya?</p>
+                  <p className="pond-meta text-[#5B7A8C]">
+                    Kolom minimal: <code className="font-mono font-bold">nama_anggota, paket_item, nominal</code> (opsional: <code className="font-mono">mode, tanggal, keterangan</code>).
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="invoice-import-download-template-btn"
+                    onClick={handleDownloadImportTemplate}
+                    className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                  >
+                    Unduh Contoh CSV
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="invoice-import-copy-template-btn"
+                    onClick={() => void handleCopyImportTemplate()}
+                    className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#D6EBF7] bg-white px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                  >
+                    Salin Contoh
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="invoice-import-mode" className="pond-meta font-bold text-[#0B2A3F]">
+                    Jenis Tagihan Bawaan
+                  </label>
+                  <select
+                    id="invoice-import-mode"
+                    value={importDefaultMode}
+                    onChange={(e) => setImportDefaultMode(e.target.value as BillingMode)}
+                    className="pond-input mt-0.5 min-h-[44px] w-full px-3 text-[12.5px]"
+                  >
+                    <option value="recurring">Bulanan Rutin (Otomatis tiap bulan)</option>
+                    <option value="one_time">Tagihan Sekali Pakai</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="invoice-import-date" className="pond-meta font-bold text-[#0B2A3F]">
+                    Tanggal Tagihan Bawaan (bila di file kosong)
+                  </label>
+                  <input
+                    id="invoice-import-date"
+                    type="date"
+                    value={importDefaultDate}
+                    onChange={(e) => setImportDefaultDate(e.target.value)}
+                    className="pond-input mt-0.5 min-h-[44px] w-full px-3 text-[12.5px]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="invoice-import-file-input" className="pond-meta font-bold text-[#0B2A3F]">
+                  Pilih File (.csv, .xlsx, atau .json — Maks 5 MB)
+                </label>
+                <input
+                  id="invoice-import-file-input"
+                  data-testid="invoice-import-file-input"
+                  type="file"
+                  accept=".csv,.xlsx,.json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/json"
+                  onChange={(e) => {
+                    setImportFile(e.target.files?.[0] ?? null)
+                    setImportSummary(null)
+                  }}
+                  className="mt-1 block min-h-[44px] w-full cursor-pointer rounded-[12px] border border-dashed border-[#0A6EBD]/45 bg-[#EFF8FD] px-3 py-2 text-[12.5px] font-semibold text-[#063A5E]"
+                />
+              </div>
+
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[10px] border border-[#D6EBF7] bg-white px-3 text-[12px] font-semibold text-[#063A5E]">
+                <input
+                  type="checkbox"
+                  checked={importDryRun}
+                  onChange={(e) => setImportDryRun(e.target.checked)}
+                  className="h-4 w-4 accent-[#0A6EBD]"
+                />
+                <span>Simulasi dulu tanpa menyimpan ke database (Dry Run)</span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={importing || !importFile}
+                data-testid="invoice-import-submit-btn"
+                className="pond-btn-primary min-h-[44px] w-full px-4 text-[13.5px] disabled:opacity-55 sm:w-auto"
+              >
+                {importing
+                  ? 'Memproses Impor Tagihan...'
+                  : importDryRun
+                    ? 'Cek File Tagihan (Simulasi)'
+                    : 'Mulai Impor Tagihan'}
+              </button>
+
+              {importSummary && (
+                <div
+                  data-testid="invoice-import-result"
+                  className="space-y-2 rounded-[14px] border border-[#0A6EBD]/30 bg-[#EFF8FD] p-3"
+                >
+                  <p className="text-[12.5px] font-extrabold text-[#063A5E]">
+                    {importSummary.message}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="rounded-[10px] bg-white p-2">
+                      <p className="pond-meta text-[#5B7A8C]">Berhasil Masuk</p>
+                      <p className="text-[16px] font-extrabold text-[#0A6EBD] tabular-nums">
+                        {importSummary.imported_count}
+                      </p>
+                    </div>
+                    <div className="rounded-[10px] bg-white p-2">
+                      <p className="pond-meta text-[#5B7A8C]">Lewat Duplikat</p>
+                      <p className="text-[16px] font-extrabold text-[#063A5E] tabular-nums">
+                        {importSummary.skipped_duplicate_count}
+                      </p>
+                    </div>
+                    <div className="rounded-[10px] bg-white p-2">
+                      <p className="pond-meta text-[#5B7A8C]">Baris Error</p>
+                      <p className="text-[16px] font-extrabold text-[#DC2626] tabular-nums">
+                        {importSummary.error_count}
+                      </p>
+                    </div>
+                    <div className="rounded-[10px] bg-white p-2">
+                      <p className="pond-meta text-[#5B7A8C]">Total Nilai Masuk</p>
+                      <p className="text-[13.5px] font-extrabold text-[#0A6EBD] tabular-nums">
+                        {formatRupiah(importSummary.total_amount)}
+                      </p>
+                    </div>
+                  </div>
+                  {importSummary.sample_invoices.length > 0 && (
+                    <p className="pond-meta text-[#063A5E]">
+                      Contoh: {importSummary.sample_invoices.join(' · ')}
+                    </p>
+                  )}
+                  {importSummary.errors.length > 0 && (
+                    <div className="rounded-[10px] border border-[#EF4444]/35 bg-[#FEE2E2] p-2 text-[11.5px] text-[#991B1B]">
+                      <p className="font-extrabold">Baris tidak valid:</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                        {importSummary.errors.map((errItem) => (
+                          <li key={`${errItem.row_number}-${errItem.message}`}>
+                            Baris {errItem.row_number}
+                            {errItem.customer_name ? ` (${errItem.customer_name})` : ''}:{' '}
+                            {errItem.message}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </form>
           )}
 
           {/* Form Pembuatan Tagihan Pelanggan (Satu Kali & Rutin) */}
