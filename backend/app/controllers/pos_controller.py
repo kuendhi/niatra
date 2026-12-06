@@ -13,6 +13,7 @@ from app.models.branch import Branch
 from app.models.core_operations import InventoryMovement, SalesItem, SalesTransaction
 from app.models.customer_recurring import Customer
 from app.models.koi_item import KoiItem
+from app.models.master_item import MasterItem
 from app.models.payment_account import PaymentAccount
 from app.models.pond_warehouse import PondWarehouse
 from app.models.tenant import Tenant
@@ -21,6 +22,7 @@ from app.models.user import User
 from app.schemas.pos_schema import (
     InventoryMovementListResponse,
     InventoryMovementResponse,
+    InventoryMovementUpdateHppRequest,
     InventoryStockInCreate,
     StockLookupItemResponse,
     StockLookupResponse,
@@ -51,6 +53,7 @@ from app.services.addon_registry_service import (
     get_active_bridge_modules,
 )
 from app.services.audit_service import log_audit
+from app.services.master_item_import_service import normalize_item_name
 from app.services.customer_service import resolve_or_create_tenant_customer
 from app.services.entitlement_service import get_effective_permissions
 from app.services.inventory_service import (
@@ -1144,6 +1147,7 @@ def get_pos_sale_detail(
 def list_inventory_movements(
     movement_type: Optional[str] = Query(default=None),
     warehouse_public_id: Optional[str] = Query(default=None),
+    missing_hpp: bool = Query(default=False),
     limit: int = Query(default=100, ge=1, le=500),
     current_user: User = Depends(require_permission("inventory", "view")),
     db: Session = Depends(get_db),
@@ -1158,6 +1162,8 @@ def list_inventory_movements(
         wh = _resolve_warehouse_for_tenant(db, tenant_id, warehouse_public_id=warehouse_public_id)
         if wh is not None:
             stmt = stmt.where(InventoryMovement.warehouse_id == wh.id)
+    if missing_hpp and can_view_cost:
+        stmt = stmt.where(InventoryMovement.unit_cost <= ZERO_MONEY)
 
     rows = (
         db.execute(
@@ -1196,10 +1202,117 @@ def list_inventory_movements(
         )
         for r in rows
     ]
+    missing_hpp_count: Optional[int] = None
+    if can_view_cost:
+        missing_hpp_count = int(
+            db.execute(
+                select(func.count(InventoryMovement.id)).where(
+                    InventoryMovement.tenant_id == tenant_id,
+                    InventoryMovement.unit_cost <= ZERO_MONEY,
+                )
+            ).scalar_one()
+        )
+
     return InventoryMovementListResponse(
         items=items,
         total=len(items),
         can_view_cost=can_view_cost,
+        missing_hpp_count=missing_hpp_count,
+    )
+
+
+@router.patch("/inventory/movements/{public_id}/hpp", response_model=InventoryMovementResponse)
+def update_inventory_movement_hpp(
+    public_id: str,
+    payload: InventoryMovementUpdateHppRequest,
+    request: Request,
+    current_user: User = Depends(require_permission("inventory", "create_edit")),
+    db: Session = Depends(get_db),
+) -> InventoryMovementResponse:
+    """Isi atau perbarui HPP item pergerakan gudang bertahap + sinkron ke Master/Katalog jika masih kosong."""
+    tenant_id = require_user_tenant_id(current_user)
+    can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    if not can_view_cost:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Peran akun Anda tidak memiliki izin melihat atau mengisi HPP.",
+        )
+
+    repo = TenantScopedRepository(db, InventoryMovement, tenant_id)
+    mov = repo.get_by_public_id(public_id)
+    if mov is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Catatan pergerakan stok tidak ditemukan.",
+        )
+
+    before_cost = to_decimal(mov.unit_cost)
+    new_unit_cost = to_decimal(payload.unit_cost)
+    new_total_cost = (new_unit_cost * Decimal(int(mov.qty))).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    mov.unit_cost = new_unit_cost
+    mov.total_cost = new_total_cost
+
+    if mov.koi_item_id is not None:
+        koi = db.execute(
+            select(KoiItem).where(
+                KoiItem.id == mov.koi_item_id,
+                KoiItem.tenant_id == tenant_id,
+            )
+        ).scalar_one_or_none()
+        if koi is not None and to_decimal(koi.cost_price) <= ZERO_MONEY:
+            koi.cost_price = new_unit_cost
+    else:
+        norm_name = normalize_item_name(mov.item_name)[1]
+        if norm_name:
+            master = db.execute(
+                select(MasterItem).where(
+                    MasterItem.tenant_id == tenant_id,
+                    MasterItem.normalized_name == norm_name,
+                )
+            ).scalar_one_or_none()
+            if master is not None and to_decimal(master.default_cost_price) <= ZERO_MONEY:
+                master.default_cost_price = new_unit_cost
+
+    wh = db.execute(
+        select(PondWarehouse).where(
+            PondWarehouse.id == mov.warehouse_id,
+            PondWarehouse.tenant_id == tenant_id,
+        )
+    ).scalar_one_or_none()
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="INVENTORY_MOVEMENT_HPP_UPDATE",
+        entity_type="inventory_movement",
+        entity_public_id=mov.public_id,
+        before_data={"unit_cost": str(before_cost)},
+        after_data={"unit_cost": str(new_unit_cost), "total_cost": str(new_total_cost)},
+        ip_address=client_ip(request),
+    )
+    db.commit()
+    db.refresh(mov)
+
+    return InventoryMovementResponse(
+        public_id=mov.public_id,
+        branch_id=mov.branch_id,
+        warehouse_id=mov.warehouse_id,
+        warehouse_name=wh.name if wh is not None else None,
+        koi_item_id=mov.koi_item_id,
+        item_name=mov.item_name,
+        movement_type=mov.movement_type,  # type: ignore[arg-type]
+        qty=mov.qty,
+        unit_cost=mov.unit_cost,
+        total_cost=mov.total_cost,
+        reference_type=mov.reference_type,
+        reference_id=mov.reference_id,
+        source_module=getattr(mov, "source_module", None),
+        source_ref_id=getattr(mov, "source_ref_id", None),
+        notes=mov.notes,
+        created_at=ensure_utc(mov.created_at) or utcnow(),
     )
 
 

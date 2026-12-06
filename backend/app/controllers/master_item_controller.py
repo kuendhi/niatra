@@ -62,6 +62,7 @@ def _to_master_item_response(item: MasterItem, *, include_cost: bool) -> MasterI
 def list_master_items(
     q: str = Query(default="", max_length=120),
     category: Optional[str] = Query(default=None, max_length=60),
+    missing_hpp: bool = Query(default=False),
     page: int = Query(default=1, ge=1, le=5000),
     page_size: int = Query(default=25, ge=5, le=100),
     include_inactive: bool = Query(default=False),
@@ -77,6 +78,8 @@ def list_master_items(
         filters.append(MasterItem.is_active.is_(True))
     if category and category.strip():
         filters.append(MasterItem.category == category.strip())
+    if missing_hpp and can_view_cost:
+        filters.append(MasterItem.default_cost_price <= Decimal("0.00"))
 
     cleaned_q = " ".join((q or "").strip().lower().split())
     tokens = [tok for tok in cleaned_q.split() if tok][:4]
@@ -135,6 +138,18 @@ def list_master_items(
         .all()
     )
 
+    missing_hpp_count: Optional[int] = None
+    if can_view_cost:
+        missing_hpp_filters = [
+            MasterItem.tenant_id == tenant_id,
+            MasterItem.default_cost_price <= Decimal("0.00"),
+        ]
+        if not include_inactive:
+            missing_hpp_filters.append(MasterItem.is_active.is_(True))
+        missing_hpp_count = int(
+            db.execute(select(func.count(MasterItem.id)).where(*missing_hpp_filters)).scalar_one()
+        )
+
     return MasterItemListResponse(
         items=[_to_master_item_response(row, include_cost=can_view_cost) for row in rows],
         total=total,
@@ -143,6 +158,7 @@ def list_master_items(
         total_pages=total_pages,
         categories=[str(c) for c in cat_rows if c],
         can_view_cost=can_view_cost,
+        missing_hpp_count=missing_hpp_count,
     )
 
 

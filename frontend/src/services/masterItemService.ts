@@ -25,6 +25,7 @@ export interface MasterItemListDto {
   total_pages: number
   categories: string[]
   can_view_cost: boolean
+  missing_hpp_count?: number | null
 }
 
 export interface MasterItemLookupDto {
@@ -85,12 +86,14 @@ export interface MasterItemImportResultDto {
 export async function listMasterItems(params: {
   q?: string
   category?: string
+  missingHpp?: boolean
   page?: number
   pageSize?: number
 }): Promise<MasterItemListDto> {
   const qs = new URLSearchParams()
   if (params.q && params.q.trim()) qs.set('q', params.q.trim())
   if (params.category && params.category.trim()) qs.set('category', params.category.trim())
+  if (params.missingHpp) qs.set('missing_hpp', 'true')
   qs.set('page', String(params.page ?? 1))
   qs.set('page_size', String(params.pageSize ?? 25))
   return apiRequest<MasterItemListDto>(`/v1/master-items?${qs.toString()}`)

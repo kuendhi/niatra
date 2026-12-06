@@ -258,6 +258,7 @@ export interface InventoryMovementListResponseDto {
   items: InventoryMovementDto[]
   total: number
   can_view_cost: boolean
+  missing_hpp_count?: number | null
 }
 
 export interface InventoryStockInPayload {
@@ -715,14 +716,29 @@ export async function getPosSaleDetail(publicId: string): Promise<PosSaleDto> {
 export async function getInventoryMovements(params?: {
   movement_type?: string
   warehouse_public_id?: string
+  missing_hpp?: boolean
   limit?: number
 }): Promise<InventoryMovementListResponseDto> {
   const qs = new URLSearchParams()
   if (params?.movement_type) qs.set('movement_type', params.movement_type)
   if (params?.warehouse_public_id) qs.set('warehouse_public_id', params.warehouse_public_id)
+  if (params?.missing_hpp) qs.set('missing_hpp', 'true')
   if (params?.limit) qs.set('limit', String(params.limit))
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
   return apiRequest<InventoryMovementListResponseDto>(`/v1/inventory/movements${suffix}`)
+}
+
+export async function updateInventoryMovementHpp(
+  publicId: string,
+  unitCost: string,
+): Promise<InventoryMovementDto> {
+  return apiRequest<InventoryMovementDto>(
+    `/v1/inventory/movements/${encodeURIComponent(publicId)}/hpp`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ unit_cost: unitCost }),
+    },
+  )
 }
 
 export async function createInventoryStockIn(

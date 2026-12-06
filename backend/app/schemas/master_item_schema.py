@@ -2,7 +2,13 @@ from datetime import datetime
 from decimal import Decimal
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _reject_float_money(value: object) -> object:
+    if isinstance(value, (bool, float)):
+        raise ValueError("Nominal harga wajib berupa angka desimal presisi/string, bukan float.")
+    return value
 
 
 class MasterItemResponse(BaseModel):
@@ -31,6 +37,7 @@ class MasterItemListResponse(BaseModel):
     total_pages: int
     categories: List[str]
     can_view_cost: bool
+    missing_hpp_count: Optional[int] = None
 
 
 class MasterItemLookupItem(BaseModel):
@@ -61,6 +68,11 @@ class MasterItemCreateRequest(BaseModel):
     default_sell_price: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0"))
     default_stock_qty: int = Field(default=0, ge=0, le=1000000)
 
+    @field_validator("default_cost_price", "default_sell_price", mode="before")
+    @classmethod
+    def check_no_float_create(cls, value: object) -> object:
+        return _reject_float_money(value)
+
 
 class MasterItemUpdateRequest(BaseModel):
     item_code: Optional[str] = Field(default=None, max_length=60)
@@ -71,6 +83,11 @@ class MasterItemUpdateRequest(BaseModel):
     default_sell_price: Optional[Decimal] = Field(default=None, ge=Decimal("0"))
     default_stock_qty: Optional[int] = Field(default=None, ge=0, le=1000000)
     is_active: Optional[bool] = None
+
+    @field_validator("default_cost_price", "default_sell_price", mode="before")
+    @classmethod
+    def check_no_float_update(cls, value: object) -> object:
+        return _reject_float_money(value)
 
 
 class MasterItemImportResponse(BaseModel):

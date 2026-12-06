@@ -339,6 +339,16 @@ class InventoryMovementListResponse(BaseModel):
     items: List[InventoryMovementResponse]
     total: int
     can_view_cost: bool
+    missing_hpp_count: Optional[int] = None
+
+
+class InventoryMovementUpdateHppRequest(BaseModel):
+    unit_cost: Decimal = Field(..., gt=Decimal("0"))
+
+    @field_validator("unit_cost", mode="before")
+    @classmethod
+    def check_no_float_hpp(cls, value: object) -> object:
+        return _reject_float_money(value)
 
 
 class StockLookupItemResponse(BaseModel):

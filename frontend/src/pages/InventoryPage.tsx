@@ -4,12 +4,14 @@ import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
+import { RupiahInput } from '../components/RupiahInput'
 import { SmartItemNameInput } from '../components/SmartItemNameInput'
 import { VoiceMicButton } from '../components/VoiceMicButton'
 import {
   createInventoryStockIn,
   getInventoryMovements,
   getPosBootstrap,
+  updateInventoryMovementHpp,
   type InventoryMovementDto,
   type InventoryMovementType,
   type PosBootstrapDto,
@@ -72,12 +74,18 @@ export function InventoryPage() {
 
   const [movements, setMovements] = useState<InventoryMovementDto[]>([])
   const [canViewCost, setCanViewCost] = useState(false)
+  const [missingHppTotalCount, setMissingHppTotalCount] = useState<number>(0)
   const [bootstrap, setBootstrap] = useState<PosBootstrapDto | null>(null)
   const [filterType, setFilterType] = useState('')
   const [missingHppOnly, setMissingHppOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+
+  // Input HPP bertahap khusus baris yang diklik
+  const [quickHppMovId, setQuickHppMovId] = useState<string | null>(null)
+  const [quickHppVal, setQuickHppVal] = useState('')
+  const [savingQuickHpp, setSavingQuickHpp] = useState(false)
 
   // Modal + Catat Stok Masuk
   const [modalOpen, setModalOpen] = useState(false)
@@ -100,12 +108,16 @@ export function InventoryPage() {
       const [movRes, bootRes] = await Promise.all([
         getInventoryMovements({
           movement_type: filterType || undefined,
+          missing_hpp: missingHppOnly,
           limit: 150,
         }),
         getPosBootstrap().catch(() => null),
       ])
       setMovements(movRes.items)
       setCanViewCost(movRes.can_view_cost)
+      if (typeof movRes.missing_hpp_count === 'number') {
+        setMissingHppTotalCount(movRes.missing_hpp_count)
+      }
       if (bootRes) {
         setBootstrap(bootRes)
         const defWh = bootRes.warehouses.find((w) => w.is_default_warehouse) ?? bootRes.warehouses[0]
@@ -121,7 +133,7 @@ export function InventoryPage() {
     } finally {
       setLoading(false)
     }
-  }, [canViewInv, filterType, selectedKoiPublicId, selectedWarehousePublicId])
+  }, [canViewInv, filterType, missingHppOnly, selectedKoiPublicId, selectedWarehousePublicId])
 
   useEffect(() => {
     void loadData()
@@ -135,15 +147,39 @@ export function InventoryPage() {
     return set
   }, [bootstrap])
 
-  const missingHppCount = useMemo(
-    () => (canViewCost ? movements.filter(hasMissingHpp).length : 0),
-    [canViewCost, movements],
-  )
+  const missingHppCount = missingHppTotalCount || (canViewCost ? movements.filter(hasMissingHpp).length : 0)
 
-  const visibleMovements = useMemo(
-    () => (canViewCost && missingHppOnly ? movements.filter(hasMissingHpp) : movements),
-    [canViewCost, missingHppOnly, movements],
-  )
+  const visibleMovements = movements
+
+  async function handleSaveQuickMovementHpp(mov: InventoryMovementDto) {
+    const hppNum = Number(quickHppVal) || 0
+    if (hppNum <= 0) {
+      setErrorMsg(`Nominal HPP '${mov.item_name}' harus lebih dari Rp 0.`)
+      return
+    }
+    setSavingQuickHpp(true)
+    setErrorMsg('')
+    setSuccessMsg('')
+    try {
+      const updated = await updateInventoryMovementHpp(mov.public_id, hppNum.toFixed(2))
+      if (hasMissingHpp(mov)) {
+        setMissingHppTotalCount((prev) => Math.max(0, prev - 1))
+      }
+      setMovements((prev) => {
+        if (missingHppOnly) {
+          return prev.filter((row) => row.public_id !== mov.public_id)
+        }
+        return prev.map((row) => (row.public_id === mov.public_id ? updated : row))
+      })
+      setQuickHppMovId(null)
+      setQuickHppVal('')
+      setSuccessMsg(`HPP '${updated.item_name}' disimpan (${formatRupiah(hppNum)}).`)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan HPP item gudang.')
+    } finally {
+      setSavingQuickHpp(false)
+    }
+  }
 
   async function handleSubmitStockIn(event: React.FormEvent) {
     event.preventDefault()
@@ -240,7 +276,7 @@ export function InventoryPage() {
                     setFilterType(f.value)
                     setMissingHppOnly(false)
                   }}
-                  className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-bold transition ${
+                  className={`pond-chip min-h-[44px] shrink-0 border px-3.5 text-[12px] font-bold transition ${
                     active
                       ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
                       : 'border-[var(--border)] bg-white text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
@@ -254,8 +290,11 @@ export function InventoryPage() {
               <button
                 type="button"
                 data-testid="inventory-filter-missing-hpp"
-                onClick={() => setMissingHppOnly((prev) => !prev)}
-                className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-extrabold transition ${
+                onClick={() => {
+                  setFilterType('')
+                  setMissingHppOnly((prev) => !prev)
+                }}
+                className={`pond-chip min-h-[44px] shrink-0 border px-3.5 text-[12px] font-extrabold transition ${
                   missingHppOnly
                     ? 'border-[#DC2626] bg-[#DC2626] text-white'
                     : 'border-[#DC2626]/35 bg-[#FEE2E2]/65 text-[#DC2626] hover:bg-[#FEE2E2]'
@@ -295,72 +334,132 @@ export function InventoryPage() {
                 const badge = movementBadge(mov.movement_type)
                 const isDefaultWh = defaultWarehouseIds.has(mov.warehouse_id)
                 const missingHpp = canViewCost && hasMissingHpp(mov)
+                const isQuickOpen = quickHppMovId === mov.public_id
                 return (
                   <article
                     key={mov.public_id}
-                    className="pond-card flex items-start justify-between gap-2 p-2.5 lg:p-3.5"
+                    className="pond-card flex flex-col gap-2 p-2.5 lg:p-3.5"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
-                          {badge.label}
-                        </span>
-                        <span className="pond-chip bg-[var(--blue-water-bg-2)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
-                          {mov.warehouse_name || `Gudang #${mov.warehouse_id}`}
-                        </span>
-                        {isDefaultWh && (
-                          <span className="pond-chip bg-[var(--blue-pond)]/12 px-2 py-0.5 text-[10px] font-bold text-[var(--blue-pond)]">
-                            Gudang Default
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
+                            {badge.label}
                           </span>
-                        )}
-                        {missingHpp && (
-                          <span
-                            data-testid={`inv-missing-hpp-badge-${mov.public_id}`}
-                            className="pond-chip bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#DC2626]"
-                          >
-                            Belum ada HPP
+                          <span className="pond-chip bg-[var(--blue-water-bg-2)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                            {mov.warehouse_name || `Gudang #${mov.warehouse_id}`}
                           </span>
+                          {isDefaultWh && (
+                            <span className="pond-chip bg-[var(--blue-pond)]/12 px-2 py-0.5 text-[10px] font-bold text-[var(--blue-pond)]">
+                              Gudang Default
+                            </span>
+                          )}
+                          {missingHpp && (
+                            <span
+                              data-testid={`inv-missing-hpp-badge-${mov.public_id}`}
+                              className="pond-chip bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#DC2626]"
+                            >
+                              Belum ada HPP
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-1 truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
+                          {mov.item_name}
+                        </p>
+                        {mov.notes && (
+                          <p className="pond-meta mt-0.5 truncate text-[var(--text-muted)]">
+                            {mov.notes}
+                          </p>
                         )}
+                        <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                          {formatTanggalJamId(mov.created_at)}
+                        </p>
                       </div>
 
-                      <p className="mt-1 truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
-                        {mov.item_name}
-                      </p>
-                      {mov.notes && (
-                        <p className="pond-meta mt-0.5 truncate text-[var(--text-muted)]">
-                          {mov.notes}
+                      <div className="shrink-0 text-right">
+                        <p
+                          className={`text-[15px] font-extrabold ${
+                            badge.isOutbound ? 'text-[var(--danger)]' : 'text-[var(--blue-pond)]'
+                          }`}
+                        >
+                          {badge.isOutbound ? `-${mov.qty}` : `+${mov.qty}`}
                         </p>
-                      )}
-                      <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                        {formatTanggalJamId(mov.created_at)}
-                      </p>
+                        {canViewCost && (
+                          missingHpp ? (
+                            <p className="pond-meta mt-0.5 font-extrabold text-[#DC2626]">
+                              HPP belum diisi
+                            </p>
+                          ) : mov.total_cost !== null ? (
+                            <>
+                              <p className="pond-meta font-bold text-[var(--blue-deep)]">
+                                {formatRupiah(mov.total_cost)}
+                              </p>
+                              <p className="pond-meta text-[var(--text-muted)]">
+                                @{formatRupiah(mov.unit_cost)}
+                              </p>
+                            </>
+                          ) : null
+                        )}
+                        {missingHpp && canEditInv && (
+                          <button
+                            type="button"
+                            data-testid={`inv-fill-hpp-btn-${mov.public_id}`}
+                            onClick={() => {
+                              if (isQuickOpen) {
+                                setQuickHppMovId(null)
+                                setQuickHppVal('')
+                              } else {
+                                setQuickHppMovId(mov.public_id)
+                                setQuickHppVal('')
+                              }
+                            }}
+                            className="mt-1 inline-flex min-h-[40px] items-center justify-center rounded-[10px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                          >
+                            {isQuickOpen ? 'Tutup' : 'Isi HPP'}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="shrink-0 text-right">
-                      <p
-                        className={`text-[15px] font-extrabold ${
-                          badge.isOutbound ? 'text-[var(--danger)]' : 'text-[var(--blue-pond)]'
-                        }`}
-                      >
-                        {badge.isOutbound ? `-${mov.qty}` : `+${mov.qty}`}
-                      </p>
-                      {canViewCost && (
-                        missingHpp ? (
-                          <p className="pond-meta mt-0.5 font-extrabold text-[#DC2626]">
-                            HPP belum diisi
-                          </p>
-                        ) : mov.total_cost !== null ? (
-                          <>
-                            <p className="pond-meta font-bold text-[var(--blue-deep)]">
-                              {formatRupiah(mov.total_cost)}
-                            </p>
-                            <p className="pond-meta text-[var(--text-muted)]">
-                              @{formatRupiah(mov.unit_cost)}
-                            </p>
-                          </>
-                        ) : null
-                      )}
-                    </div>
+                    {isQuickOpen && canViewCost && canEditInv && (
+                      <div className="rounded-[12px] border border-[#2EC5E6]/40 bg-[#EFF8FD] p-2.5">
+                        <p className="pond-meta font-bold text-[#063A5E]">
+                          Isi HPP per Unit untuk {mov.item_name} (Rp)
+                        </p>
+                        <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <RupiahInput
+                            value={quickHppVal}
+                            onChange={setQuickHppVal}
+                            placeholder="Contoh: 25.000"
+                            autoFocus
+                            testId={`inv-quick-hpp-input-${mov.public_id}`}
+                            className="min-h-[44px] flex-1"
+                          />
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              disabled={savingQuickHpp}
+                              data-testid={`inv-save-hpp-btn-${mov.public_id}`}
+                              onClick={() => void handleSaveQuickMovementHpp(mov)}
+                              className="pond-btn-primary min-h-[44px] flex-1 px-4 text-[12px] sm:flex-none disabled:opacity-55"
+                            >
+                              {savingQuickHpp ? 'Menyimpan...' : 'Simpan HPP'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickHppMovId(null)
+                                setQuickHppVal('')
+                              }}
+                              className="min-h-[44px] rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[var(--text-muted)]"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </article>
                 )
               })}

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
+import { RupiahInput } from '../components/RupiahInput'
 import {
   createMasterItem,
   deleteMasterItem,
@@ -27,6 +28,7 @@ export function MasterItemsPage() {
   const [totalPages, setTotalPages] = useState(1)
   const [categories, setCategories] = useState<string[]>([])
   const [canViewCost, setCanViewCost] = useState(false)
+  const [missingHppCount, setMissingHppCount] = useState<number>(0)
 
   const [searchInput, setSearchInput] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
@@ -35,6 +37,11 @@ export function MasterItemsPage() {
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+
+  // Input HPP ringkas bertahap hanya untuk baris yang diketuk
+  const [quickHppId, setQuickHppId] = useState<string | null>(null)
+  const [quickHppVal, setQuickHppVal] = useState('')
+  const [savingQuickHpp, setSavingQuickHpp] = useState(false)
 
   // Accordion detail per item (tertutup: judul saja)
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -80,6 +87,7 @@ export function MasterItemsPage() {
       const res = await listMasterItems({
         q: debouncedQuery || undefined,
         category: selectedCategory || undefined,
+        missingHpp: missingHppOnly,
         page,
         pageSize: 25,
       })
@@ -88,12 +96,15 @@ export function MasterItemsPage() {
       setTotalPages(res.total_pages)
       setCategories(res.categories)
       setCanViewCost(res.can_view_cost)
+      if (typeof res.missing_hpp_count === 'number') {
+        setMissingHppCount(res.missing_hpp_count)
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat Master Barang.')
     } finally {
       setLoading(false)
     }
-  }, [canViewInv, debouncedQuery, page, selectedCategory])
+  }, [canViewInv, debouncedQuery, missingHppOnly, page, selectedCategory])
 
   useEffect(() => {
     void loadMasterItems()
@@ -128,6 +139,43 @@ export function MasterItemsPage() {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menambah barang.')
     } finally {
       setSavingAdd(false)
+    }
+  }
+
+  async function handleSaveQuickHpp(item: MasterItemDto) {
+    const hppNum = Number(quickHppVal) || 0
+    if (hppNum <= 0) {
+      setErrorMsg(`Nominal HPP '${item.name}' harus lebih dari Rp 0.`)
+      return
+    }
+    setSavingQuickHpp(true)
+    setErrorMsg('')
+    setSuccessMsg('')
+    try {
+      const updated = await updateMasterItem(item.public_id, {
+        default_cost_price: hppNum.toFixed(2),
+      })
+      const wasMissing =
+        item.default_cost_price === null || Number(item.default_cost_price || 0) <= 0
+      if (wasMissing) {
+        setMissingHppCount((prev) => Math.max(0, prev - 1))
+      }
+      setItems((prev) => {
+        if (missingHppOnly) {
+          return prev.filter((row) => row.public_id !== item.public_id)
+        }
+        return prev.map((row) => (row.public_id === item.public_id ? updated : row))
+      })
+      if (missingHppOnly) {
+        setTotal((prev) => Math.max(0, prev - 1))
+      }
+      setQuickHppId(null)
+      setQuickHppVal('')
+      setSuccessMsg(`HPP '${updated.name}' disimpan (${formatRupiah(hppNum)}).`)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan HPP barang.')
+    } finally {
+      setSavingQuickHpp(false)
     }
   }
 
@@ -445,103 +493,94 @@ export function MasterItemsPage() {
               placeholder="Cari nama atau kode barang (ketik min. 2 huruf)..."
               className="pond-input min-h-[44px] w-full px-3"
             />
-            {(categories.length > 1 || canViewCost) && (
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                {categories.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategory('')
-                        setPage(1)
-                      }}
-                      className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-bold ${
-                        selectedCategory === ''
-                          ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
-                          : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
-                      }`}
-                    >
-                      Semua Kategori
-                    </button>
-                    {categories.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategory(cat)
-                          setPage(1)
-                        }}
-                        className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-bold ${
-                          selectedCategory === cat
-                            ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
-                            : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
-                  </>
-                )}
-                {canViewCost && (
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                data-testid="master-filter-all"
+                onClick={() => {
+                  setSelectedCategory('')
+                  setMissingHppOnly(false)
+                  setPage(1)
+                }}
+                className={`pond-chip min-h-[44px] shrink-0 border px-3.5 text-[12px] font-bold transition ${
+                  selectedCategory === '' && !missingHppOnly
+                    ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
+                    : 'border-[var(--border)] bg-white text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
+                }`}
+              >
+                Semua
+              </button>
+              {canViewCost && (
+                <button
+                  type="button"
+                  data-testid="master-filter-missing-hpp"
+                  onClick={() => {
+                    setMissingHppOnly((v) => !v)
+                    setPage(1)
+                  }}
+                  className={`pond-chip min-h-[44px] shrink-0 border px-3.5 text-[12px] font-extrabold transition ${
+                    missingHppOnly
+                      ? 'border-[#DC2626] bg-[#DC2626] text-white'
+                      : 'border-[#DC2626]/35 bg-[#FEE2E2]/65 text-[#DC2626] hover:bg-[#FEE2E2]'
+                  }`}
+                >
+                  Belum ada HPP ({missingHppCount.toLocaleString('id-ID')})
+                </button>
+              )}
+              {categories.length > 1 &&
+                categories.map((cat) => (
                   <button
+                    key={cat}
                     type="button"
-                    data-testid="master-filter-missing-hpp"
-                    onClick={() => setMissingHppOnly((v) => !v)}
-                    className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-extrabold ${
-                      missingHppOnly
-                        ? 'border-[#DC2626] bg-[#DC2626] text-white'
-                        : 'border-[#DC2626]/35 bg-[#FEE2E2]/65 text-[#DC2626]'
+                    onClick={() => {
+                      setSelectedCategory(cat)
+                      setMissingHppOnly(false)
+                      setPage(1)
+                    }}
+                    className={`pond-chip min-h-[44px] shrink-0 border px-3 text-[11.5px] font-bold ${
+                      selectedCategory === cat && !missingHppOnly
+                        ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
+                        : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
                     }`}
                   >
-                    Belum ada HPP
+                    {cat}
                   </button>
-                )}
-              </div>
-            )}
+                ))}
+            </div>
           </div>
 
           {/* Daftar Master Barang (Accordion Rapi per Item) */}
           {loading ? (
             <CardLoadingSkeleton variant="list" rows={5} label="Memuat Master Barang..." />
-          ) : (() => {
-            const visibleItems =
-              canViewCost && missingHppOnly
-                ? items.filter(
-                    (it) =>
-                      it.default_cost_price === null ||
-                      Number(it.default_cost_price || 0) <= 0,
-                  )
-                : items
-            if (visibleItems.length === 0) {
-              return (
-                <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-                  {missingHppOnly
-                    ? 'Tidak ada barang tanpa HPP pada halaman ini.'
-                    : debouncedQuery
-                      ? `Tidak ada barang yang cocok dengan "${debouncedQuery}".`
-                      : 'Belum ada data di Master Barang. Klik "Impor Excel (.xlsx)" atau "+ Tambah Barang".'}
-                </div>
-              )
-            }
-            return (
-              <div className="flex flex-col gap-[6px]">
-                {visibleItems.map((item) => {
-                  const isExpanded = expandedId === item.public_id
-                  const isEditing = editingId === item.public_id
-                  const sellVal = Number(item.default_sell_price || 0)
-                  const missingHpp =
-                    canViewCost &&
-                    (item.default_cost_price === null ||
-                      Number(item.default_cost_price || 0) <= 0)
+          ) : items.length === 0 ? (
+            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+              {missingHppOnly
+                ? 'Semua barang di Master Barang sudah memiliki HPP.'
+                : debouncedQuery
+                  ? `Tidak ada barang yang cocok dengan "${debouncedQuery}".`
+                  : 'Belum ada data di Master Barang. Klik "Impor Excel (.xlsx)" atau "+ Tambah Barang".'}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-[6px]">
+              {items.map((item) => {
+                const isExpanded = expandedId === item.public_id
+                const isEditing = editingId === item.public_id
+                const isQuickHppOpen = quickHppId === item.public_id
+                const sellVal = Number(item.default_sell_price || 0)
+                const missingHpp =
+                  canViewCost &&
+                  (item.default_cost_price === null ||
+                    Number(item.default_cost_price || 0) <= 0)
 
-                  return (
-                    <article key={item.public_id} className="pond-card overflow-hidden">
+                return (
+                  <article key={item.public_id} className="pond-card overflow-hidden">
+                    <div className="flex items-center gap-1.5 px-3 py-1.5">
                       <button
                         type="button"
                         onClick={() =>
                           setExpandedId((prev) => (prev === item.public_id ? null : item.public_id))
                         }
-                        className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-[var(--blue-water-bg-2)]"
+                        className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 text-left transition hover:opacity-85"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-1.5">
                           <span className="truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
@@ -557,6 +596,65 @@ export function MasterItemsPage() {
                           {sellVal > 0 ? formatRupiah(item.default_sell_price) : item.unit_label}
                         </span>
                       </button>
+
+                      {canViewCost && canEditInv && missingHpp && (
+                        <button
+                          type="button"
+                          data-testid={`master-fill-hpp-btn-${item.public_id}`}
+                          onClick={() => {
+                            if (isQuickHppOpen) {
+                              setQuickHppId(null)
+                              setQuickHppVal('')
+                            } else {
+                              setQuickHppId(item.public_id)
+                              setQuickHppVal('')
+                            }
+                          }}
+                          className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-[10px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                        >
+                          {isQuickHppOpen ? 'Tutup' : 'Isi HPP'}
+                        </button>
+                      )}
+                    </div>
+
+                    {isQuickHppOpen && canViewCost && canEditInv && (
+                      <div className="border-t border-[#2EC5E6]/40 bg-[#EFF8FD] px-3 py-2.5">
+                        <p className="pond-meta font-bold text-[#063A5E]">
+                          Isi HPP untuk {item.name} (Rp)
+                        </p>
+                        <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <RupiahInput
+                            value={quickHppVal}
+                            onChange={setQuickHppVal}
+                            placeholder="Contoh: 25.000"
+                            autoFocus
+                            testId={`master-quick-hpp-input-${item.public_id}`}
+                            className="min-h-[44px] flex-1"
+                          />
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              disabled={savingQuickHpp}
+                              data-testid={`master-save-hpp-btn-${item.public_id}`}
+                              onClick={() => void handleSaveQuickHpp(item)}
+                              className="pond-btn-primary min-h-[44px] flex-1 px-4 text-[12px] sm:flex-none disabled:opacity-55"
+                            >
+                              {savingQuickHpp ? 'Menyimpan...' : 'Simpan HPP'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickHppId(null)
+                                setQuickHppVal('')
+                              }}
+                              className="min-h-[44px] rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[var(--text-muted)]"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {isExpanded && (
                       <div className="border-t border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] px-3 py-2.5 text-[12px]">
@@ -700,9 +798,8 @@ export function MasterItemsPage() {
                   </article>
                 )
               })}
-              </div>
-            )
-          })()}
+            </div>
+          )}
 
           {/* Paginasi Ringkas */}
           {totalPages > 1 && (
