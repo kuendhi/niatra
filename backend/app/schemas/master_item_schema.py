@@ -26,6 +26,8 @@ class MasterItemResponse(BaseModel):
     default_sell_price: Decimal
     default_stock_qty: int
     source_tag: str
+    is_listed_online: bool = True
+    effective_marketplace_visible: bool = False
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -40,6 +42,7 @@ class MasterItemListResponse(BaseModel):
     categories: List[str]
     can_view_cost: bool
     missing_hpp_count: Optional[int] = None
+    outlet_is_public_marketplace: bool = False
 
 
 class MasterItemLookupItem(BaseModel):
@@ -73,6 +76,7 @@ class MasterItemCreateRequest(BaseModel):
     default_cost_price: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0"))
     default_sell_price: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0"))
     default_stock_qty: int = Field(default=0, ge=0, le=1000000)
+    is_listed_online: bool = True
 
     @field_validator("default_cost_price", "default_sell_price", mode="before")
     @classmethod
@@ -90,12 +94,17 @@ class MasterItemUpdateRequest(BaseModel):
     default_cost_price: Optional[Decimal] = Field(default=None, ge=Decimal("0"))
     default_sell_price: Optional[Decimal] = Field(default=None, ge=Decimal("0"))
     default_stock_qty: Optional[int] = Field(default=None, ge=0, le=1000000)
+    is_listed_online: Optional[bool] = None
     is_active: Optional[bool] = None
 
     @field_validator("default_cost_price", "default_sell_price", mode="before")
     @classmethod
     def check_no_float_update(cls, value: object) -> object:
         return _reject_float_money(value)
+
+
+class MasterItemUpdateMarketplaceRequest(BaseModel):
+    is_listed_online: Optional[bool] = None
 
 
 class MasterItemImportResponse(BaseModel):

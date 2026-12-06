@@ -523,6 +523,7 @@ def post_pos_sale_journal(
             raise ValueError(f"HPP item '{item.item_name}' tidak boleh negatif.")
 
         use_existing_stock = bool(getattr(item, "_use_existing_stock", False))
+        item_listed_online = bool(getattr(item, "_is_listed_online", True))
         item_source_module = getattr(item, "source_module", None)
         item_source_ref_id = getattr(item, "source_ref_id", None)
 
@@ -546,6 +547,7 @@ def post_pos_sale_journal(
                     reference_id=sale.public_id,
                     source_module=item_source_module,
                     source_ref_id=item_source_ref_id,
+                    is_listed_online=item_listed_online,
                     notes=f"Auto-In Gudang Fallback POS Sales-First ({sale.invoice_number})",
                 )
             )
@@ -600,6 +602,7 @@ def post_pos_sale_journal(
                 reference_id=sale.public_id,
                 source_module=item_source_module,
                 source_ref_id=item_source_ref_id,
+                is_listed_online=item_listed_online,
                 notes=f"Penjualan POS {sale.invoice_number}",
             )
         )

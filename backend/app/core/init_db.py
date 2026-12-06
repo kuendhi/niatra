@@ -884,6 +884,41 @@ def _ensure_phase40a_invoice_payment_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase43a_marketplace_item_columns() -> None:
+    """Tambahkan kolom is_listed_online (default TRUE) pada inventory_movements & master_items secara idempoten (TASK_43A)."""
+    inspector = inspect(engine)
+    statements: List[str] = []
+
+    if inspector.has_table("inventory_movements"):
+        im_cols = {c["name"] for c in inspector.get_columns("inventory_movements")}
+        im_indexes = {idx["name"] for idx in inspector.get_indexes("inventory_movements")}
+        if "is_listed_online" not in im_cols:
+            statements.append(
+                "ALTER TABLE inventory_movements ADD COLUMN is_listed_online BOOLEAN NOT NULL DEFAULT TRUE"
+            )
+        if "ix_inventory_movements_is_listed_online" not in im_indexes:
+            statements.append(
+                "CREATE INDEX ix_inventory_movements_is_listed_online ON inventory_movements (is_listed_online)"
+            )
+
+    if inspector.has_table("master_items"):
+        mi_cols = {c["name"] for c in inspector.get_columns("master_items")}
+        mi_indexes = {idx["name"] for idx in inspector.get_indexes("master_items")}
+        if "is_listed_online" not in mi_cols:
+            statements.append(
+                "ALTER TABLE master_items ADD COLUMN is_listed_online BOOLEAN NOT NULL DEFAULT TRUE"
+            )
+        if "ix_master_items_is_listed_online" not in mi_indexes:
+            statements.append(
+                "CREATE INDEX ix_master_items_is_listed_online ON master_items (is_listed_online)"
+            )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -909,6 +944,7 @@ def run_migrations() -> None:
     _ensure_phase30a_stock_opname_columns()
     _ensure_phase32b_barcode_columns()
     _ensure_phase40a_invoice_payment_columns()
+    _ensure_phase43a_marketplace_item_columns()
     _ensure_all_tenants_coa()
 
 

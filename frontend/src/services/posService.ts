@@ -39,6 +39,7 @@ export interface PosSaleItemCreatePayload {
   source_module?: string | null
   source_ref_id?: string | null
   use_existing_stock?: boolean
+  is_listed_online?: boolean
 }
 
 export interface PosVendorInfoDto {
@@ -252,6 +253,8 @@ export interface InventoryMovementDto {
   source_ref_id?: string | null
   barcode?: string | null
   barcode_format?: string | null
+  is_listed_online?: boolean
+  effective_marketplace_visible?: boolean
   notes: string | null
   created_at: string
 }
@@ -287,6 +290,7 @@ export interface InventoryMovementListResponseDto {
   total: number
   can_view_cost: boolean
   missing_hpp_count?: number | null
+  outlet_is_public_marketplace?: boolean
 }
 
 export interface InventoryStockInPayload {
@@ -300,6 +304,7 @@ export interface InventoryStockInPayload {
   credit_account_code: '1101' | '1102' | '3102'
   source_module?: string | null
   source_ref_id?: string | null
+  is_listed_online?: boolean
   notes?: string | null
 }
 
@@ -782,6 +787,19 @@ export async function updateInventoryMovementBarcode(
         barcode: barcode ? barcode.trim() : null,
         barcode_format: barcodeFormat || null,
       }),
+    },
+  )
+}
+
+export async function updateInventoryMovementMarketplace(
+  publicId: string,
+  isListedOnline: boolean,
+): Promise<InventoryMovementDto> {
+  return apiRequest<InventoryMovementDto>(
+    `/v1/inventory/movements/${encodeURIComponent(publicId)}/marketplace`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ is_listed_online: isListedOnline }),
     },
   )
 }

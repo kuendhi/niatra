@@ -187,6 +187,8 @@ export interface PublicMarketplaceKoiItem {
   primary_photo_url: string | null
   media: PublicMediaItem[]
   store: PublicStoreInfo
+  item_source?: string
+  unit_label?: string | null
 }
 
 export interface PublicMarketplaceListResponse {

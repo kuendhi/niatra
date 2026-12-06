@@ -69,6 +69,9 @@ class InventoryMovement(TenantMixin, Base):
     reference_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
     source_module: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
     source_ref_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    is_listed_online: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, index=True
+    )
     notes: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
 

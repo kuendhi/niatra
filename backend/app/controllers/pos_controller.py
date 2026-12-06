@@ -26,6 +26,7 @@ from app.schemas.pos_schema import (
     InventoryMovementResponse,
     InventoryMovementUpdateBarcodeRequest,
     InventoryMovementUpdateHppRequest,
+    InventoryMovementUpdateMarketplaceRequest,
     InventoryStockInCreate,
     StockLookupItemResponse,
     StockLookupResponse,
@@ -690,6 +691,11 @@ def create_pos_sale(
             source_ref_id=item_source_ref_id,
         )
         setattr(sale_item_row, "_use_existing_stock", use_existing_stock)
+        setattr(
+            sale_item_row,
+            "_is_listed_online",
+            True if item_in.is_listed_online is None else bool(item_in.is_listed_online),
+        )
         prepared_items.append(sale_item_row)
 
     subtotal_sales = subtotal_sales.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -1152,6 +1158,72 @@ def get_pos_sale_detail(
     )
 
 
+def _is_tenant_marketplace_public(db: Session, tenant_id: str) -> bool:
+    tenant_flag = db.execute(
+        select(Tenant.is_public_marketplace).where(Tenant.public_id == tenant_id)
+    ).scalar_one_or_none()
+    return bool(tenant_flag)
+
+
+def _sync_item_marketplace_visibility(
+    db: Session,
+    *,
+    tenant_id: str,
+    item_name: str,
+    koi_item_id: Optional[int],
+    is_listed_online: bool,
+) -> None:
+    """Sinkronkan flag tampil marketplace ke MasterItem & pergerakan item yang sama pada tenant."""
+    if koi_item_id is not None:
+        koi = db.execute(
+            select(KoiItem)
+            .options(selectinload(KoiItem.media))
+            .where(KoiItem.id == koi_item_id, KoiItem.tenant_id == tenant_id)
+        ).scalar_one_or_none()
+        if koi is not None and (not is_listed_online or len(koi.media) >= 1):
+            koi.is_listed_online = is_listed_online
+        siblings = (
+            db.execute(
+                select(InventoryMovement).where(
+                    InventoryMovement.tenant_id == tenant_id,
+                    InventoryMovement.koi_item_id == koi_item_id,
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for row in siblings:
+            row.is_listed_online = is_listed_online
+        return
+
+    norm_name = normalize_item_name(item_name)[1]
+    if not norm_name:
+        return
+
+    master = db.execute(
+        select(MasterItem).where(
+            MasterItem.tenant_id == tenant_id,
+            MasterItem.normalized_name == norm_name,
+        )
+    ).scalar_one_or_none()
+    if master is not None:
+        master.is_listed_online = is_listed_online
+
+    siblings = (
+        db.execute(
+            select(InventoryMovement).where(
+                InventoryMovement.tenant_id == tenant_id,
+                InventoryMovement.koi_item_id.is_(None),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in siblings:
+        if normalize_item_name(row.item_name)[1] == norm_name:
+            row.is_listed_online = is_listed_online
+
+
 @router.get("/inventory/movements", response_model=InventoryMovementListResponse)
 def list_inventory_movements(
     movement_type: Optional[str] = Query(default=None),
@@ -1163,6 +1235,7 @@ def list_inventory_movements(
 ) -> InventoryMovementListResponse:
     tenant_id = require_user_tenant_id(current_user)
     can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
 
     stmt = select(InventoryMovement).where(InventoryMovement.tenant_id == tenant_id)
     if movement_type in ("auto_in", "stock_in", "sale_out", "adjustment"):
@@ -1219,6 +1292,10 @@ def list_inventory_movements(
                 source_ref_id=getattr(r, "source_ref_id", None),
                 barcode=bc,
                 barcode_format=bfmt,
+                is_listed_online=bool(getattr(r, "is_listed_online", True)),
+                effective_marketplace_visible=bool(
+                    outlet_public and getattr(r, "is_listed_online", True)
+                ),
                 notes=r.notes,
                 created_at=ensure_utc(r.created_at) or utcnow(),
             )
@@ -1239,6 +1316,7 @@ def list_inventory_movements(
         total=len(items),
         can_view_cost=can_view_cost,
         missing_hpp_count=missing_hpp_count,
+        outlet_is_public_marketplace=outlet_public,
     )
 
 
@@ -1317,6 +1395,9 @@ def update_inventory_movement_hpp(
     db.commit()
     db.refresh(mov)
 
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+    mov_listed = bool(getattr(mov, "is_listed_online", True))
+
     return InventoryMovementResponse(
         public_id=mov.public_id,
         branch_id=mov.branch_id,
@@ -1332,6 +1413,105 @@ def update_inventory_movement_hpp(
         reference_id=mov.reference_id,
         source_module=getattr(mov, "source_module", None),
         source_ref_id=getattr(mov, "source_ref_id", None),
+        is_listed_online=mov_listed,
+        effective_marketplace_visible=bool(outlet_public and mov_listed),
+        notes=mov.notes,
+        created_at=ensure_utc(mov.created_at) or utcnow(),
+    )
+
+
+@router.patch(
+    "/inventory/movements/{public_id}/marketplace",
+    response_model=InventoryMovementResponse,
+)
+def update_inventory_movement_marketplace(
+    public_id: str,
+    payload: Optional[InventoryMovementUpdateMarketplaceRequest] = None,
+    request: Request = None,  # type: ignore[assignment]
+    current_user: User = Depends(require_permission("inventory", "create_edit")),
+    db: Session = Depends(get_db),
+) -> InventoryMovementResponse:
+    """Atur tampil/sembunyikan item gudang di marketplace (tunduk pada status outlet/vendor)."""
+    tenant_id = require_user_tenant_id(current_user)
+    can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+
+    repo = TenantScopedRepository(db, InventoryMovement, tenant_id)
+    mov = repo.get_by_public_id(public_id)
+    if mov is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Item gudang tidak ditemukan.",
+        )
+
+    before_state = bool(getattr(mov, "is_listed_online", True))
+    next_state = (
+        bool(payload.is_listed_online)
+        if payload is not None and payload.is_listed_online is not None
+        else not before_state
+    )
+    mov.is_listed_online = next_state
+    _sync_item_marketplace_visibility(
+        db,
+        tenant_id=tenant_id,
+        item_name=mov.item_name,
+        koi_item_id=mov.koi_item_id,
+        is_listed_online=next_state,
+    )
+
+    wh = db.execute(
+        select(PondWarehouse).where(
+            PondWarehouse.id == mov.warehouse_id,
+            PondWarehouse.tenant_id == tenant_id,
+        )
+    ).scalar_one_or_none()
+    koi_bc_map, master_bc_map = resolve_movement_barcodes(db, tenant_id, [mov])
+    bc: Optional[str] = None
+    bfmt: Optional[str] = None
+    if mov.koi_item_id is not None and mov.koi_item_id in koi_bc_map:
+        bc, bfmt = koi_bc_map[mov.koi_item_id]
+    else:
+        norm_n = normalize_item_name(mov.item_name)[1]
+        if norm_n in master_bc_map:
+            bc, bfmt = master_bc_map[norm_n]
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="INVENTORY_MOVEMENT_MARKETPLACE_UPDATE",
+        entity_type="inventory_movement",
+        entity_public_id=mov.public_id,
+        before_data={"is_listed_online": before_state},
+        after_data={
+            "is_listed_online": next_state,
+            "outlet_is_public_marketplace": outlet_public,
+            "effective_marketplace_visible": bool(outlet_public and next_state),
+        },
+        ip_address=client_ip(request) if request is not None else "unknown",
+    )
+    db.commit()
+    db.refresh(mov)
+
+    return InventoryMovementResponse(
+        public_id=mov.public_id,
+        branch_id=mov.branch_id,
+        warehouse_id=mov.warehouse_id,
+        warehouse_name=wh.name if wh is not None else None,
+        koi_item_id=mov.koi_item_id,
+        item_name=mov.item_name,
+        movement_type=mov.movement_type,  # type: ignore[arg-type]
+        qty=mov.qty,
+        unit_cost=mov.unit_cost if can_view_cost else None,
+        total_cost=mov.total_cost if can_view_cost else None,
+        reference_type=mov.reference_type,
+        reference_id=mov.reference_id,
+        source_module=getattr(mov, "source_module", None),
+        source_ref_id=getattr(mov, "source_ref_id", None),
+        barcode=bc,
+        barcode_format=bfmt,
+        is_listed_online=next_state,
+        effective_marketplace_visible=bool(outlet_public and next_state),
         notes=mov.notes,
         created_at=ensure_utc(mov.created_at) or utcnow(),
     )
@@ -1455,6 +1635,9 @@ def create_manual_stock_in(
         unit_cost = to_decimal(koi_row.cost_price)
     total_cost = (unit_cost * payload.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
+    item_listed_online = True if payload.is_listed_online is None else bool(payload.is_listed_online)
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+
     movement = InventoryMovement(
         tenant_id=tenant_id,
         branch_id=branch.public_id,
@@ -1469,6 +1652,7 @@ def create_manual_stock_in(
         reference_id=None,
         source_module=payload.source_module or BRIDGE_WAREHOUSE,
         source_ref_id=payload.source_ref_id,
+        is_listed_online=item_listed_online,
         notes=payload.notes.strip() if payload.notes else None,
     )
     db.add(movement)
@@ -1539,6 +1723,10 @@ def create_manual_stock_in(
         reference_id=movement.reference_id,
         source_module=getattr(movement, "source_module", None),
         source_ref_id=getattr(movement, "source_ref_id", None),
+        is_listed_online=bool(getattr(movement, "is_listed_online", True)),
+        effective_marketplace_visible=bool(
+            outlet_public and getattr(movement, "is_listed_online", True)
+        ),
         notes=movement.notes,
         created_at=ensure_utc(movement.created_at) or utcnow(),
     )
@@ -1674,6 +1862,9 @@ def update_inventory_movement_barcode(
     db.commit()
     db.refresh(mov)
 
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+    mov_listed = bool(getattr(mov, "is_listed_online", True))
+
     return InventoryMovementResponse(
         public_id=mov.public_id,
         branch_id=mov.branch_id,
@@ -1691,6 +1882,8 @@ def update_inventory_movement_barcode(
         source_ref_id=getattr(mov, "source_ref_id", None),
         barcode=clean_barcode,
         barcode_format=resolved_format,
+        is_listed_online=mov_listed,
+        effective_marketplace_visible=bool(outlet_public and mov_listed),
         notes=mov.notes,
         created_at=ensure_utc(mov.created_at) or utcnow(),
     )

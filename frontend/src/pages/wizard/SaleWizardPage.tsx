@@ -70,6 +70,7 @@ interface WizardSaleRow {
   attachmentUrl: string | null
   showCatalogPicker: boolean
   scannedBarcode?: string | null
+  isListedOnline: boolean
 }
 
 function makeEmptyRow(): WizardSaleRow {
@@ -89,6 +90,7 @@ function makeEmptyRow(): WizardSaleRow {
     unitHpp: '',
     attachmentUrl: null,
     showCatalogPicker: false,
+    isListedOnline: true,
   }
 }
 
@@ -558,6 +560,7 @@ export function SaleWizardPage() {
           source_module: r.sourceModule,
           source_ref_id: r.sourceRefId,
           use_existing_stock: r.useExistingStock,
+          is_listed_online: r.isListedOnline,
         })),
       })
       setCreatedSale(created)
@@ -1211,6 +1214,20 @@ export function SaleWizardPage() {
                 label="Tambah Foto Item / Ikan (Opsional)"
                 testId={`wizard-sale-image-${idx}`}
               />
+
+              {row.sourceMode === 'direct' && (
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-1.5 text-[12px] font-bold text-[#063A5E]">
+                  <input
+                    type="checkbox"
+                    checked={row.isListedOnline}
+                    onChange={(e) =>
+                      updateRow(row.rowId, { isListedOnline: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-[#0A6EBD]"
+                  />
+                  <span>Tampilkan item di Marketplace (jika toko aktif)</span>
+                </label>
+              )}
             </div>
           ))}
 

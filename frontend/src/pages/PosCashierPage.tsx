@@ -74,6 +74,7 @@ interface CartLineItem {
   unitPriceCents: number
   attachmentUrl?: string | null
   barcode?: string | null
+  isListedOnline?: boolean
 }
 
 interface DirectStockLinkState {
@@ -112,6 +113,7 @@ export function PosCashierPage() {
   const [directHpp, setDirectHpp] = useState('')
   const [directPrice, setDirectPrice] = useState('')
   const [directAttachmentUrl, setDirectAttachmentUrl] = useState<string | null>(null)
+  const [directListedOnline, setDirectListedOnline] = useState(true)
   const [directImageBusy, setDirectImageBusy] = useState(false)
   const [directStockLink, setDirectStockLink] = useState<DirectStockLinkState | null>(null)
   const [unregisteredBarcodeNotice, setUnregisteredBarcodeNotice] = useState<{
@@ -681,6 +683,7 @@ export function PosCashierPage() {
         unitHppCents: hppCents,
         unitPriceCents: priceCents,
         attachmentUrl: directAttachmentUrl,
+        isListedOnline: directListedOnline,
       },
     ])
     setClientRequestId(generateClientRequestId())
@@ -689,6 +692,7 @@ export function PosCashierPage() {
     setDirectHpp('')
     setDirectPrice('')
     setDirectAttachmentUrl(null)
+    setDirectListedOnline(true)
     setDirectStockLink(null)
     focusCartQtyInput(newLocalKey)
   }
@@ -953,6 +957,7 @@ export function PosCashierPage() {
           source_module: line.sourceModule ?? null,
           source_ref_id: line.sourceRefId ?? null,
           use_existing_stock: Boolean(line.useExistingStock),
+          is_listed_online: line.isListedOnline ?? true,
         })),
       })
 
@@ -1740,6 +1745,18 @@ export function PosCashierPage() {
                           label="Tambah Foto Item / Ikan (Opsional)"
                           testId="pos-direct-image"
                         />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-1.5 text-[12px] font-bold text-[#063A5E]">
+                          <input
+                            type="checkbox"
+                            checked={directListedOnline}
+                            onChange={(e) => setDirectListedOnline(e.target.checked)}
+                            className="h-4 w-4 accent-[#0A6EBD]"
+                          />
+                          <span>Tampilkan item di Marketplace (jika toko aktif)</span>
+                        </label>
                       </div>
 
                       <div className="sm:col-span-2">

@@ -37,6 +37,8 @@ class PublicMarketplaceKoiItem(BaseModel):
     primary_photo_url: Optional[str]
     media: List[PublicMediaItem]
     store: PublicStoreInfo
+    item_source: str = "koi_catalog"
+    unit_label: Optional[str] = None
 
 
 class PublicMarketplaceListResponse(BaseModel):

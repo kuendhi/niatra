@@ -226,7 +226,8 @@ export function MarketplacePage() {
           <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 xl:grid-cols-5 lg:gap-4">
             {items.map((item, idx) => {
               const displayPrice = item.promo_price || item.sell_price
-              const priceText = formatRupiah(displayPrice)
+              const hasNumericPrice = Number(displayPrice || 0) > 0
+              const priceText = hasNumericPrice ? formatRupiah(displayPrice) : 'Tanya Harga'
               const waUrl = buildWhatsappOrderUrl({
                 phone: item.store.store_whatsapp,
                 koiName: item.name,
@@ -255,11 +256,13 @@ export function MarketplacePage() {
                       />
                     ) : (
                       <div className="pond-meta flex h-full w-full items-center justify-center text-[var(--text-muted)]">
-                        Foto Koi
+                        {item.item_source === 'warehouse' ? 'Produk Farm' : 'Foto Koi'}
                       </div>
                     )}
                     <span className="pond-chip pond-meta absolute top-1.5 left-1.5 bg-[var(--blue-deep)]/85 px-2 py-0.5 font-bold text-white">
-                      {item.variety} &bull; {item.size_cm} cm
+                      {item.item_source === 'warehouse'
+                        ? `${item.variety}${item.unit_label ? ` • ${item.unit_label}` : ''}`
+                        : `${item.variety} • ${item.size_cm} cm`}
                     </span>
                   </button>
 

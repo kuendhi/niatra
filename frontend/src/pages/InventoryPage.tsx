@@ -14,10 +14,12 @@ import {
   getPosBootstrap,
   updateInventoryMovementBarcode,
   updateInventoryMovementHpp,
+  updateInventoryMovementMarketplace,
   type InventoryMovementDto,
   type InventoryMovementType,
   type PosBootstrapDto,
 } from '../services/posService'
+import { useAuth } from '../stores/authStore'
 import { useAccess } from '../utils/access'
 import {
   BARCODE_FORMAT_OPTIONS,
@@ -76,6 +78,7 @@ function hasMissingHpp(mov: InventoryMovementDto): boolean {
 }
 
 export function InventoryPage() {
+  const { user } = useAuth()
   const { canAccess } = useAccess()
   const canViewInv = canAccess('inventory', 'view')
   const canEditInv = canAccess('inventory', 'create_edit')
@@ -83,6 +86,10 @@ export function InventoryPage() {
   const [movements, setMovements] = useState<InventoryMovementDto[]>([])
   const [canViewCost, setCanViewCost] = useState(false)
   const [missingHppTotalCount, setMissingHppTotalCount] = useState<number>(0)
+  const [outletMarketplacePublic, setOutletMarketplacePublic] = useState<boolean>(
+    Boolean(user?.tenant?.is_public_marketplace),
+  )
+  const [togglingMktMovId, setTogglingMktMovId] = useState<string | null>(null)
   const [bootstrap, setBootstrap] = useState<PosBootstrapDto | null>(null)
   const [filterType, setFilterType] = useState('')
   const [missingHppOnly, setMissingHppOnly] = useState(false)
@@ -112,6 +119,7 @@ export function InventoryPage() {
   const [qtyInput, setQtyInput] = useState('1')
   const [unitCostInput, setUnitCostInput] = useState('0')
   const [creditAccountCode, setCreditAccountCode] = useState<'3102' | '1101' | '1102'>('3102')
+  const [stockListedOnline, setStockListedOnline] = useState(true)
   const [notesInput, setNotesInput] = useState('')
   const [savingStock, setSavingStock] = useState(false)
 
@@ -130,6 +138,9 @@ export function InventoryPage() {
       ])
       setMovements(movRes.items)
       setCanViewCost(movRes.can_view_cost)
+      if (typeof movRes.outlet_is_public_marketplace === 'boolean') {
+        setOutletMarketplacePublic(movRes.outlet_is_public_marketplace)
+      }
       if (typeof movRes.missing_hpp_count === 'number') {
         setMissingHppTotalCount(movRes.missing_hpp_count)
       }
@@ -209,6 +220,52 @@ export function InventoryPage() {
     }
   }
 
+  async function handleToggleMovementMarketplace(mov: InventoryMovementDto) {
+    if (!canEditInv || togglingMktMovId) return
+    const nextListed = !(mov.is_listed_online ?? true)
+    setTogglingMktMovId(mov.public_id)
+    setErrorMsg('')
+    setSuccessMsg('')
+    try {
+      const updated = await updateInventoryMovementMarketplace(mov.public_id, nextListed)
+      const normTarget = mov.item_name.trim().toLowerCase()
+      setMovements((prev) =>
+        prev.map((row) => {
+          if (row.public_id === updated.public_id) return updated
+          const sameCatalog =
+            mov.koi_item_id !== null && row.koi_item_id === mov.koi_item_id
+          const sameDirect =
+            mov.koi_item_id === null &&
+            row.koi_item_id === null &&
+            row.item_name.trim().toLowerCase() === normTarget
+          if (sameCatalog || sameDirect) {
+            return {
+              ...row,
+              is_listed_online: updated.is_listed_online,
+              effective_marketplace_visible: updated.effective_marketplace_visible,
+            }
+          }
+          return row
+        }),
+      )
+      if (updated.is_listed_online) {
+        setSuccessMsg(
+          outletMarketplacePublic
+            ? `"${updated.item_name}" sekarang Tampil di Marketplace.`
+            : `"${updated.item_name}" diatur Tampil, namun masih tertahan karena toko Marketplace sedang mati.`,
+        )
+      } else {
+        setSuccessMsg(`"${updated.item_name}" disembunyikan dari Marketplace.`)
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengubah status tampil marketplace.',
+      )
+    } finally {
+      setTogglingMktMovId(null)
+    }
+  }
+
   async function handleSaveQuickMovementHpp(mov: InventoryMovementDto) {
     const hppNum = Number(quickHppVal) || 0
     if (hppNum <= 0) {
@@ -263,12 +320,14 @@ export function InventoryPage() {
         qty,
         unit_cost: canViewCost ? String(Math.max(0, Number(unitCostInput) || 0)) : '0.00',
         credit_account_code: creditAccountCode,
+        is_listed_online: stockListedOnline,
         notes: notesInput.trim() || null,
       })
       setModalOpen(false)
       setManualItemName('')
       setQtyInput('1')
       setUnitCostInput('0')
+      setStockListedOnline(true)
       setNotesInput('')
       setSuccessMsg(`Stok '${created.item_name}' (+${created.qty}) tercatat di ${created.warehouse_name || 'Gudang'}.`)
       await loadData()
@@ -321,6 +380,44 @@ export function InventoryPage() {
               )}
             </div>
           </div>
+
+          {/* Info Status Outlet/Vendor Marketplace */}
+          {!outletMarketplacePublic ? (
+            <div
+              data-testid="inventory-marketplace-outlet-off-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#F59E0B]/55 bg-[#FEF3C7] px-3 py-2.5 text-[#0B2A3F]"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-[12.5px] font-extrabold text-[#92400E]">
+                  Toko di Marketplace Sedang Mati (Privat)
+                </p>
+                <p className="pond-meta mt-0.5 text-[#0B2A3F]">
+                  Semua barang otomatis disembunyikan dari Marketplace publik sampai toko diaktifkan.
+                </p>
+              </div>
+              <Link
+                to="/app/settings/profile"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+              >
+                Atur Toko
+              </Link>
+            </div>
+          ) : (
+            <div
+              data-testid="inventory-marketplace-outlet-on-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#2EC5E6]/45 bg-[#EFF8FD] px-3 py-2 text-[#063A5E]"
+            >
+              <p className="pond-meta font-semibold">
+                Toko Marketplace aktif: barang berstatus <strong>Tampil</strong> akan muncul di etalase publik.
+              </p>
+              <Link
+                to="/app/settings/profile"
+                className="inline-flex min-h-[36px] shrink-0 items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-2.5 text-[11.5px] font-bold text-[#0A6EBD]"
+              >
+                Profil Toko
+              </Link>
+            </div>
+          )}
 
           {/* Filter Jenis Pergerakan */}
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -465,6 +562,30 @@ export function InventoryPage() {
                           ) : null
                         )}
                         <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
+                          {canEditInv && (
+                            <button
+                              type="button"
+                              disabled={togglingMktMovId === mov.public_id}
+                              data-testid={`inv-marketplace-toggle-${mov.public_id}`}
+                              onClick={() => void handleToggleMovementMarketplace(mov)}
+                              aria-pressed={mov.is_listed_online ?? true}
+                              className={`inline-flex min-h-[44px] items-center gap-1 rounded-[10px] border px-2.5 text-[11.5px] font-bold transition disabled:opacity-55 ${
+                                (mov.is_listed_online ?? true)
+                                  ? outletMarketplacePublic
+                                    ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E] hover:bg-[#BAE6FD]'
+                                    : 'border-[#F59E0B]/55 bg-[#FEF3C7] text-[#92400E] hover:bg-[#FDE68A]'
+                                  : 'border-[var(--border)] bg-white text-[var(--text-muted)] hover:bg-[#EFF8FD]'
+                              }`}
+                            >
+                              {togglingMktMovId === mov.public_id
+                                ? 'Menyimpan...'
+                                : (mov.is_listed_online ?? true)
+                                  ? outletMarketplacePublic
+                                    ? 'Tampil di Pasar'
+                                    : 'Siap Tampil (Toko Mati)'
+                                  : 'Disembunyikan'}
+                            </button>
+                          )}
                           {canEditInv && (
                             <button
                               type="button"
@@ -833,6 +954,16 @@ export function InventoryPage() {
                   label="Dikte Catatan Stok"
                 />
               </div>
+
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2 text-[12.5px] font-bold text-[#063A5E]">
+                <input
+                  type="checkbox"
+                  checked={stockListedOnline}
+                  onChange={(e) => setStockListedOnline(e.target.checked)}
+                  className="h-5 w-5 accent-[#0A6EBD]"
+                />
+                <span>Tampilkan barang ini di Marketplace (jika toko aktif)</span>
+              </label>
 
               <button
                 type="submit"

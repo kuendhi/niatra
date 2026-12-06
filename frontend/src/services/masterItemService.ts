@@ -14,6 +14,8 @@ export interface MasterItemDto {
   default_sell_price: string
   default_stock_qty: number
   source_tag: string
+  is_listed_online?: boolean
+  effective_marketplace_visible?: boolean
   is_active: boolean
   created_at: string
   updated_at: string
@@ -28,6 +30,7 @@ export interface MasterItemListDto {
   categories: string[]
   can_view_cost: boolean
   missing_hpp_count?: number | null
+  outlet_is_public_marketplace?: boolean
 }
 
 export interface MasterItemLookupDto {
@@ -61,6 +64,7 @@ export interface MasterItemCreatePayload {
   default_cost_price?: string
   default_sell_price?: string
   default_stock_qty?: number
+  is_listed_online?: boolean
 }
 
 export interface MasterItemUpdatePayload {
@@ -73,6 +77,7 @@ export interface MasterItemUpdatePayload {
   default_cost_price?: string
   default_sell_price?: string
   default_stock_qty?: number
+  is_listed_online?: boolean
   is_active?: boolean
 }
 
@@ -143,6 +148,19 @@ export async function updateMasterItem(
     method: 'PATCH',
     body: JSON.stringify(payload),
   })
+}
+
+export async function updateMasterItemMarketplace(
+  publicId: string,
+  isListedOnline: boolean,
+): Promise<MasterItemDto> {
+  return apiRequest<MasterItemDto>(
+    `/v1/master-items/${encodeURIComponent(publicId)}/marketplace`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ is_listed_online: isListedOnline }),
+    },
+  )
 }
 
 export async function deleteMasterItem(publicId: string): Promise<{ ok: boolean; message: string }> {

@@ -10,20 +10,27 @@ import {
   importMasterItemsExcel,
   listMasterItems,
   updateMasterItem,
+  updateMasterItemMarketplace,
   type MasterItemDto,
   type MasterItemImportResultDto,
 } from '../services/masterItemService'
+import { useAuth } from '../stores/authStore'
 import { useAccess } from '../utils/access'
 import { detectBarcodeFormatClient, formatBarcodeLabel, normalizeBarcodeInput } from '../utils/barcodeFormat'
 import { formatRupiah } from '../utils/formatters'
 
 export function MasterItemsPage() {
+  const { user } = useAuth()
   const { canAccess } = useAccess()
   const canViewInv = canAccess('inventory', 'view')
   const canEditInv = canAccess('inventory', 'create_edit')
   const canDeleteInv = canAccess('inventory', 'delete')
 
   const [items, setItems] = useState<MasterItemDto[]>([])
+  const [outletMarketplacePublic, setOutletMarketplacePublic] = useState<boolean>(
+    Boolean(user?.tenant?.is_public_marketplace),
+  )
+  const [togglingMktId, setTogglingMktId] = useState<string | null>(null)
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
@@ -64,6 +71,7 @@ export function MasterItemsPage() {
   const [newUnit, setNewUnit] = useState('pcs')
   const [newCost, setNewCost] = useState('0')
   const [newSell, setNewSell] = useState('0')
+  const [newListedOnline, setNewListedOnline] = useState(true)
   const [savingAdd, setSavingAdd] = useState(false)
 
   // Panel Impor Excel (.xlsx)
@@ -98,6 +106,9 @@ export function MasterItemsPage() {
       setTotalPages(res.total_pages)
       setCategories(res.categories)
       setCanViewCost(res.can_view_cost)
+      if (typeof res.outlet_is_public_marketplace === 'boolean') {
+        setOutletMarketplacePublic(res.outlet_is_public_marketplace)
+      }
       if (typeof res.missing_hpp_count === 'number') {
         setMissingHppCount(res.missing_hpp_count)
       }
@@ -129,18 +140,47 @@ export function MasterItemsPage() {
         unit_label: newUnit.trim() || 'pcs',
         default_cost_price: canViewCost ? String(Math.max(0, Number(newCost) || 0)) : '0',
         default_sell_price: String(Math.max(0, Number(newSell) || 0)),
+        is_listed_online: newListedOnline,
       })
       setShowAddForm(false)
       setNewName('')
       setNewCode('')
       setNewCost('0')
       setNewSell('0')
+      setNewListedOnline(true)
       setSuccessMsg(`Barang "${created.name}" berhasil ditambahkan ke Master Barang.`)
       await loadMasterItems()
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menambah barang.')
     } finally {
       setSavingAdd(false)
+    }
+  }
+
+  async function handleToggleMasterMarketplace(item: MasterItemDto) {
+    if (!canEditInv || togglingMktId) return
+    const nextListed = !(item.is_listed_online ?? true)
+    setTogglingMktId(item.public_id)
+    setErrorMsg('')
+    setSuccessMsg('')
+    try {
+      const updated = await updateMasterItemMarketplace(item.public_id, nextListed)
+      setItems((prev) => prev.map((row) => (row.public_id === updated.public_id ? updated : row)))
+      if (updated.is_listed_online) {
+        setSuccessMsg(
+          outletMarketplacePublic
+            ? `"${updated.name}" sekarang Tampil di Marketplace.`
+            : `"${updated.name}" diatur Tampil, namun masih tertahan karena toko Marketplace sedang mati.`,
+        )
+      } else {
+        setSuccessMsg(`"${updated.name}" disembunyikan dari Marketplace.`)
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengubah status tampil marketplace.',
+      )
+    } finally {
+      setTogglingMktId(null)
     }
   }
 
@@ -480,6 +520,15 @@ export function MasterItemsPage() {
                   />
                 </div>
               </div>
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2 text-[12.5px] font-bold text-[#063A5E]">
+                <input
+                  type="checkbox"
+                  checked={newListedOnline}
+                  onChange={(e) => setNewListedOnline(e.target.checked)}
+                  className="h-5 w-5 accent-[#0A6EBD]"
+                />
+                <span>Tampilkan di Marketplace (bila toko aktif)</span>
+              </label>
               <button
                 type="submit"
                 disabled={savingAdd}
@@ -488,6 +537,21 @@ export function MasterItemsPage() {
                 {savingAdd ? 'Menyimpan...' : 'Simpan Barang'}
               </button>
             </form>
+          )}
+
+          {/* Info Status Toko Marketplace */}
+          {!outletMarketplacePublic && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#F59E0B]/55 bg-[#FEF3C7] px-3 py-2 text-[#0B2A3F]">
+              <p className="pond-meta font-bold text-[#92400E]">
+                Status Toko Marketplace sedang Mati: seluruh barang otomatis disembunyikan sampai toko diaktifkan.
+              </p>
+              <Link
+                to="/app/settings/profile"
+                className="inline-flex min-h-[44px] shrink-0 items-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white"
+              >
+                Atur Toko
+              </Link>
+            </div>
           )}
 
           {/* Pencarian & Filter Kategori */}
@@ -602,6 +666,31 @@ export function MasterItemsPage() {
                           {sellVal > 0 ? formatRupiah(item.default_sell_price) : item.unit_label}
                         </span>
                       </button>
+
+                      {canEditInv && (
+                        <button
+                          type="button"
+                          disabled={togglingMktId === item.public_id}
+                          data-testid={`master-marketplace-toggle-${item.public_id}`}
+                          onClick={() => void handleToggleMasterMarketplace(item)}
+                          aria-pressed={item.is_listed_online ?? true}
+                          className={`inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border px-2.5 text-[11px] font-bold transition disabled:opacity-55 ${
+                            (item.is_listed_online ?? true)
+                              ? outletMarketplacePublic
+                                ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E] hover:bg-[#BAE6FD]'
+                                : 'border-[#F59E0B]/55 bg-[#FEF3C7] text-[#92400E]'
+                              : 'border-[var(--border)] bg-white text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {togglingMktId === item.public_id
+                            ? '...'
+                            : (item.is_listed_online ?? true)
+                              ? outletMarketplacePublic
+                                ? 'Tampil'
+                                : 'Siap (Toko Mati)'
+                              : 'Sembunyi'}
+                        </button>
+                      )}
 
                       {canViewCost && canEditInv && missingHpp && (
                         <button

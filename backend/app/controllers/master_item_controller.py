@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.core.database import TenantScopedRepository, get_db
 from app.middlewares.auth_guard import get_current_user, require_permission
+from app.models.core_operations import InventoryMovement
 from app.models.master_item import MasterItem
+from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.master_item_schema import (
     MasterItemCreateRequest,
@@ -18,6 +20,7 @@ from app.schemas.master_item_schema import (
     MasterItemLookupItem,
     MasterItemLookupResponse,
     MasterItemResponse,
+    MasterItemUpdateMarketplaceRequest,
     MasterItemUpdateRequest,
 )
 from app.services.audit_service import log_audit
@@ -41,7 +44,37 @@ router = APIRouter(prefix="/api/v1/master-items", tags=["MasterItems"])
 MAX_EXCEL_UPLOAD_BYTES = 15 * 1024 * 1024
 
 
-def _to_master_item_response(item: MasterItem, *, include_cost: bool) -> MasterItemResponse:
+def _is_tenant_marketplace_public(db: Session, tenant_id: str) -> bool:
+    flag = db.execute(
+        select(Tenant.is_public_marketplace).where(Tenant.public_id == tenant_id)
+    ).scalar_one_or_none()
+    return bool(flag)
+
+
+def _sync_movements_marketplace_flag(
+    db: Session, *, tenant_id: str, norm_name: str, is_listed_online: bool
+) -> None:
+    if not norm_name:
+        return
+    rows = (
+        db.execute(
+            select(InventoryMovement).where(
+                InventoryMovement.tenant_id == tenant_id,
+                InventoryMovement.koi_item_id.is_(None),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        if normalize_item_name(row.item_name)[1] == norm_name:
+            row.is_listed_online = is_listed_online
+
+
+def _to_master_item_response(
+    item: MasterItem, *, include_cost: bool, outlet_public: bool = False
+) -> MasterItemResponse:
+    listed = bool(getattr(item, "is_listed_online", True))
     return MasterItemResponse(
         public_id=item.public_id,
         branch_id=item.branch_id,
@@ -55,6 +88,8 @@ def _to_master_item_response(item: MasterItem, *, include_cost: bool) -> MasterI
         default_sell_price=item.default_sell_price,
         default_stock_qty=int(item.default_stock_qty),
         source_tag=item.source_tag,
+        is_listed_online=listed,
+        effective_marketplace_visible=bool(outlet_public and listed),
         is_active=bool(item.is_active),
         created_at=ensure_utc(item.created_at),
         updated_at=ensure_utc(item.updated_at),
@@ -75,6 +110,7 @@ def list_master_items(
     """Daftar Master Barang Utama terpaginasi cepat dan terisolasi per tenant_id."""
     tenant_id = require_user_tenant_id(current_user)
     can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
 
     filters = [MasterItem.tenant_id == tenant_id]
     if not include_inactive:
@@ -155,7 +191,10 @@ def list_master_items(
         )
 
     return MasterItemListResponse(
-        items=[_to_master_item_response(row, include_cost=can_view_cost) for row in rows],
+        items=[
+            _to_master_item_response(row, include_cost=can_view_cost, outlet_public=outlet_public)
+            for row in rows
+        ],
         total=total,
         page=safe_page,
         page_size=page_size,
@@ -163,6 +202,7 @@ def list_master_items(
         categories=[str(c) for c in cat_rows if c],
         can_view_cost=can_view_cost,
         missing_hpp_count=missing_hpp_count,
+        outlet_is_public_marketplace=outlet_public,
     )
 
 
@@ -311,6 +351,7 @@ def create_master_item(
     """Tambah satu barang ke Master Barang Utama tenant (tanpa membuat jurnal palsu)."""
     tenant_id = require_user_tenant_id(current_user)
     can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
     branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_id)
 
     display_name, norm_name = normalize_item_name(payload.name)
@@ -360,6 +401,7 @@ def create_master_item(
         existing.default_sell_price = sell_val
         existing.default_stock_qty = payload.default_stock_qty
         existing.source_tag = "manual"
+        existing.is_listed_online = bool(payload.is_listed_online)
         existing.is_active = True
         item = existing
     else:
@@ -377,6 +419,7 @@ def create_master_item(
             default_sell_price=sell_val,
             default_stock_qty=payload.default_stock_qty,
             source_tag="manual",
+            is_listed_online=bool(payload.is_listed_online),
             is_active=True,
         )
         db.add(item)
@@ -389,12 +432,18 @@ def create_master_item(
         action="MASTER_ITEM_CREATE",
         entity_type="master_item",
         entity_public_id=item.public_id,
-        after_data={"name": item.name, "category": item.category, "unit_label": item.unit_label},
+        after_data={
+            "name": item.name,
+            "category": item.category,
+            "unit_label": item.unit_label,
+            "is_listed_online": item.is_listed_online,
+        },
         ip_address=client_ip(request),
     )
     db.commit()
     db.refresh(item)
-    return _to_master_item_response(item, include_cost=can_view_cost)
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+    return _to_master_item_response(item, include_cost=can_view_cost, outlet_public=outlet_public)
 
 
 @router.patch("/{public_id}", response_model=MasterItemResponse)
@@ -408,6 +457,7 @@ def update_master_item(
     """Perbarui data Master Barang secara terisolasi tenant_id."""
     tenant_id = require_user_tenant_id(current_user)
     can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
     repo = TenantScopedRepository(db, MasterItem, tenant_id)
     item = repo.get_by_public_id(public_id)
     if item is None:
@@ -460,6 +510,14 @@ def update_master_item(
         item.default_sell_price = Decimal(str(payload.default_sell_price)).quantize(MONEY_QUANT)
     if payload.default_stock_qty is not None:
         item.default_stock_qty = payload.default_stock_qty
+    if payload.is_listed_online is not None:
+        item.is_listed_online = bool(payload.is_listed_online)
+        _sync_movements_marketplace_flag(
+            db,
+            tenant_id=tenant_id,
+            norm_name=item.normalized_name,
+            is_listed_online=item.is_listed_online,
+        )
     if payload.is_active is not None:
         item.is_active = payload.is_active
 
@@ -471,12 +529,73 @@ def update_master_item(
         entity_type="master_item",
         entity_public_id=item.public_id,
         before_data=before_data,
-        after_data={"name": item.name, "sell_price": str(item.default_sell_price), "is_active": item.is_active},
+        after_data={
+            "name": item.name,
+            "sell_price": str(item.default_sell_price),
+            "is_listed_online": item.is_listed_online,
+            "is_active": item.is_active,
+        },
         ip_address=client_ip(request),
     )
     db.commit()
     db.refresh(item)
-    return _to_master_item_response(item, include_cost=can_view_cost)
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+    return _to_master_item_response(item, include_cost=can_view_cost, outlet_public=outlet_public)
+
+
+@router.patch("/{public_id}/marketplace", response_model=MasterItemResponse)
+def update_master_item_marketplace(
+    public_id: str,
+    payload: Optional[MasterItemUpdateMarketplaceRequest] = None,
+    request: Request = None,  # type: ignore[assignment]
+    current_user: User = Depends(require_permission("inventory", "create_edit")),
+    db: Session = Depends(get_db),
+) -> MasterItemResponse:
+    """Atur tampil/sembunyikan Master Barang di marketplace (tunduk pada status outlet/vendor)."""
+    tenant_id = require_user_tenant_id(current_user)
+    can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+
+    repo = TenantScopedRepository(db, MasterItem, tenant_id)
+    item = repo.get_by_public_id(public_id)
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Barang tidak ditemukan di Master Barang.",
+        )
+
+    before_state = bool(getattr(item, "is_listed_online", True))
+    next_state = (
+        bool(payload.is_listed_online)
+        if payload is not None and payload.is_listed_online is not None
+        else not before_state
+    )
+    item.is_listed_online = next_state
+    _sync_movements_marketplace_flag(
+        db,
+        tenant_id=tenant_id,
+        norm_name=item.normalized_name,
+        is_listed_online=next_state,
+    )
+
+    log_audit(
+        db,
+        tenant_id=tenant_id,
+        user_id=current_user.id,
+        action="MASTER_ITEM_MARKETPLACE_UPDATE",
+        entity_type="master_item",
+        entity_public_id=item.public_id,
+        before_data={"is_listed_online": before_state},
+        after_data={
+            "is_listed_online": next_state,
+            "outlet_is_public_marketplace": outlet_public,
+            "effective_marketplace_visible": bool(outlet_public and next_state),
+        },
+        ip_address=client_ip(request) if request is not None else "unknown",
+    )
+    db.commit()
+    db.refresh(item)
+    return _to_master_item_response(item, include_cost=can_view_cost, outlet_public=outlet_public)
 
 
 @router.delete("/{public_id}", status_code=status.HTTP_200_OK)

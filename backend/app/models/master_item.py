@@ -52,4 +52,5 @@ class MasterItem(TenantMixin, Base):
     )
     default_stock_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     source_tag: Mapped[str] = mapped_column(String(40), nullable=False, default="manual")
+    is_listed_online: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

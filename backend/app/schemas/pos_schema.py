@@ -37,6 +37,7 @@ class PosSaleItemCreate(BaseModel):
     source_module: Optional[str] = Field(default=None, max_length=40)
     source_ref_id: Optional[str] = Field(default=None, max_length=64)
     use_existing_stock: bool = False
+    is_listed_online: Optional[bool] = None
 
     @field_validator("unit_hpp", "unit_price", mode="before")
     @classmethod
@@ -303,6 +304,7 @@ class InventoryStockInCreate(BaseModel):
     credit_account_code: ManualStockCreditAccount = "3102"
     source_module: Optional[str] = Field(default=None, max_length=40)
     source_ref_id: Optional[str] = Field(default=None, max_length=64)
+    is_listed_online: Optional[bool] = None
     notes: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("unit_cost", mode="before")
@@ -333,6 +335,8 @@ class InventoryMovementResponse(BaseModel):
     source_ref_id: Optional[str] = None
     barcode: Optional[str] = None
     barcode_format: Optional[str] = None
+    is_listed_online: bool = True
+    effective_marketplace_visible: bool = False
     notes: Optional[str]
     created_at: datetime
 
@@ -342,6 +346,7 @@ class InventoryMovementListResponse(BaseModel):
     total: int
     can_view_cost: bool
     missing_hpp_count: Optional[int] = None
+    outlet_is_public_marketplace: bool = False
 
 
 class InventoryMovementUpdateHppRequest(BaseModel):
@@ -356,6 +361,10 @@ class InventoryMovementUpdateHppRequest(BaseModel):
 class InventoryMovementUpdateBarcodeRequest(BaseModel):
     barcode: Optional[str] = Field(default=None, max_length=80)
     barcode_format: Optional[str] = Field(default=None, max_length=30)
+
+
+class InventoryMovementUpdateMarketplaceRequest(BaseModel):
+    is_listed_online: Optional[bool] = None
 
 
 class BarcodeLookupMatchItem(BaseModel):
