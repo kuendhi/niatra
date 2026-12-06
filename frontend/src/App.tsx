@@ -4,6 +4,7 @@ import { AccountProfilePage } from './pages/AccountProfilePage'
 import { BranchesPage } from './pages/BranchesPage'
 import { CustomerDetailPage } from './pages/customers/CustomerDetailPage'
 import { CustomerFormPage } from './pages/customers/CustomerFormPage'
+import { CustomerReceivablesPage } from './pages/customers/CustomerReceivablesPage'
 import { CustomersPage } from './pages/customers/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { HomePage } from './pages/HomePage'
@@ -196,6 +197,22 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <CustomersPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/customers/receivables"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <CustomerReceivablesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/receivables"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <CustomerReceivablesPage />
               </ProtectedRoute>
             }
           />

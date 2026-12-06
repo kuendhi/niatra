@@ -80,15 +80,24 @@ export function CustomersPage() {
                   Pembeli baru dari kasir/wizard otomatis tersimpan sebagai member di sini.
                 </p>
               </div>
-              {canCreate && (
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Link
-                  to="/app/customers/new"
-                  data-testid="customers-add-btn"
-                  className="pond-btn-primary inline-flex min-h-[42px] items-center justify-center px-3.5 text-[12.5px]"
+                  to="/app/customers/receivables"
+                  data-testid="customers-receivables-link"
+                  className="pond-btn-secondary inline-flex min-h-[42px] items-center justify-center px-3 text-[12px]"
                 >
-                  + Tambah Pelanggan
+                  Detail Piutang
                 </Link>
-              )}
+                {canCreate && (
+                  <Link
+                    to="/app/customers/new"
+                    data-testid="customers-add-btn"
+                    className="pond-btn-primary inline-flex min-h-[42px] items-center justify-center px-3.5 text-[12.5px]"
+                  >
+                    + Tambah Pelanggan
+                  </Link>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-col gap-[6px] sm:flex-row sm:items-center">

@@ -361,3 +361,65 @@ class CustomerDetailResponse(BaseModel):
     recurring_invoices: List[RecurringInvoiceResponse]
     pos_sales: List[CustomerPosSaleHistoryItem]
     unpaid_pos_sales: List[CustomerPosSaleHistoryItem] = []
+
+
+class ReceivablesKolBreakdownItem(BaseModel):
+    code: str
+    label: str
+    customers_count: int
+    total_debt: Decimal
+
+
+class CustomerReceivablesSummary(BaseModel):
+    paid_customers_count: int
+    paid_total_value: Decimal
+    unpaid_customers_count: int
+    unpaid_total_value: Decimal
+    overdue_customers_count: int
+    overdue_total_value: Decimal
+    kol_breakdown: List[ReceivablesKolBreakdownItem] = []
+
+
+class CustomerReceivableInvoiceItemSummary(BaseModel):
+    item_name: str
+    qty: int
+    unit: str = "pcs"
+    subtotal: Decimal
+
+
+class CustomerReceivableInvoiceItem(BaseModel):
+    public_id: str
+    invoice_no: str
+    transaction_date: datetime
+    due_date: Optional[date] = None
+    overdue_days: int = 0
+    grand_total: Decimal
+    paid_amount: Decimal
+    remaining_debt: Decimal
+    items_summary: List[CustomerReceivableInvoiceItemSummary] = []
+
+
+class CustomerReceivableDetailRow(BaseModel):
+    customer_public_id: str
+    name: str
+    company_name: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    total_debt: Decimal
+    total_spent: Decimal
+    total_paid: Decimal
+    nearest_due_date: Optional[date] = None
+    max_overdue_days: int = 0
+    days_until_due: Optional[int] = None
+    collectibility_code: str
+    collectibility_label: str
+    collectibility_badge: str
+    collectibility_level: CreditLevel
+    unpaid_invoices: List[CustomerReceivableInvoiceItem] = []
+
+
+class CustomerReceivablesResponse(BaseModel):
+    summary: CustomerReceivablesSummary
+    vendor_info: Optional[CustomerPosVendorInfo] = None
+    items: List[CustomerReceivableDetailRow] = []
+    total: int = 0

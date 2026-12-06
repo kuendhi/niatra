@@ -160,6 +160,68 @@ export interface CustomerDetailDto {
   unpaid_pos_sales?: CustomerPosSaleHistoryDto[]
 }
 
+export interface ReceivablesKolBreakdownItem {
+  code: string
+  label: string
+  customers_count: number
+  total_debt: string
+}
+
+export interface CustomerReceivablesSummary {
+  paid_customers_count: number
+  paid_total_value: string
+  unpaid_customers_count: number
+  unpaid_total_value: string
+  overdue_customers_count: number
+  overdue_total_value: string
+  kol_breakdown: ReceivablesKolBreakdownItem[]
+}
+
+export interface CustomerReceivableInvoiceItemSummaryDto {
+  item_name: string
+  qty: number
+  unit: string
+  subtotal: string
+}
+
+export interface CustomerReceivableInvoiceItemDto {
+  public_id: string
+  invoice_no: string
+  transaction_date: string
+  due_date: string | null
+  overdue_days: number
+  grand_total: string
+  paid_amount: string
+  remaining_debt: string
+  items_summary: CustomerReceivableInvoiceItemSummaryDto[]
+}
+
+export interface CustomerReceivableDetailRowDto {
+  customer_public_id: string
+  name: string
+  company_name: string | null
+  phone: string | null
+  address: string | null
+  total_debt: string
+  total_spent: string
+  total_paid: string
+  nearest_due_date: string | null
+  max_overdue_days: number
+  days_until_due: number | null
+  collectibility_code: string
+  collectibility_label: string
+  collectibility_badge: string
+  collectibility_level: CreditLevel
+  unpaid_invoices: CustomerReceivableInvoiceItemDto[]
+}
+
+export interface CustomerReceivablesResponseDto {
+  summary: CustomerReceivablesSummary
+  vendor_info?: CustomerPosVendorInfoDto | null
+  items: CustomerReceivableDetailRowDto[]
+  total: number
+}
+
 const CUSTOMER_CACHE_PREFIX = 'niatra_customers_cache_'
 export const CUSTOMERS_UPDATED_EVENT = 'niatra-customers-updated'
 
@@ -240,6 +302,15 @@ export async function getCustomers(params?: {
 
 export async function getCustomerDetail(publicId: string): Promise<CustomerDetailDto> {
   return apiRequest<CustomerDetailDto>(`/v1/customers/${encodeURIComponent(publicId)}`)
+}
+
+export async function getCustomerReceivables(params?: {
+  status?: 'all' | 'overdue' | 'kol_1_2' | 'kol_3_5' | 'active_debt'
+  q?: string
+}): Promise<CustomerReceivablesResponseDto> {
+  return apiRequest<CustomerReceivablesResponseDto>(
+    `/v1/customers/receivables${buildQuery(params || {})}`,
+  )
 }
 
 export async function createCustomer(payload: CustomerCreatePayload): Promise<CustomerDto> {

@@ -20,11 +20,17 @@ from app.schemas.customer_recurring_schema import (
     CustomerPosSaleHistoryItem,
     CustomerPosSaleItemDetail,
     CustomerPosVendorInfo,
+    CustomerReceivableDetailRow,
+    CustomerReceivableInvoiceItem,
+    CustomerReceivableInvoiceItemSummary,
+    CustomerReceivablesResponse,
+    CustomerReceivablesSummary,
     CustomerResponse,
     CustomerSuggestionItem,
     CustomerSuggestionListResponse,
     CustomerSummaryStats,
     CustomerUpdate,
+    ReceivablesKolBreakdownItem,
     RecurringInvoiceResponse,
     RecurringScheduleResponse,
 )
@@ -529,6 +535,281 @@ def delete_customer(
         "message": "Pelanggan dinonaktifkan agar riwayat transaksi tetap utuh.",
         "soft_deactivated": True,
     }
+
+
+def _build_vendor_info_for_customer_module(
+    tenant: Optional[Tenant],
+    branch: Optional[Branch] = None,
+) -> Optional[CustomerPosVendorInfo]:
+    if tenant is None:
+        return None
+    v_name = (
+        f"{tenant.name} — {branch.name}"
+        if branch is not None and not branch.is_main and branch.name
+        else tenant.name
+    )
+    v_addr = (
+        (branch.address.strip() if branch and branch.address and branch.address.strip() else None)
+        or (
+            tenant.farm_address.strip()
+            if tenant.farm_address and tenant.farm_address.strip()
+            else None
+        )
+        or (tenant.address.strip() if tenant.address and tenant.address.strip() else None)
+    )
+    v_phone = (
+        (
+            tenant.store_whatsapp.strip()
+            if tenant.store_whatsapp and tenant.store_whatsapp.strip()
+            else None
+        )
+        or (branch.phone.strip() if branch and branch.phone and branch.phone.strip() else None)
+        or (tenant.phone_wa.strip() if tenant.phone_wa and tenant.phone_wa.strip() else None)
+    )
+    return CustomerPosVendorInfo(
+        name=v_name,
+        address=v_addr,
+        phone=v_phone,
+        whatsapp=v_phone,
+        logo_url=f"/{tenant.logo_path}" if tenant.logo_path else None,
+    )
+
+
+@router.get("/receivables", response_model=CustomerReceivablesResponse)
+def get_customer_receivables_overview(
+    status_filter: str = Query(default="all", alias="status"),
+    q: Optional[str] = Query(default=None, max_length=100),
+    current_user: User = Depends(_require_customer_permission("view")),
+    db: Session = Depends(get_db),
+) -> CustomerReceivablesResponse:
+    """Rekap & detail piutang per pelanggan lengkap dengan grafik KOL 1-5 & item transaksi."""
+    tenant_id = require_user_tenant_id(current_user)
+    wib_today = datetime.now(timezone(timedelta(hours=7))).date()
+
+    customers = (
+        db.execute(
+            select(Customer)
+            .where(Customer.tenant_id == tenant_id, Customer.is_active.is_(True))
+            .order_by(Customer.name.asc(), Customer.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    cust_by_id: Dict[int, Customer] = {c.id: c for c in customers}
+
+    sales_rows = (
+        db.execute(
+            select(SalesTransaction)
+            .options(selectinload(SalesTransaction.items))
+            .where(
+                SalesTransaction.tenant_id == tenant_id,
+                SalesTransaction.customer_id.is_not(None),
+            )
+            .order_by(SalesTransaction.due_date.asc(), SalesTransaction.sale_date.desc())
+        )
+        .scalars()
+        .all()
+    )
+
+    sales_by_cust: Dict[int, List[SalesTransaction]] = {c.id: [] for c in customers}
+    paid_total_value = ZERO_MONEY
+    overdue_invoice_total_value = ZERO_MONEY
+
+    for row in sales_rows:
+        if row.customer_id is None or row.customer_id not in sales_by_cust:
+            continue
+        sales_by_cust[row.customer_id].append(row)
+        debt_dec = max(
+            Decimal(str(row.remaining_debt or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            ZERO_MONEY,
+        )
+        grand_dec = Decimal(str(row.grand_total or 0)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if debt_dec == ZERO_MONEY:
+            paid_total_value += grand_dec
+        elif row.due_date is not None and row.due_date < wib_today:
+            overdue_invoice_total_value += debt_dec
+
+    paid_total_value = paid_total_value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    overdue_invoice_total_value = overdue_invoice_total_value.quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+
+    paid_customers_count = 0
+    unpaid_customers_count = 0
+    unpaid_total_value = ZERO_MONEY
+    overdue_customers_count = 0
+
+    kol_order = [
+        ("KOL_5", "KOL 5 — MACET / RISIKO TINGGI"),
+        ("KOL_4", "KOL 4 — DIRAGUKAN"),
+        ("KOL_3", "KOL 3 — KURANG LANCAR"),
+        ("KOL_2", "KOL 2 — DALAM PERHATIAN"),
+        ("KOL_1", "KOL 1 — PERINGATAN AWAL"),
+        ("OVERDUE_SOFT", "JATUH TEMPO — SEGERA TAGIH"),
+        ("ACTIVE_DEBT", "ADA PIUTANG BERJALAN"),
+        ("RECOMMENDED", "PEMBAYARAN LANCAR / LUNAS"),
+    ]
+    kol_counts: Dict[str, int] = {code: 0 for code, _ in kol_order}
+    kol_debts: Dict[str, Decimal] = {code: ZERO_MONEY for code, _ in kol_order}
+
+    debtor_rows: List[CustomerReceivableDetailRow] = []
+    kw = q.strip().lower() if q and q.strip() else ""
+    norm_filter = (status_filter or "all").strip().lower()
+
+    for cid, cust in cust_by_id.items():
+        cust_sales = sales_by_cust.get(cid, [])
+        cr = compute_credit_from_sales(cust_sales, reference_date=wib_today)
+
+        if cr.credit_status in kol_counts:
+            kol_counts[cr.credit_status] += 1
+            kol_debts[cr.credit_status] = (
+                kol_debts[cr.credit_status] + cr.total_debt
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        if cr.total_debt == ZERO_MONEY and cr.total_orders > 0:
+            paid_customers_count += 1
+        elif cr.total_debt > ZERO_MONEY:
+            unpaid_customers_count += 1
+            unpaid_total_value += cr.total_debt
+            if cr.max_overdue_days > 0:
+                overdue_customers_count += 1
+
+        if cr.total_debt <= ZERO_MONEY:
+            continue
+
+        if norm_filter == "overdue" and cr.max_overdue_days <= 0:
+            continue
+        if norm_filter == "kol_1_2" and cr.credit_status not in (
+            "OVERDUE_SOFT",
+            "KOL_1",
+            "KOL_2",
+        ):
+            continue
+        if norm_filter == "kol_3_5" and cr.credit_status not in (
+            "KOL_3",
+            "KOL_4",
+            "KOL_5",
+        ):
+            continue
+        if norm_filter == "active_debt" and cr.credit_status != "ACTIVE_DEBT":
+            continue
+
+        unpaid_invs: List[CustomerReceivableInvoiceItem] = []
+        for s in cust_sales:
+            s_debt = max(
+                Decimal(str(s.remaining_debt or 0)).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                ),
+                ZERO_MONEY,
+            )
+            if s_debt <= ZERO_MONEY:
+                continue
+            s_overdue = (
+                max((wib_today - s.due_date).days, 0) if s.due_date is not None else 0
+            )
+            items_summary = [
+                CustomerReceivableInvoiceItemSummary(
+                    item_name=it.item_name,
+                    qty=it.qty,
+                    unit="ekor" if it.source_mode == "catalog" else "pcs",
+                    subtotal=it.subtotal_price,
+                )
+                for it in s.items
+            ]
+            unpaid_invs.append(
+                CustomerReceivableInvoiceItem(
+                    public_id=s.public_id,
+                    invoice_no=s.invoice_number,
+                    transaction_date=ensure_utc(s.sale_date) or utcnow(),
+                    due_date=s.due_date,
+                    overdue_days=s_overdue,
+                    grand_total=s.grand_total,
+                    paid_amount=s.paid_amount,
+                    remaining_debt=s_debt,
+                    items_summary=items_summary,
+                )
+            )
+
+        if kw:
+            haystack = " ".join(
+                [
+                    cust.name.lower(),
+                    (cust.company_name or "").lower(),
+                    (cust.whatsapp or "").lower(),
+                    *(inv.invoice_no.lower() for inv in unpaid_invs),
+                ]
+            )
+            if kw not in haystack:
+                continue
+
+        debtor_rows.append(
+            CustomerReceivableDetailRow(
+                customer_public_id=cust.public_id,
+                name=cust.name,
+                company_name=cust.company_name,
+                phone=cust.whatsapp,
+                address=cust.address,
+                total_debt=cr.total_debt,
+                total_spent=cr.total_spent,
+                total_paid=cr.total_paid,
+                nearest_due_date=cr.nearest_due_date,
+                max_overdue_days=cr.max_overdue_days,
+                days_until_due=cr.days_until_due,
+                collectibility_code=cr.credit_status,
+                collectibility_label=cr.credit_label,
+                collectibility_badge=cr.credit_badge,
+                collectibility_level=cr.credit_level,  # type: ignore[arg-type]
+                unpaid_invoices=unpaid_invs,
+            )
+        )
+
+    debtor_rows.sort(
+        key=lambda r: (-r.max_overdue_days, -r.total_debt, r.name.lower())
+    )
+    unpaid_total_value = unpaid_total_value.quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == tenant_id)
+    ).scalar_one_or_none()
+    main_branch = (
+        db.execute(
+            select(Branch)
+            .where(Branch.tenant_id == tenant_id, Branch.is_active.is_(True))
+            .order_by(Branch.is_main.desc(), Branch.id.asc())
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
+
+    kol_breakdown = [
+        ReceivablesKolBreakdownItem(
+            code=code,
+            label=label,
+            customers_count=kol_counts[code],
+            total_debt=kol_debts[code],
+        )
+        for code, label in kol_order
+    ]
+
+    return CustomerReceivablesResponse(
+        summary=CustomerReceivablesSummary(
+            paid_customers_count=paid_customers_count,
+            paid_total_value=paid_total_value,
+            unpaid_customers_count=unpaid_customers_count,
+            unpaid_total_value=unpaid_total_value,
+            overdue_customers_count=overdue_customers_count,
+            overdue_total_value=overdue_invoice_total_value,
+            kol_breakdown=kol_breakdown,
+        ),
+        vendor_info=_build_vendor_info_for_customer_module(tenant, main_branch),
+        items=debtor_rows,
+        total=len(debtor_rows),
+    )
 
 
 @router.get("/{public_id}", response_model=CustomerDetailResponse)

@@ -242,6 +242,16 @@ function isRouteActive(pathname: string, target: string): boolean {
   if (target === '/app/settings') {
     return pathname === '/app/settings'
   }
+  if (target === '/app/customers') {
+    return (
+      pathname === '/app/customers' ||
+      (pathname.startsWith('/app/customers/') &&
+        !pathname.startsWith('/app/customers/receivables'))
+    )
+  }
+  if (target === '/app/customers/receivables') {
+    return pathname === '/app/customers/receivables' || pathname === '/app/receivables'
+  }
   return pathname === target || pathname.startsWith(`${target}/`)
 }
 
@@ -336,6 +346,7 @@ export function MobileBottomNavModal() {
     }
     if (canAccess('pos', 'view') || canViewFinance) {
       items.push({ to: '/app/customers', label: 'Data Pelanggan', icon: <UsersSvg /> })
+      items.push({ to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceiptSvg /> })
     }
     if (canAccess('inventory', 'view')) {
       items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })

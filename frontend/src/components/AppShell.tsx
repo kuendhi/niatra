@@ -170,7 +170,10 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         { to: '/app', label: 'Beranda', icon: <HomeIcon />, moduleCode: 'dashboard' },
         { to: '/app/pos', label: 'Kasir POS', icon: <PosIcon />, moduleCode: 'pos' },
         ...(checkCanAccess(user, 'pos', 'view') || canViewFinance
-          ? [{ to: '/app/customers', label: 'Data Pelanggan', icon: <UsersIcon /> }]
+          ? [
+              { to: '/app/customers', label: 'Data Pelanggan', icon: <UsersIcon /> },
+              { to: '/app/customers/receivables', label: 'Detail Piutang', icon: <FinanceIcon /> },
+            ]
           : []),
         ...(canViewFinance || canViewTax
           ? [{ to: '/app/finance', label: 'Keuangan', icon: <FinanceIcon /> }]
@@ -402,8 +405,13 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                   : item.to === '/app'
                     ? location.pathname === '/app' || location.pathname === '/app/dashboard'
                     : item.to === '/app/customers'
-                      ? location.pathname.startsWith('/app/customers')
-                      : location.pathname === item.to
+                      ? location.pathname === '/app/customers' ||
+                        (location.pathname.startsWith('/app/customers/') &&
+                          !location.pathname.startsWith('/app/customers/receivables'))
+                      : item.to === '/app/customers/receivables'
+                        ? location.pathname === '/app/customers/receivables' ||
+                          location.pathname === '/app/receivables'
+                        : location.pathname === item.to
             return (
               <Link
                 key={item.to}
