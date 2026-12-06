@@ -205,12 +205,17 @@ def list_tenant_tax_records(
     return [serialize_tax_record(row, ref_day) for row in deduped]
 
 
-def reconcile_tax_records_task46b(db: Session) -> Dict[str, int]:
+def reconcile_tax_records_task46b(
+    db: Session,
+    *,
+    tenant_id: Optional[str] = None,
+) -> Dict[str, int]:
     """
     Rekonsiliasi & pembersihan idempoten TASK_46B:
     1. Aktifkan umkm_final_tax_enabled=True untuk TenantSetting Non-PKP dengan tarif UMKM > 0.
     2. Hapus catatan TaxRecord belum lunas yang tumpang tindih di bulan kalender sama.
     3. Hitung ulang tax_due_amount (0.50% x taxable_turnover) untuk TaxRecord UMKM yang sempat 0.00.
+    Bila `tenant_id` diberikan, hanya memproses data milik tenant tersebut.
     """
     stats: Dict[str, int] = {
         "settings_umkm_enabled": 0,
@@ -218,7 +223,10 @@ def reconcile_tax_records_task46b(db: Session) -> Dict[str, int]:
         "umkm_due_recomputed": 0,
     }
 
-    settings_rows = db.execute(select(TenantSetting)).scalars().all()
+    settings_stmt = select(TenantSetting)
+    if tenant_id is not None:
+        settings_stmt = settings_stmt.where(TenantSetting.tenant_id == tenant_id)
+    settings_rows = db.execute(settings_stmt).scalars().all()
     settings_by_tenant: Dict[str, TenantSetting] = {}
     for ts in settings_rows:
         settings_by_tenant[ts.tenant_id] = ts
@@ -231,9 +239,12 @@ def reconcile_tax_records_task46b(db: Session) -> Dict[str, int]:
             stats["settings_umkm_enabled"] += 1
     db.flush()
 
+    rec_stmt = select(TaxRecord)
+    if tenant_id is not None:
+        rec_stmt = rec_stmt.where(TaxRecord.tenant_id == tenant_id)
     all_records = (
         db.execute(
-            select(TaxRecord).order_by(
+            rec_stmt.order_by(
                 TaxRecord.tenant_id.asc(),
                 TaxRecord.tax_type.asc(),
                 TaxRecord.is_paid.desc(),

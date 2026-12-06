@@ -1166,3 +1166,29 @@ export async function getFinanceAnalyticsReport(params?: {
     throw err
   }
 }
+
+export interface SakJournalReconcileResponseDto {
+  dry_run: boolean
+  checked_count: number
+  fixed_or_added_count: number
+  removed_duplicates_count: number
+  balanced_debit: string
+  balanced_credit: string
+  is_balanced: boolean
+  message: string
+  details?: Record<string, number>
+}
+
+export async function reconcileSakJournals(options?: {
+  dryRun?: boolean
+}): Promise<SakJournalReconcileResponseDto> {
+  if (isDeviceOffline()) {
+    throw new Error(
+      'Sinkronisasi & perapian jurnal membutuhkan koneksi internet aktif ke server.',
+    )
+  }
+  return apiRequest<SakJournalReconcileResponseDto>('/v1/accounting/reconcile', {
+    method: 'POST',
+    body: JSON.stringify({ dry_run: Boolean(options?.dryRun) }),
+  })
+}

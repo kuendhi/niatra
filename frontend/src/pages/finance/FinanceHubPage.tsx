@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { SakReconcileAction } from '../../components/finance/SakReconcileAction'
 import {
   getCashFlow,
   getDatePresetRange,
@@ -23,37 +24,33 @@ export function FinanceHubPage() {
   const [cashClosing, setCashClosing] = useState<string>('0')
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
+  const loadSummary = useCallback(async () => {
     if (!canViewFinance) {
       setLoading(false)
       return
     }
     const { startDate, endDate } = getDatePresetRange('this_month')
-    let cancelled = false
     setLoading(true)
-    Promise.all([
-      getProfitLoss({ start_date: startDate, end_date: endDate }),
-      getReceivables(),
-      getCashFlow({ start_date: startDate, end_date: endDate }),
-    ])
-      .then(([pl, recv, cf]) => {
-        if (cancelled) return
-        setMonthRevenue(pl.total_revenue)
-        setMonthNetProfit(pl.net_profit)
-        setOutstandingDebt(recv.total_outstanding_debt)
-        setCashClosing(cf.closing_balance)
-      })
-      .catch(() => {
-        // Biarkan nilai default jika data gagal dimuat sementara
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-
-    return () => {
-      cancelled = true
+    try {
+      const [pl, recv, cf] = await Promise.all([
+        getProfitLoss({ start_date: startDate, end_date: endDate }),
+        getReceivables(),
+        getCashFlow({ start_date: startDate, end_date: endDate }),
+      ])
+      setMonthRevenue(pl.total_revenue)
+      setMonthNetProfit(pl.net_profit)
+      setOutstandingDebt(recv.total_outstanding_debt)
+      setCashClosing(cf.closing_balance)
+    } catch {
+      // Biarkan nilai default jika data gagal dimuat sementara
+    } finally {
+      setLoading(false)
     }
   }, [canViewFinance])
+
+  useEffect(() => {
+    void loadSummary()
+  }, [loadSummary])
 
   const menuCards = [
     {
@@ -235,6 +232,23 @@ export function FinanceHubPage() {
                     formatRupiah(cashClosing)
                   )}
                 </p>
+              </div>
+            </section>
+          )}
+
+          {/* Alat Sinkronisasi & Perapian Pembukuan SAK (Tanpa SSH) */}
+          {canViewFinance && canAccess('finance_sak', 'create_edit') && (
+            <section className="pond-card flex flex-col gap-2 border border-[#2EC5E6]/45 bg-[#FFFFFF] p-2.5 sm:flex-row sm:items-center sm:justify-between lg:px-4 lg:py-3">
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-extrabold text-[#063A5E]">
+                  Rapikan &amp; Sinkronkan Pembukuan Otomatis
+                </p>
+                <p className="pond-meta text-[#355E78]">
+                  Cek dan samakan saldo jurnal lama langsung dari HP/PC tanpa akses server.
+                </p>
+              </div>
+              <div className="shrink-0">
+                <SakReconcileAction onReconciled={() => void loadSummary()} />
               </div>
             </section>
           )}

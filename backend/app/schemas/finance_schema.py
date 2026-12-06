@@ -1,6 +1,6 @@
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -429,3 +429,19 @@ class TaxPaymentConfirmPayload(BaseModel):
     @classmethod
     def validate_proof_url(cls, value: Optional[str]) -> Optional[str]:
         return sanitize_internal_attachment_url(value)
+
+
+class SakJournalReconcileRequest(BaseModel):
+    dry_run: bool = False
+
+
+class SakJournalReconcileResponse(BaseModel):
+    dry_run: bool
+    checked_count: int
+    fixed_or_added_count: int
+    removed_duplicates_count: int
+    balanced_debit: Decimal
+    balanced_credit: Decimal
+    is_balanced: bool
+    message: str
+    details: Dict[str, int] = Field(default_factory=dict)

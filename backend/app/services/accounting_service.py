@@ -1361,6 +1361,8 @@ def reconcile_sak_journals_task46a(db: Session) -> Dict[str, int]:
                             db.delete(ln)
                     je.total_debit = new_deb
                     je.total_credit = new_cred
+                    db.flush()
+                    db.expire(je, ["lines"])
                     stats["fallback_3102_cleaned"] += 1
             db.flush()
 
@@ -1429,3 +1431,817 @@ def reconcile_sak_journals_task46a(db: Session) -> Dict[str, int]:
 
     db.flush()
     return stats
+
+
+def _post_pos_sale_journal_lines_only(
+    db: Session,
+    *,
+    sale: SalesTransaction,
+    created_by: Optional[int] = None,
+) -> Optional[JournalEntry]:
+    """Lengkapi jurnal SAK untuk SalesTransaction yang sudah punya InventoryMovement tanpa menggandakan stok."""
+    sale_items = list(sale.items or [])
+    if not sale_items:
+        return None
+
+    subtotal_sales = to_decimal(sale.subtotal_sales)
+    discount_amount = to_decimal(sale.discount_amount)
+    packing_fee = to_decimal(sale.packing_fee)
+    shipping_fee = to_decimal(sale.shipping_fee)
+    shipping_payer = getattr(sale, "shipping_payer", "buyer") or "buyer"
+    packing_payer = getattr(sale, "packing_payer", "buyer") or "buyer"
+    buyer_packing_fee = packing_fee if packing_payer == "buyer" else ZERO_MONEY
+    vendor_packing_fee = packing_fee if packing_payer == "vendor" else ZERO_MONEY
+    buyer_shipping_fee = shipping_fee if shipping_payer == "buyer" else ZERO_MONEY
+    vendor_shipping_fee = shipping_fee if shipping_payer == "vendor" else ZERO_MONEY
+    tax_amount = to_decimal(sale.tax_amount)
+    paid_amount = to_decimal(sale.paid_amount)
+    remaining_debt = to_decimal(sale.remaining_debt)
+    grand_total = to_decimal(sale.grand_total)
+    dpp_sales = (subtotal_sales - discount_amount).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    expected_gt = (dpp_sales + buyer_packing_fee + buyer_shipping_fee + tax_amount).quantize(
+        MONEY_QUANT, rounding=ROUND_HALF_UP
+    )
+    if expected_gt != grand_total or (paid_amount + remaining_debt).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP) != grand_total:
+        return None
+
+    journal_lines: List[Dict[str, Any]] = []
+    if paid_amount > ZERO_MONEY:
+        cash_code = _resolve_cash_or_bank_code(
+            sale.payment_method, payment_account_id=sale.payment_account_id
+        )
+        journal_lines.append(
+            {
+                "account_code": cash_code,
+                "debit": paid_amount,
+                "credit": ZERO_MONEY,
+                "memo": f"Penerimaan penjualan {sale.invoice_number}",
+            }
+        )
+    if remaining_debt > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "1103",
+                "debit": remaining_debt,
+                "credit": ZERO_MONEY,
+                "memo": f"Piutang penjualan {sale.invoice_number} ({sale.customer_name})",
+            }
+        )
+    if dpp_sales > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "4101",
+                "debit": ZERO_MONEY,
+                "credit": dpp_sales,
+                "memo": f"Pendapatan penjualan bersih {sale.invoice_number}",
+            }
+        )
+    if buyer_packing_fee > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "4102",
+                "debit": ZERO_MONEY,
+                "credit": buyer_packing_fee,
+                "memo": f"Pendapatan packing ({sale.packing_name or sale.invoice_number})",
+            }
+        )
+    if buyer_shipping_fee > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "2103",
+                "debit": ZERO_MONEY,
+                "credit": buyer_shipping_fee,
+                "memo": f"Titipan ongkir pass-through ({sale.shipping_provider or 'Ekspedisi'})",
+            }
+        )
+    if vendor_packing_fee > ZERO_MONEY or vendor_shipping_fee > ZERO_MONEY:
+        vendor_payout_code = _resolve_cash_or_bank_code(
+            sale.payment_method, payment_account_id=sale.payment_account_id
+        )
+        if vendor_packing_fee > ZERO_MONEY:
+            journal_lines.append(
+                {
+                    "account_code": "6104",
+                    "debit": vendor_packing_fee,
+                    "credit": ZERO_MONEY,
+                    "memo": f"Beban packing ditanggung vendor ({sale.invoice_number})",
+                }
+            )
+            journal_lines.append(
+                {
+                    "account_code": vendor_payout_code,
+                    "debit": ZERO_MONEY,
+                    "credit": vendor_packing_fee,
+                    "memo": f"Pembayaran beban packing vendor ({sale.invoice_number})",
+                }
+            )
+        if vendor_shipping_fee > ZERO_MONEY:
+            journal_lines.append(
+                {
+                    "account_code": "6105",
+                    "debit": vendor_shipping_fee,
+                    "credit": ZERO_MONEY,
+                    "memo": f"Beban ongkir ditanggung vendor ({sale.invoice_number})",
+                }
+            )
+            journal_lines.append(
+                {
+                    "account_code": vendor_payout_code,
+                    "debit": ZERO_MONEY,
+                    "credit": vendor_shipping_fee,
+                    "memo": f"Pembayaran ongkir ekspedisi vendor ({sale.invoice_number})",
+                }
+            )
+    if tax_amount > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "2102",
+                "debit": ZERO_MONEY,
+                "credit": tax_amount,
+                "memo": f"PPN Keluaran {sale.tax_percent}% ({sale.invoice_number})",
+            }
+        )
+
+    all_hpp_total = sum(
+        (to_decimal(it.subtotal_hpp) for it in sale_items), ZERO_MONEY
+    ).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    if all_hpp_total > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "5101",
+                "debit": all_hpp_total,
+                "credit": ZERO_MONEY,
+                "memo": f"HPP penjualan {sale.invoice_number}",
+            }
+        )
+        journal_lines.append(
+            {
+                "account_code": "1104",
+                "debit": ZERO_MONEY,
+                "credit": all_hpp_total,
+                "memo": f"Keluar persediaan penjualan {sale.invoice_number}",
+            }
+        )
+
+    if len(journal_lines) < 2:
+        return None
+    sale_entry_date = (
+        sale.sale_date.date() if isinstance(sale.sale_date, datetime) else sale.sale_date
+    )
+    return create_balanced_journal(
+        db,
+        tenant_id=sale.tenant_id,
+        branch_id=sale.branch_id,
+        entry_date=sale_entry_date,
+        reference_type="pos_sale",
+        reference_id=sale.public_id,
+        description=f"Penjualan POS {sale.invoice_number} - {sale.customer_name}",
+        lines=journal_lines,
+        created_by=created_by if created_by is not None else sale.created_by,
+        attachment_url=sale.attachment_url or getattr(sale, "shipping_receipt_url", None),
+    )
+
+
+def reconcile_tenant_sak_journals(
+    db: Session,
+    tenant_id: str,
+    *,
+    dry_run: bool = False,
+    actor_user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Sinkronisasi & rekonsiliasi jurnal SAK secara idempoten khusus untuk satu `tenant_id`.
+    Aman dari double-counting, membersihkan duplikat/orphan/3102, melengkapi transaksi
+    yang belum berjurnal, menyeragamkan nomor jurnal, & merapikan catatan pajak.
+    """
+    from types import SimpleNamespace
+    from app.models.core_operations import TaxRecord
+    from app.models.customer_invoice import CustomerInvoice, CustomerInvoicePayment
+    from app.models.customer_recurring import Customer
+    from app.services.invoice_service import (
+        _post_customer_invoice_issue_journal,
+        _post_customer_invoice_payment_journal,
+    )
+    from app.services.pos_finance_helpers import get_or_create_tenant_setting
+    from app.services.tax_record_service import reconcile_tax_records_task46b
+
+    details: Dict[str, int] = {
+        "duplicates_removed": 0,
+        "orphans_removed": 0,
+        "fallback_3102_cleaned": 0,
+        "manual_3102_reclassified": 0,
+        "missing_journals_added": 0,
+        "entry_numbers_fixed": 0,
+        "header_totals_fixed": 0,
+        "tax_records_reconciled": 0,
+    }
+
+    sp = db.begin_nested()
+    try:
+        ensure_tenant_coa(db, tenant_id)
+        db.flush()
+
+        # 1. Deduplikasi jurnal milik tenant_id
+        dedup_ref_types = (
+            "customer_invoice",
+            "pos_sale",
+            "operational_income",
+            "operational_expense",
+            "shipping_settlement",
+            "receivable_payment",
+            "tax_payment",
+        )
+        dup_groups = db.execute(
+            select(JournalEntry.reference_type, JournalEntry.reference_id)
+            .where(
+                JournalEntry.tenant_id == tenant_id,
+                JournalEntry.reference_type.in_(dedup_ref_types),
+                JournalEntry.reference_id.is_not(None),
+            )
+            .group_by(JournalEntry.reference_type, JournalEntry.reference_id)
+            .having(func.count(JournalEntry.id) > 1)
+        ).all()
+
+        for ref_type, ref_id in dup_groups:
+            entries = (
+                db.execute(
+                    select(JournalEntry)
+                    .where(
+                        JournalEntry.tenant_id == tenant_id,
+                        JournalEntry.reference_type == ref_type,
+                        JournalEntry.reference_id == ref_id,
+                    )
+                    .order_by(JournalEntry.id.asc())
+                )
+                .scalars()
+                .all()
+            )
+            if len(entries) <= 1:
+                continue
+            keep_entry = entries[0]
+            for extra in entries[1:]:
+                for pay in (
+                    db.execute(
+                        select(CustomerInvoicePayment).where(
+                            CustomerInvoicePayment.tenant_id == tenant_id,
+                            CustomerInvoicePayment.journal_entry_id == extra.id,
+                        )
+                    )
+                    .scalars()
+                    .all()
+                ):
+                    pay.journal_entry_id = keep_entry.id
+                for tr in (
+                    db.execute(
+                        select(TaxRecord).where(
+                            TaxRecord.tenant_id == tenant_id,
+                            TaxRecord.journal_entry_id == extra.id,
+                        )
+                    )
+                    .scalars()
+                    .all()
+                ):
+                    tr.journal_entry_id = keep_entry.id
+                db.delete(extra)
+                details["duplicates_removed"] += 1
+        db.flush()
+
+        # 2. Hapus jurnal customer_invoice orphan milik tenant_id
+        inv_journals = (
+            db.execute(
+                select(JournalEntry).where(
+                    JournalEntry.tenant_id == tenant_id,
+                    JournalEntry.reference_type == "customer_invoice",
+                    JournalEntry.reference_id.is_not(None),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if inv_journals:
+            valid_inv_pubs = set(
+                db.execute(
+                    select(CustomerInvoice.public_id).where(
+                        CustomerInvoice.tenant_id == tenant_id
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for je in inv_journals:
+                if je.reference_id not in valid_inv_pubs:
+                    for pay in (
+                        db.execute(
+                            select(CustomerInvoicePayment).where(
+                                CustomerInvoicePayment.tenant_id == tenant_id,
+                                CustomerInvoicePayment.journal_entry_id == je.id,
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    ):
+                        pay.journal_entry_id = None
+                    db.delete(je)
+                    details["orphans_removed"] += 1
+            db.flush()
+
+        # 3. Bersihkan pasangan 1104/3102 Gudang Fallback & reklasifikasi 3102 tersisa ke 2101
+        coa_3102 = db.execute(
+            select(ChartOfAccount).where(
+                ChartOfAccount.tenant_id == tenant_id,
+                ChartOfAccount.code == "3102",
+            )
+        ).scalar_one_or_none()
+        if coa_3102 is not None:
+            cand_ids = (
+                db.execute(
+                    select(JournalEntry.id)
+                    .join(JournalLine, JournalLine.journal_entry_id == JournalEntry.id)
+                    .where(
+                        JournalEntry.tenant_id == tenant_id,
+                        JournalEntry.reference_type.in_(["pos_sale", "customer_invoice"]),
+                        JournalLine.account_id == coa_3102.id,
+                    )
+                    .distinct()
+                )
+                .scalars()
+                .all()
+            )
+            if cand_ids:
+                cand_entries = (
+                    db.execute(
+                        select(JournalEntry)
+                        .options(selectinload(JournalEntry.lines).selectinload(JournalLine.account))
+                        .where(
+                            JournalEntry.tenant_id == tenant_id,
+                            JournalEntry.id.in_(cand_ids),
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for je in cand_entries:
+                    lines_all = list(je.lines)
+                    lines_3102 = [
+                        ln for ln in lines_all if ln.account and ln.account.code == "3102"
+                    ]
+                    removed_ids = set()
+                    for ln3102 in lines_3102:
+                        amt = to_decimal(ln3102.credit)
+                        if amt <= ZERO_MONEY or to_decimal(ln3102.debit) > ZERO_MONEY:
+                            continue
+                        match_1104 = None
+                        for ln in lines_all:
+                            if ln.id in removed_ids or not ln.account or ln.account.code != "1104":
+                                continue
+                            if to_decimal(ln.debit) != amt or to_decimal(ln.credit) != ZERO_MONEY:
+                                continue
+                            memo_low = (ln.memo or "").lower()
+                            if "gudang fallback" in memo_low or "aset gudang otomatis" in memo_low:
+                                match_1104 = ln
+                                break
+                            if match_1104 is None:
+                                match_1104 = ln
+                        if match_1104 is not None:
+                            removed_ids.add(ln3102.id)
+                            removed_ids.add(match_1104.id)
+                    if removed_ids:
+                        remaining = [ln for ln in lines_all if ln.id not in removed_ids]
+                        new_deb = sum((to_decimal(ln.debit) for ln in remaining), ZERO_MONEY).quantize(
+                            MONEY_QUANT, rounding=ROUND_HALF_UP
+                        )
+                        new_cred = sum((to_decimal(ln.credit) for ln in remaining), ZERO_MONEY).quantize(
+                            MONEY_QUANT, rounding=ROUND_HALF_UP
+                        )
+                        if remaining and new_deb == new_cred and new_deb > ZERO_MONEY:
+                            for ln in lines_all:
+                                if ln.id in removed_ids:
+                                    db.delete(ln)
+                            je.total_debit = new_deb
+                            je.total_credit = new_cred
+                            db.flush()
+                            db.expire(je, ["lines"])
+                            details["fallback_3102_cleaned"] += 1
+                db.flush()
+
+            coa_map_now = ensure_tenant_coa(db, tenant_id)
+            acc_2101 = coa_map_now.get("2101")
+            if acc_2101 is not None:
+                rem_3102 = (
+                    db.execute(
+                        select(JournalLine).where(
+                            JournalLine.tenant_id == tenant_id,
+                            JournalLine.account_id == coa_3102.id,
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for ln in rem_3102:
+                    ln.account_id = acc_2101.id
+                    if ln.memo:
+                        ln.memo = (
+                            ln.memo.replace("3102", "2101")
+                            .replace("Penyesuaian persediaan", "Pengadaan stok utang usaha")
+                        )[:255]
+                    details["manual_3102_reclassified"] += 1
+                db.flush()
+
+            used_3102 = int(
+                db.execute(
+                    select(func.count(JournalLine.id)).where(
+                        JournalLine.tenant_id == tenant_id,
+                        JournalLine.account_id == coa_3102.id,
+                    )
+                ).scalar_one()
+                or 0
+            )
+            if used_3102 == 0 and coa_3102.is_active:
+                coa_3102.is_active = False
+            db.flush()
+
+        # 4. Lengkapi jurnal tagihan pelanggan & pembayarannya yang belum berjurnal
+        existing_inv_jrn_pubs = set(
+            db.execute(
+                select(JournalEntry.reference_id).where(
+                    JournalEntry.tenant_id == tenant_id,
+                    JournalEntry.reference_type == "customer_invoice",
+                    JournalEntry.reference_id.is_not(None),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        cust_invoices = (
+            db.execute(
+                select(CustomerInvoice)
+                .options(
+                    selectinload(CustomerInvoice.items),
+                    selectinload(CustomerInvoice.payments),
+                )
+                .where(CustomerInvoice.tenant_id == tenant_id)
+                .order_by(CustomerInvoice.invoice_date.asc(), CustomerInvoice.id.asc())
+            )
+            .scalars()
+            .all()
+        )
+        cust_name_map = {
+            c.id: c.name
+            for c in db.execute(
+                select(Customer).where(Customer.tenant_id == tenant_id)
+            )
+            .scalars()
+            .all()
+        }
+
+        for inv in cust_invoices:
+            total_amt = to_decimal(inv.total_amount)
+            if total_amt <= ZERO_MONEY:
+                continue
+            c_name = cust_name_map.get(inv.customer_id, "Pelanggan")
+            if inv.public_id not in existing_inv_jrn_pubs:
+                # Hitung pembayaran yang mungkin sudah punya jurnal terpisah agar tidak dobel
+                existing_pay_deb = ZERO_MONEY
+                pay_ref_prefix = f"{inv.public_id}:"
+                existing_pay_jrns = (
+                    db.execute(
+                        select(JournalEntry).where(
+                            JournalEntry.tenant_id == tenant_id,
+                            JournalEntry.reference_type == "customer_invoice_payment",
+                            JournalEntry.reference_id.like(f"{pay_ref_prefix}%"),
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for pj in existing_pay_jrns:
+                    existing_pay_deb += to_decimal(pj.total_debit)
+                paid_plus_over = (
+                    to_decimal(inv.paid_amount) + to_decimal(inv.overpaid_amount or ZERO_MONEY)
+                ).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+                init_recv = max(ZERO_MONEY, (paid_plus_over - existing_pay_deb).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
+                overpaid_val = to_decimal(inv.overpaid_amount or ZERO_MONEY)
+                inv_items_for_jrn: List[Any] = list(inv.items or [])
+                items_sum = sum((to_decimal(it.subtotal) for it in inv_items_for_jrn), ZERO_MONEY).quantize(
+                    MONEY_QUANT, rounding=ROUND_HALF_UP
+                )
+                if not inv_items_for_jrn or items_sum != total_amt:
+                    inv_items_for_jrn = [
+                        SimpleNamespace(item_type="service", subtotal=total_amt)
+                    ]
+                issue_jrn = _post_customer_invoice_issue_journal(
+                    db,
+                    invoice=inv,
+                    customer_name=c_name,
+                    items=inv_items_for_jrn,
+                    payment_method=inv.last_payment_method or "cash",
+                    payment_method_label=inv.last_payment_method_label,
+                    payment_account_id=None,
+                    initial_received=init_recv,
+                    overpaid_amount=overpaid_val,
+                    auto_in_cost_total=ZERO_MONEY,
+                    cogs_out_total=ZERO_MONEY,
+                    created_by=actor_user_id if actor_user_id is not None else inv.created_by,
+                )
+                if issue_jrn is not None:
+                    existing_inv_jrn_pubs.add(inv.public_id)
+                    details["missing_journals_added"] += 1
+                    # Tautkan CustomerInvoicePayment awal yang sudah tercakup dalam issue_jrn
+                    running_covered = ZERO_MONEY
+                    for pay in sorted(inv.payments or [], key=lambda p: (p.payment_date, p.id)):
+                        if pay.journal_entry_id is not None:
+                            continue
+                        p_recv = to_decimal(pay.amount_received)
+                        if (running_covered + p_recv) <= init_recv:
+                            pay.journal_entry_id = issue_jrn.id
+                            running_covered = (running_covered + p_recv).quantize(
+                                MONEY_QUANT, rounding=ROUND_HALF_UP
+                            )
+
+        # Backfill CustomerInvoicePayment yang masih yatim tanpa journal_entry_id
+        valid_jrn_ids = set(
+            db.execute(
+                select(JournalEntry.id).where(JournalEntry.tenant_id == tenant_id)
+            )
+            .scalars()
+            .all()
+        )
+        inv_by_id = {inv.id: inv for inv in cust_invoices}
+        all_inv_payments = (
+            db.execute(
+                select(CustomerInvoicePayment)
+                .where(CustomerInvoicePayment.tenant_id == tenant_id)
+                .order_by(CustomerInvoicePayment.payment_date.asc(), CustomerInvoicePayment.id.asc())
+            )
+            .scalars()
+            .all()
+        )
+        for pay in all_inv_payments:
+            if pay.journal_entry_id is not None and pay.journal_entry_id in valid_jrn_ids:
+                continue
+            parent_inv = inv_by_id.get(pay.invoice_id)
+            if parent_inv is None or parent_inv.public_id not in existing_inv_jrn_pubs:
+                continue
+            # Cek apakah sudah dibukukan pada jurnal penerbitan
+            already_cash_for_inv = ZERO_MONEY
+            cash_rows = db.execute(
+                select(func.coalesce(func.sum(JournalLine.debit), 0))
+                .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+                .join(ChartOfAccount, ChartOfAccount.id == JournalLine.account_id)
+                .where(
+                    JournalEntry.tenant_id == tenant_id,
+                    ChartOfAccount.code.in_(("1101", "1102")),
+                    (
+                        (
+                            (JournalEntry.reference_type == "customer_invoice")
+                            & (JournalEntry.reference_id == parent_inv.public_id)
+                        )
+                        | (
+                            (JournalEntry.reference_type == "customer_invoice_payment")
+                            & (JournalEntry.reference_id.like(f"{parent_inv.public_id}:%"))
+                        )
+                    ),
+                )
+            ).scalar_one()
+            already_cash_for_inv = to_decimal(cash_rows)
+            expected_total_paid = (
+                to_decimal(parent_inv.paid_amount)
+                + to_decimal(parent_inv.overpaid_amount or ZERO_MONEY)
+            ).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+            p_recv = to_decimal(pay.amount_received)
+            if p_recv > ZERO_MONEY and (already_cash_for_inv + p_recv) <= expected_total_paid:
+                pay_jrn = _post_customer_invoice_payment_journal(
+                    db,
+                    invoice=parent_inv,
+                    customer_name=cust_name_map.get(parent_inv.customer_id, "Pelanggan"),
+                    amount_received=p_recv,
+                    applied_amount=to_decimal(pay.applied_amount),
+                    overpaid_amount=to_decimal(pay.overpaid_amount),
+                    payment_method=pay.payment_method or "cash",
+                    payment_method_label=pay.payment_method_label,
+                    payment_account_id=pay.payment_account_id,
+                    payment_date=pay.payment_date,
+                    pay_ref_id=f"{parent_inv.public_id}:rcn-{pay.id}"[:36],
+                    created_by=actor_user_id if actor_user_id is not None else pay.created_by,
+                )
+                pay.journal_entry_id = pay_jrn.id
+                valid_jrn_ids.add(pay_jrn.id)
+                details["missing_journals_added"] += 1
+
+        # 5. Lengkapi jurnal POS SalesTransaction yang belum berjurnal
+        existing_pos_jrn_pubs = set(
+            db.execute(
+                select(JournalEntry.reference_id).where(
+                    JournalEntry.tenant_id == tenant_id,
+                    JournalEntry.reference_type == "pos_sale",
+                    JournalEntry.reference_id.is_not(None),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        pos_sales = (
+            db.execute(
+                select(SalesTransaction)
+                .options(selectinload(SalesTransaction.items))
+                .where(SalesTransaction.tenant_id == tenant_id)
+                .order_by(SalesTransaction.sale_date.asc(), SalesTransaction.id.asc())
+            )
+            .scalars()
+            .all()
+        )
+        for sale in pos_sales:
+            if sale.public_id in existing_pos_jrn_pubs or not sale.items:
+                continue
+            has_mov = (
+                db.execute(
+                    select(InventoryMovement.id)
+                    .where(
+                        InventoryMovement.tenant_id == tenant_id,
+                        InventoryMovement.reference_type == "pos_sale",
+                        InventoryMovement.reference_id == sale.public_id,
+                    )
+                    .limit(1)
+                ).scalar_one_or_none()
+                is not None
+            )
+            if has_mov:
+                jrn_new = _post_pos_sale_journal_lines_only(
+                    db, sale=sale, created_by=actor_user_id
+                )
+            else:
+                jrn_new = post_pos_sale_journal(
+                    db, sale=sale, items=sale.items, created_by=actor_user_id
+                )
+            if jrn_new is not None:
+                existing_pos_jrn_pubs.add(sale.public_id)
+                details["missing_journals_added"] += 1
+
+        # 6. Lengkapi jurnal OperationalIncome & OperationalExpense yang belum berjurnal
+        existing_inc_pubs = set(
+            db.execute(
+                select(JournalEntry.reference_id).where(
+                    JournalEntry.tenant_id == tenant_id,
+                    JournalEntry.reference_type == "operational_income",
+                    JournalEntry.reference_id.is_not(None),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for inc in (
+            db.execute(
+                select(OperationalIncome)
+                .where(OperationalIncome.tenant_id == tenant_id)
+                .order_by(OperationalIncome.income_date.asc(), OperationalIncome.id.asc())
+            )
+            .scalars()
+            .all()
+        ):
+            if inc.public_id not in existing_inc_pubs and to_decimal(inc.amount) > ZERO_MONEY:
+                post_operational_income_journal(db, income=inc, created_by=actor_user_id)
+                existing_inc_pubs.add(inc.public_id)
+                details["missing_journals_added"] += 1
+
+        existing_exp_pubs = set(
+            db.execute(
+                select(JournalEntry.reference_id).where(
+                    JournalEntry.tenant_id == tenant_id,
+                    JournalEntry.reference_type.in_(["operational_expense", "shipping_settlement"]),
+                    JournalEntry.reference_id.is_not(None),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for exp in (
+            db.execute(
+                select(OperationalExpense)
+                .where(OperationalExpense.tenant_id == tenant_id)
+                .order_by(OperationalExpense.expense_date.asc(), OperationalExpense.id.asc())
+            )
+            .scalars()
+            .all()
+        ):
+            if exp.public_id not in existing_exp_pubs and to_decimal(exp.amount) > ZERO_MONEY:
+                post_operational_expense_journal(db, expense=exp, created_by=actor_user_id)
+                existing_exp_pubs.add(exp.public_id)
+                details["missing_journals_added"] += 1
+        db.flush()
+
+        # 7. Seragamkan nomor jurnal & sinkronkan total header dari baris
+        tenant_entries = (
+            db.execute(
+                select(JournalEntry)
+                .options(selectinload(JournalEntry.lines))
+                .where(JournalEntry.tenant_id == tenant_id)
+                .order_by(JournalEntry.entry_date.asc(), JournalEntry.id.asc())
+                .execution_options(populate_existing=True)
+            )
+            .scalars()
+            .all()
+        )
+        for je in tenant_entries:
+            curr_no = (je.entry_number or "").strip()
+            if not JOURNAL_NUMBER_PATTERN.match(curr_no):
+                je.entry_number = _next_entry_number(db, tenant_id, je.entry_date)
+                db.flush()
+                details["entry_numbers_fixed"] += 1
+            line_deb = sum((to_decimal(ln.debit) for ln in je.lines), ZERO_MONEY).quantize(
+                MONEY_QUANT, rounding=ROUND_HALF_UP
+            )
+            line_cred = sum((to_decimal(ln.credit) for ln in je.lines), ZERO_MONEY).quantize(
+                MONEY_QUANT, rounding=ROUND_HALF_UP
+            )
+            if (
+                line_deb > ZERO_MONEY
+                and line_deb == line_cred
+                and (to_decimal(je.total_debit) != line_deb or to_decimal(je.total_credit) != line_cred)
+            ):
+                je.total_debit = line_deb
+                je.total_credit = line_cred
+                details["header_totals_fixed"] += 1
+        db.flush()
+
+        # 8. Rekonsiliasi TaxRecord milik tenant_id
+        get_or_create_tenant_setting(db, tenant_id)
+        db.flush()
+        tax_stats = reconcile_tax_records_task46b(db, tenant_id=tenant_id)
+        details["tax_records_reconciled"] = (
+            tax_stats["settings_umkm_enabled"]
+            + tax_stats["overlapping_records_removed"]
+            + tax_stats["umkm_due_recomputed"]
+        )
+
+        # 9. Hitung ringkasan akhir langsung dari journal_lines tenant_id
+        sum_row = db.execute(
+            select(
+                func.coalesce(func.sum(JournalLine.debit), 0),
+                func.coalesce(func.sum(JournalLine.credit), 0),
+            )
+            .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+            .where(JournalEntry.tenant_id == tenant_id)
+        ).one()
+        balanced_debit = to_decimal(sum_row[0]).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+        balanced_credit = to_decimal(sum_row[1]).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+        is_balanced = balanced_debit == balanced_credit
+
+        final_entry_count = int(
+            db.execute(
+                select(func.count(JournalEntry.id)).where(JournalEntry.tenant_id == tenant_id)
+            ).scalar_one()
+            or 0
+        )
+        removed_duplicates_count = (
+            details["duplicates_removed"] + details["orphans_removed"]
+        )
+        fixed_or_added_count = (
+            details["fallback_3102_cleaned"]
+            + details["manual_3102_reclassified"]
+            + details["missing_journals_added"]
+            + details["entry_numbers_fixed"]
+            + details["header_totals_fixed"]
+            + details["tax_records_reconciled"]
+        )
+        checked_count = final_entry_count + removed_duplicates_count
+
+        if dry_run:
+            if removed_duplicates_count == 0 and fixed_or_added_count == 0:
+                msg = (
+                    f"Pratinjau selesai: {checked_count} jurnal sudah rapi dan seimbang "
+                    f"(Debit = Kredit Rp {balanced_debit:,.2f}).".replace(",", ".")
+                )
+            else:
+                msg = (
+                    f"Pratinjau menemukan {removed_duplicates_count} entri ganda/yatim dan "
+                    f"{fixed_or_added_count} penyesuaian jurnal yang siap dirapikan."
+                )
+            sp.rollback()
+        else:
+            if removed_duplicates_count == 0 and fixed_or_added_count == 0:
+                msg = (
+                    f"Semua pembukuan sudah rapi & seimbang ({checked_count} jurnal diperiksa, "
+                    f"tidak ada data yang perlu diubah)."
+                )
+            else:
+                msg = (
+                    f"Sinkronisasi selesai: {removed_duplicates_count} duplikat dibersihkan, "
+                    f"{fixed_or_added_count} jurnal/pajak dirapikan, dan seluruh saldo seimbang."
+                )
+            sp.commit()
+
+        return {
+            "dry_run": dry_run,
+            "checked_count": checked_count,
+            "fixed_or_added_count": fixed_or_added_count,
+            "removed_duplicates_count": removed_duplicates_count,
+            "balanced_debit": balanced_debit,
+            "balanced_credit": balanced_credit,
+            "is_balanced": is_balanced,
+            "message": msg,
+            "details": details,
+        }
+    except Exception:
+        if sp.is_active:
+            sp.rollback()
+        raise

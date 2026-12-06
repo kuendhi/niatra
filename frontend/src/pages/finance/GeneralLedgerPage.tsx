@@ -4,6 +4,7 @@ import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
+import { SakReconcileAction } from '../../components/finance/SakReconcileAction'
 import {
   COA_FILTER_OPTIONS,
   downloadReportCsv,
@@ -124,6 +125,7 @@ export function GeneralLedgerPage() {
             exportingCsv={exporting}
             onExportPdf={() => void handleExportPdf()}
             exportingPdf={exportingPdf}
+            primaryAction={<SakReconcileAction compact onReconciled={() => void loadReport()} />}
           />
 
           {/* Filter COA */}
