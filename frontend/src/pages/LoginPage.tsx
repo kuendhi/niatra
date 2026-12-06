@@ -11,6 +11,11 @@ import {
   showNiatraToast,
   verifyAndroidOfflineLogin,
 } from '../utils/androidBridge'
+import {
+  getTenantLocalStorageSummary,
+  saveWebOfflineLoginProfile,
+  verifyWebOfflineLogin,
+} from '../utils/localOfflineStore'
 
 const LAST_LOGIN_STORAGE_KEY = 'niatra_last_login_identity'
 const REMEMBER_PREF_STORAGE_KEY = 'niatra_remember_pref'
@@ -109,7 +114,10 @@ function resolveSafeRedirect(
 }
 
 export function LoginPage() {
-  const { user, login, restoreOfflineSession } = useAuth()
+  const { user, login, restoreOfflineSession, sessionNeedsReauth } = useAuth()
+  const [savedOfflineVaultCount] = useState<number>(
+    () => getTenantLocalStorageSummary().vault_accounts_count,
+  )
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
@@ -149,10 +157,10 @@ export function LoginPage() {
   }, [])
 
   useEffect(() => {
-    if (user) {
+    if (user && !sessionNeedsReauth) {
       navigate(resolveSafeRedirect(redirectParam, stateFrom, user.role), { replace: true })
     }
-  }, [user, navigate, redirectParam, stateFrom])
+  }, [user, sessionNeedsReauth, navigate, redirectParam, stateFrom])
 
   function handleRememberChange(checked: boolean) {
     setRememberMe(checked)
@@ -166,20 +174,46 @@ export function LoginPage() {
     setHasSavedIdentity(false)
   }
 
-  function tryOfflineBridgeLogin(cleanIdentifier: string, passwordAttempt: string): boolean {
-    if (!isAndroidHybridApp()) {
-      return false
+  async function tryOfflineDeviceLogin(
+    cleanIdentifier: string,
+    passwordAttempt: string,
+  ): Promise<boolean> {
+    let hybridError = ''
+    if (isAndroidHybridApp()) {
+      const bridgeResult = verifyAndroidOfflineLogin(cleanIdentifier, passwordAttempt)
+      if (bridgeResult.success) {
+        const restored = restoreOfflineSession(bridgeResult.session)
+        if (!restored) {
+          setErrorMessage('Data sesi offline di HP belum lengkap. Hubungkan internet lalu masuk ulang.')
+          return true
+        }
+        if (rememberMe && cleanIdentifier) {
+          saveLastLoginIdentity(cleanIdentifier)
+          setHasSavedIdentity(true)
+        }
+        setPassword('')
+        showNiatraToast(
+          'Masuk dalam Mode Offline — transaksi disimpan di HP dan otomatis dikirim saat online.',
+          'info',
+        )
+        navigate(resolveSafeRedirect(redirectParam, stateFrom, restored.role), { replace: true })
+        return true
+      }
+      hybridError = bridgeResult.message || ''
     }
-    const bridgeResult = verifyAndroidOfflineLogin(cleanIdentifier, passwordAttempt)
-    if (!bridgeResult.success) {
+
+    const webResult = await verifyWebOfflineLogin(cleanIdentifier, passwordAttempt)
+    if (!webResult.success) {
       setErrorMessage(
-        bridgeResult.message || 'Akun atau kata sandi offline tidak cocok di perangkat ini.',
+        webResult.message ||
+          hybridError ||
+          'Akun ini belum pernah masuk online atau kata sandi offline tidak cocok.',
       )
       return true
     }
-    const restored = restoreOfflineSession(bridgeResult.session)
+    const restored = restoreOfflineSession(webResult.session)
     if (!restored) {
-      setErrorMessage('Data sesi offline di perangkat belum lengkap. Hubungkan ke internet.')
+      setErrorMessage('Data sesi offline belum lengkap. Hubungkan ke internet.')
       return true
     }
     if (rememberMe && cleanIdentifier) {
@@ -188,7 +222,7 @@ export function LoginPage() {
     }
     setPassword('')
     showNiatraToast(
-      'Masuk dalam Mode Offline — data akan otomatis disinkronkan saat online.',
+      'Masuk dalam Mode Offline — akan disinkronkan otomatis saat internet kembali aktif.',
       'info',
     )
     navigate(resolveSafeRedirect(redirectParam, stateFrom, restored.role), { replace: true })
@@ -205,24 +239,28 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       if (isDeviceOffline()) {
-        const handled = tryOfflineBridgeLogin(cleanIdentifier, passwordAttempt)
-        if (!handled) {
-          setErrorMessage(
-            'Perangkat sedang offline. Login offline hanya tersedia di Aplikasi Android Niatra.',
-          )
-        }
+        await tryOfflineDeviceLogin(cleanIdentifier, passwordAttempt)
         return
       }
 
       const profile = await login(cleanIdentifier, passwordAttempt, rememberMe)
+      const snapshot = buildOfflineSessionSnapshot(profile)
+      const snapshotJson = JSON.stringify(snapshot)
+      const resolvedTenantId =
+        profile.tenant?.public_id ||
+        profile.tenant_id ||
+        (profile.role === 'superadmin' ? 'superadmin' : 'default')
+
       if (isAndroidHybridApp()) {
-        const snapshot = buildOfflineSessionSnapshot(profile)
-        saveAndroidOfflineLoginProfile(
-          cleanIdentifier,
-          passwordAttempt,
-          JSON.stringify(snapshot),
-        )
+        saveAndroidOfflineLoginProfile(cleanIdentifier, passwordAttempt, snapshotJson)
       }
+      await saveWebOfflineLoginProfile(
+        cleanIdentifier,
+        passwordAttempt,
+        snapshotJson,
+        resolvedTenantId,
+      )
+
       if (rememberMe && cleanIdentifier) {
         saveLastLoginIdentity(cleanIdentifier)
         setHasSavedIdentity(true)
@@ -235,10 +273,9 @@ export function LoginPage() {
     } catch (err) {
       if (
         !(err instanceof ApiError) &&
-        (isDeviceOffline() || isNetworkDisconnectError(err)) &&
-        isAndroidHybridApp()
+        (isDeviceOffline() || isNetworkDisconnectError(err))
       ) {
-        tryOfflineBridgeLogin(cleanIdentifier, passwordAttempt)
+        await tryOfflineDeviceLogin(cleanIdentifier, passwordAttempt)
         return
       }
       if (err instanceof ApiError) {
@@ -319,13 +356,30 @@ export function LoginPage() {
               Gunakan akun yang sudah didaftarkan oleh Admin Niatra.
             </p>
 
-            {isHybrid && isOffline && (
-              <p
-                data-testid="login-offline-hint"
-                className="mt-2 rounded-[10px] border border-[#2EC5E6]/60 bg-[#EFF8FD] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#063A5E]"
+            {sessionNeedsReauth && (
+              <div
+                data-testid="login-reauth-hint"
+                className="mt-2 rounded-[12px] border border-[#F59E0B]/70 bg-[#FFFBEB] px-3 py-2 text-[12px] font-semibold text-[#78350F]"
               >
-                Mode Offline aktif &mdash; bisa masuk memakai akun yang pernah login di HP ini.
-              </p>
+                <p className="font-extrabold">Perbarui Sesi Login Online</p>
+                <p className="mt-0.5 text-[11.5px] font-medium">
+                  Anda sebelumnya masuk dalam mode offline. Masuk ulang secara online agar antrean data di HP bisa dikirim ke server.
+                </p>
+              </div>
+            )}
+
+            {isOffline && (
+              <div
+                data-testid="login-offline-hint"
+                className="mt-2 rounded-[12px] border border-[#2EC5E6]/70 bg-[#EFF8FD] px-3 py-2 text-[12px] font-semibold text-[#063A5E]"
+              >
+                <p className="font-extrabold">Sedang Tidak Ada Internet (Mode Offline)</p>
+                <p className="mt-0.5 text-[11.5px] font-medium">
+                  {isHybrid || savedOfflineVaultCount > 0
+                    ? `Akun yang sudah pernah login online di perangkat ini tetap bisa masuk offline${savedOfflineVaultCount > 0 ? ` (${savedOfflineVaultCount} akun siap offline)` : ''}. Login pertama kali butuh internet.`
+                    : 'Login pertama kali wajib tersambung internet agar akun tersimpan aman untuk mode offline.'}
+                </p>
+              </div>
             )}
 
             <form

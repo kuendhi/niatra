@@ -17,6 +17,8 @@ import {
   type TaxSummaryDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { useSyncStatus } from '../../stores/syncStore'
+import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
 
 function getLocalTodayIso(): string {
@@ -47,6 +49,7 @@ function paymentMethodLabel(method?: string | null): string {
 
 export function TaxReportPage() {
   const { canAccess } = useAccess()
+  const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canView = canAccess('tax_report', 'view')
   const canPayTax = canAccess('tax_report', 'create_edit')
   const canExport = canAccess('finance_sak', 'view')
@@ -94,6 +97,27 @@ export function TaxReportPage() {
     void loadReport()
   }, [loadReport])
 
+  useEffect(() => {
+    if (!canView) return
+    const handleReload = () => void loadReport()
+    const handleNetwork = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detail?.online !== false) handleReload()
+    }
+    const handleSyncDone = (ev: Event) => {
+      const detail = (ev as CustomEvent<SyncStatusEventDetail>).detail
+      if (Array.isArray(detail?.synced_ids) && detail.synced_ids.length > 0) handleReload()
+    }
+    window.addEventListener('online', handleReload)
+    window.addEventListener('niatra-network-change', handleNetwork)
+    window.addEventListener('niatra-sync-status', handleSyncDone)
+    return () => {
+      window.removeEventListener('online', handleReload)
+      window.removeEventListener('niatra-network-change', handleNetwork)
+      window.removeEventListener('niatra-sync-status', handleSyncDone)
+    }
+  }, [canView, loadReport])
+
   function openPayPanel(record: TaxRecordDto) {
     setPayingRecord(record)
     setPaidDate(getLocalTodayIso())
@@ -124,16 +148,22 @@ export function TaxReportPage() {
     setSubmittingPay(true)
     setPayErrorMsg('')
     try {
-      const updated = await confirmTaxPayment(payingRecord.public_id, {
-        paid_at: paidDate || getLocalTodayIso(),
-        paid_amount: paidAmount,
-        payment_method: paymentMethod,
-        payment_notes: paymentNotes.trim() || undefined,
-        payment_proof_url: paymentProofUrl,
-      })
+      const updated = await confirmTaxPayment(
+        payingRecord.public_id,
+        {
+          paid_at: paidDate || getLocalTodayIso(),
+          paid_amount: paidAmount,
+          payment_method: paymentMethod,
+          payment_notes: paymentNotes.trim() || undefined,
+          payment_proof_url: paymentProofUrl,
+        },
+        payingRecord,
+      )
       setPayingRecord(null)
       setPaySuccessMsg(
-        `Pembayaran pajak ${updated.tax_type} (${formatShortDate(updated.period_start)} s/d ${formatShortDate(updated.period_end)}) sebesar ${formatRupiah(updated.paid_amount)} berhasil disimpan & dijurnal.`,
+        updated.offline_queued
+          ? `Konfirmasi pajak ${updated.tax_type} (${formatRupiah(updated.paid_amount)}) beserta bukti disimpan offline di HP & akan otomatis disinkronkan saat online.`
+          : `Pembayaran pajak ${updated.tax_type} (${formatShortDate(updated.period_start)} s/d ${formatShortDate(updated.period_end)}) sebesar ${formatRupiah(updated.paid_amount)} berhasil disimpan & dijurnal.`,
       )
       await loadReport()
     } catch (err) {
@@ -183,6 +213,35 @@ export function TaxReportPage() {
             exportingCsv={exporting}
             exportLabel="Unduh Rekap Pajak (CSV)"
           />
+
+          {(!isOnline || data?.is_cached_offline || pendingCount > 0 || syncing) && (
+            <div
+              data-testid="tax-sync-banner"
+              className="flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3 py-2 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="text-[12px] font-extrabold">
+                  {syncing
+                    ? 'Menyinkronkan bukti bayar & ringkasan pajak...'
+                    : !isOnline || data?.is_cached_offline
+                      ? 'Mode Offline — menampilkan rekap pajak tersimpan di HP (konfirmasi bayar + bukti tetap bisa diantrekan)'
+                      : `${pendingCount} antrean offline menunggu sinkronisasi otomatis`}
+                </p>
+                {data?.cached_at && (
+                  <p className="text-[11px] font-medium text-[#355E78]">
+                    Data lokal terakhir: {new Date(data.cached_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadReport()}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+              >
+                Segarkan
+              </button>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 py-2 text-[12px] font-semibold text-[var(--danger)]">
@@ -296,7 +355,7 @@ export function TaxReportPage() {
                             data-testid="tax-paid-badge"
                             className="inline-flex items-center rounded-full bg-[#0A6EBD] px-2.5 py-0.5 text-[11px] font-extrabold text-white"
                           >
-                            Sudah Dibayar
+                            {activeRec.offline_queued ? 'Sudah Dibayar (Antrean Offline)' : 'Sudah Dibayar'}
                           </span>
                         ) : activeRec.is_overdue ? (
                           <span className="inline-flex items-center rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[11px] font-extrabold text-white">
@@ -452,6 +511,7 @@ export function TaxReportPage() {
                     <div className="sm:col-span-2">
                       <TransactionImagePicker
                         compact
+                        allowOfflineDataUrl
                         attachmentUrl={paymentProofUrl}
                         onChange={setPaymentProofUrl}
                         onProcessingChange={setProofBusy}

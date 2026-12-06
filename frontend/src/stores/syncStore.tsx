@@ -6,6 +6,10 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { refreshCustomerSuggestionsCache } from '../services/customerService'
+import { removeSyncedOfflineTaxPayments } from '../services/financeService'
+import { removeSyncedOfflinePosReceipts } from '../services/posService'
+import { removeSyncedOfflineOpnameSessions } from '../services/stockOpnameService'
 import {
   getAndroidPendingSyncCount,
   getAndroidSyncQueue,
@@ -15,15 +19,23 @@ import {
   type OfflineSyncQueueItem,
   type SyncStatusEventDetail,
 } from '../utils/androidBridge'
+import {
+  flushBrowserOutbox,
+  getTenantLocalStorageSummary,
+  type TenantStorageSummary,
+} from '../utils/localOfflineStore'
 
 interface SyncContextValue {
   isHybrid: boolean
   isOnline: boolean
   pendingCount: number
   authRequiredCount: number
+  conflictCount: number
+  syncedCount: number
   syncing: boolean
   lastError: string | null
   queueItems: OfflineSyncQueueItem[]
+  storageSummary: TenantStorageSummary
   refreshSyncState: () => void
 }
 
@@ -34,27 +46,31 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [isOnline, setIsOnline] = useState<boolean>(() => !isDeviceOffline())
   const [pendingCount, setPendingCount] = useState<number>(() => getAndroidPendingSyncCount())
   const [authRequiredCount, setAuthRequiredCount] = useState<number>(0)
+  const [conflictCount, setConflictCount] = useState<number>(0)
+  const [syncedCount, setSyncedCount] = useState<number>(0)
   const [syncing, setSyncing] = useState<boolean>(false)
   const [lastError, setLastError] = useState<string | null>(null)
   const [queueItems, setQueueItems] = useState<OfflineSyncQueueItem[]>(() =>
     getAndroidSyncQueue(),
+  )
+  const [storageSummary, setStorageSummary] = useState<TenantStorageSummary>(() =>
+    getTenantLocalStorageSummary(),
   )
 
   const refreshSyncState = useCallback(() => {
     const hybrid = isAndroidHybridApp()
     setIsHybrid(hybrid)
     setIsOnline(!isDeviceOffline())
-    if (hybrid) {
-      const items = getAndroidSyncQueue()
-      setQueueItems(items)
-      const countFromBridge = getAndroidPendingSyncCount()
-      setPendingCount(countFromBridge > 0 ? countFromBridge : items.length)
-      setAuthRequiredCount(items.filter((i) => i.status === 'AUTH_REQUIRED').length)
-    } else {
-      setQueueItems([])
-      setPendingCount(0)
-      setAuthRequiredCount(0)
-    }
+
+    const items = getAndroidSyncQueue()
+    setQueueItems(items)
+    const unsyncedItems = items.filter((i) => i.status !== 'SYNCED')
+    const countFromBridge = getAndroidPendingSyncCount()
+    setPendingCount(countFromBridge > 0 ? countFromBridge : unsyncedItems.length)
+    setAuthRequiredCount(items.filter((i) => i.status === 'AUTH_REQUIRED').length)
+    setConflictCount(items.filter((i) => i.status === 'CONFLICT').length)
+    setSyncedCount(items.filter((i) => i.status === 'SYNCED').length)
+    setStorageSummary(getTenantLocalStorageSummary())
   }, [])
 
   useEffect(() => {
@@ -62,10 +78,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
     const handleNetworkChange = (ev: Event) => {
       const custom = ev as CustomEvent<{ online?: boolean }>
-      if (typeof custom.detail?.online === 'boolean') {
-        setIsOnline(custom.detail.online)
-      } else {
-        setIsOnline(!isDeviceOffline())
+      const nextOnline =
+        typeof custom.detail?.online === 'boolean' ? custom.detail.online : !isDeviceOffline()
+      setIsOnline(nextOnline)
+      if (nextOnline && !isAndroidHybridApp()) {
+        void flushBrowserOutbox()
       }
       refreshSyncState()
     }
@@ -82,11 +99,21 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         } else if (typeof detail.auth_required === 'boolean') {
           setAuthRequiredCount(detail.auth_required ? 1 : 0)
         }
+        if (typeof detail.conflict_count === 'number') {
+          setConflictCount(detail.conflict_count)
+        }
+        if (typeof detail.synced_count === 'number') {
+          setSyncedCount(detail.synced_count)
+        }
         setSyncing(Boolean(detail.syncing))
         setLastError(detail.last_error ?? null)
 
         const syncedIds = Array.isArray(detail.synced_ids) ? detail.synced_ids : []
         if (syncedIds.length > 0) {
+          removeSyncedOfflinePosReceipts(syncedIds)
+          removeSyncedOfflineTaxPayments(syncedIds)
+          removeSyncedOfflineOpnameSessions(syncedIds)
+          void refreshCustomerSuggestionsCache()
           showNiatraToast(
             `${syncedIds.length} transaksi offline berhasil disinkronkan ke server.`,
             'info',
@@ -94,10 +121,15 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         }
       }
       setQueueItems(getAndroidSyncQueue())
+      setStorageSummary(getTenantLocalStorageSummary())
     }
 
     const handleBrowserOnline = () => {
-      setIsOnline(!isDeviceOffline())
+      const nextOnline = !isDeviceOffline()
+      setIsOnline(nextOnline)
+      if (nextOnline && !isAndroidHybridApp()) {
+        void flushBrowserOutbox()
+      }
       refreshSyncState()
     }
 
@@ -112,7 +144,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     window.addEventListener('offline', handleBrowserOffline)
     window.addEventListener('focus', refreshSyncState)
 
-    const timer = window.setInterval(refreshSyncState, 1500)
+    const timer = window.setInterval(refreshSyncState, 2000)
 
     return () => {
       window.removeEventListener('niatra-network-change', handleNetworkChange)
@@ -131,9 +163,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         isOnline,
         pendingCount,
         authRequiredCount,
+        conflictCount,
+        syncedCount,
         syncing,
         lastError,
         queueItems,
+        storageSummary,
         refreshSyncState,
       }}
     >

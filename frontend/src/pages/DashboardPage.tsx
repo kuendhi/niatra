@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
@@ -10,10 +10,13 @@ import {
 } from '../components/dashboard/DashboardCharts'
 import {
   getDashboardOwnerSummary,
+  readCachedDashboardOwnerSummary,
   type DashboardOwnerSummaryDto,
 } from '../services/dashboardService'
 import { useAuth } from '../stores/authStore'
+import { useSyncStatus } from '../stores/syncStore'
 import { useAccess } from '../utils/access'
+import { type SyncStatusEventDetail } from '../utils/androidBridge'
 import { formatRupiah } from '../utils/formatters'
 
 function formatTodayIndo(rawDate?: string): string {
@@ -30,6 +33,7 @@ function formatTodayIndo(rawDate?: string): string {
 
 export function DashboardPage() {
   const { user } = useAuth()
+  const { isOnline, pendingCount, syncing } = useSyncStatus()
   const { canAccess } = useAccess()
   const tenant = user?.tenant
 
@@ -38,36 +42,73 @@ export function DashboardPage() {
   const canViewPos = canAccess('pos', 'view')
   const canViewInventory = canAccess('inventory', 'view')
 
-  const [summary, setSummary] = useState<DashboardOwnerSummaryDto | null>(null)
+  const [summary, setSummary] = useState<DashboardOwnerSummaryDto | null>(() => {
+    if (!canViewFinance) return null
+    const cached = readCachedDashboardOwnerSummary()
+    return cached?.data
+      ? { ...cached.data, is_cached_offline: true, cached_at: cached.updated_at || null }
+      : null
+  })
   const [loadingStats, setLoadingStats] = useState(canViewFinance)
+  const [refreshingStats, setRefreshingStats] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
+  const loadSummary = useCallback(
+    async (silent = false) => {
+      if (!canViewFinance) {
+        setLoadingStats(false)
+        return
+      }
+      if (!silent) {
+        setLoadingStats((prev) => prev)
+      }
+      setRefreshingStats(true)
+      setErrorMsg('')
+      try {
+        const res = await getDashboardOwnerSummary()
+        setSummary(res)
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Ringkasan dashboard sementara gagal dimuat.',
+        )
+      } finally {
+        setLoadingStats(false)
+        setRefreshingStats(false)
+      }
+    },
+    [canViewFinance],
+  )
+
   useEffect(() => {
-    if (!canViewFinance) {
-      setLoadingStats(false)
-      return
+    void loadSummary(false)
+  }, [loadSummary])
+
+  useEffect(() => {
+    if (!canViewFinance) return
+    const handleOnlineRefresh = () => {
+      void loadSummary(true)
     }
-    let cancelled = false
-    setLoadingStats(true)
-    setErrorMsg('')
-    getDashboardOwnerSummary()
-      .then((res) => {
-        if (!cancelled) setSummary(res)
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setErrorMsg(
-            err instanceof Error ? err.message : 'Ringkasan dashboard sementara gagal dimuat.',
-          )
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingStats(false)
-      })
+    const handleNetworkChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detail?.online !== false) {
+        void loadSummary(true)
+      }
+    }
+    const handleSyncDone = (ev: Event) => {
+      const detail = (ev as CustomEvent<SyncStatusEventDetail>).detail
+      if (Array.isArray(detail?.synced_ids) && detail.synced_ids.length > 0) {
+        void loadSummary(true)
+      }
+    }
+    window.addEventListener('online', handleOnlineRefresh)
+    window.addEventListener('niatra-network-change', handleNetworkChange)
+    window.addEventListener('niatra-sync-status', handleSyncDone)
     return () => {
-      cancelled = true
+      window.removeEventListener('online', handleOnlineRefresh)
+      window.removeEventListener('niatra-network-change', handleNetworkChange)
+      window.removeEventListener('niatra-sync-status', handleSyncDone)
     }
-  }, [canViewFinance])
+  }, [canViewFinance, loadSummary])
 
   const netStatus = summary?.today_net_status ?? 'breakeven'
   const netAbs = Math.abs(Number(summary?.today_net_result || 0))
@@ -205,6 +246,49 @@ export function DashboardPage() {
           </section>
         ) : (
           <>
+            {(!isOnline || summary?.is_cached_offline || pendingCount > 0 || syncing) && (
+              <div
+                data-testid="dashboard-sync-status"
+                className="flex flex-col gap-2 rounded-[14px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3.5 py-2.5 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-extrabold leading-snug">
+                    {syncing
+                      ? 'Sedang menyinkronkan catatan ke server...'
+                      : !isOnline || summary?.is_cached_offline
+                        ? 'Menampilkan ringkasan tersimpan di HP (Mode Offline)'
+                        : `${pendingCount} transaksi lokal menunggu sinkronisasi`}
+                  </p>
+                  <p className="text-[11px] font-medium text-[#355E78]">
+                    {summary?.cached_at
+                      ? `Pembaruan terakhir: ${new Date(summary.cached_at).toLocaleTimeString('id-ID', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}`
+                      : 'Angka otomatis diperbarui saat sinyal internet kembali aktif.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {pendingCount > 0 && (
+                    <Link
+                      to="/app/sync-queue"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                    >
+                      Antrean ({pendingCount})
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void loadSummary(true)}
+                    disabled={refreshingStats}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E] disabled:opacity-60"
+                  >
+                    {refreshingStats ? 'Memuat...' : 'Segarkan'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {errorMsg && (
               <div className="rounded-[12px] border border-[#DC2626]/35 bg-[#FEE2E2] px-3 py-2 text-[12px] font-semibold text-[#DC2626]">
                 {errorMsg}

@@ -42,6 +42,7 @@ class CustomerCreate(BaseModel):
     address: Optional[str] = Field(default=None, max_length=1000)
     city: Optional[str] = Field(default=None, max_length=80)
     notes: Optional[str] = Field(default=None, max_length=1000)
+    client_request_id: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("email", mode="before")
     @classmethod
@@ -59,6 +60,7 @@ class CustomerUpdate(BaseModel):
     city: Optional[str] = Field(default=None, max_length=80)
     notes: Optional[str] = Field(default=None, max_length=1000)
     is_active: Optional[bool] = None
+    client_request_id: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("email", mode="before")
     @classmethod

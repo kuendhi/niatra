@@ -1,3 +1,5 @@
+import base64
+import binascii
 import io
 import re
 import uuid
@@ -225,6 +227,31 @@ def validate_and_save_transaction_webp(raw_bytes: bytes, tenant_public_id: str) 
         oversize_status=status.HTTP_400_BAD_REQUEST,
         oversize_detail="Ukuran gambar mentah maksimal 20 MB.",
     )
+
+
+def save_transaction_proof_base64(data_url: str, tenant_public_id: str) -> str:
+    """Validasi & simpan bukti bayar data URI (mode offline sync) ke WebP <= 200 KB per tenant."""
+    cleaned = (data_url or "").strip()
+    match = re.match(
+        r"^data:image/(?:webp|jpeg|jpg|png);base64,([A-Za-z0-9+/=\s]+)$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if not match:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Format bukti pembayaran offline tidak valid.",
+        )
+    b64_body = re.sub(r"\s+", "", match.group(1))
+    try:
+        raw_bytes = base64.b64decode(b64_body, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Data gambar bukti pembayaran rusak.",
+        ) from exc
+    rel_path, _size = validate_and_save_transaction_webp(raw_bytes, tenant_public_id)
+    return f"/{rel_path}"
 
 
 def sanitize_internal_attachment_url(raw_url: Optional[str]) -> Optional[str]:

@@ -39,6 +39,8 @@ import {
   type ShippingPayer,
 } from '../services/posService'
 import { useAccess } from '../utils/access'
+import { type SyncStatusEventDetail } from '../utils/androidBridge'
+import { useSyncStatus } from '../stores/syncStore'
 import {
   buildItemAntiLossMessage,
   buildSaleAntiLossMessage,
@@ -83,6 +85,7 @@ function defaultDueDate(): string {
 
 export function PosCashierPage() {
   const { canAccess } = useAccess()
+  const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canViewPos = canAccess('pos', 'view')
   const canCreateSale = canAccess('pos', 'create_edit')
 
@@ -204,6 +207,36 @@ export function PosCashierPage() {
       void loadHistory()
     }
   }, [activeTab, loadHistory])
+
+  useEffect(() => {
+    if (!canViewPos) return
+    const handleOnline = () => {
+      void loadBootstrap()
+      if (activeTab === 'history') {
+        void loadHistory()
+      }
+    }
+    const handleNetwork = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detail?.online !== false) {
+        handleOnline()
+      }
+    }
+    const handleSyncDone = (ev: Event) => {
+      const detail = (ev as CustomEvent<SyncStatusEventDetail>).detail
+      if (Array.isArray(detail?.synced_ids) && detail.synced_ids.length > 0) {
+        handleOnline()
+      }
+    }
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('niatra-network-change', handleNetwork)
+    window.addEventListener('niatra-sync-status', handleSyncDone)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('niatra-network-change', handleNetwork)
+      window.removeEventListener('niatra-sync-status', handleSyncDone)
+    }
+  }, [activeTab, canViewPos, loadBootstrap, loadHistory])
 
   const canViewCost = Boolean(bootstrap?.can_view_cost)
 
@@ -989,9 +1022,28 @@ export function PosCashierPage() {
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
           {/* Header & Tab Switcher */}
-          {bootstrap?.isCachedOffline && (
-            <div className="rounded-[12px] bg-[#063A5E] px-3 py-2 text-[11.5px] font-semibold text-white">
-              Mode Offline — memakai data katalog &amp; pengaturan terakhir yang tersimpan di HP.
+          {(bootstrap?.isCachedOffline || !isOnline || pendingCount > 0 || syncing) && (
+            <div
+              data-testid="pos-sync-status-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#2EC5E6]/50 bg-[#063A5E] px-3 py-2 text-[11.5px] font-semibold text-white"
+            >
+              <span>
+                {syncing
+                  ? 'Sedang menyinkronkan nota offline ke server...'
+                  : !isOnline || bootstrap?.isCachedOffline
+                    ? 'Mode Offline — katalog & pengaturan memakai data lokal HP. Nota baru masuk antrean kirim otomatis.'
+                    : `${pendingCount} nota offline sedang menunggu sinkronisasi otomatis.`}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  void loadBootstrap()
+                  if (activeTab === 'history') void loadHistory()
+                }}
+                className="inline-flex min-h-[36px] shrink-0 items-center rounded-[10px] bg-white/15 px-3 text-[11px] font-bold text-white hover:bg-white/25"
+              >
+                Segarkan
+              </button>
             </div>
           )}
 

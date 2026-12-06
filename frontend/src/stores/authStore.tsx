@@ -13,8 +13,10 @@ import {
   clearAndroidOfflineSessionOnLogout,
   isDeviceOffline,
   isNetworkDisconnectError,
+  notifyAndroidOnlineSessionReady,
   updateAndroidOfflineSessionSnapshot,
 } from '../utils/androidBridge'
+import { warmTenantOfflineCache } from '../utils/localOfflineStore'
 
 export const OFFLINE_SESSION_SNAPSHOT_KEY = 'niatra_offline_session_snapshot'
 
@@ -65,9 +67,8 @@ function persistNonSensitiveSessionSnapshot(
   const serialized = JSON.stringify(snapshot)
   try {
     localStorage.setItem(OFFLINE_SESSION_SNAPSHOT_KEY, serialized)
-    if (profile.tenant?.public_id) {
-      localStorage.setItem('niatra_active_tenant_id', profile.tenant.public_id)
-    }
+    const tid = profile.tenant?.public_id || profile.tenant_id || (profile.role === 'superadmin' ? 'superadmin' : 'default')
+    localStorage.setItem('niatra_active_tenant_id', tid)
   } catch {
     // Abaikan batasan storage
   }
@@ -98,6 +99,8 @@ function clearOfflineSessionSnapshot(): void {
 interface AuthContextValue {
   user: UserProfile | null
   loading: boolean
+  isOfflineSession: boolean
+  sessionNeedsReauth: boolean
   refreshUser: (silent?: boolean) => Promise<UserProfile | null>
   login: (identifier: string, password: string, rememberMe?: boolean) => Promise<UserProfile>
   restoreOfflineSession: (session: unknown) => UserProfile | null
@@ -109,7 +112,15 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
+  const [isOfflineSession, setIsOfflineSession] = useState<boolean>(false)
+  const [sessionNeedsReauth, setSessionNeedsReauth] = useState<boolean>(false)
+  const isOfflineSessionRef = useRef<boolean>(false)
   const refreshingRef = useRef<boolean>(false)
+
+  const updateOfflineSession = useCallback((next: boolean) => {
+    isOfflineSessionRef.current = next
+    setIsOfflineSession(next)
+  }, [])
 
   const refreshUser = useCallback(async (silent = false): Promise<UserProfile | null> => {
     if (silent && refreshingRef.current) {
@@ -120,28 +131,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isDeviceOffline()) {
         const cachedUser = readOfflineSessionSnapshotUser()
         if (cachedUser) {
+          setIsOfflineSession(true)
           setUser(cachedUser)
           return cachedUser
         }
+        setIsOfflineSession(false)
         setUser(null)
         return null
       }
 
       const profile = await apiRequest<UserProfile>('/v1/auth/me')
       persistNonSensitiveSessionSnapshot(profile, true)
+      updateOfflineSession(false)
+      setSessionNeedsReauth(false)
       setUser(profile)
+      notifyAndroidOnlineSessionReady()
+      void warmTenantOfflineCache(profile)
       return profile
     } catch (err) {
       if (!(err instanceof ApiError) && (isDeviceOffline() || isNetworkDisconnectError(err))) {
         const cachedUser = readOfflineSessionSnapshotUser()
         if (cachedUser) {
+          updateOfflineSession(true)
           setUser(cachedUser)
           return cachedUser
         }
       }
       if (err instanceof ApiError && err.status === 401) {
+        if (silent && isOfflineSessionRef.current) {
+          const cachedUser = readOfflineSessionSnapshotUser()
+          if (cachedUser) {
+            setSessionNeedsReauth(true)
+            updateOfflineSession(true)
+            setUser(cachedUser)
+            return cachedUser
+          }
+        }
         clearOfflineSessionSnapshot()
+        setSessionNeedsReauth(false)
       }
+      updateOfflineSession(false)
       setUser(null)
       return null
     } finally {
@@ -188,9 +217,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       false,
     )
     persistNonSensitiveSessionSnapshot(profile, false)
+    updateOfflineSession(false)
+    setSessionNeedsReauth(false)
     setUser(profile)
+    notifyAndroidOnlineSessionReady()
+    void warmTenantOfflineCache(profile)
     return profile
-  }, [])
+  }, [updateOfflineSession])
 
   const restoreOfflineSession = useCallback((session: unknown): UserProfile | null => {
     const restored = extractUserProfileFromSession(session)
@@ -198,10 +231,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return null
     }
     persistNonSensitiveSessionSnapshot(restored, false)
+    updateOfflineSession(true)
+    setSessionNeedsReauth(false)
     setUser(restored)
     setLoading(false)
     return restored
-  }, [])
+  }, [updateOfflineSession])
 
   const logout = useCallback(async () => {
     try {
@@ -211,13 +246,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       clearOfflineSessionSnapshot()
       clearAndroidOfflineSessionOnLogout()
+      updateOfflineSession(false)
+      setSessionNeedsReauth(false)
       setUser(null)
     }
-  }, [])
+  }, [updateOfflineSession])
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, refreshUser, login, restoreOfflineSession, logout }}
+      value={{
+        user,
+        loading,
+        isOfflineSession,
+        sessionNeedsReauth,
+        refreshUser,
+        login,
+        restoreOfflineSession,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>

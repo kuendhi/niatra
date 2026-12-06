@@ -1206,7 +1206,7 @@ def list_inventory_movements(
 @router.get("/inventory/stock-lookup", response_model=StockLookupResponse)
 def stock_lookup_on_typing(
     q: str = Query(default="", max_length=150),
-    limit: int = Query(default=8, ge=1, le=20),
+    limit: int = Query(default=8, ge=1, le=200),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> StockLookupResponse:

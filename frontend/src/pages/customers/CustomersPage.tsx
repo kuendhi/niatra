@@ -7,8 +7,14 @@ import {
   CustomerCreditBadge,
   formatDueStatusText,
 } from '../../components/CustomerCreditBanner'
-import { getCustomers, type CustomerDto } from '../../services/customerService'
+import {
+  CUSTOMERS_UPDATED_EVENT,
+  getCustomers,
+  type CustomerDto,
+} from '../../services/customerService'
+import { useSyncStatus } from '../../stores/syncStore'
 import { useAccess } from '../../utils/access'
+import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
 
 function formatWaHref(waRaw: string | null | undefined): string | null {
@@ -21,6 +27,7 @@ function formatWaHref(waRaw: string | null | undefined): string | null {
 
 export function CustomersPage() {
   const { canAccess } = useAccess()
+  const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canView = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
   const canCreate = canAccess('pos', 'create_edit') || canAccess('finance_sak', 'create_edit')
   const location = useLocation()
@@ -33,6 +40,8 @@ export function CustomersPage() {
   const [items, setItems] = useState<CustomerDto[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [isCachedOffline, setIsCachedOffline] = useState(false)
+  const [cachedAt, setCachedAt] = useState<number | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
 
   const loadCustomers = useCallback(async () => {
@@ -50,6 +59,8 @@ export function CustomersPage() {
       })
       setItems(res.items)
       setTotal(res.total)
+      setIsCachedOffline(Boolean(res.is_cached_offline))
+      setCachedAt(res.cached_at ?? null)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat daftar pelanggan.')
     } finally {
@@ -60,6 +71,31 @@ export function CustomersPage() {
   useEffect(() => {
     void loadCustomers()
   }, [loadCustomers])
+
+  useEffect(() => {
+    if (!canView) return
+    const handleReload = () => {
+      void loadCustomers()
+    }
+    const handleNetwork = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detail?.online !== false) handleReload()
+    }
+    const handleSyncDone = (ev: Event) => {
+      const detail = (ev as CustomEvent<SyncStatusEventDetail>).detail
+      if (Array.isArray(detail?.synced_ids) && detail.synced_ids.length > 0) handleReload()
+    }
+    window.addEventListener('online', handleReload)
+    window.addEventListener('niatra-network-change', handleNetwork)
+    window.addEventListener('niatra-sync-status', handleSyncDone)
+    window.addEventListener(CUSTOMERS_UPDATED_EVENT, handleReload)
+    return () => {
+      window.removeEventListener('online', handleReload)
+      window.removeEventListener('niatra-network-change', handleNetwork)
+      window.removeEventListener('niatra-sync-status', handleSyncDone)
+      window.removeEventListener(CUSTOMERS_UPDATED_EVENT, handleReload)
+    }
+  }, [canView, loadCustomers])
 
   return (
     <AppShell title="Data Pelanggan" subtitle="Member Pembeli & Pelanggan Tagihan Rutin">
@@ -175,6 +211,35 @@ export function CustomersPage() {
               </div>
             </div>
           </section>
+
+          {(!isOnline || isCachedOffline || pendingCount > 0 || syncing) && (
+            <div
+              data-testid="customers-sync-banner"
+              className="flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3 py-2 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="text-[12px] font-extrabold">
+                  {syncing
+                    ? 'Menyinkronkan data pelanggan & piutang...'
+                    : !isOnline || isCachedOffline
+                      ? 'Mode Offline — menampilkan daftar pelanggan tersimpan di HP'
+                      : `${pendingCount} perubahan lokal menunggu sinkronisasi otomatis`}
+                </p>
+                {cachedAt && (
+                  <p className="text-[11px] font-medium text-[#355E78]">
+                    Data lokal terakhir: {new Date(cachedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadCustomers()}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+              >
+                Segarkan
+              </button>
+            </div>
+          )}
 
           {flashSuccess && (
             <div className="rounded-[12px] border border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] px-3 py-2 text-[12px] font-semibold text-[var(--blue-deep)]">

@@ -1,5 +1,9 @@
 import { apiRequest } from './api'
-import { refreshCustomerSuggestionsCache } from './customerService'
+import {
+  readCachedCustomerSuggestions,
+  refreshCustomerSuggestionsCache,
+  writeCachedCustomerSuggestions,
+} from './customerService'
 import {
   enqueueAndroidOfflineAction,
   isAndroidHybridApp,
@@ -9,6 +13,11 @@ import {
   type ReceiptPrintPayload,
 } from '../utils/androidBridge'
 import { formatRupiah } from '../utils/formatters'
+import {
+  readTenantLocalCache,
+  searchOfflineStockLookupCache,
+  writeTenantLocalCache,
+} from '../utils/localOfflineStore'
 
 export type SaleSourceMode = 'direct' | 'catalog'
 export type SalePaymentMethod = 'cash' | 'transfer' | 'qris' | 'tempo'
@@ -344,11 +353,12 @@ function getPosBootstrapCacheKey(): string {
 export function getCachedPosBootstrap(): PosBootstrapDto | null {
   try {
     const raw = localStorage.getItem(getPosBootstrapCacheKey())
-    if (!raw) return null
-    return JSON.parse(raw) as PosBootstrapDto
+    if (raw) return JSON.parse(raw) as PosBootstrapDto
   } catch {
-    return null
+    // Fallback ke mirror localOfflineStore
   }
+  const mirrored = readTenantLocalCache<PosBootstrapDto>(null, 'pos_bootstrap', 'default')
+  return mirrored?.data ?? null
 }
 
 function saveCachedPosBootstrap(data: PosBootstrapDto): void {
@@ -357,6 +367,54 @@ function saveCachedPosBootstrap(data: PosBootstrapDto): void {
   } catch {
     // Abaikan jika storage penuh
   }
+  writeTenantLocalCache(null, 'pos_bootstrap', 'default', data)
+}
+
+export function readOfflinePosReceipts(): PosSaleDto[] {
+  const cached = readTenantLocalCache<PosSaleDto[]>(null, 'offline_receipts', 'pos_sales')
+  return Array.isArray(cached?.data) ? cached.data : []
+}
+
+function saveOfflinePosReceipt(sale: PosSaleDto): void {
+  const current = readOfflinePosReceipts()
+  const filtered = current.filter((item) => item.client_request_id !== sale.client_request_id)
+  writeTenantLocalCache(null, 'offline_receipts', 'pos_sales', [sale, ...filtered].slice(0, 50))
+}
+
+export function removeSyncedOfflinePosReceipts(syncedIds: string[]): void {
+  if (!syncedIds.length) return
+  const idSet = new Set(syncedIds)
+  const remaining = readOfflinePosReceipts().filter((item) => !idSet.has(item.client_request_id))
+  writeTenantLocalCache(null, 'offline_receipts', 'pos_sales', remaining)
+}
+
+function upsertOfflineBuyerSuggestion(payload: PosSaleCreatePayload): void {
+  const cleanName = (payload.customer_name || '').trim()
+  if (
+    !cleanName ||
+    payload.customer_public_id ||
+    /^(pelanggan umum|pembeli langsung)$/i.test(cleanName)
+  ) {
+    return
+  }
+  const existing = readCachedCustomerSuggestions()
+  const already = existing.some((c) => c.name.trim().toLowerCase() === cleanName.toLowerCase())
+  if (already) return
+  writeCachedCustomerSuggestions([
+    {
+      public_id: `offline-member-${payload.client_request_id}`,
+      name: cleanName,
+      company_name: null,
+      phone: payload.customer_whatsapp || payload.shipping_recipient_phone || null,
+      whatsapp: payload.customer_whatsapp || payload.shipping_recipient_phone || null,
+      address: payload.shipping_address || null,
+      credit_status: 'NEW',
+      credit_badge: 'Member Baru (Offline)',
+      credit_label: 'MEMBER BARU OFFLINE',
+      credit_level: 'normal',
+    },
+    ...existing,
+  ])
 }
 
 function buildOfflinePosSaleDto(
@@ -520,7 +578,7 @@ export function triggerReceiptPrint(
 }
 
 export async function getPosBootstrap(): Promise<PosBootstrapDto> {
-  if (isAndroidHybridApp() && isDeviceOffline()) {
+  if (isDeviceOffline()) {
     const cached = getCachedPosBootstrap()
     if (cached) {
       return { ...cached, isCachedOffline: true }
@@ -531,7 +589,7 @@ export async function getPosBootstrap(): Promise<PosBootstrapDto> {
     saveCachedPosBootstrap(data)
     return { ...data, isCachedOffline: false }
   } catch (err) {
-    if (isAndroidHybridApp() && isNetworkDisconnectError(err)) {
+    if (isNetworkDisconnectError(err)) {
       const cached = getCachedPosBootstrap()
       if (cached) {
         return { ...cached, isCachedOffline: true }
@@ -550,6 +608,8 @@ export async function createPosSale(payload: PosSaleCreatePayload): Promise<PosS
   const enqueueOffline = (): PosSaleDto => {
     const boot = getCachedPosBootstrap()
     const offlineSale = buildOfflinePosSaleDto(finalPayload, boot)
+    saveOfflinePosReceipt(offlineSale)
+    upsertOfflineBuyerSuggestion(finalPayload)
     enqueueAndroidOfflineAction({
       clientRequestId: finalPayload.client_request_id,
       actionType: 'pos_sale',
@@ -561,7 +621,7 @@ export async function createPosSale(payload: PosSaleCreatePayload): Promise<PosS
     return offlineSale
   }
 
-  if (isAndroidHybridApp() && isDeviceOffline()) {
+  if (isDeviceOffline()) {
     return enqueueOffline()
   }
 
@@ -573,7 +633,7 @@ export async function createPosSale(payload: PosSaleCreatePayload): Promise<PosS
     void refreshCustomerSuggestionsCache()
     return saved
   } catch (err) {
-    if (isAndroidHybridApp() && isNetworkDisconnectError(err)) {
+    if (isNetworkDisconnectError(err)) {
       return enqueueOffline()
     }
     throw err
@@ -588,6 +648,35 @@ export async function getPosSales(params?: {
   page?: number
   page_size?: number
 }): Promise<PosSaleListResponseDto> {
+  const mergeWithOfflineReceipts = (baseItems: PosSaleDto[], totalCount: number): PosSaleListResponseDto => {
+    const serverClientIds = new Set(baseItems.map((it) => it.client_request_id).filter(Boolean))
+    const pendingOffline = readOfflinePosReceipts().filter(
+      (off) => !serverClientIds.has(off.client_request_id),
+    )
+    const filteredOffline = pendingOffline.filter((row) => {
+      if (params?.payment_status && row.payment_status !== params.payment_status) return false
+      if (params?.search?.trim()) {
+        const kw = params.search.trim().toLowerCase()
+        const hay = `${row.invoice_number} ${row.customer_name}`.toLowerCase()
+        if (!hay.includes(kw)) return false
+      }
+      return true
+    })
+    const combined = [...filteredOffline, ...baseItems]
+    return {
+      items: combined,
+      total: totalCount + filteredOffline.length,
+      page: params?.page || 1,
+      page_size: params?.page_size || 20,
+    }
+  }
+
+  if (isDeviceOffline()) {
+    const cached = readTenantLocalCache<PosSaleListResponseDto>(null, 'pos_bootstrap', 'sales_history')
+    const base = cached?.data?.items ?? []
+    return mergeWithOfflineReceipts(base, cached?.data?.total ?? base.length)
+  }
+
   const qs = new URLSearchParams()
   if (params?.start_date) qs.set('start_date', params.start_date)
   if (params?.end_date) qs.set('end_date', params.end_date)
@@ -596,10 +685,29 @@ export async function getPosSales(params?: {
   if (params?.page) qs.set('page', String(params.page))
   if (params?.page_size) qs.set('page_size', String(params.page_size))
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  return apiRequest<PosSaleListResponseDto>(`/v1/pos/sales${suffix}`)
+  try {
+    const res = await apiRequest<PosSaleListResponseDto>(`/v1/pos/sales${suffix}`)
+    if (!params?.search && !params?.payment_status && !params?.start_date && (!params?.page || params.page === 1)) {
+      writeTenantLocalCache(null, 'pos_bootstrap', 'sales_history', res)
+    }
+    return mergeWithOfflineReceipts(res.items, res.total)
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const cached = readTenantLocalCache<PosSaleListResponseDto>(null, 'pos_bootstrap', 'sales_history')
+      const base = cached?.data?.items ?? []
+      return mergeWithOfflineReceipts(base, cached?.data?.total ?? base.length)
+    }
+    throw err
+  }
 }
 
 export async function getPosSaleDetail(publicId: string): Promise<PosSaleDto> {
+  const localMatch = readOfflinePosReceipts().find(
+    (item) => item.public_id === publicId || item.client_request_id === publicId,
+  )
+  if (localMatch && (publicId.startsWith('offline-') || isDeviceOffline())) {
+    return localMatch
+  }
   return apiRequest<PosSaleDto>(`/v1/pos/sales/${encodeURIComponent(publicId)}`)
 }
 
@@ -638,6 +746,15 @@ export async function lookupWarehouseAndHarvestStock(
       can_view_cost: false,
     }
   }
+  const offlineFallback = (): StockLookupResponseDto => ({
+    query: cleaned,
+    items: searchOfflineStockLookupCache<StockLookupItemDto>(cleaned, null, limit),
+    active_modules: ['core', 'warehouse'],
+    can_view_cost: false,
+  })
+  if (isDeviceOffline()) {
+    return offlineFallback()
+  }
   const qs = new URLSearchParams({
     q: cleaned,
     limit: String(limit),
@@ -645,11 +762,6 @@ export async function lookupWarehouseAndHarvestStock(
   try {
     return await apiRequest<StockLookupResponseDto>(`/v1/inventory/stock-lookup?${qs.toString()}`)
   } catch {
-    return {
-      query: cleaned,
-      items: [],
-      active_modules: ['core', 'warehouse'],
-      can_view_cost: false,
-    }
+    return offlineFallback()
   }
 }

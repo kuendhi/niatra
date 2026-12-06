@@ -1,4 +1,6 @@
 import { apiRequest } from './api'
+import { isDeviceOffline, isNetworkDisconnectError } from '../utils/androidBridge'
+import { readTenantLocalCache, writeTenantLocalCache } from '../utils/localOfflineStore'
 
 export interface DashboardDailySeriesPointDto {
   date: string
@@ -27,11 +29,59 @@ export interface DashboardOwnerSummaryDto {
   active_fixed_expense_count: number
   attention_notes: string[]
   last_7_days_series: DashboardDailySeriesPointDto[]
+  is_cached_offline?: boolean
+  cached_at?: number | null
+}
+
+function summaryCacheKey(branchPublicId?: string): string {
+  return branchPublicId ? `owner_summary:${branchPublicId}` : 'owner_summary'
+}
+
+export function readCachedDashboardOwnerSummary(
+  branchPublicId?: string,
+): { data: DashboardOwnerSummaryDto; updated_at: number } | null {
+  return readTenantLocalCache<DashboardOwnerSummaryDto>(
+    null,
+    'cash_summary',
+    summaryCacheKey(branchPublicId),
+  )
 }
 
 export async function getDashboardOwnerSummary(
   branchPublicId?: string,
 ): Promise<DashboardOwnerSummaryDto> {
+  const key = summaryCacheKey(branchPublicId)
+  if (isDeviceOffline()) {
+    const cached = readTenantLocalCache<DashboardOwnerSummaryDto>(null, 'cash_summary', key)
+    if (cached?.data) {
+      return {
+        ...cached.data,
+        is_cached_offline: true,
+        cached_at: cached.updated_at || Date.now(),
+      }
+    }
+  }
+
   const qs = branchPublicId ? `?branch_public_id=${encodeURIComponent(branchPublicId)}` : ''
-  return apiRequest<DashboardOwnerSummaryDto>(`/v1/dashboard/owner-summary${qs}`)
+  try {
+    const fresh = await apiRequest<DashboardOwnerSummaryDto>(`/v1/dashboard/owner-summary${qs}`)
+    writeTenantLocalCache(null, 'cash_summary', key, fresh)
+    return {
+      ...fresh,
+      is_cached_offline: false,
+      cached_at: Date.now(),
+    }
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const cached = readTenantLocalCache<DashboardOwnerSummaryDto>(null, 'cash_summary', key)
+      if (cached?.data) {
+        return {
+          ...cached.data,
+          is_cached_offline: true,
+          cached_at: cached.updated_at || Date.now(),
+        }
+      }
+    }
+    throw err
+  }
 }

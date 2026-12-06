@@ -14,6 +14,7 @@ import {
   type AiRecapType,
 } from '../services/aiRecapService'
 import { useAccess } from '../utils/access'
+import { useSyncStatus } from '../stores/syncStore'
 import { formatRupiah } from '../utils/formatters'
 
 type LogGroupFilter = 'all' | AiRecapType
@@ -71,6 +72,7 @@ function ChevronIcon({ open }: { open: boolean }) {
 
 export function AiRecapLogPage() {
   const { canAccess } = useAccess()
+  const { isOnline } = useSyncStatus()
   const canViewFinance = canAccess('finance_sak', 'view')
 
   const [groupFilter, setGroupFilter] = useState<LogGroupFilter>('all')
@@ -117,6 +119,21 @@ export function AiRecapLogPage() {
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  useEffect(() => {
+    if (!canViewFinance) return
+    const handleReload = () => void loadData()
+    const handleNetwork = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detail?.online !== false) handleReload()
+    }
+    window.addEventListener('online', handleReload)
+    window.addEventListener('niatra-network-change', handleNetwork)
+    return () => {
+      window.removeEventListener('online', handleReload)
+      window.removeEventListener('niatra-network-change', handleNetwork)
+    }
+  }, [canViewFinance, loadData])
 
   const groupedDays = useMemo(() => {
     const map = new Map<string, AiRecapItemDto[]>()
@@ -165,6 +182,12 @@ export function AiRecapLogPage() {
 
   async function handleGenerate(recapType: AiRecapType) {
     if (generatingType || !statusData?.can_generate) return
+    if (!isOnline) {
+      setErrorMsg(
+        'Pembuatan analisa AI baru butuh koneksi internet aktif. Anda tetap dapat membuka semua riwayat rekap di bawah saat offline.',
+      )
+      return
+    }
     setGeneratingType(recapType)
     setErrorMsg('')
     setSuccessMsg('')
@@ -229,7 +252,23 @@ export function AiRecapLogPage() {
               </Link>
             </div>
 
-            {statusData?.is_connected ? (
+            {(!isOnline || statusData?.is_cached_offline) ? (
+              <div className="flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/60 bg-white px-3 py-2.5 text-[12px] text-[#063A5E] sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-extrabold">Mode Offline — Log Rekap AI Tetap Bisa Dibaca</p>
+                  <p className="text-[11px] font-medium text-[#355E78]">
+                    Ketuk hari lalu judul catatan di bawah untuk membaca isi rekap tersimpan. Membuat analisa AI baru butuh internet aktif.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadData()}
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+                >
+                  Segarkan
+                </button>
+              </div>
+            ) : statusData?.is_connected ? (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"

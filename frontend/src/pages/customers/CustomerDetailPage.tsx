@@ -15,6 +15,7 @@ import { ShippingLabelA5Print } from '../../components/ShippingLabelA5Print'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
 import {
+  CUSTOMERS_UPDATED_EVENT,
   deleteCustomer,
   getCustomerDetail,
   refreshCustomerSuggestionsCache,
@@ -23,6 +24,7 @@ import {
   type CustomerDto,
   type CustomerPosSaleHistoryDto,
 } from '../../services/customerService'
+import { useSyncStatus } from '../../stores/syncStore'
 import {
   triggerReceiptPrint,
   type PosSaleDto,
@@ -31,6 +33,7 @@ import {
 } from '../../services/posService'
 import { billingCycleLabel } from '../../services/recurringService'
 import { useAccess } from '../../utils/access'
+import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
 
 function formatWaHref(waRaw: string | null | undefined): string | null {
@@ -181,6 +184,7 @@ export function CustomerDetailPage() {
   const { publicId } = useParams<{ publicId: string }>()
   const navigate = useNavigate()
   const { canAccess } = useAccess()
+  const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canView = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
   const canCreateEdit = canAccess('pos', 'create_edit') || canAccess('finance_sak', 'create_edit')
   const canDelete = canAccess('pos', 'delete') || canAccess('finance_sak', 'delete')
@@ -238,6 +242,31 @@ export function CustomerDetailPage() {
     void loadDetail()
   }, [loadDetail])
 
+  useEffect(() => {
+    if (!canView || !publicId) return
+    const handleReload = () => {
+      void loadDetail()
+    }
+    const handleNetwork = (ev: Event) => {
+      const detailEv = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detailEv?.online !== false) handleReload()
+    }
+    const handleSyncDone = (ev: Event) => {
+      const detailEv = (ev as CustomEvent<SyncStatusEventDetail>).detail
+      if (Array.isArray(detailEv?.synced_ids) && detailEv.synced_ids.length > 0) handleReload()
+    }
+    window.addEventListener('online', handleReload)
+    window.addEventListener('niatra-network-change', handleNetwork)
+    window.addEventListener('niatra-sync-status', handleSyncDone)
+    window.addEventListener(CUSTOMERS_UPDATED_EVENT, handleReload)
+    return () => {
+      window.removeEventListener('online', handleReload)
+      window.removeEventListener('niatra-network-change', handleNetwork)
+      window.removeEventListener('niatra-sync-status', handleSyncDone)
+      window.removeEventListener(CUSTOMERS_UPDATED_EVENT, handleReload)
+    }
+  }, [canView, loadDetail, publicId])
+
   async function handleSaveProfile(event: React.FormEvent) {
     event.preventDefault()
     if (!canCreateEdit || !publicId || saving) return
@@ -252,7 +281,7 @@ export function CustomerDetailPage() {
 
     setSaving(true)
     try {
-      await updateCustomer(publicId, {
+      const updated = await updateCustomer(publicId, {
         name: cleanName,
         company_name: companyName.trim() || null,
         whatsapp: whatsapp.trim() || null,
@@ -264,7 +293,11 @@ export function CustomerDetailPage() {
       })
       void refreshCustomerSuggestionsCache()
       await loadDetail()
-      setSuccessMsg(`Profil member '${cleanName}' berhasil diperbarui.`)
+      setSuccessMsg(
+        updated.offline_queued
+          ? `Perubahan profil '${cleanName}' tersimpan offline di HP & akan otomatis disinkronkan saat online.`
+          : `Profil member '${cleanName}' berhasil diperbarui.`,
+      )
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan profil pelanggan.')
     } finally {
@@ -371,6 +404,30 @@ export function CustomerDetailPage() {
               ) : undefined
             }
           />
+
+          {(!isOnline || detail?.is_cached_offline || pendingCount > 0 || syncing) && (
+            <div
+              data-testid="customer-detail-sync-banner"
+              className="flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3 py-2 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="text-[12px] font-bold">
+                {syncing
+                  ? 'Menyinkronkan detail & piutang pelanggan...'
+                  : cust?.public_id.startsWith('offline-cust-')
+                    ? 'Pelanggan baru tersimpan offline — menunggu kirim ke server untuk sinkron riwayat nota.'
+                    : !isOnline || detail?.is_cached_offline
+                      ? 'Mode Offline — menampilkan profil & ringkasan terakhir yang tersimpan di HP.'
+                      : `${pendingCount} perubahan lokal menunggu sinkronisasi otomatis.`}
+              </p>
+              <button
+                type="button"
+                onClick={() => void loadDetail()}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+              >
+                Segarkan
+              </button>
+            </div>
+          )}
 
           {successMsg && (
             <div className="rounded-[12px] border border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] px-3 py-2 text-[12px] font-semibold text-[var(--blue-deep)]">

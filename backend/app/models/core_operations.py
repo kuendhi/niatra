@@ -380,3 +380,4 @@ class TaxRecord(TenantMixin, Base):
     paid_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    client_request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)

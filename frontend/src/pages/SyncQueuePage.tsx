@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
+import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import {
   retryAndroidFailedSyncItem,
   triggerAndroidManualSync,
 } from '../utils/androidBridge'
+import { warmTenantOfflineCache } from '../utils/localOfflineStore'
 
 function actionTypeLabel(actionType: string): string {
   switch (actionType) {
@@ -26,6 +28,10 @@ function statusBadgeMeta(status: string): { label: string; className: string } {
   switch (status) {
     case 'SYNCING':
       return { label: 'Menyinkronkan', className: 'bg-[#0A6EBD] text-white' }
+    case 'SYNCED':
+      return { label: 'Sudah Terkirim', className: 'bg-[#D9F0FB] text-[#063A5E]' }
+    case 'CONFLICT':
+      return { label: 'Bentrok Data', className: 'bg-[#FEF3C7] text-[#0B2A3F]' }
     case 'AUTH_REQUIRED':
       return { label: 'Perlu Login', className: 'bg-[#F59E0B] text-[#0B2A3F]' }
     case 'FAILED':
@@ -50,18 +56,23 @@ function formatEpochMillis(epochMs: number): string {
 }
 
 export function SyncQueuePage() {
+  const { user, isOfflineSession } = useAuth()
   const {
     isHybrid,
     isOnline,
     pendingCount,
     authRequiredCount,
+    conflictCount,
+    syncedCount,
     syncing,
     lastError,
     queueItems,
+    storageSummary,
     refreshSyncState,
   } = useSyncStatus()
 
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [warmingCache, setWarmingCache] = useState(false)
 
   function handleManualSync() {
     if (!isOnline) {
@@ -76,13 +87,34 @@ export function SyncQueuePage() {
     if (triggered) {
       setNotice({
         type: 'ok',
-        text: 'Sinkronisasi antrean dijalankan di latar belakang...',
+        text: 'Sinkronisasi antrean dijalankan...',
       })
     } else {
       setNotice({
         type: 'err',
-        text: 'Sinkronisasi manual hanya aktif pada Aplikasi Android Niatra.',
+        text: 'Gagal menjalankan sinkronisasi antrean.',
       })
+    }
+  }
+
+  async function handleRefreshLocalCache() {
+    if (!isOnline || !user) {
+      setNotice({
+        type: 'err',
+        text: 'Nyalakan internet dulu untuk memperbarui simpanan data lokal HP.',
+      })
+      return
+    }
+    setWarmingCache(true)
+    try {
+      await warmTenantOfflineCache(user)
+      refreshSyncState()
+      setNotice({
+        type: 'ok',
+        text: 'Data lokal HP (barang, pelanggan, pengaturan, & kas) berhasil diperbarui.',
+      })
+    } finally {
+      setWarmingCache(false)
     }
   }
 
@@ -102,40 +134,67 @@ export function SyncQueuePage() {
     }
   }
 
+  const cacheRows = [
+    {
+      label: 'Item Smart Search',
+      count: storageSummary.cache_counts.smart_search_items || 0,
+    },
+    {
+      label: 'Stok & Gudang',
+      count: storageSummary.cache_counts.inventory_stock || 0,
+    },
+    {
+      label: 'Pelanggan & Piutang',
+      count: storageSummary.cache_counts.customers_kol || 0,
+    },
+    {
+      label: 'Pengaturan Usaha',
+      count: storageSummary.cache_counts.vendor_settings || 0,
+    },
+    {
+      label: 'Ringkasan Kas',
+      count: storageSummary.cache_counts.cash_summary || 0,
+    },
+    {
+      label: 'Akun Offline Tersimpan',
+      count: storageSummary.vault_accounts_count || 0,
+    },
+  ]
+
   return (
-    <AppShell title="Antrean Sinkronisasi" subtitle="Data Offline Android">
+    <AppShell title="Data Lokal & Antrean" subtitle="Penyimpanan Offline">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-[8px] lg:gap-4">
         {/* Header Halaman Penuh */}
         <section className="pond-card flex flex-wrap items-center justify-between gap-2 p-[8px] lg:p-4">
           <div className="flex min-w-0 items-center gap-2">
             <Link
               to="/app"
-              className="inline-flex min-h-[38px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11.5px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
             >
               &larr; Kembali
             </Link>
             <div className="min-w-0">
-              <h1 className="pond-h1 text-[var(--blue-navy-text)]">Antrean Sinkronisasi</h1>
+              <h1 className="pond-h1 text-[var(--blue-navy-text)]">Data Lokal &amp; Sinkron</h1>
               <p className="pond-meta text-[var(--text-muted)]">
-                Transaksi offline disimpan aman di HP dan dikirim berurutan saat online.
+                Simpanan data per usaha &amp; antrean transaksi otomatis saat sinyal kembali.
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            disabled={!isHybrid || !isOnline || syncing}
+            disabled={!isOnline || syncing}
             onClick={handleManualSync}
-            className="pond-btn-primary min-h-[42px] px-3.5 text-[12.5px] disabled:opacity-55"
+            className="pond-btn-primary min-h-[44px] px-4 text-[13px] disabled:opacity-55"
           >
-            {syncing ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}
+            {syncing ? 'Menyinkronkan...' : 'Kirim Antrean Sekarang'}
           </button>
         </section>
 
         {notice && (
           <div
             role="status"
-            className={`pond-body rounded-[14px] border p-2.5 font-semibold ${
+            className={`pond-body rounded-[14px] border p-3 font-semibold ${
               notice.type === 'ok'
                 ? 'border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                 : 'border-[var(--danger)]/35 bg-[var(--danger-bg)] text-[var(--danger)]'
@@ -146,10 +205,10 @@ export function SyncQueuePage() {
         )}
 
         {/* Kartu Ringkasan Koneksi & Antrean */}
-        <section className="pond-card grid grid-cols-2 gap-[6px] p-[8px] lg:p-4">
+        <section className="pond-card grid grid-cols-2 gap-[6px] p-[8px] lg:grid-cols-4 lg:p-4">
           <div className="rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5">
-            <p className="pond-meta text-[var(--text-muted)]">Status Koneksi</p>
-            <div className="mt-1 flex items-center gap-1.5">
+            <p className="pond-meta text-[var(--text-muted)]">Status Sinyal</p>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
               <span
                 className={`pond-chip pond-meta px-2.5 py-0.5 font-bold ${
                   isOnline ? 'bg-[#0A6EBD] text-white' : 'bg-[#063A5E] text-white'
@@ -157,31 +216,83 @@ export function SyncQueuePage() {
               >
                 {isOnline ? 'Online' : 'Offline'}
               </span>
-              {syncing && (
-                <span className="pond-meta font-bold text-[#0A6EBD]">Menyinkronkan...</span>
+              {isOfflineSession && (
+                <span className="pond-meta font-bold text-[#063A5E]">Sesi Offline</span>
               )}
             </div>
           </div>
 
           <div className="rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5">
-            <p className="pond-meta text-[var(--text-muted)]">Antrean Aktif</p>
+            <p className="pond-meta text-[var(--text-muted)]">Menunggu Kirim</p>
             <p className="mt-0.5 text-[18px] font-extrabold text-[var(--blue-deep)] tabular-nums">
               {pendingCount}
             </p>
+          </div>
+
+          <div className="rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5">
+            <p className="pond-meta text-[var(--text-muted)]">Sudah Terkirim</p>
+            <p className="mt-0.5 text-[18px] font-extrabold text-[#0A6EBD] tabular-nums">
+              {syncedCount}
+            </p>
+          </div>
+
+          <div className="rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5">
+            <p className="pond-meta text-[var(--text-muted)]">Bentrok Data</p>
+            <p className="mt-0.5 text-[18px] font-extrabold text-[var(--blue-navy-text)] tabular-nums">
+              {conflictCount}
+            </p>
+          </div>
+        </section>
+
+        {/* Penyimpanan Internal Lokal (Per Tenant) */}
+        <section className="pond-card flex flex-col gap-2 p-[8px] lg:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="pond-h2 text-[var(--blue-navy-text)]">
+                Penyimpanan Lokal HP ({isHybrid ? 'SQLite Android' : 'Browser Lokal'})
+              </h2>
+              <p className="pond-meta text-[var(--text-muted)]">
+                Terisolasi aman untuk usaha ini agar kasir tetap jalan walau sinyal putus.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!isOnline || warmingCache}
+              onClick={() => void handleRefreshLocalCache()}
+              className="inline-flex min-h-[44px] items-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3.5 text-[12px] font-bold text-[#063A5E] hover:bg-[var(--aqua-soft)] disabled:opacity-55"
+            >
+              {warmingCache ? 'Menyimpan...' : 'Perbarui Cache Lokal'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3">
+            {cacheRows.map((row) => (
+              <div
+                key={row.label}
+                className="flex items-center justify-between rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 py-2"
+              >
+                <span className="text-[11.5px] font-semibold text-[var(--blue-navy-text)]">
+                  {row.label}
+                </span>
+                <span className="pond-chip bg-[#D9F0FB] px-2 py-0.5 text-[11px] font-extrabold text-[#063A5E] tabular-nums">
+                  {row.count}
+                </span>
+              </div>
+            ))}
           </div>
         </section>
 
         {authRequiredCount > 0 && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[#F59E0B] p-2.5 text-[#0B2A3F]"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[#F59E0B] p-3 text-[#0B2A3F]"
           >
             <p className="pond-body font-bold">
-              Sesi login habis. Silakan login ulang agar antrean tersinkronisasi otomatis.
+              Sesi login habis. Masuk ulang agar antrean terkirim otomatis.
             </p>
             <Link
               to="/login"
-              className="inline-flex min-h-[36px] items-center rounded-[10px] bg-[#063A5E] px-3 text-[11.5px] font-bold text-white"
+              className="inline-flex min-h-[44px] items-center rounded-[12px] bg-[#063A5E] px-4 text-[12px] font-bold text-white"
             >
               Login Ulang
             </Link>
@@ -194,26 +305,20 @@ export function SyncQueuePage() {
           </div>
         )}
 
-        {!isHybrid ? (
-          <div className="pond-card p-4 text-center">
-            <p className="pond-h2 text-[var(--blue-navy-text)]">Mode Browser Web</p>
-            <p className="pond-body mt-1 text-[var(--text-muted)]">
-              Antrean penyimpanan offline SQLite aktif saat menggunakan Aplikasi Android Niatra.
-            </p>
-          </div>
-        ) : queueItems.length === 0 ? (
+        {queueItems.length === 0 ? (
           <div className="pond-card flex flex-col items-center justify-center p-6 text-center">
             <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-3 py-1 font-bold text-[#0A6EBD]">
               Sinkron 100%
             </span>
             <p className="pond-h2 mt-2 text-[var(--blue-navy-text)]">
-              Semua transaksi sudah tersinkronisasi ke server.
+              Belum ada antrean tertunda. Semua transaksi aman terkirim.
             </p>
           </div>
         ) : (
           <div className="flex flex-col gap-[6px]">
             {queueItems.map((item) => {
               const badge = statusBadgeMeta(item.status)
+              const canRetry = item.status === 'FAILED' || item.status === 'CONFLICT'
               return (
                 <article
                   key={item.client_request_id}
@@ -247,14 +352,14 @@ export function SyncQueuePage() {
                     </p>
                   )}
 
-                  {item.status === 'FAILED' && (
+                  {canRetry && (
                     <div className="flex justify-end pt-0.5">
                       <button
                         type="button"
                         onClick={() => handleRetryItem(item.client_request_id)}
-                        className="pond-btn-primary min-h-[42px] px-4 text-[12px]"
+                        className="pond-btn-primary min-h-[44px] px-4 text-[12.5px]"
                       >
-                        Coba Lagi
+                        Kirim Ulang
                       </button>
                     </div>
                   )}

@@ -143,12 +143,10 @@ def lookup_tenant_stock_items(
     saat user mengetik nama item (isolasi `tenant_id` mutlak).
     """
     cleaned = (query or "").strip()
-    if len(cleaned) < 2:
+    if len(cleaned) == 1:
         return []
 
     tokens = [tok for tok in cleaned.lower().split() if tok]
-    if not tokens:
-        return []
 
     wh_rows = db.execute(
         select(PondWarehouse).where(PondWarehouse.tenant_id == tenant_id)
@@ -159,23 +157,26 @@ def lookup_tenant_stock_items(
     results: List[Dict[str, Any]] = []
 
     # 1. Cek Katalog Koi / Kolam dengan stok > 0
-    kw = f"%{tokens[0]}%"
+    koi_stmt = select(KoiItem).where(
+        KoiItem.tenant_id == tenant_id,
+        KoiItem.deleted_at.is_(None),
+        KoiItem.stock_qty > 0,
+        KoiItem.status != "sold",
+    )
+    if tokens:
+        kw = f"%{tokens[0]}%"
+        koi_stmt = koi_stmt.where(
+            or_(
+                KoiItem.name.ilike(kw),
+                KoiItem.variety.ilike(kw),
+                KoiItem.sku.ilike(kw),
+            )
+        )
     koi_rows = (
         db.execute(
-            select(KoiItem)
-            .where(
-                KoiItem.tenant_id == tenant_id,
-                KoiItem.deleted_at.is_(None),
-                KoiItem.stock_qty > 0,
-                KoiItem.status != "sold",
-                or_(
-                    KoiItem.name.ilike(kw),
-                    KoiItem.variety.ilike(kw),
-                    KoiItem.sku.ilike(kw),
-                ),
+            koi_stmt.order_by(KoiItem.stock_qty.desc(), KoiItem.id.desc()).limit(
+                max(30, limit)
             )
-            .order_by(KoiItem.stock_qty.desc(), KoiItem.id.desc())
-            .limit(30)
         )
         .scalars()
         .all()
@@ -183,7 +184,7 @@ def lookup_tenant_stock_items(
 
     for koi in koi_rows:
         haystack = f"{koi.name} {koi.variety} {koi.sku}".lower()
-        if not all(tok in haystack for tok in tokens):
+        if tokens and not all(tok in haystack for tok in tokens):
             continue
         pond_wh = wh_by_pub.get(koi.pond_id) if koi.pond_id else None
         src_mod = (
@@ -228,7 +229,7 @@ def lookup_tenant_stock_items(
     agg: Dict[Tuple[str, int], Dict[str, Any]] = {}
     for mov in mov_rows:
         norm_name = mov.item_name.strip().lower()
-        if not all(tok in norm_name for tok in tokens):
+        if tokens and not all(tok in norm_name for tok in tokens):
             continue
         key = (norm_name, mov.warehouse_id)
         entry = agg.get(key)

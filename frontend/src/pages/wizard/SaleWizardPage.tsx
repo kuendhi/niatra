@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
@@ -31,6 +31,8 @@ import {
   type ShippingPayer,
 } from '../../services/posService'
 import { useAccess } from '../../utils/access'
+import { useSyncStatus } from '../../stores/syncStore'
+import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import {
   buildItemAntiLossMessage,
   buildSaleAntiLossMessage,
@@ -81,6 +83,7 @@ function makeEmptyRow(): WizardSaleRow {
 
 export function SaleWizardPage() {
   const { canAccess } = useAccess()
+  const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canCreate = canAccess('pos', 'create_edit')
 
   const [boot, setBoot] = useState<PosBootstrapDto | null>(null)
@@ -127,7 +130,7 @@ export function SaleWizardPage() {
   const [receiptModalOpen, setReceiptModalOpen] = useState(false)
   const [clientRequestId, setClientRequestId] = useState(() => generateClientRequestId())
 
-  useEffect(() => {
+  const loadBootstrap = useCallback(() => {
     if (!canCreate) return
     getPosBootstrap()
       .then((res) => {
@@ -143,6 +146,30 @@ export function SaleWizardPage() {
         // Bekerja aman dengan default tunai bila offline & belum ter-cache
       })
   }, [canCreate])
+
+  useEffect(() => {
+    loadBootstrap()
+  }, [loadBootstrap])
+
+  useEffect(() => {
+    if (!canCreate) return
+    const handleNetwork = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detail?.online !== false) loadBootstrap()
+    }
+    const handleSyncDone = (ev: Event) => {
+      const detail = (ev as CustomEvent<SyncStatusEventDetail>).detail
+      if (Array.isArray(detail?.synced_ids) && detail.synced_ids.length > 0) loadBootstrap()
+    }
+    window.addEventListener('online', loadBootstrap)
+    window.addEventListener('niatra-network-change', handleNetwork)
+    window.addEventListener('niatra-sync-status', handleSyncDone)
+    return () => {
+      window.removeEventListener('online', loadBootstrap)
+      window.removeEventListener('niatra-network-change', handleNetwork)
+      window.removeEventListener('niatra-sync-status', handleSyncDone)
+    }
+  }, [canCreate, loadBootstrap])
 
   const canViewCost = boot ? boot.can_view_cost : canAccess('pos', 'view_cost')
 
@@ -457,6 +484,19 @@ export function SaleWizardPage() {
       fullModeLabel="Buka Mode Lengkap"
       isCompleted={Boolean(createdSale)}
     >
+      {(!isOnline || boot?.isCachedOffline || pendingCount > 0 || syncing) && (
+        <div
+          data-testid="wizard-sale-sync-banner"
+          className="rounded-[12px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3 py-2 text-[12px] font-semibold text-[#063A5E]"
+        >
+          {syncing
+            ? 'Menyinkronkan penjualan offline ke server...'
+            : !isOnline || boot?.isCachedOffline
+              ? 'Mode Offline — penjualan tetap bisa dicatat sekarang & dikirim otomatis saat sinyal internet kembali.'
+              : `${pendingCount} transaksi lokal menunggu sinkronisasi otomatis.`}
+        </div>
+      )}
+
       {errorMsg && (
         <div
           role="alert"

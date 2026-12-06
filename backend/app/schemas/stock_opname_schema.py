@@ -61,6 +61,7 @@ class StockOpnameCreateRequest(BaseModel):
     source_module: str = Field(default=BRIDGE_WAREHOUSE, max_length=40)
     opname_date: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
+    client_request_id: Optional[str] = Field(default=None, max_length=64)
     items: List[StockOpnameItemInput] = Field(..., min_length=1, max_length=100)
 
     @field_validator("source_module", mode="before")

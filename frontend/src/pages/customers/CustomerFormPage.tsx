@@ -83,14 +83,22 @@ export function CustomerFormPage() {
         void refreshCustomerSuggestionsCache()
         navigate(`/app/customers/${updated.public_id}`, {
           replace: true,
-          state: { successMessage: `Profil '${updated.name}' berhasil diperbarui.` },
+          state: {
+            successMessage: updated.offline_queued
+              ? `Perubahan '${updated.name}' disimpan offline di HP & akan disinkronkan saat online.`
+              : `Profil '${updated.name}' berhasil diperbarui.`,
+          },
         })
       } else {
         const created = await createCustomer(payload)
         void refreshCustomerSuggestionsCache()
-        navigate(`/app/customers/${created.public_id}`, {
+        navigate(created.offline_queued ? '/app/customers' : `/app/customers/${created.public_id}`, {
           replace: true,
-          state: { successMessage: `Pelanggan '${created.name}' berhasil ditambahkan.` },
+          state: {
+            successMessage: created.offline_queued
+              ? `Pelanggan '${created.name}' disimpan offline di HP & akan dikirim ke server saat online.`
+              : `Pelanggan '${created.name}' berhasil ditambahkan.`,
+          },
         })
       }
     } catch (err) {

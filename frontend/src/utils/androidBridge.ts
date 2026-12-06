@@ -1,4 +1,12 @@
 import { ApiError } from '../services/api'
+import {
+  endWebOfflineSession,
+  enqueueBrowserOutboxAction,
+  flushBrowserOutbox,
+  readBrowserOutbox,
+  resolveCurrentTenantId,
+  retryBrowserOutboxItem,
+} from './localOfflineStore'
 
 export interface ReceiptSaleItemPayload {
   item_name: string
@@ -74,14 +82,21 @@ export type OfflineSyncActionType =
   | 'receivable_payment'
   | 'operational_expense'
   | 'operational_income'
+  | 'customer_create'
+  | 'customer_update'
+  | 'tax_payment'
+  | 'stock_opname'
 
 export type OfflineSyncItemStatus =
   | 'PENDING'
   | 'SYNCING'
+  | 'SYNCED'
+  | 'CONFLICT'
   | 'AUTH_REQUIRED'
   | 'FAILED'
 
 export interface OfflineSyncQueueItem {
+  tenant_id?: string
   client_request_id: string
   action_type: string
   summary_label: string
@@ -89,18 +104,23 @@ export interface OfflineSyncQueueItem {
   retry_count: number
   last_error: string | null
   created_at: number
+  updated_at?: number
 }
 
 export interface EnqueueOfflineResult {
   success: boolean
+  tenant_id?: string
   client_request_id: string
   pending_count: number
   message?: string
 }
 
 export interface SyncStatusEventDetail {
+  tenant_id?: string | null
   pending_count: number
   auth_required_count?: number
+  conflict_count?: number
+  synced_count?: number
   syncing: boolean
   synced_ids?: string[]
   auth_required?: boolean
@@ -133,7 +153,20 @@ declare global {
       ) => boolean
       verifyOfflineLogin?: (identifier: string, password: string) => string
       updateOfflineSessionSnapshot?: (sessionJson: string) => boolean
+      endOfflineSessionOnLogout?: () => void
       clearOfflineSessionOnLogout?: () => void
+      notifyOnlineSessionReady?: () => boolean
+      putLocalCache?: (
+        tenantId: string,
+        namespace: string,
+        cacheKey: string,
+        payloadJson: string,
+      ) => boolean
+      getLocalCache?: (tenantId: string, namespace: string, cacheKey: string) => string
+      listLocalCache?: (tenantId: string, namespace: string) => string
+      deleteLocalCacheNamespace?: (tenantId: string, namespace: string) => boolean
+      clearTenantLocalCache?: (tenantId: string) => boolean
+      getLocalStorageSummary?: (tenantId: string) => string
     }
     onNiatraPrinterResult?: (result: RawAndroidPrinterResult) => void
   }
@@ -249,7 +282,9 @@ function validateOfficialApiEndpoint(endpointPath: string): string {
 }
 
 export function getAndroidPendingSyncCount(): number {
-  if (!isAndroidHybridApp()) return 0
+  if (!isAndroidHybridApp()) {
+    return readBrowserOutbox().filter((item) => item.status !== 'SYNCED').length
+  }
   try {
     const count = window.NiatraBridge?.getPendingSyncCount?.()
     return typeof count === 'number' && Number.isFinite(count) ? count : 0
@@ -259,7 +294,9 @@ export function getAndroidPendingSyncCount(): number {
 }
 
 export function getAndroidSyncQueue(): OfflineSyncQueueItem[] {
-  if (!isAndroidHybridApp()) return []
+  if (!isAndroidHybridApp()) {
+    return readBrowserOutbox()
+  }
   try {
     const raw = window.NiatraBridge?.getPendingSyncList?.()
     if (!raw) return []
@@ -271,10 +308,11 @@ export function getAndroidSyncQueue(): OfflineSyncQueueItem[] {
 }
 
 export function enqueueAndroidOfflineAction(params: {
+  tenantId?: string
   clientRequestId: string
   actionType: OfflineSyncActionType
   endpointPath: string
-  httpMethod?: 'POST'
+  httpMethod?: 'POST' | 'PUT' | 'PATCH'
   payload: Record<string, unknown>
   summaryLabel: string
 }): EnqueueOfflineResult {
@@ -284,17 +322,27 @@ export function enqueueAndroidOfflineAction(params: {
     throw new Error('clientRequestId wajib diisi untuk antrean offline idempoten.')
   }
 
-  if (!isAndroidHybridApp() || typeof window.NiatraBridge?.enqueueOfflineAction !== 'function') {
-    throw new Error('Antrean offline hanya tersedia di Aplikasi Android Niatra.')
-  }
-
+  const activeTenantId = resolveCurrentTenantId(params.tenantId)
   const payloadWithId: Record<string, unknown> = {
     ...params.payload,
     client_request_id: cleanId,
   }
 
+  if (!isAndroidHybridApp() || typeof window.NiatraBridge?.enqueueOfflineAction !== 'function') {
+    return enqueueBrowserOutboxAction({
+      tenantId: activeTenantId,
+      clientRequestId: cleanId,
+      actionType: params.actionType,
+      endpointPath: safeEndpoint,
+      httpMethod: params.httpMethod || 'POST',
+      payload: payloadWithId,
+      summaryLabel: params.summaryLabel,
+    })
+  }
+
   const rawResult = window.NiatraBridge.enqueueOfflineAction(
     JSON.stringify({
+      tenant_id: activeTenantId,
       client_request_id: cleanId,
       action_type: params.actionType,
       endpoint_path: safeEndpoint,
@@ -312,6 +360,7 @@ export function enqueueAndroidOfflineAction(params: {
   window.dispatchEvent(
     new CustomEvent<SyncStatusEventDetail>('niatra-sync-status', {
       detail: {
+        tenant_id: parsed.tenant_id || activeTenantId,
         pending_count: Number(parsed.pending_count || getAndroidPendingSyncCount()),
         syncing: false,
       },
@@ -322,7 +371,10 @@ export function enqueueAndroidOfflineAction(params: {
 }
 
 export function triggerAndroidManualSync(): boolean {
-  if (!isAndroidHybridApp()) return false
+  if (!isAndroidHybridApp()) {
+    void flushBrowserOutbox()
+    return true
+  }
   try {
     return Boolean(window.NiatraBridge?.triggerManualSync?.())
   } catch {
@@ -331,12 +383,31 @@ export function triggerAndroidManualSync(): boolean {
 }
 
 export function retryAndroidFailedSyncItem(clientRequestId: string): boolean {
-  if (!isAndroidHybridApp() || !clientRequestId.trim()) return false
+  if (!clientRequestId.trim()) return false
+  if (!isAndroidHybridApp()) {
+    const ok = retryBrowserOutboxItem(clientRequestId.trim())
+    if (ok && !isDeviceOffline()) {
+      void flushBrowserOutbox()
+    }
+    return ok
+  }
   try {
     return Boolean(window.NiatraBridge?.retryFailedSyncItem?.(clientRequestId.trim()))
   } catch {
     return false
   }
+}
+
+export function notifyAndroidOnlineSessionReady(): void {
+  if (isAndroidHybridApp()) {
+    try {
+      window.NiatraBridge?.notifyOnlineSessionReady?.()
+    } catch {
+      // Abaikan error bridge
+    }
+    return
+  }
+  void flushBrowserOutbox()
 }
 
 export function saveAndroidOfflineLoginProfile(
@@ -422,14 +493,16 @@ export function updateAndroidOfflineSessionSnapshot(sessionJson: string): boolea
 }
 
 export function clearAndroidOfflineSessionOnLogout(): void {
-  if (
-    !isAndroidHybridApp() ||
-    typeof window.NiatraBridge?.clearOfflineSessionOnLogout !== 'function'
-  ) {
+  endWebOfflineSession()
+  if (!isAndroidHybridApp()) {
     return
   }
   try {
-    window.NiatraBridge.clearOfflineSessionOnLogout()
+    if (typeof window.NiatraBridge?.endOfflineSessionOnLogout === 'function') {
+      window.NiatraBridge.endOfflineSessionOnLogout()
+      return
+    }
+    window.NiatraBridge?.clearOfflineSessionOnLogout?.()
   } catch {
     // Abaikan error bridge saat logout
   }

@@ -250,6 +250,26 @@ def create_stock_opname_session(
     can_view_cost: bool,
 ) -> StockOpnameSession:
     """Simpan hasil Stock Opname, perbarui saldo stok sistem, dan buat Jurnal SAK bila ada selisih nilai."""
+    clean_req_id = (
+        payload.client_request_id.strip()
+        if payload.client_request_id and payload.client_request_id.strip()
+        else None
+    )
+    if clean_req_id is not None:
+        existing_session = (
+            db.execute(
+                select(StockOpnameSession)
+                .options(selectinload(StockOpnameSession.items))
+                .where(
+                    StockOpnameSession.tenant_id == tenant_id,
+                    StockOpnameSession.client_request_id == clean_req_id,
+                )
+            )
+            .scalar_one_or_none()
+        )
+        if existing_session is not None:
+            return existing_session
+
     default_wh = get_or_create_default_warehouse(db, tenant_id, branch_id)
     opname_day = payload.opname_date or utcnow().date()
 
@@ -262,6 +282,7 @@ def create_stock_opname_session(
         notes=payload.notes.strip() if payload.notes and payload.notes.strip() else None,
         total_discrepancy_value=ZERO_MONEY,
         created_by=user_id,
+        client_request_id=clean_req_id,
     )
     db.add(session)
     db.flush()

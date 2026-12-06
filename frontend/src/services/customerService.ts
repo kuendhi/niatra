@@ -1,4 +1,10 @@
 import { apiRequest } from './api'
+import {
+  enqueueAndroidOfflineAction,
+  isDeviceOffline,
+  isNetworkDisconnectError,
+} from '../utils/androidBridge'
+import { readTenantLocalCache, writeTenantLocalCache } from '../utils/localOfflineStore'
 import type {
   RecurringInvoiceDto,
   RecurringScheduleDto,
@@ -35,6 +41,7 @@ export interface CustomerDto {
   unpaid_recurring_total: string
   created_at: string
   updated_at: string
+  offline_queued?: boolean
 }
 
 export interface CustomerSuggestionDto {
@@ -61,6 +68,8 @@ export interface CustomerListResponseDto {
   total: number
   page: number
   page_size: number
+  is_cached_offline?: boolean
+  cached_at?: number | null
 }
 
 export interface CustomerCreatePayload {
@@ -73,6 +82,7 @@ export interface CustomerCreatePayload {
   address?: string | null
   city?: string | null
   notes?: string | null
+  client_request_id?: string | null
 }
 
 export interface CustomerUpdatePayload extends Partial<CustomerCreatePayload> {
@@ -158,6 +168,8 @@ export interface CustomerDetailDto {
   recurring_invoices: RecurringInvoiceDto[]
   pos_sales: CustomerPosSaleHistoryDto[]
   unpaid_pos_sales?: CustomerPosSaleHistoryDto[]
+  is_cached_offline?: boolean
+  cached_at?: number | null
 }
 
 export interface ReceivablesKolBreakdownItem {
@@ -220,6 +232,8 @@ export interface CustomerReceivablesResponseDto {
   vendor_info?: CustomerPosVendorInfoDto | null
   items: CustomerReceivableDetailRowDto[]
   total: number
+  is_cached_offline?: boolean
+  cached_at?: number | null
 }
 
 const CUSTOMER_CACHE_PREFIX = 'niatra_customers_cache_'
@@ -267,15 +281,159 @@ function buildQuery(params: Record<string, string | number | boolean | undefined
   return str ? `?${str}` : ''
 }
 
-export async function getCustomerSuggestions(q?: string): Promise<CustomerSuggestionDto[]> {
-  const res = await apiRequest<{ items: CustomerSuggestionDto[] }>(
-    `/v1/customers/suggestions${buildQuery({ q: q?.trim() || undefined, limit: 200 })}`,
-  )
-  const items = Array.isArray(res.items) ? res.items : []
-  if (!q?.trim()) {
-    writeCachedCustomerSuggestions(items)
+function makeCustomerClientRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
   }
-  return items
+  return `cust-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export function readCachedCustomerList(): { data: CustomerListResponseDto; updated_at: number } | null {
+  return readTenantLocalCache<CustomerListResponseDto>(null, 'customers_kol', 'list_default')
+}
+
+export function writeCachedCustomerList(data: CustomerListResponseDto): void {
+  writeTenantLocalCache(null, 'customers_kol', 'list_default', data)
+}
+
+export function readCachedCustomerDetail(
+  publicId: string,
+): { data: CustomerDetailDto; updated_at: number } | null {
+  if (!publicId) return null
+  return readTenantLocalCache<CustomerDetailDto>(null, 'customers_kol', `detail:${publicId}`)
+}
+
+export function writeCachedCustomerDetail(publicId: string, data: CustomerDetailDto): void {
+  if (!publicId) return
+  writeTenantLocalCache(null, 'customers_kol', `detail:${publicId}`, data)
+}
+
+export function readCachedCustomerReceivables(): {
+  data: CustomerReceivablesResponseDto
+  updated_at: number
+} | null {
+  return readTenantLocalCache<CustomerReceivablesResponseDto>(
+    null,
+    'customers_kol',
+    'receivables_default',
+  )
+}
+
+function buildFallbackCustomerDetail(customer: CustomerDto): CustomerDetailDto {
+  return {
+    customer,
+    summary: {
+      total_pos_spent: customer.total_spent || '0.00',
+      total_pos_paid: customer.total_paid || '0.00',
+      total_pos_debt: customer.total_debt || '0.00',
+      unpaid_orders_count: customer.unpaid_orders_count || 0,
+      nearest_due_date: customer.nearest_due_date ?? null,
+      max_overdue_days: customer.max_overdue_days || 0,
+      days_until_due: customer.days_until_due ?? null,
+      credit_status: customer.credit_status || 'NEW',
+      credit_badge: customer.credit_badge || 'Pelanggan Baru',
+      credit_label: customer.credit_label || 'PELANGGAN BARU',
+      credit_level: customer.credit_level || 'normal',
+      pos_transaction_count: customer.total_orders || 0,
+      active_recurring_count: customer.active_recurring_count || 0,
+      unpaid_recurring_count: 0,
+      unpaid_recurring_total: customer.unpaid_recurring_total || '0.00',
+    },
+    recurring_schedules: [],
+    recurring_invoices: [],
+    pos_sales: [],
+    unpaid_pos_sales: [],
+    is_cached_offline: true,
+    cached_at: Date.now(),
+  }
+}
+
+function upsertCustomerIntoLocalCaches(customer: CustomerDto): void {
+  const existingList = readCachedCustomerList()?.data
+  if (existingList) {
+    const nextItems = existingList.items.some((c) => c.public_id === customer.public_id)
+      ? existingList.items.map((c) => (c.public_id === customer.public_id ? { ...c, ...customer } : c))
+      : [customer, ...existingList.items]
+    writeCachedCustomerList({
+      ...existingList,
+      items: nextItems,
+      total: Math.max(existingList.total, nextItems.length),
+    })
+  } else {
+    writeCachedCustomerList({
+      items: [customer],
+      total: 1,
+      page: 1,
+      page_size: 100,
+    })
+  }
+
+  const existingDetail = readCachedCustomerDetail(customer.public_id)?.data
+  if (existingDetail) {
+    writeCachedCustomerDetail(customer.public_id, {
+      ...existingDetail,
+      customer: { ...existingDetail.customer, ...customer },
+    })
+  } else {
+    writeCachedCustomerDetail(customer.public_id, buildFallbackCustomerDetail(customer))
+  }
+
+  const existingSuggestions = readCachedCustomerSuggestions()
+  const mappedSuggestion: CustomerSuggestionDto = {
+    public_id: customer.public_id,
+    name: customer.name,
+    company_name: customer.company_name,
+    phone: customer.whatsapp || customer.phone || null,
+    whatsapp: customer.whatsapp || customer.phone || null,
+    address: customer.address || null,
+    total_orders: customer.total_orders ?? 0,
+    total_debt: customer.total_debt ?? '0.00',
+    unpaid_orders_count: customer.unpaid_orders_count ?? 0,
+    nearest_due_date: customer.nearest_due_date ?? null,
+    max_overdue_days: customer.max_overdue_days ?? 0,
+    days_until_due: customer.days_until_due ?? null,
+    credit_status: customer.credit_status ?? 'NEW',
+    credit_badge: customer.credit_badge ?? 'Pelanggan Baru',
+    credit_label: customer.credit_label ?? 'PELANGGAN BARU',
+    credit_level: customer.credit_level ?? 'normal',
+  }
+  const nextSuggestions = existingSuggestions.some((s) => s.public_id === customer.public_id)
+    ? existingSuggestions.map((s) => (s.public_id === customer.public_id ? { ...s, ...mappedSuggestion } : s))
+    : [mappedSuggestion, ...existingSuggestions]
+  writeCachedCustomerSuggestions(nextSuggestions)
+}
+
+export async function getCustomerSuggestions(q?: string): Promise<CustomerSuggestionDto[]> {
+  const filterCached = (): CustomerSuggestionDto[] => {
+    const cached = readCachedCustomerSuggestions()
+    const kw = (q || '').trim().toLowerCase()
+    if (!kw) return cached
+    return cached.filter((item) =>
+      `${item.name} ${item.company_name || ''} ${item.whatsapp || ''} ${item.phone || ''}`
+        .toLowerCase()
+        .includes(kw),
+    )
+  }
+
+  if (isDeviceOffline()) {
+    return filterCached()
+  }
+
+  try {
+    const res = await apiRequest<{ items: CustomerSuggestionDto[] }>(
+      `/v1/customers/suggestions${buildQuery({ q: q?.trim() || undefined, limit: 200 })}`,
+    )
+    const items = Array.isArray(res.items) ? res.items : []
+    if (!q?.trim()) {
+      writeCachedCustomerSuggestions(items)
+    }
+    return items
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      return filterCached()
+    }
+    throw err
+  }
 }
 
 export async function refreshCustomerSuggestionsCache(): Promise<CustomerSuggestionDto[]> {
@@ -297,37 +455,289 @@ export async function getCustomers(params?: {
   page?: number
   page_size?: number
 }): Promise<CustomerListResponseDto> {
-  return apiRequest<CustomerListResponseDto>(`/v1/customers${buildQuery(params || {})}`)
+  const filterCached = (): CustomerListResponseDto | null => {
+    const cached = readCachedCustomerList()
+    if (!cached?.data) return null
+    const kw = (params?.q || params?.search || '').trim().toLowerCase()
+    const filtered = cached.data.items.filter((row) => {
+      if (!params?.include_inactive && row.is_active === false) return false
+      if (params?.incomplete_only && !row.is_incomplete) return false
+      if (params?.has_debt && Number(row.total_debt || 0) <= 0) return false
+      if (params?.overdue_only && (row.max_overdue_days || 0) <= 0) return false
+      if (params?.recommended_only && row.credit_level !== 'recommended') return false
+      if (kw) {
+        const hay = `${row.name} ${row.company_name || ''} ${row.whatsapp || ''} ${row.email || ''} ${row.city || ''}`.toLowerCase()
+        if (!hay.includes(kw)) return false
+      }
+      return true
+    })
+    return {
+      items: filtered,
+      total: filtered.length,
+      page: 1,
+      page_size: filtered.length || cached.data.page_size,
+      is_cached_offline: true,
+      cached_at: cached.updated_at || Date.now(),
+    }
+  }
+
+  if (isDeviceOffline()) {
+    const fallback = filterCached()
+    if (fallback) return fallback
+  }
+
+  const isDefaultQuery =
+    !params?.q &&
+    !params?.search &&
+    !params?.incomplete_only &&
+    !params?.has_debt &&
+    !params?.overdue_only &&
+    !params?.recommended_only &&
+    !params?.include_inactive &&
+    (!params?.page || params.page === 1)
+
+  try {
+    const res = await apiRequest<CustomerListResponseDto>(`/v1/customers${buildQuery(params || {})}`)
+    if (isDefaultQuery) {
+      writeCachedCustomerList(res)
+    }
+    return { ...res, is_cached_offline: false, cached_at: Date.now() }
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const fallback = filterCached()
+      if (fallback) return fallback
+    }
+    throw err
+  }
 }
 
 export async function getCustomerDetail(publicId: string): Promise<CustomerDetailDto> {
-  return apiRequest<CustomerDetailDto>(`/v1/customers/${encodeURIComponent(publicId)}`)
+  const getFallback = (): CustomerDetailDto | null => {
+    const cachedDetail = readCachedCustomerDetail(publicId)
+    if (cachedDetail?.data) {
+      return {
+        ...cachedDetail.data,
+        is_cached_offline: true,
+        cached_at: cachedDetail.updated_at || Date.now(),
+      }
+    }
+    const listMatch = readCachedCustomerList()?.data?.items.find((c) => c.public_id === publicId)
+    if (listMatch) {
+      return buildFallbackCustomerDetail(listMatch)
+    }
+    return null
+  }
+
+  if (publicId.startsWith('offline-cust-') || isDeviceOffline()) {
+    const fallback = getFallback()
+    if (fallback) return fallback
+  }
+
+  try {
+    const res = await apiRequest<CustomerDetailDto>(`/v1/customers/${encodeURIComponent(publicId)}`)
+    writeCachedCustomerDetail(publicId, res)
+    return { ...res, is_cached_offline: false, cached_at: Date.now() }
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const fallback = getFallback()
+      if (fallback) return fallback
+    }
+    throw err
+  }
 }
 
 export async function getCustomerReceivables(params?: {
   status?: 'all' | 'overdue' | 'kol_1_2' | 'kol_3_5' | 'active_debt'
   q?: string
 }): Promise<CustomerReceivablesResponseDto> {
-  return apiRequest<CustomerReceivablesResponseDto>(
-    `/v1/customers/receivables${buildQuery(params || {})}`,
-  )
+  const filterCached = (): CustomerReceivablesResponseDto | null => {
+    const cached = readCachedCustomerReceivables()
+    if (!cached?.data) return null
+    const statusFilter = params?.status || 'all'
+    const kw = (params?.q || '').trim().toLowerCase()
+    const items = cached.data.items.filter((row) => {
+      const overdue = Number(row.max_overdue_days || 0)
+      if (statusFilter === 'overdue' && overdue <= 0) return false
+      if (statusFilter === 'kol_1_2' && !(overdue >= 1 && overdue <= 30)) return false
+      if (statusFilter === 'kol_3_5' && overdue <= 30) return false
+      if (statusFilter === 'active_debt' && overdue > 0) return false
+      if (kw) {
+        const hay = `${row.name} ${row.company_name || ''} ${row.phone || ''}`.toLowerCase()
+        if (!hay.includes(kw)) return false
+      }
+      return true
+    })
+    return {
+      ...cached.data,
+      items,
+      total: items.length,
+      is_cached_offline: true,
+      cached_at: cached.updated_at || Date.now(),
+    }
+  }
+
+  if (isDeviceOffline()) {
+    const fallback = filterCached()
+    if (fallback) return fallback
+  }
+
+  const isDefaultQuery = !params?.q && (!params?.status || params.status === 'all')
+  try {
+    const res = await apiRequest<CustomerReceivablesResponseDto>(
+      `/v1/customers/receivables${buildQuery(params || {})}`,
+    )
+    if (isDefaultQuery) {
+      writeTenantLocalCache(null, 'customers_kol', 'receivables_default', res)
+    }
+    return { ...res, is_cached_offline: false, cached_at: Date.now() }
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const fallback = filterCached()
+      if (fallback) return fallback
+    }
+    throw err
+  }
 }
 
 export async function createCustomer(payload: CustomerCreatePayload): Promise<CustomerDto> {
-  return apiRequest<CustomerDto>('/v1/customers', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  })
+  const reqId = payload.client_request_id || makeCustomerClientRequestId()
+  const finalPayload: CustomerCreatePayload = { ...payload, client_request_id: reqId }
+
+  const enqueueOffline = (): CustomerDto => {
+    const nowIso = new Date().toISOString()
+    const wa = (finalPayload.whatsapp || finalPayload.phone || '').trim() || null
+    const optimistic: CustomerDto = {
+      public_id: `offline-cust-${reqId}`,
+      branch_id: finalPayload.branch_public_id || '',
+      name: finalPayload.name.trim(),
+      company_name: finalPayload.company_name?.trim() || null,
+      whatsapp: wa,
+      phone: wa,
+      email: finalPayload.email?.trim() || null,
+      address: finalPayload.address?.trim() || null,
+      city: finalPayload.city?.trim() || null,
+      notes: finalPayload.notes?.trim() || null,
+      is_active: true,
+      total_orders: 0,
+      total_spent: '0.00',
+      total_paid: '0.00',
+      total_debt: '0.00',
+      unpaid_orders_count: 0,
+      credit_status: 'NEW',
+      credit_badge: 'Tersimpan Offline',
+      credit_label: 'MENUNGGU SINKRONISASI',
+      credit_level: 'normal',
+      is_incomplete: !wa && !finalPayload.address,
+      active_recurring_count: 0,
+      unpaid_recurring_total: '0.00',
+      created_at: nowIso,
+      updated_at: nowIso,
+      offline_queued: true,
+    }
+    enqueueAndroidOfflineAction({
+      clientRequestId: reqId,
+      actionType: 'customer_create',
+      endpointPath: '/api/v1/customers',
+      httpMethod: 'POST',
+      payload: finalPayload as unknown as Record<string, unknown>,
+      summaryLabel: `Pelanggan Baru — ${optimistic.name}`,
+    })
+    upsertCustomerIntoLocalCaches(optimistic)
+    return optimistic
+  }
+
+  if (isDeviceOffline()) {
+    return enqueueOffline()
+  }
+
+  try {
+    const created = await apiRequest<CustomerDto>('/v1/customers', {
+      method: 'POST',
+      body: JSON.stringify(finalPayload),
+    })
+    upsertCustomerIntoLocalCaches(created)
+    return created
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      return enqueueOffline()
+    }
+    throw err
+  }
 }
 
 export async function updateCustomer(
   publicId: string,
   payload: CustomerUpdatePayload,
 ): Promise<CustomerDto> {
-  return apiRequest<CustomerDto>(`/v1/customers/${encodeURIComponent(publicId)}`, {
-    method: 'PUT',
-    body: JSON.stringify(payload),
-  })
+  const reqId = payload.client_request_id || makeCustomerClientRequestId()
+  const finalPayload: CustomerUpdatePayload = { ...payload, client_request_id: reqId }
+
+  const enqueueOffline = (): CustomerDto => {
+    const existing =
+      readCachedCustomerDetail(publicId)?.data.customer ||
+      readCachedCustomerList()?.data.items.find((c) => c.public_id === publicId)
+    const wa = (finalPayload.whatsapp ?? finalPayload.phone ?? existing?.whatsapp ?? null) || null
+    const nowIso = new Date().toISOString()
+    const optimistic: CustomerDto = {
+      public_id: publicId,
+      branch_id: existing?.branch_id || '',
+      name: (finalPayload.name ?? existing?.name ?? 'Pelanggan').trim(),
+      company_name:
+        finalPayload.company_name !== undefined
+          ? finalPayload.company_name
+          : existing?.company_name ?? null,
+      whatsapp: wa,
+      phone: wa,
+      email: finalPayload.email !== undefined ? finalPayload.email : existing?.email ?? null,
+      address: finalPayload.address !== undefined ? finalPayload.address : existing?.address ?? null,
+      city: finalPayload.city !== undefined ? finalPayload.city : existing?.city ?? null,
+      notes: finalPayload.notes !== undefined ? finalPayload.notes : existing?.notes ?? null,
+      is_active: finalPayload.is_active ?? existing?.is_active ?? true,
+      total_orders: existing?.total_orders ?? 0,
+      total_spent: existing?.total_spent ?? '0.00',
+      total_paid: existing?.total_paid ?? '0.00',
+      total_debt: existing?.total_debt ?? '0.00',
+      unpaid_orders_count: existing?.unpaid_orders_count ?? 0,
+      credit_status: existing?.credit_status ?? 'NEW',
+      credit_badge: existing?.credit_badge ?? 'Diperbarui Offline',
+      credit_label: existing?.credit_label ?? 'MENUNGGU SINKRONISASI',
+      credit_level: existing?.credit_level ?? 'normal',
+      is_incomplete: !wa && !(finalPayload.address ?? existing?.address),
+      active_recurring_count: existing?.active_recurring_count ?? 0,
+      unpaid_recurring_total: existing?.unpaid_recurring_total ?? '0.00',
+      created_at: existing?.created_at || nowIso,
+      updated_at: nowIso,
+      offline_queued: true,
+    }
+    enqueueAndroidOfflineAction({
+      clientRequestId: reqId,
+      actionType: 'customer_update',
+      endpointPath: `/api/v1/customers/${encodeURIComponent(publicId)}`,
+      httpMethod: 'PUT',
+      payload: finalPayload as unknown as Record<string, unknown>,
+      summaryLabel: `Ubah Pelanggan — ${optimistic.name}`,
+    })
+    upsertCustomerIntoLocalCaches(optimistic)
+    return optimistic
+  }
+
+  if (isDeviceOffline()) {
+    return enqueueOffline()
+  }
+
+  try {
+    const updated = await apiRequest<CustomerDto>(`/v1/customers/${encodeURIComponent(publicId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(finalPayload),
+    })
+    upsertCustomerIntoLocalCaches(updated)
+    return updated
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      return enqueueOffline()
+    }
+    throw err
+  }
 }
 
 export async function deleteCustomer(

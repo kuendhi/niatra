@@ -12,10 +12,13 @@ import {
   type FinanceAnalyticsReportDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
+import { useSyncStatus } from '../../stores/syncStore'
+import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
 
 export function AnalyticsReportPage() {
   const { canAccess } = useAccess()
+  const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canViewFinance = canAccess('finance_sak', 'view')
 
   const [page, setPage] = useState(1)
@@ -53,6 +56,27 @@ export function AnalyticsReportPage() {
   useEffect(() => {
     void loadAnalytics()
   }, [loadAnalytics])
+
+  useEffect(() => {
+    if (!canViewFinance) return
+    const handleReload = () => void loadAnalytics()
+    const handleNetwork = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detail?.online !== false) handleReload()
+    }
+    const handleSyncDone = (ev: Event) => {
+      const detail = (ev as CustomEvent<SyncStatusEventDetail>).detail
+      if (Array.isArray(detail?.synced_ids) && detail.synced_ids.length > 0) handleReload()
+    }
+    window.addEventListener('online', handleReload)
+    window.addEventListener('niatra-network-change', handleNetwork)
+    window.addEventListener('niatra-sync-status', handleSyncDone)
+    return () => {
+      window.removeEventListener('online', handleReload)
+      window.removeEventListener('niatra-network-change', handleNetwork)
+      window.removeEventListener('niatra-sync-status', handleSyncDone)
+    }
+  }, [canViewFinance, loadAnalytics])
 
   function handleSearchSubmit() {
     setPage(1)
@@ -134,6 +158,35 @@ export function AnalyticsReportPage() {
               </div>
             </div>
           </section>
+
+          {(!isOnline || report?.is_cached_offline || pendingCount > 0 || syncing) && (
+            <div
+              data-testid="analytics-sync-banner"
+              className="flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3 py-2 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="text-[12px] font-extrabold">
+                  {syncing
+                    ? 'Memperbarui analitik item & pelanggan...'
+                    : !isOnline || report?.is_cached_offline
+                      ? 'Mode Offline — menampilkan analitik tersimpan terakhir di HP'
+                      : `${pendingCount} transaksi lokal menunggu sinkronisasi otomatis`}
+                </p>
+                {report?.cached_at && (
+                  <p className="text-[11px] font-medium text-[#355E78]">
+                    Data lokal terakhir: {new Date(report.cached_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadAnalytics()}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+              >
+                Segarkan
+              </button>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="rounded-[12px] border border-[#DC2626]/35 bg-[#FEE2E2] px-3 py-2 text-[12px] font-semibold text-[#DC2626]">

@@ -16,17 +16,21 @@ import {
 } from '../../components/CustomerReceivablePrintables'
 import { ReceivablesSummaryCards } from '../../components/ReceivablesSummaryCards'
 import {
+  CUSTOMERS_UPDATED_EVENT,
   getCustomerReceivables,
   type CustomerReceivableDetailRowDto,
   type CustomerReceivablesResponseDto,
 } from '../../services/customerService'
+import { useSyncStatus } from '../../stores/syncStore'
 import { useAccess } from '../../utils/access'
+import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
 
 type ReceivableFilterKey = 'all' | 'overdue' | 'kol_1_2' | 'kol_3_5' | 'active_debt'
 
 export function CustomerReceivablesPage() {
   const { canAccess } = useAccess()
+  const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canView = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
   const canPayFinance = canAccess('finance_sak', 'create_edit')
 
@@ -60,6 +64,31 @@ export function CustomerReceivablesPage() {
   useEffect(() => {
     void loadReceivables()
   }, [loadReceivables])
+
+  useEffect(() => {
+    if (!canView) return
+    const handleReload = () => {
+      void loadReceivables()
+    }
+    const handleNetwork = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detail?.online !== false) handleReload()
+    }
+    const handleSyncDone = (ev: Event) => {
+      const detail = (ev as CustomEvent<SyncStatusEventDetail>).detail
+      if (Array.isArray(detail?.synced_ids) && detail.synced_ids.length > 0) handleReload()
+    }
+    window.addEventListener('online', handleReload)
+    window.addEventListener('niatra-network-change', handleNetwork)
+    window.addEventListener('niatra-sync-status', handleSyncDone)
+    window.addEventListener(CUSTOMERS_UPDATED_EVENT, handleReload)
+    return () => {
+      window.removeEventListener('online', handleReload)
+      window.removeEventListener('niatra-network-change', handleNetwork)
+      window.removeEventListener('niatra-sync-status', handleSyncDone)
+      window.removeEventListener(CUSTOMERS_UPDATED_EVENT, handleReload)
+    }
+  }, [canView, loadReceivables])
 
   function handleThermal(row: CustomerReceivableDetailRowDto) {
     setErrorMsg('')
@@ -143,6 +172,35 @@ export function CustomerReceivablesPage() {
               &larr; Data Pelanggan
             </Link>
           </section>
+
+          {(!isOnline || data?.is_cached_offline || pendingCount > 0 || syncing) && (
+            <div
+              data-testid="receivables-sync-banner"
+              className="flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3 py-2 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="text-[12px] font-extrabold">
+                  {syncing
+                    ? 'Menyinkronkan rekap piutang & status KOL...'
+                    : !isOnline || data?.is_cached_offline
+                      ? 'Mode Offline — menampilkan rekap piutang KOL tersimpan di HP'
+                      : `${pendingCount} transaksi offline menunggu sinkronisasi sebelum piutang diperbarui`}
+                </p>
+                {data?.cached_at && (
+                  <p className="text-[11px] font-medium text-[#355E78]">
+                    Data lokal terakhir: {new Date(data.cached_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadReceivables()}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+              >
+                Segarkan
+              </button>
+            </div>
+          )}
 
           {noticeMsg && (
             <div className="rounded-[12px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 py-2 text-[12px] font-semibold text-[#063A5E]">

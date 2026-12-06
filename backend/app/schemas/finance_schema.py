@@ -368,6 +368,8 @@ class TaxPaymentConfirmPayload(BaseModel):
     payment_account_id: Optional[int] = Field(default=None, ge=1)
     payment_notes: Optional[str] = Field(default=None, max_length=1000)
     payment_proof_url: Optional[str] = Field(default=None, max_length=255)
+    payment_proof_base64: Optional[str] = Field(default=None, max_length=400000)
+    client_request_id: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("paid_amount", mode="before")
     @classmethod

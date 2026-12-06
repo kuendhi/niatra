@@ -152,18 +152,20 @@ function getAccountInitials(name?: string): string {
 }
 
 export function AppShell({ title, subtitle, children }: AppShellProps) {
-  const { user, logout } = useAuth()
-  const { isHybrid, isOnline, pendingCount, authRequiredCount } = useSyncStatus()
+  const { user, logout, isOfflineSession, sessionNeedsReauth } = useAuth()
+  const { isHybrid, isOnline, pendingCount, authRequiredCount, conflictCount } = useSyncStatus()
   const location = useLocation()
   const navigate = useNavigate()
 
-  const showSyncBadge = isHybrid && (pendingCount > 0 || !isOnline)
+  const showSyncBadge = isHybrid || pendingCount > 0 || !isOnline || isOfflineSession || sessionNeedsReauth
   const syncBadgeClass =
-    authRequiredCount > 0
+    sessionNeedsReauth || authRequiredCount > 0 || conflictCount > 0
       ? 'bg-[#F59E0B] text-[#0B2A3F]'
-      : !isOnline
+      : !isOnline || isOfflineSession
         ? 'bg-[#063A5E] text-white'
-        : 'bg-[#0A6EBD] text-white'
+        : pendingCount > 0
+          ? 'bg-[#0A6EBD] text-white'
+          : 'bg-[#D9F0FB] text-[#063A5E] border border-[#2EC5E6]/60'
 
   const isSuperAdmin = user?.role === 'superadmin'
   const logoSrc = resolveMediaUrl(user?.tenant?.logo_url)
@@ -325,7 +327,15 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 0 1-.88-7.9A5.5 5.5 0 0 1 17 9h.5a3.5 3.5 0 0 1 0 7H7Z" />
               </svg>
-              <span className="tabular-nums">{pendingCount}</span>
+              <span className="tabular-nums">
+                {pendingCount > 0
+                  ? pendingCount
+                  : sessionNeedsReauth
+                    ? 'Login'
+                    : isOnline && !isOfflineSession
+                      ? 'Online'
+                      : 'Offline'}
+              </span>
             </Link>
           )}
           <Link
@@ -426,9 +436,25 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 0 1-.88-7.9A5.5 5.5 0 0 1 17 9h.5a3.5 3.5 0 0 1 0 7H7Z" />
                 </svg>
-                <span>{!isOnline ? 'Antrean Offline' : 'Sinkron Antrean'}</span>
+                <span>
+                  {sessionNeedsReauth
+                    ? 'Perlu Login Ulang'
+                    : !isOnline || isOfflineSession
+                      ? 'Mode Offline'
+                      : pendingCount > 0
+                        ? 'Sinkron Antrean'
+                        : 'Data Lokal HP'}
+                </span>
               </span>
-              <span className="tabular-nums">{pendingCount}</span>
+              <span className="tabular-nums">
+                {pendingCount > 0
+                  ? pendingCount
+                  : sessionNeedsReauth
+                    ? 'Reauth'
+                    : isOnline && !isOfflineSession
+                      ? 'Online'
+                      : 'Offline'}
+              </span>
             </Link>
           )}
 
@@ -553,6 +579,47 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       {/* Konten Utama */}
       <div className="niatra-main-wrap lg:pl-[248px]">
         <main className="mx-auto w-full max-w-[1440px] px-[8px] pt-[8px] pb-[68px] lg:px-[24px] lg:py-[24px]">
+          {sessionNeedsReauth ? (
+            <div
+              data-testid="shell-reauth-banner"
+              className="mb-3 flex flex-col gap-2 rounded-[14px] border border-[#F59E0B]/70 bg-[#FFFBEB] px-3.5 py-2.5 text-[#78350F] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="text-[13px] font-extrabold leading-snug">
+                  Internet tersambung — Perlu Login Ulang untuk sinkronisasi
+                </p>
+                <p className="text-[11.5px] font-medium">
+                  Pekerjaan &amp; antrean offline tetap aman di HP. Masuk ulang saat siap agar data terkirim ke server.
+                </p>
+              </div>
+              <Link
+                to="/login"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-bold text-white hover:bg-[#063A5E]"
+              >
+                Login Ulang Sekarang
+              </Link>
+            </div>
+          ) : (!isOnline || isOfflineSession) ? (
+            <div
+              data-testid="shell-offline-banner"
+              className="mb-3 flex items-center justify-between gap-2 rounded-[14px] border border-[#2EC5E6]/60 bg-[#063A5E] px-3.5 py-2 text-white"
+            >
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-extrabold leading-snug">
+                  Mode Offline Aktif — Data disimpan aman di perangkat
+                </p>
+                <p className="text-[11px] text-[#CBEAFB]">
+                  Transaksi tetap berjalan &amp; otomatis dikirim saat internet kembali aktif.
+                </p>
+              </div>
+              <Link
+                to="/app/sync-queue"
+                className="inline-flex min-h-[40px] shrink-0 items-center rounded-[10px] bg-white/15 px-3 text-[11.5px] font-bold text-white hover:bg-white/25"
+              >
+                Antrean ({pendingCount})
+              </Link>
+            </div>
+          ) : null}
           {children}
         </main>
       </div>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { ApiError } from '../services/api'
 import { uploadTransactionImage } from '../services/mediaService'
-import { isAndroidHybridApp, isDeviceOffline } from '../utils/androidBridge'
+import { isDeviceOffline, isNetworkDisconnectError } from '../utils/androidBridge'
 import { resolveMediaUrl } from '../utils/media'
 
 const MAX_CLIENT_BYTES = 200 * 1024 // 204800 bytes
@@ -13,7 +13,17 @@ interface TransactionImagePickerProps {
   onProcessingChange?: (busy: boolean) => void
   label?: string
   compact?: boolean
+  allowOfflineDataUrl?: boolean
   testId?: string
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('Gagal membaca data gambar offline.'))
+    reader.readAsDataURL(blob)
+  })
 }
 
 async function decodeImageSource(
@@ -118,6 +128,7 @@ export function TransactionImagePicker({
   onProcessingChange,
   label = 'Tambah Gambar (Opsional)',
   compact = false,
+  allowOfflineDataUrl = false,
   testId = 'tx-image-picker',
 }: TransactionImagePickerProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -169,7 +180,15 @@ export function TransactionImagePicker({
       })
       setCompressedBytes(result.sizeBytes)
 
-      if (isAndroidHybridApp() && isDeviceOffline()) {
+      if (isDeviceOffline()) {
+        if (allowOfflineDataUrl) {
+          const dataUrl = await blobToDataUrl(result.blob)
+          setStatusNotice(
+            `Dikompres ${Math.max(1, Math.round(result.sizeBytes / 1024))} KB (tersimpan offline, akan diunggah saat online).`,
+          )
+          onChange(dataUrl)
+          return
+        }
         setStatusNotice(
           `Dikompres ${Math.max(1, Math.round(result.sizeBytes / 1024))} KB (mode offline: transaksi tetap bisa disimpan).`,
         )
@@ -181,9 +200,21 @@ export function TransactionImagePicker({
       const uploadFile = new File([result.blob], `lampiran.${ext}`, {
         type: result.blob.type || 'image/webp',
       })
-      const uploaded = await uploadTransactionImage(uploadFile)
-      setCompressedBytes(uploaded.size_bytes)
-      onChange(uploaded.attachment_url)
+      try {
+        const uploaded = await uploadTransactionImage(uploadFile)
+        setCompressedBytes(uploaded.size_bytes)
+        onChange(uploaded.attachment_url)
+      } catch (uploadErr) {
+        if (allowOfflineDataUrl && isNetworkDisconnectError(uploadErr)) {
+          const dataUrl = await blobToDataUrl(result.blob)
+          setStatusNotice(
+            `Dikompres ${Math.max(1, Math.round(result.sizeBytes / 1024))} KB (tersimpan offline, akan diunggah saat online).`,
+          )
+          onChange(dataUrl)
+          return
+        }
+        throw uploadErr
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof ApiError || err instanceof Error
@@ -207,7 +238,11 @@ export function TransactionImagePicker({
     onChange(null)
   }
 
-  const resolvedRemote = attachmentUrl ? resolveMediaUrl(attachmentUrl) : ''
+  const resolvedRemote = attachmentUrl
+    ? attachmentUrl.startsWith('data:image/')
+      ? attachmentUrl
+      : resolveMediaUrl(attachmentUrl)
+    : ''
   const previewSrc = localPreview || resolvedRemote
 
   return (

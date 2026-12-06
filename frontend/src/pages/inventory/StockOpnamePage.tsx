@@ -13,6 +13,8 @@ import {
   type StockOpnameSourceStockItemDto,
 } from '../../services/stockOpnameService'
 import { useAccess } from '../../utils/access'
+import { useSyncStatus } from '../../stores/syncStore'
+import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
 
 interface OpnameDraftRow {
@@ -96,6 +98,7 @@ function ChevronIcon({ open }: { open: boolean }) {
 
 export function StockOpnamePage() {
   const { canAccess } = useAccess()
+  const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canView = canAccess('inventory', 'view')
   const canEdit = canAccess('inventory', 'create_edit')
 
@@ -121,6 +124,8 @@ export function StockOpnamePage() {
 
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [isCachedOffline, setIsCachedOffline] = useState(false)
+  const [cachedAt, setCachedAt] = useState<number | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
 
@@ -137,6 +142,8 @@ export function StockOpnamePage() {
       setSourceItems(srcRes.items)
       setCanViewCost(srcRes.can_view_cost)
       setHistory(histRes.items)
+      setIsCachedOffline(Boolean(srcRes.is_cached_offline || histRes.is_cached_offline))
+      setCachedAt(srcRes.cached_at ?? histRes.cached_at ?? null)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat data Stock Opname.')
     } finally {
@@ -147,6 +154,27 @@ export function StockOpnamePage() {
   useEffect(() => {
     void loadAll()
   }, [loadAll])
+
+  useEffect(() => {
+    if (!canView) return
+    const handleReload = () => void loadAll()
+    const handleNetwork = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail
+      if (detail?.online !== false) handleReload()
+    }
+    const handleSyncDone = (ev: Event) => {
+      const detail = (ev as CustomEvent<SyncStatusEventDetail>).detail
+      if (Array.isArray(detail?.synced_ids) && detail.synced_ids.length > 0) handleReload()
+    }
+    window.addEventListener('online', handleReload)
+    window.addEventListener('niatra-network-change', handleNetwork)
+    window.addEventListener('niatra-sync-status', handleSyncDone)
+    return () => {
+      window.removeEventListener('online', handleReload)
+      window.removeEventListener('niatra-network-change', handleNetwork)
+      window.removeEventListener('niatra-sync-status', handleSyncDone)
+    }
+  }, [canView, loadAll])
 
   const filteredSourceItems = useMemo(
     () => sourceItems.filter((it) => it.source_module === selectedSource),
@@ -309,9 +337,11 @@ export function StockOpnamePage() {
       })
 
       setSuccessMsg(
-        saved.journal_entry_id
-          ? `Stock Opname (${saved.item_count} item) tersimpan, stok diperbarui, dan Jurnal Penyesuaian SAK otomatis tercatat!`
-          : `Stock Opname (${saved.item_count} item) berhasil disimpan & stok sistem telah diverifikasi.`,
+        saved.offline_queued
+          ? `Stock Opname (${saved.item_count} item) disimpan offline di HP & akan otomatis disinkronkan ke stok & Jurnal SAK saat online!`
+          : saved.journal_entry_id
+            ? `Stock Opname (${saved.item_count} item) tersimpan, stok diperbarui, dan Jurnal Penyesuaian SAK otomatis tercatat!`
+            : `Stock Opname (${saved.item_count} item) berhasil disimpan & stok sistem telah diverifikasi.`,
       )
       setDraftRows([])
       setNotes('')
@@ -371,6 +401,35 @@ export function StockOpnamePage() {
               </Link>
             </div>
           </section>
+
+          {(!isOnline || isCachedOffline || pendingCount > 0 || syncing) && (
+            <div
+              data-testid="opname-sync-banner"
+              className="flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3 py-2 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="text-[12px] font-extrabold">
+                  {syncing
+                    ? 'Menyinkronkan sesi Stock Opname ke server & Jurnal SAK...'
+                    : !isOnline || isCachedOffline
+                      ? 'Mode Offline — daftar stok memakai data tersimpan di HP & opname baru antre otomatis'
+                      : `${pendingCount} catatan offline menunggu sinkronisasi otomatis`}
+                </p>
+                {cachedAt && (
+                  <p className="text-[11px] font-medium text-[#355E78]">
+                    Data lokal terakhir: {new Date(cachedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+              >
+                Segarkan
+              </button>
+            </div>
+          )}
 
           {errorMsg && (
             <div

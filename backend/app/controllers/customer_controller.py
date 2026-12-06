@@ -350,8 +350,23 @@ def create_customer(
     current_user: User = Depends(_require_customer_permission("create_edit")),
     db: Session = Depends(get_db),
 ) -> CustomerResponse:
-    """Tambah pelanggan baru milik tenant secara anti-duplikat."""
+    """Tambah pelanggan baru milik tenant secara anti-duplikat & idempoten."""
     tenant_id = require_user_tenant_id(current_user)
+    clean_req_id = (
+        payload.client_request_id.strip()
+        if payload.client_request_id and payload.client_request_id.strip()
+        else None
+    )
+    if clean_req_id is not None:
+        existing_req = db.execute(
+            select(Customer).where(
+                Customer.tenant_id == tenant_id,
+                Customer.client_request_id == clean_req_id,
+            )
+        ).scalar_one_or_none()
+        if existing_req is not None:
+            return serialize_customer(existing_req)
+
     branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_public_id)
     clean_name = clean_customer_display_name(payload.name)
     norm_name = normalize_customer_name(clean_name)
@@ -386,6 +401,7 @@ def create_customer(
         address=payload.address.strip() if payload.address else None,
         city=payload.city.strip() if payload.city else None,
         notes=payload.notes.strip() if payload.notes else None,
+        client_request_id=clean_req_id,
         is_active=True,
     )
     db.add(customer)

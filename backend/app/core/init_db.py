@@ -542,6 +542,54 @@ def _ensure_phase14a_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase15b_columns() -> None:
+    """Tambahkan kolom idempoten client_request_id pada tabel customers secara idempoten (TASK_15B)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("customers"):
+        return
+    cols = {c["name"] for c in inspector.get_columns("customers")}
+    existing_idx = {idx["name"] for idx in inspector.get_indexes("customers")}
+    statements: list = []
+    if "client_request_id" not in cols:
+        statements.append(
+            "ALTER TABLE customers ADD COLUMN client_request_id VARCHAR(64) NULL"
+        )
+    if "ix_customers_client_request_id" not in existing_idx:
+        statements.append(
+            "CREATE INDEX ix_customers_client_request_id ON customers (client_request_id)"
+        )
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
+def _ensure_phase15c_columns() -> None:
+    """Tambahkan kolom idempoten client_request_id pada tax_records & stock_opname_sessions (TASK_15C)."""
+    inspector = inspect(engine)
+    statements: list = []
+    for table_name, idx_name in (
+        ("tax_records", "ix_tax_records_client_request_id"),
+        ("stock_opname_sessions", "ix_stock_opname_sessions_client_request_id"),
+    ):
+        if not inspector.has_table(table_name):
+            continue
+        cols = {c["name"] for c in inspector.get_columns(table_name)}
+        existing_idx = {idx["name"] for idx in inspector.get_indexes(table_name)}
+        if "client_request_id" not in cols:
+            statements.append(
+                f"ALTER TABLE {table_name} ADD COLUMN client_request_id VARCHAR(64) NULL"
+            )
+        if idx_name not in existing_idx:
+            statements.append(
+                f"CREATE INDEX {idx_name} ON {table_name} (client_request_id)"
+            )
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -559,6 +607,8 @@ def run_migrations() -> None:
     _ensure_phase12b_columns()
     _ensure_phase12d_columns()
     _ensure_phase14a_columns()
+    _ensure_phase15b_columns()
+    _ensure_phase15c_columns()
     _ensure_all_tenants_coa()
 
 

@@ -8,6 +8,7 @@ import {
   showNiatraToast,
 } from '../utils/androidBridge'
 import { formatRupiah } from '../utils/formatters'
+import { readTenantLocalCache, writeTenantLocalCache } from '../utils/localOfflineStore'
 
 export type CashPaymentMethod = 'cash' | 'transfer' | 'qris'
 export type ReportExportType =
@@ -239,6 +240,8 @@ export interface CashFlowDto {
   closing_balance: string
   accounts: CashFlowAccountSummaryDto[]
   movements: CashFlowMovementDto[]
+  is_cached_offline?: boolean
+  cached_at?: number | null
 }
 
 export interface GeneralLedgerLineDto {
@@ -291,6 +294,8 @@ export interface TaxRecordDto {
   journal_entry_id?: number | null
   is_overdue: boolean
   overdue_days: number
+  client_request_id?: string | null
+  offline_queued?: boolean
 }
 
 export interface TaxPaymentConfirmPayload {
@@ -300,6 +305,8 @@ export interface TaxPaymentConfirmPayload {
   payment_account_public_id?: string
   payment_notes?: string
   payment_proof_url?: string | null
+  payment_proof_base64?: string | null
+  client_request_id?: string | null
 }
 
 export interface TaxSummaryDto {
@@ -324,6 +331,8 @@ export interface TaxSummaryDto {
   estimated_umkm_final_tax: string
   active_record?: TaxRecordDto | null
   tax_history?: TaxRecordDto[]
+  is_cached_offline?: boolean
+  cached_at?: number | null
 }
 
 export const EXPENSE_CATEGORY_OPTIONS: Array<{
@@ -704,11 +713,88 @@ export async function getBalanceSheet(params?: {
   return apiRequest<BalanceSheetDto>(`/v1/reports/balance-sheet${buildQuery(params || {})}`)
 }
 
+function readOfflineTaxPayments(): TaxRecordDto[] {
+  const cached = readTenantLocalCache<TaxRecordDto[]>(null, 'offline_receipts', 'tax_payments')
+  return Array.isArray(cached?.data) ? cached.data : []
+}
+
+function saveOfflineTaxPayment(rec: TaxRecordDto): void {
+  const next = [
+    rec,
+    ...readOfflineTaxPayments().filter((r) => r.public_id !== rec.public_id),
+  ].slice(0, 30)
+  writeTenantLocalCache(null, 'offline_receipts', 'tax_payments', next)
+}
+
+export function removeSyncedOfflineTaxPayments(syncedIds: string[]): void {
+  if (!syncedIds.length) return
+  const idSet = new Set(syncedIds)
+  const remaining = readOfflineTaxPayments().filter(
+    (r) => !idSet.has(r.client_request_id || r.public_id),
+  )
+  writeTenantLocalCache(null, 'offline_receipts', 'tax_payments', remaining)
+}
+
+function mergeTaxSummaryWithOffline(summary: TaxSummaryDto): TaxSummaryDto {
+  const pendingMap = new Map(
+    readOfflineTaxPayments().map((rec) => [rec.public_id, rec]),
+  )
+  if (pendingMap.size === 0) return summary
+
+  const applyPending = (rec: TaxRecordDto): TaxRecordDto => {
+    if (rec.is_paid) return rec
+    const hit = pendingMap.get(rec.public_id)
+    if (!hit) return rec
+    return {
+      ...rec,
+      ...hit,
+      is_paid: true,
+      offline_queued: true,
+    }
+  }
+
+  return {
+    ...summary,
+    active_record: summary.active_record ? applyPending(summary.active_record) : null,
+    tax_history: summary.tax_history ? summary.tax_history.map(applyPending) : [],
+  }
+}
+
 export async function getCashFlow(params?: {
   start_date?: string
   end_date?: string
 }): Promise<CashFlowDto> {
-  return apiRequest<CashFlowDto>(`/v1/reports/cash-flow${buildQuery(params || {})}`)
+  const key = `cash_flow:${params?.start_date || 'all'}:${params?.end_date || 'all'}`
+  const readFallback = (): CashFlowDto | null => {
+    const exact = readTenantLocalCache<CashFlowDto>(null, 'cash_summary', key)
+    const cached = exact?.data
+      ? exact
+      : readTenantLocalCache<CashFlowDto>(null, 'cash_summary', 'cash_flow:latest')
+    if (!cached?.data) return null
+    return {
+      ...cached.data,
+      is_cached_offline: true,
+      cached_at: cached.updated_at || Date.now(),
+    }
+  }
+
+  if (isDeviceOffline()) {
+    const fb = readFallback()
+    if (fb) return fb
+  }
+
+  try {
+    const res = await apiRequest<CashFlowDto>(`/v1/reports/cash-flow${buildQuery(params || {})}`)
+    writeTenantLocalCache(null, 'cash_summary', key, res)
+    writeTenantLocalCache(null, 'cash_summary', 'cash_flow:latest', res)
+    return { ...res, is_cached_offline: false, cached_at: Date.now() }
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const fb = readFallback()
+      if (fb) return fb
+    }
+    throw err
+  }
 }
 
 export async function getGeneralLedger(params?: {
@@ -725,17 +811,109 @@ export async function getTaxSummary(params?: {
   start_date?: string
   end_date?: string
 }): Promise<TaxSummaryDto> {
-  return apiRequest<TaxSummaryDto>(`/v1/reports/tax-summary${buildQuery(params || {})}`)
+  const key = `tax_summary:${params?.start_date || 'all'}:${params?.end_date || 'all'}`
+  const readFallback = (): TaxSummaryDto | null => {
+    const exact = readTenantLocalCache<TaxSummaryDto>(null, 'cash_summary', key)
+    const cached = exact?.data
+      ? exact
+      : readTenantLocalCache<TaxSummaryDto>(null, 'cash_summary', 'tax_summary:latest')
+    if (!cached?.data) return null
+    return {
+      ...mergeTaxSummaryWithOffline(cached.data),
+      is_cached_offline: true,
+      cached_at: cached.updated_at || Date.now(),
+    }
+  }
+
+  if (isDeviceOffline()) {
+    const fb = readFallback()
+    if (fb) return fb
+  }
+
+  try {
+    const res = await apiRequest<TaxSummaryDto>(`/v1/reports/tax-summary${buildQuery(params || {})}`)
+    writeTenantLocalCache(null, 'cash_summary', key, res)
+    writeTenantLocalCache(null, 'cash_summary', 'tax_summary:latest', res)
+    return {
+      ...mergeTaxSummaryWithOffline(res),
+      is_cached_offline: false,
+      cached_at: Date.now(),
+    }
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const fb = readFallback()
+      if (fb) return fb
+    }
+    throw err
+  }
 }
 
 export async function confirmTaxPayment(
   taxId: string,
   payload: TaxPaymentConfirmPayload,
+  recordMeta?: Pick<TaxRecordDto, 'period_key' | 'tax_type' | 'period_start' | 'period_end' | 'due_date' | 'taxable_turnover' | 'tax_due_amount'>,
 ): Promise<TaxRecordDto> {
-  return apiRequest<TaxRecordDto>(`/v1/finance/tax/${encodeURIComponent(taxId)}/pay`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  })
+  const reqId = payload.client_request_id || generateClientRequestId()
+  const rawProof = payload.payment_proof_url || null
+  const isDataUri = Boolean(rawProof && rawProof.startsWith('data:image/'))
+  const finalPayload: TaxPaymentConfirmPayload = {
+    ...payload,
+    payment_proof_url: isDataUri ? null : rawProof,
+    payment_proof_base64: isDataUri ? rawProof : payload.payment_proof_base64 ?? null,
+    client_request_id: reqId,
+  }
+
+  const enqueueOffline = (): TaxRecordDto => {
+    enqueueAndroidOfflineAction({
+      clientRequestId: reqId,
+      actionType: 'tax_payment',
+      endpointPath: `/api/v1/finance/tax/${encodeURIComponent(taxId)}/pay`,
+      httpMethod: 'POST',
+      payload: finalPayload as unknown as Record<string, unknown>,
+      summaryLabel: `Bayar Pajak ${recordMeta?.tax_type || ''} ${formatRupiah(finalPayload.paid_amount)}`.trim(),
+    })
+    const optimistic: TaxRecordDto = {
+      public_id: taxId,
+      period_key: recordMeta?.period_key || `${taxId}`,
+      tax_type: recordMeta?.tax_type || 'UMKM',
+      period_start: recordMeta?.period_start || new Date().toISOString().slice(0, 10),
+      period_end: recordMeta?.period_end || new Date().toISOString().slice(0, 10),
+      due_date: recordMeta?.due_date || new Date().toISOString().slice(0, 10),
+      taxable_turnover: recordMeta?.taxable_turnover || '0.00',
+      tax_due_amount: recordMeta?.tax_due_amount || finalPayload.paid_amount,
+      is_paid: true,
+      paid_at: finalPayload.paid_at || new Date().toISOString(),
+      paid_amount: finalPayload.paid_amount,
+      payment_method: finalPayload.payment_method,
+      payment_account_id: null,
+      payment_notes: finalPayload.payment_notes ?? null,
+      payment_proof_url: rawProof,
+      journal_entry_id: null,
+      is_overdue: false,
+      overdue_days: 0,
+      client_request_id: reqId,
+      offline_queued: true,
+    }
+    saveOfflineTaxPayment(optimistic)
+    showNiatraToast('Pembayaran pajak & bukti tersimpan offline — disinkronkan saat online.', 'info')
+    return optimistic
+  }
+
+  if (isDeviceOffline()) {
+    return enqueueOffline()
+  }
+
+  try {
+    return await apiRequest<TaxRecordDto>(`/v1/finance/tax/${encodeURIComponent(taxId)}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(finalPayload),
+    })
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      return enqueueOffline()
+    }
+    throw err
+  }
 }
 
 export async function downloadReportCsv(
@@ -828,6 +1006,8 @@ export interface FinanceAnalyticsReportDto {
   top_loyal_profitable_customers: AnalyticsCustomerRowDto[]
   worst_financial_customers: AnalyticsCustomerRowDto[]
   chart_series: AnalyticsChartSeriesDto
+  is_cached_offline?: boolean
+  cached_at?: number | null
 }
 
 export async function getFinanceAnalyticsReport(params?: {
@@ -837,7 +1017,39 @@ export async function getFinanceAnalyticsReport(params?: {
   days?: string
   branch_public_id?: string
 }): Promise<FinanceAnalyticsReportDto> {
-  return apiRequest<FinanceAnalyticsReportDto>(
-    `/v1/finance/analytics-report${buildQuery(params || {})}`,
-  )
+  const key = `analytics:${params?.days || 'all'}:${params?.page || 1}:${(params?.q || '').trim().toLowerCase()}:${params?.branch_public_id || 'all'}`
+  const readFallback = (): FinanceAnalyticsReportDto | null => {
+    const exact = readTenantLocalCache<FinanceAnalyticsReportDto>(null, 'cash_summary', key)
+    const cached = exact?.data
+      ? exact
+      : readTenantLocalCache<FinanceAnalyticsReportDto>(null, 'cash_summary', 'analytics:latest')
+    if (!cached?.data) return null
+    return {
+      ...cached.data,
+      is_cached_offline: true,
+      cached_at: cached.updated_at || Date.now(),
+    }
+  }
+
+  if (isDeviceOffline()) {
+    const fb = readFallback()
+    if (fb) return fb
+  }
+
+  try {
+    const res = await apiRequest<FinanceAnalyticsReportDto>(
+      `/v1/finance/analytics-report${buildQuery(params || {})}`,
+    )
+    writeTenantLocalCache(null, 'cash_summary', key, res)
+    if (!params?.q && (!params?.page || params.page === 1)) {
+      writeTenantLocalCache(null, 'cash_summary', 'analytics:latest', res)
+    }
+    return { ...res, is_cached_offline: false, cached_at: Date.now() }
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const fb = readFallback()
+      if (fb) return fb
+    }
+    throw err
+  }
 }

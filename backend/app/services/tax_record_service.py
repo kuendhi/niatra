@@ -15,6 +15,7 @@ from app.models.user import User
 from app.schemas.finance_schema import TaxPaymentConfirmPayload, TaxRecordItemResponse
 from app.services.accounting_service import ZERO_MONEY, post_tax_payment_journal, to_decimal
 from app.services.audit_service import log_audit
+from app.services.media_service import save_transaction_proof_base64
 from app.services.pos_finance_helpers import resolve_payment_account
 from app.services.security_utils import ensure_utc, utcnow
 
@@ -172,10 +173,24 @@ def confirm_tax_payment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Catatan kewajiban pajak tidak ditemukan pada farm Anda.",
         )
+    clean_req_id = (
+        payload.client_request_id.strip()
+        if payload.client_request_id and payload.client_request_id.strip()
+        else None
+    )
     if record.is_paid:
+        if clean_req_id is not None and record.client_request_id == clean_req_id:
+            return record
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Kewajiban pajak periode ini sudah ditandai lunas sebelumnya.",
+        )
+
+    resolved_proof_url = payload.payment_proof_url
+    if not resolved_proof_url and payload.payment_proof_base64:
+        resolved_proof_url = save_transaction_proof_base64(
+            payload.payment_proof_base64,
+            tenant_id,
         )
 
     pay_account = resolve_payment_account(
@@ -201,8 +216,9 @@ def confirm_tax_payment(
     record.payment_method = payload.payment_method
     record.payment_account_id = pay_account.id if pay_account is not None else None
     record.payment_notes = payload.payment_notes
-    record.payment_proof_url = payload.payment_proof_url
+    record.payment_proof_url = resolved_proof_url
     record.paid_by = current_user.id
+    record.client_request_id = clean_req_id
     db.flush()
 
     try:

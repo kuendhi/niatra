@@ -47,6 +47,7 @@ class Customer(TenantMixin, Base):
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     city: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    client_request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
