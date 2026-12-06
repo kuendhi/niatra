@@ -135,6 +135,15 @@ function AnalyticsPieIcon() {
   )
 }
 
+function InvoiceReceiptIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 8h6M9 12h6M9 16h4" />
+    </svg>
+  )
+}
+
 function StockOpnameIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
@@ -184,6 +193,11 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   const isOwner = user?.role === 'owner'
   const isSettingsRoute = location.pathname.startsWith('/app/settings')
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(isSettingsRoute)
+  const [floatingMenuOpen, setFloatingMenuOpen] = useState(false)
+
+  useEffect(() => {
+    setFloatingMenuOpen(false)
+  }, [location.pathname])
 
   useEffect(() => {
     if (isSettingsRoute) {
@@ -202,6 +216,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         { to: '/app/pos', label: 'Kasir POS', icon: <PosIcon />, moduleCode: 'pos' },
         ...(checkCanAccess(user, 'pos', 'view') || canViewFinance
           ? [
+              { to: '/app/invoices', label: 'Tagihan', icon: <InvoiceReceiptIcon /> },
               { to: '/app/customers', label: 'Data Pelanggan', icon: <UsersIcon /> },
               { to: '/app/customers/receivables', label: 'Detail Piutang', icon: <FinanceIcon /> },
             ]
@@ -665,6 +680,75 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           </footer>
         </main>
       </div>
+
+      {/* Menu Melayang Cepat (Floating Quick Menu — Mobile Kiri Atas Nav & PC Kanan Bawah, Non-Print) */}
+      {!isSuperAdmin && (
+        <div className="no-print fixed bottom-[64px] left-2 z-40 lg:right-5 lg:bottom-5 lg:left-auto">
+          {floatingMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Menu Cepat Melayang"
+              className="mb-2 flex w-[210px] flex-col gap-1 rounded-[16px] border border-[#2EC5E6]/70 bg-white p-2 shadow-[0_10px_28px_rgba(6,58,94,0.18)]"
+            >
+              <p className="px-2 py-1 text-[10.5px] font-extrabold uppercase tracking-wider text-[#5B7A8C]">
+                Menu Cepat
+              </p>
+              {(checkCanAccess(user, 'pos', 'view') || canViewFinance) && (
+                <Link
+                  to="/app/invoices"
+                  onClick={() => setFloatingMenuOpen(false)}
+                  className="flex min-h-[44px] items-center gap-2 rounded-[12px] bg-[#E6F4FB] px-3 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA]"
+                >
+                  <InvoiceReceiptIcon />
+                  <span>Tagihan Pelanggan</span>
+                </Link>
+              )}
+              {checkCanAccess(user, 'pos', 'view') && (
+                <Link
+                  to="/app/pos"
+                  onClick={() => setFloatingMenuOpen(false)}
+                  className="flex min-h-[44px] items-center gap-2 rounded-[12px] px-3 text-[12.5px] font-bold text-[#0B2A3F] hover:bg-[#EFF8FD]"
+                >
+                  <PosIcon />
+                  <span>Kasir POS</span>
+                </Link>
+              )}
+              {(checkCanAccess(user, 'pos', 'view') || canViewFinance) && (
+                <Link
+                  to="/app/customers"
+                  onClick={() => setFloatingMenuOpen(false)}
+                  className="flex min-h-[44px] items-center gap-2 rounded-[12px] px-3 text-[12.5px] font-bold text-[#0B2A3F] hover:bg-[#EFF8FD]"
+                >
+                  <UsersIcon />
+                  <span>Data Pelanggan</span>
+                </Link>
+              )}
+              {canViewFinance && (
+                <Link
+                  to="/app/finance/cash-flow"
+                  onClick={() => setFloatingMenuOpen(false)}
+                  className="flex min-h-[44px] items-center gap-2 rounded-[12px] px-3 text-[12.5px] font-bold text-[#0B2A3F] hover:bg-[#EFF8FD]"
+                >
+                  <FinanceIcon />
+                  <span>Arus Kas SAK</span>
+                </Link>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            aria-expanded={floatingMenuOpen}
+            aria-label="Menu Cepat Melayang"
+            data-testid="floating-quick-menu-btn"
+            onClick={() => setFloatingMenuOpen((prev) => !prev)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 border-white bg-gradient-to-r from-[#063A5E] to-[#0A6EBD] px-3.5 text-[12px] font-extrabold text-white shadow-[0_6px_18px_rgba(6,58,94,0.25)] transition active:scale-95"
+          >
+            <InvoiceReceiptIcon />
+            <span>{floatingMenuOpen ? 'Tutup' : 'Tagihan & Cepat'}</span>
+          </button>
+        </div>
+      )}
     </div>
   )
 }

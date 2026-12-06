@@ -68,6 +68,24 @@ function ExpenseWizardIcon() {
   )
 }
 
+function InvoiceWizardIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-6 w-6"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" />
+      <path d="M9 8h6M9 12h6M9 16h4" />
+    </svg>
+  )
+}
+
 export function DailyWizardCard() {
   const { user } = useAuth()
   const { canAccess } = useAccess()
@@ -145,7 +163,7 @@ export function DailyWizardCard() {
         </button>
       </div>
 
-      <div className="mt-2.5 grid grid-cols-1 gap-[6px] lg:grid-cols-3 lg:gap-3">
+      <div className="mt-2.5 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:gap-3 xl:grid-cols-4">
         {canSale && (
           <div className="flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm transition hover:border-[#0A6EBD]">
             <Link
@@ -249,6 +267,42 @@ export function DailyWizardCard() {
                 className="text-[11px] font-bold text-[#5B7A8C] hover:text-[#063A5E]"
               >
                 Form Lengkap
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {(canSale || canFinance) && (
+          <div className="flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm transition hover:border-[#0A6EBD]">
+            <Link
+              to="/app/invoices?new=1"
+              data-testid="wizard-btn-invoice"
+              className="flex min-h-[60px] items-center gap-3"
+            >
+              <span className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[#0E7CC7] text-white">
+                <InvoiceWizardIcon />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[14.5px] font-extrabold leading-tight text-[#0B2A3F]">
+                  Buat Tagihan Pelanggan
+                </p>
+                <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
+                  Tagihan 1x / rutin, A4, thermal, &amp; kirim WA
+                </p>
+              </div>
+            </Link>
+            <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
+              <Link
+                to="/app/invoices?new=1"
+                className="text-[11.5px] font-extrabold text-[#0A6EBD]"
+              >
+                Buat Baru &rarr;
+              </Link>
+              <Link
+                to="/app/invoices"
+                className="text-[11px] font-bold text-[#5B7A8C] hover:text-[#063A5E]"
+              >
+                Semua Tagihan
               </Link>
             </div>
           </div>

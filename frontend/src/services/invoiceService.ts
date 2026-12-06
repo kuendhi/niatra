@@ -1,0 +1,402 @@
+import { apiRequest } from './api'
+import {
+  type PosBootstrapReceiptSettings,
+  type PosSaleItemDto,
+  type ThermalReceiptBridgePayload,
+} from './posService'
+import { isDeviceOffline, isNetworkDisconnectError } from '../utils/androidBridge'
+import {
+  readTenantLocalCache,
+  writeTenantLocalCache,
+} from '../utils/localOfflineStore'
+import { formatRupiah, normalizeWhatsappNumber } from '../utils/formatters'
+
+export type BillingMode = 'one_time' | 'recurring'
+export type RecurringFrequency =
+  | 'weekly'
+  | 'monthly'
+  | 'quarterly'
+  | 'semi_annual'
+  | 'annual'
+  | 'custom'
+export type InvoiceItemType = 'goods' | 'service' | 'other'
+export type InvoiceStatus = 'unpaid' | 'partial' | 'paid'
+export type InvoicePaymentMethod = 'cash' | 'transfer' | 'qris'
+
+export const RECURRING_FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
+  weekly: 'Mingguan (7 Hari)',
+  monthly: 'Bulanan',
+  quarterly: '3 Bulanan',
+  semi_annual: '6 Bulanan',
+  annual: 'Tahunan',
+  custom: 'Kustom (Hari)',
+}
+
+export interface CustomerInvoiceItemInputPayload {
+  koi_item_public_id?: string | null
+  item_name: string
+  item_type: InvoiceItemType
+  qty: string
+  unit: string
+  unit_price: string
+  unit_cost?: string
+}
+
+export interface CustomerInvoiceCreatePayload {
+  branch_id?: string | null
+  customer_id?: string | null
+  customer_name?: string | null
+  customer_whatsapp?: string | null
+  customer_address?: string | null
+  invoice_date?: string | null
+  due_date?: string | null
+  billing_mode: BillingMode
+  recurring_frequency?: RecurringFrequency | null
+  recurring_interval_days?: number | null
+  next_run_date?: string | null
+  is_recurring_active?: boolean
+  initial_paid_amount?: string
+  payment_method?: InvoicePaymentMethod
+  payment_account_id?: string | null
+  notes?: string | null
+  client_request_id?: string | null
+  items: CustomerInvoiceItemInputPayload[]
+}
+
+export interface CustomerInvoicePayPayload {
+  amount: string
+  payment_method: InvoicePaymentMethod
+  payment_account_id?: string | null
+  payment_date?: string | null
+  notes?: string | null
+}
+
+export interface CustomerInvoiceItemDto {
+  id: number
+  item_name: string
+  item_type: InvoiceItemType
+  qty: string
+  unit: string
+  unit_price: string
+  subtotal: string
+  stock_action: 'deduct_warehouse' | 'created_warehouse_asset' | 'service_only' | string
+  source_module: string | null
+  source_ref_id: string | null
+}
+
+export interface CustomerInvoiceDto {
+  public_id: string
+  branch_id: string | null
+  invoice_no: string
+  customer_public_id: string
+  customer_name: string
+  customer_whatsapp: string | null
+  auto_created_customer: boolean
+  invoice_date: string
+  due_date: string | null
+  billing_mode: BillingMode
+  recurring_frequency: RecurringFrequency | null
+  recurring_interval_days: number | null
+  next_run_date: string | null
+  is_recurring_active: boolean
+  parent_recurring_id: number | null
+  total_amount: string
+  paid_amount: string
+  remaining_amount: string
+  status: InvoiceStatus
+  notes: string | null
+  created_at: string
+  items: CustomerInvoiceItemDto[]
+}
+
+export interface CustomerInvoiceListResponseDto {
+  items: CustomerInvoiceDto[]
+  total_count: number
+}
+
+export interface CustomerInvoiceProcessRecurringResponseDto {
+  processed_as_of: string
+  generated_count: number
+  generated_invoices: CustomerInvoiceDto[]
+}
+
+export interface CustomerInvoiceSummaryDto {
+  active_recurring_count: number
+  total_invoices_count: number
+  total_invoices_amount: string
+  paid_invoices_count: number
+  paid_invoices_amount: string
+  unpaid_invoices_count: number
+  unpaid_invoices_amount: string
+  collected_amount: string
+  outstanding_amount: string
+  is_cached_offline?: boolean
+}
+
+const CACHE_NAMESPACE = 'customers_kol' as const
+const CACHE_KEY_LIST = 'customer_invoices_list'
+const CACHE_KEY_SUMMARY = 'customer_invoices_summary'
+
+export async function getCustomerInvoices(params?: {
+  status?: InvoiceStatus | ''
+  billing_mode?: BillingMode | ''
+  start_date?: string
+  end_date?: string
+  q?: string
+  limit?: number
+}): Promise<CustomerInvoiceListResponseDto> {
+  const qs = new URLSearchParams()
+  if (params?.status) qs.set('status', params.status)
+  if (params?.billing_mode) qs.set('billing_mode', params.billing_mode)
+  if (params?.start_date) qs.set('start_date', params.start_date)
+  if (params?.end_date) qs.set('end_date', params.end_date)
+  if (params?.q) qs.set('q', params.q)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+
+  const hasFilter = Boolean(
+    params?.status || params?.billing_mode || params?.start_date || params?.end_date || params?.q,
+  )
+
+  try {
+    const res = await apiRequest<CustomerInvoiceListResponseDto>(`/v1/invoices${suffix}`)
+    if (!hasFilter) {
+      writeTenantLocalCache(null, CACHE_NAMESPACE, CACHE_KEY_LIST, res)
+    }
+    return res
+  } catch (err) {
+    if (!hasFilter && isNetworkDisconnectError(err)) {
+      const cached = readTenantLocalCache<CustomerInvoiceListResponseDto>(
+        null,
+        CACHE_NAMESPACE,
+        CACHE_KEY_LIST,
+      )
+      if (cached?.data) return cached.data
+    }
+    throw err
+  }
+}
+
+export async function getCustomerInvoiceDetail(publicId: string): Promise<CustomerInvoiceDto> {
+  return apiRequest<CustomerInvoiceDto>(`/v1/invoices/${encodeURIComponent(publicId)}`)
+}
+
+export async function createCustomerInvoice(
+  payload: CustomerInvoiceCreatePayload,
+): Promise<CustomerInvoiceDto> {
+  return apiRequest<CustomerInvoiceDto>('/v1/invoices', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function payCustomerInvoice(
+  publicId: string,
+  payload: CustomerInvoicePayPayload,
+): Promise<CustomerInvoiceDto> {
+  return apiRequest<CustomerInvoiceDto>(`/v1/invoices/${encodeURIComponent(publicId)}/pay`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function processDueRecurringInvoices(
+  asOfDate?: string,
+): Promise<CustomerInvoiceProcessRecurringResponseDto> {
+  if (isDeviceOffline()) {
+    return {
+      processed_as_of: asOfDate || new Date().toISOString().slice(0, 10),
+      generated_count: 0,
+      generated_invoices: [],
+    }
+  }
+  return apiRequest<CustomerInvoiceProcessRecurringResponseDto>('/v1/invoices/process-recurring', {
+    method: 'POST',
+    body: JSON.stringify(asOfDate ? { as_of_date: asOfDate } : {}),
+  })
+}
+
+export async function getCustomerInvoiceSummary(): Promise<CustomerInvoiceSummaryDto> {
+  try {
+    const res = await apiRequest<CustomerInvoiceSummaryDto>('/v1/invoices/summary')
+    writeTenantLocalCache(null, CACHE_NAMESPACE, CACHE_KEY_SUMMARY, res)
+    return { ...res, is_cached_offline: false }
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const cached = readTenantLocalCache<CustomerInvoiceSummaryDto>(
+        null,
+        CACHE_NAMESPACE,
+        CACHE_KEY_SUMMARY,
+      )
+      if (cached?.data) {
+        return { ...cached.data, is_cached_offline: true }
+      }
+    }
+    throw err
+  }
+}
+
+export function invoiceStatusMeta(status: InvoiceStatus): {
+  label: string
+  className: string
+} {
+  if (status === 'paid') {
+    return {
+      label: 'Lunas (Selesai)',
+      className: 'bg-[#D9F0FB] text-[#063A5E]',
+    }
+  }
+  if (status === 'partial') {
+    return {
+      label: 'Cicilan / DP',
+      className: 'bg-[#FEF3C7] text-[#B45309]',
+    }
+  }
+  return {
+    label: 'Belum Lunas',
+    className: 'bg-[#FEE2E2] text-[#DC2626]',
+  }
+}
+
+export function buildInvoiceWhatsappText(
+  invoice: CustomerInvoiceDto,
+  vendorName: string,
+): string {
+  const itemLines = invoice.items
+    .map(
+      (it, idx) =>
+        `${idx + 1}. ${it.item_name} (${Number(it.qty)} ${it.unit}) = ${formatRupiah(it.subtotal)}`,
+    )
+    .join('\n')
+
+  const statusText =
+    invoice.status === 'paid'
+      ? 'LUNAS (SELESAI)'
+      : invoice.status === 'partial'
+        ? `CICILAN / DP (Sisa: ${formatRupiah(invoice.remaining_amount)})`
+        : `BELUM LUNAS (Sisa: ${formatRupiah(invoice.remaining_amount)})`
+
+  const dueText = invoice.due_date ? invoice.due_date : 'Segera / Tunai'
+  const recText =
+    invoice.billing_mode === 'recurring' && invoice.recurring_frequency
+      ? `\nJadwal Rutin: ${RECURRING_FREQUENCY_LABELS[invoice.recurring_frequency] || invoice.recurring_frequency}`
+      : ''
+
+  return [
+    `*TAGIHAN RESMI — ${vendorName || 'Niatra Farm'}*`,
+    `No. Tagihan: *${invoice.invoice_no}*`,
+    `Tanggal: ${invoice.invoice_date}`,
+    `Pelanggan: *${invoice.customer_name}*`,
+    `Jatuh Tempo: ${dueText}${recText}`,
+    '',
+    '*Rincian Barang / Jasa:*',
+    itemLines || '-',
+    '',
+    `Total Tagihan: *${formatRupiah(invoice.total_amount)}*`,
+    `Sudah Dibayar: ${formatRupiah(invoice.paid_amount)}`,
+    `Status: *${statusText}*`,
+    invoice.notes ? `\nCatatan: ${invoice.notes}` : '',
+    '',
+    `Terima kasih telah mempercayai ${vendorName || 'kami'}.`,
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n')
+}
+
+export function buildInvoiceWhatsappUrl(
+  invoice: CustomerInvoiceDto,
+  vendorName: string,
+): string {
+  const message = encodeURIComponent(buildInvoiceWhatsappText(invoice, vendorName))
+  const phone = normalizeWhatsappNumber(invoice.customer_whatsapp)
+  if (phone) {
+    return `https://wa.me/${phone}?text=${message}`
+  }
+  return `https://wa.me/?text=${message}`
+}
+
+export function buildInvoiceThermalReceiptPayload(
+  invoice: CustomerInvoiceDto,
+  settings: PosBootstrapReceiptSettings | null,
+  fallbackFarmName: string,
+): ThermalReceiptBridgePayload {
+  const saleItems: PosSaleItemDto[] = invoice.items.map((it, idx) => ({
+    id: it.id || idx + 1,
+    source_mode: 'direct',
+    koi_item_id: null,
+    warehouse_id: null,
+    item_name: `${it.item_name} (${Number(it.qty)} ${it.unit})`,
+    qty: Math.max(1, Math.round(Number(it.qty) || 1)),
+    unit_hpp: null,
+    unit_price: it.unit_price,
+    subtotal_hpp: null,
+    subtotal_price: it.subtotal,
+    source_module: it.source_module,
+    source_ref_id: it.source_ref_id,
+    attachment_url: null,
+  }))
+
+  const farmName = settings?.farm_name || fallbackFarmName || 'Niatra Farm'
+  const waText = buildInvoiceWhatsappText(invoice, farmName)
+
+  return {
+    paperSize: settings?.receipt_paper_size || '58mm',
+    farmName,
+    farmAddress: settings?.farm_address ?? null,
+    storeWhatsapp: settings?.store_whatsapp ?? null,
+    show_whatsapp: settings?.receipt_show_whatsapp ?? true,
+    headerNote: settings?.receipt_header_note || 'TAGIHAN PELANGGAN RESMI',
+    footerNote:
+      settings?.receipt_footer_note ||
+      `Jatuh tempo: ${invoice.due_date || '-'} | Terima kasih.`,
+    sale: {
+      public_id: invoice.public_id,
+      branch_id: invoice.branch_id || '',
+      client_request_id: invoice.public_id,
+      invoice_number: invoice.invoice_no,
+      sale_date: invoice.created_at || invoice.invoice_date,
+      customer_public_id: invoice.customer_public_id || null,
+      customer_name: invoice.customer_name,
+      customer_whatsapp: invoice.customer_whatsapp,
+      shipping_recipient_name: null,
+      shipping_recipient_phone: null,
+      shipping_address: null,
+      shipping_provider: null,
+      shipping_fee: '0.00',
+      packing_name: null,
+      packing_fee: '0.00',
+      has_shipping: false,
+      shipping_payer: 'buyer',
+      packing_payer: 'buyer',
+      estimated_shipping_days: null,
+      shipping_date: null,
+      estimated_arrival_date: invoice.due_date,
+      shipping_receipt_url: null,
+      subtotal_sales: invoice.total_amount,
+      discount_amount: '0.00',
+      dpp_amount: invoice.total_amount,
+      is_pkp_applied: Boolean(settings?.is_pkp),
+      tax_percent: '0.00',
+      tax_amount: '0.00',
+      grand_total: invoice.total_amount,
+      total_hpp: null,
+      gross_profit: null,
+      payment_method: invoice.status === 'paid' ? 'transfer' : 'tempo',
+      payment_account_id: null,
+      paid_amount: invoice.paid_amount,
+      remaining_debt: invoice.remaining_amount,
+      due_date: invoice.due_date,
+      payment_status: invoice.status,
+      notes: invoice.notes,
+      attachment_url: null,
+      whatsapp_receipt_text: waText,
+      can_view_cost: false,
+      items: saleItems.map((it) => ({
+        ...it,
+        unit_price: it.unit_price,
+        subtotal_price: it.subtotal_price,
+      })),
+      created_at: invoice.created_at,
+    },
+  }
+}

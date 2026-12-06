@@ -16,6 +16,8 @@ from app.models import (
     Branch,
     ChartOfAccount,
     Customer,
+    CustomerInvoice,
+    CustomerInvoiceItem,
     InventoryMovement,
     JournalEntry,
     JournalLine,
@@ -590,6 +592,26 @@ def _ensure_phase15c_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase20a_tables_and_columns() -> None:
+    """Pastikan indeks dan lebar kolom tagihan pelanggan (TASK_20A) idempoten."""
+    inspector = inspect(engine)
+    statements: list = []
+    if inspector.has_table("customer_invoices"):
+        ci_cols = {c["name"] for c in inspector.get_columns("customer_invoices")}
+        if "recurring_cycle_date" not in ci_cols:
+            statements.append(
+                "ALTER TABLE customer_invoices ADD COLUMN recurring_cycle_date DATE NULL"
+            )
+        if "client_request_id" not in ci_cols:
+            statements.append(
+                "ALTER TABLE customer_invoices ADD COLUMN client_request_id VARCHAR(64) NULL"
+            )
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -609,6 +631,7 @@ def run_migrations() -> None:
     _ensure_phase14a_columns()
     _ensure_phase15b_columns()
     _ensure_phase15c_columns()
+    _ensure_phase20a_tables_and_columns()
     _ensure_all_tenants_coa()
 
 
@@ -734,6 +757,8 @@ if __name__ == "__main__":
     _ = (
         ChartOfAccount,
         Customer,
+        CustomerInvoice,
+        CustomerInvoiceItem,
         InventoryMovement,
         JournalEntry,
         JournalLine,

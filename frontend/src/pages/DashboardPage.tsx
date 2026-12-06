@@ -4,6 +4,7 @@ import { AppShell } from '../components/AppShell'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { AiRecapDashboardCard } from '../components/dashboard/AiRecapDashboardCard'
 import { DailyWizardCard } from '../components/dashboard/DailyWizardCard'
+import { DashboardInvoiceSection } from '../components/dashboard/DashboardInvoiceSection'
 import {
   SevenDayCashflowChart,
   TodayCashVsReceivableChart,
@@ -199,12 +200,20 @@ export function DashboardPage() {
               )}
 
               {(canViewPos || canViewFinance) && (
-                <Link
-                  to="/app/customers/receivables"
-                  className="inline-flex min-h-[42px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
-                >
-                  Piutang
-                </Link>
+                <>
+                  <Link
+                    to="/app/invoices"
+                    className="inline-flex min-h-[42px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                  >
+                    Tagihan
+                  </Link>
+                  <Link
+                    to="/app/customers/receivables"
+                    className="inline-flex min-h-[42px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                  >
+                    Piutang
+                  </Link>
+                </>
               )}
             </div>
           </div>
@@ -212,6 +221,9 @@ export function DashboardPage() {
 
         {/* Wizard Harian Terpandu (Zero-Regression TASK_09A) */}
         <DailyWizardCard />
+
+        {/* Indikator Tagihan, Pemicu Rutin Tanpa Cron & Wizard Tagihan Cepat (TASK_20B) */}
+        <DashboardInvoiceSection onInvoiceMutated={() => void loadSummary(true)} />
 
         {!canViewFinance ? (
           /* Tampilan Ringkas Khusus Peran Non-Keuangan (Kasir/Seller) */

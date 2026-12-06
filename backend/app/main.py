@@ -14,6 +14,7 @@ from app.controllers.dashboard_controller import router as dashboard_router
 from app.controllers.finance_controller import router as finance_router
 from app.controllers.health_controller import router as health_router
 from app.controllers.integrations_controller import router as integrations_router
+from app.controllers.invoice_controller import router as invoice_router
 from app.controllers.koi_controller import router as koi_router
 from app.controllers.marketplace_public_controller import router as marketplace_public_router
 from app.controllers.media_controller import router as media_router
@@ -70,6 +71,7 @@ app.include_router(operations_router)
 app.include_router(pos_router)
 app.include_router(stock_opname_router)
 app.include_router(customer_router)
+app.include_router(invoice_router)
 app.include_router(dashboard_router)
 app.include_router(finance_router)
 app.include_router(recurring_router)

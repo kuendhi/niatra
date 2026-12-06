@@ -1,0 +1,1200 @@
+import calendar
+import uuid
+from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import HTTPException, status
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from app.models.accounting import JournalEntry
+from app.models.core_operations import InventoryMovement
+from app.models.customer_invoice import CustomerInvoice, CustomerInvoiceItem
+from app.models.customer_recurring import Customer
+from app.models.koi_item import KoiItem
+from app.models.pond_warehouse import PondWarehouse
+from app.models.user import User
+from app.schemas.invoice_schema import (
+    CustomerInvoiceCreate,
+    CustomerInvoiceItemInput,
+    CustomerInvoiceItemResponse,
+    CustomerInvoicePayPayload,
+    CustomerInvoiceProcessRecurringResponse,
+    CustomerInvoiceResponse,
+    CustomerInvoiceSummaryResponse,
+)
+from app.services.accounting_service import (
+    MONEY_QUANT,
+    ZERO_MONEY,
+    create_balanced_journal,
+    ensure_tenant_coa,
+    to_decimal,
+)
+from app.services.addon_registry_service import (
+    BRIDGE_POND_CULTIVATION,
+    BRIDGE_WAREHOUSE,
+)
+from app.services.audit_service import log_audit
+from app.services.customer_service import (
+    clean_customer_display_name,
+    normalize_customer_name,
+)
+from app.services.inventory_service import (
+    compute_warehouse_item_available_qty,
+    get_or_create_default_warehouse,
+)
+from app.services.pos_finance_helpers import resolve_payment_account, resolve_tenant_branch
+from app.services.security_utils import ensure_utc, utcnow
+
+_RECURRING_FREQUENCIES = frozenset(
+    {"weekly", "monthly", "quarterly", "semi_annual", "annual", "custom"}
+)
+
+
+def _q2(value: Decimal) -> Decimal:
+    return value.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+
+
+def _normalize_phone_digits(raw: Optional[str]) -> str:
+    digits = "".join(ch for ch in (raw or "") if ch.isdigit())
+    if digits.startswith("62"):
+        return "0" + digits[2:]
+    return digits
+
+
+def _add_months_clamped(src: date, months: int) -> date:
+    total_months = (src.year * 12 + (src.month - 1)) + months
+    target_year = total_months // 12
+    target_month = (total_months % 12) + 1
+    max_day = calendar.monthrange(target_year, target_month)[1]
+    return date(target_year, target_month, min(src.day, max_day))
+
+
+def advance_recurring_date(
+    base_date: date,
+    frequency: Optional[str],
+    interval_days: Optional[int] = None,
+) -> date:
+    """Hitung tanggal jatuh siklus tagihan rutin berikutnya secara deterministik."""
+    freq = (frequency or "monthly").strip().lower()
+    if freq == "weekly":
+        return base_date + timedelta(days=7)
+    if freq == "monthly":
+        return _add_months_clamped(base_date, 1)
+    if freq == "quarterly":
+        return _add_months_clamped(base_date, 3)
+    if freq == "semi_annual":
+        return _add_months_clamped(base_date, 6)
+    if freq == "annual":
+        return _add_months_clamped(base_date, 12)
+    if freq == "custom":
+        days = max(1, int(interval_days or 30))
+        return base_date + timedelta(days=days)
+    raise ValueError(f"Frekuensi tagihan rutin tidak dikenal: {frequency}")
+
+
+def _next_customer_invoice_no(db: Session, tenant_id: str, issue_date: date) -> str:
+    prefix = f"TAG-{issue_date.strftime('%Y%m%d')}-"
+    existing = db.execute(
+        select(CustomerInvoice.invoice_no).where(
+            CustomerInvoice.tenant_id == tenant_id,
+            CustomerInvoice.invoice_no.like(f"{prefix}%"),
+        )
+    ).scalars().all()
+    max_seq = 0
+    for code in existing:
+        tail = str(code or "").replace(prefix, "").split("-")[0]
+        if tail.isdigit():
+            max_seq = max(max_seq, int(tail))
+    return f"{prefix}{max_seq + 1:04d}"
+
+
+def _resolve_or_create_invoice_customer(
+    db: Session,
+    *,
+    tenant_id: str,
+    branch_id: str,
+    customer_public_id: Optional[str],
+    customer_name: Optional[str],
+    customer_whatsapp: Optional[str],
+    customer_address: Optional[str],
+    user_id: Optional[int],
+    ip_address: Optional[str],
+) -> Tuple[Customer, bool]:
+    """
+    Cari pelanggan/member di tenant aktif (ID -> No. HP -> Nama),
+    atau buat member baru secara otomatis dan catat audit log.
+    """
+    clean_pub = (customer_public_id or "").strip()
+    if clean_pub:
+        cust = db.execute(
+            select(Customer).where(
+                Customer.tenant_id == tenant_id,
+                Customer.public_id == clean_pub,
+            )
+        ).scalar_one_or_none()
+        if cust is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Pelanggan tidak ditemukan pada outlet/vendor Anda.",
+            )
+        if not cust.is_active:
+            cust.is_active = True
+        return cust, False
+
+    clean_wa = (customer_whatsapp or "").strip()[:30]
+    norm_wa = _normalize_phone_digits(clean_wa)
+    display_name = clean_customer_display_name(customer_name)
+    norm_name = normalize_customer_name(display_name)
+
+    if norm_wa and len(norm_wa) >= 6:
+        wa_candidates = db.execute(
+            select(Customer).where(
+                Customer.tenant_id == tenant_id,
+                Customer.whatsapp.is_not(None),
+            )
+        ).scalars().all()
+        for cand in wa_candidates:
+            if _normalize_phone_digits(cand.whatsapp) == norm_wa:
+                if not cand.is_active:
+                    cand.is_active = True
+                return cand, False
+
+    if len(norm_name) >= 2:
+        by_name = db.execute(
+            select(Customer)
+            .where(
+                Customer.tenant_id == tenant_id,
+                or_(
+                    Customer.normalized_name == norm_name,
+                    func.lower(func.trim(Customer.name)) == norm_name,
+                ),
+            )
+            .order_by(Customer.is_active.desc(), Customer.id.asc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if by_name is not None:
+            if clean_wa and not (by_name.whatsapp and by_name.whatsapp.strip()):
+                by_name.whatsapp = clean_wa
+            if customer_address and not (by_name.address and by_name.address.strip()):
+                by_name.address = customer_address.strip()
+            if not by_name.normalized_name:
+                by_name.normalized_name = norm_name
+            if not by_name.is_active:
+                by_name.is_active = True
+            return by_name, False
+
+    final_name = display_name if len(display_name) >= 2 else f"Member {clean_wa}"
+    final_norm = normalize_customer_name(final_name)
+    created = Customer(
+        tenant_id=tenant_id,
+        branch_id=branch_id,
+        name=final_name[:120],
+        normalized_name=final_norm,
+        company_name=None,
+        whatsapp=clean_wa or None,
+        email=None,
+        address=(customer_address or "").strip() or None,
+        city=None,
+        notes="Otomatis terdaftar dari pembuatan tagihan pelanggan.",
+        is_active=True,
+    )
+    db.add(created)
+    db.flush()
+
+    log_audit(
+        db,
+        user_id=user_id,
+        tenant_id=tenant_id,
+        action="customer_auto_registered_invoice",
+        entity_type="customer",
+        entity_public_id=created.public_id,
+        after_data={
+            "name": created.name,
+            "whatsapp": created.whatsapp,
+            "branch_id": created.branch_id,
+        },
+        ip_address=ip_address,
+    )
+    return created, True
+
+
+def _resolve_warehouse_and_process_item(
+    db: Session,
+    *,
+    tenant_id: str,
+    branch_id: str,
+    default_wh: PondWarehouse,
+    invoice_public_id: str,
+    invoice_no: str,
+    item_input: CustomerInvoiceItemInput,
+) -> Tuple[CustomerInvoiceItem, Decimal, Decimal]:
+    """
+    Proses stok per item tagihan:
+    - 'goods' & stok tersedia -> potong gudang ('deduct_warehouse').
+    - 'goods' & belum ada di gudang -> buat aset gudang baru ('created_warehouse_asset') + catat mutasi.
+    - 'service' / 'other' -> 'service_only' tanpa memaksa stok fisik negatif.
+    Mengembalikan `(CustomerInvoiceItem, auto_in_cost_total, cogs_out_total)`.
+    """
+    clean_name = item_input.item_name.strip()[:150]
+    qty = _q2(to_decimal(item_input.qty))
+    unit_price = _q2(to_decimal(item_input.unit_price))
+    unit_cost = _q2(to_decimal(item_input.unit_cost))
+    subtotal = _q2(qty * unit_price)
+
+    if item_input.item_type != "goods":
+        inv_item = CustomerInvoiceItem(
+            tenant_id=tenant_id,
+            item_id=None,
+            item_name=clean_name,
+            item_type=item_input.item_type,
+            qty=qty,
+            unit=item_input.unit.strip()[:30] or "unit",
+            unit_price=unit_price,
+            subtotal=subtotal,
+            stock_action="service_only",
+            source_module="customer_invoice",
+            source_ref_id=f"svc:{clean_name.lower()[:40]}",
+        )
+        return inv_item, ZERO_MONEY, ZERO_MONEY
+
+    qty_int = max(1, int(qty.to_integral_value(rounding=ROUND_HALF_UP)))
+
+    matched_koi: Optional[KoiItem] = None
+    if item_input.koi_item_public_id:
+        matched_koi = db.execute(
+            select(KoiItem).where(
+                KoiItem.tenant_id == tenant_id,
+                KoiItem.public_id == item_input.koi_item_public_id.strip(),
+                KoiItem.deleted_at.is_(None),
+            )
+        ).scalar_one_or_none()
+        if matched_koi is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Item katalog stok tidak ditemukan pada outlet/vendor Anda.",
+            )
+    else:
+        matched_koi = db.execute(
+            select(KoiItem)
+            .where(
+                KoiItem.tenant_id == tenant_id,
+                KoiItem.deleted_at.is_(None),
+                func.lower(func.trim(KoiItem.name)) == clean_name.lower(),
+                KoiItem.stock_qty >= qty_int,
+            )
+            .order_by(KoiItem.stock_qty.desc(), KoiItem.id.asc())
+            .limit(1)
+        ).scalar_one_or_none()
+
+    if matched_koi is not None and matched_koi.stock_qty >= qty_int:
+        matched_koi.stock_qty -= qty_int
+        if matched_koi.stock_qty == 0:
+            matched_koi.status = "sold"
+        target_wh_id = default_wh.id
+        if matched_koi.pond_id:
+            pond_row = db.execute(
+                select(PondWarehouse).where(
+                    PondWarehouse.tenant_id == tenant_id,
+                    PondWarehouse.public_id == matched_koi.pond_id,
+                )
+            ).scalar_one_or_none()
+            if pond_row is not None:
+                target_wh_id = pond_row.id
+
+        eff_cost = _q2(to_decimal(matched_koi.cost_price))
+        cogs_total = _q2(eff_cost * qty)
+        src_mod = BRIDGE_POND_CULTIVATION if matched_koi.pond_id else BRIDGE_WAREHOUSE
+        src_ref = f"koi:{matched_koi.public_id}"[:64]
+
+        db.add(
+            InventoryMovement(
+                tenant_id=tenant_id,
+                branch_id=branch_id,
+                warehouse_id=target_wh_id,
+                koi_item_id=matched_koi.id,
+                item_name=matched_koi.name,
+                movement_type="sale_out",
+                qty=qty_int,
+                unit_cost=eff_cost,
+                total_cost=cogs_total,
+                reference_type="customer_invoice",
+                reference_id=invoice_public_id,
+                source_module=src_mod,
+                source_ref_id=src_ref,
+                notes=f"Tagihan {invoice_no}"[:255],
+            )
+        )
+        inv_item = CustomerInvoiceItem(
+            tenant_id=tenant_id,
+            item_id=matched_koi.id,
+            item_name=matched_koi.name,
+            item_type="goods",
+            qty=qty,
+            unit=item_input.unit.strip()[:30] or "ekor",
+            unit_price=unit_price,
+            subtotal=subtotal,
+            stock_action="deduct_warehouse",
+            source_module=src_mod,
+            source_ref_id=src_ref,
+        )
+        return inv_item, ZERO_MONEY, cogs_total
+
+    available_qty, latest_cost, matched_wh_id, matched_mod, matched_ref = (
+        compute_warehouse_item_available_qty(db, tenant_id, item_name=clean_name)
+    )
+    if available_qty >= qty_int:
+        target_wh_id = matched_wh_id if matched_wh_id is not None else default_wh.id
+        eff_cost = latest_cost if latest_cost > ZERO_MONEY else unit_cost
+        cogs_total = _q2(eff_cost * qty)
+        src_mod = matched_mod or BRIDGE_WAREHOUSE
+        src_ref = (matched_ref or f"wh:{target_wh_id}:{clean_name.lower()[:32]}")[:64]
+
+        db.add(
+            InventoryMovement(
+                tenant_id=tenant_id,
+                branch_id=branch_id,
+                warehouse_id=target_wh_id,
+                koi_item_id=None,
+                item_name=clean_name,
+                movement_type="sale_out",
+                qty=qty_int,
+                unit_cost=eff_cost,
+                total_cost=cogs_total,
+                reference_type="customer_invoice",
+                reference_id=invoice_public_id,
+                source_module=src_mod,
+                source_ref_id=src_ref,
+                notes=f"Potong stok gudang via tagihan {invoice_no}"[:255],
+            )
+        )
+        inv_item = CustomerInvoiceItem(
+            tenant_id=tenant_id,
+            item_id=None,
+            item_name=clean_name,
+            item_type="goods",
+            qty=qty,
+            unit=item_input.unit.strip()[:30] or "unit",
+            unit_price=unit_price,
+            subtotal=subtotal,
+            stock_action="deduct_warehouse",
+            source_module=src_mod,
+            source_ref_id=src_ref,
+        )
+        return inv_item, ZERO_MONEY, cogs_total
+
+    # Item barang belum ada / stok kosong di gudang -> otomatis buat aset gudang baru + catat keluar
+    asset_cost_total = _q2(unit_cost * qty)
+    src_ref = f"inv_asset:{clean_name.lower()[:40]}"[:64]
+    db.add(
+        InventoryMovement(
+            tenant_id=tenant_id,
+            branch_id=branch_id,
+            warehouse_id=default_wh.id,
+            koi_item_id=None,
+            item_name=clean_name,
+            movement_type="auto_in",
+            qty=qty_int,
+            unit_cost=unit_cost,
+            total_cost=asset_cost_total,
+            reference_type="customer_invoice_asset",
+            reference_id=invoice_public_id,
+            source_module=BRIDGE_WAREHOUSE,
+            source_ref_id=src_ref,
+            notes=f"Aset gudang otomatis dari tagihan {invoice_no}"[:255],
+        )
+    )
+    db.add(
+        InventoryMovement(
+            tenant_id=tenant_id,
+            branch_id=branch_id,
+            warehouse_id=default_wh.id,
+            koi_item_id=None,
+            item_name=clean_name,
+            movement_type="sale_out",
+            qty=qty_int,
+            unit_cost=unit_cost,
+            total_cost=asset_cost_total,
+            reference_type="customer_invoice",
+            reference_id=invoice_public_id,
+            source_module=BRIDGE_WAREHOUSE,
+            source_ref_id=src_ref,
+            notes=f"Penyerahan aset gudang tagihan {invoice_no}"[:255],
+        )
+    )
+    inv_item = CustomerInvoiceItem(
+        tenant_id=tenant_id,
+        item_id=None,
+        item_name=clean_name,
+        item_type="goods",
+        qty=qty,
+        unit=item_input.unit.strip()[:30] or "unit",
+        unit_price=unit_price,
+        subtotal=subtotal,
+        stock_action="created_warehouse_asset",
+        source_module=BRIDGE_WAREHOUSE,
+        source_ref_id=src_ref,
+    )
+    return inv_item, asset_cost_total, asset_cost_total
+
+
+def _post_customer_invoice_issue_journal(
+    db: Session,
+    *,
+    invoice: CustomerInvoice,
+    customer_name: str,
+    items: List[CustomerInvoiceItem],
+    payment_method: str,
+    payment_account_id: Optional[int],
+    auto_in_cost_total: Decimal,
+    cogs_out_total: Decimal,
+    created_by: Optional[int],
+) -> Optional[JournalEntry]:
+    """Catat jurnal akrual/tunai tagihan pelanggan SAK seimbang ke Jurnal Umum & Laporan Keuangan."""
+    total_amount = _q2(to_decimal(invoice.total_amount))
+    if total_amount <= ZERO_MONEY:
+        return None
+
+    paid_amount = _q2(to_decimal(invoice.paid_amount))
+    remaining_amount = _q2(to_decimal(invoice.remaining_amount))
+    goods_rev = ZERO_MONEY
+    service_rev = ZERO_MONEY
+    for it in items:
+        sub = _q2(to_decimal(it.subtotal))
+        if it.item_type == "goods":
+            goods_rev += sub
+        else:
+            service_rev += sub
+    goods_rev = _q2(goods_rev)
+    service_rev = _q2(service_rev)
+
+    lines: List[Dict[str, Any]] = []
+    if paid_amount > ZERO_MONEY:
+        cash_code = "1101" if payment_method == "cash" and payment_account_id is None else "1102"
+        lines.append(
+            {
+                "account_code": cash_code,
+                "debit": paid_amount,
+                "credit": ZERO_MONEY,
+                "memo": f"Pembayaran awal tagihan {invoice.invoice_no} ({customer_name})",
+            }
+        )
+    if remaining_amount > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "1103",
+                "debit": remaining_amount,
+                "credit": ZERO_MONEY,
+                "memo": f"Piutang tagihan {invoice.invoice_no} ({customer_name})",
+            }
+        )
+    if goods_rev > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "4101",
+                "debit": ZERO_MONEY,
+                "credit": goods_rev,
+                "memo": f"Pendapatan barang tagihan {invoice.invoice_no}",
+            }
+        )
+    if service_rev > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "4103",
+                "debit": ZERO_MONEY,
+                "credit": service_rev,
+                "memo": f"Pendapatan jasa tagihan {invoice.invoice_no}",
+            }
+        )
+
+    if auto_in_cost_total > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "1104",
+                "debit": auto_in_cost_total,
+                "credit": ZERO_MONEY,
+                "memo": f"Aset gudang otomatis tagihan {invoice.invoice_no}",
+            }
+        )
+        lines.append(
+            {
+                "account_code": "3102",
+                "debit": ZERO_MONEY,
+                "credit": auto_in_cost_total,
+                "memo": f"Penyesuaian pengadaan aset {invoice.invoice_no}",
+            }
+        )
+
+    if cogs_out_total > ZERO_MONEY:
+        lines.append(
+            {
+                "account_code": "5101",
+                "debit": cogs_out_total,
+                "credit": ZERO_MONEY,
+                "memo": f"HPP barang tagihan {invoice.invoice_no}",
+            }
+        )
+        lines.append(
+            {
+                "account_code": "1104",
+                "debit": ZERO_MONEY,
+                "credit": cogs_out_total,
+                "memo": f"Persediaan keluar tagihan {invoice.invoice_no}",
+            }
+        )
+
+    ensure_tenant_coa(db, invoice.tenant_id)
+    return create_balanced_journal(
+        db,
+        tenant_id=invoice.tenant_id,
+        branch_id=invoice.branch_id,
+        entry_date=invoice.invoice_date,
+        reference_type="customer_invoice",
+        reference_id=invoice.public_id,
+        description=f"Tagihan {invoice.invoice_no} - {customer_name}",
+        lines=lines,
+        created_by=created_by,
+    )
+
+
+def _post_customer_invoice_payment_journal(
+    db: Session,
+    *,
+    invoice: CustomerInvoice,
+    customer_name: str,
+    pay_amount: Decimal,
+    payment_method: str,
+    payment_account_id: Optional[int],
+    payment_date: date,
+    pay_ref_id: str,
+    created_by: Optional[int],
+) -> JournalEntry:
+    cash_code = "1101" if payment_method == "cash" and payment_account_id is None else "1102"
+    ensure_tenant_coa(db, invoice.tenant_id)
+    return create_balanced_journal(
+        db,
+        tenant_id=invoice.tenant_id,
+        branch_id=invoice.branch_id,
+        entry_date=payment_date,
+        reference_type="customer_invoice_payment",
+        reference_id=pay_ref_id,
+        description=f"Pelunasan tagihan {invoice.invoice_no} - {customer_name}",
+        lines=[
+            {
+                "account_code": cash_code,
+                "debit": pay_amount,
+                "credit": ZERO_MONEY,
+                "memo": f"Terima bayar tagihan {invoice.invoice_no}",
+            },
+            {
+                "account_code": "1103",
+                "debit": ZERO_MONEY,
+                "credit": pay_amount,
+                "memo": f"Pelunasan piutang tagihan {invoice.invoice_no}",
+            },
+        ],
+        created_by=created_by,
+    )
+
+
+def serialize_customer_invoice(
+    invoice: CustomerInvoice,
+    *,
+    customer: Optional[Customer] = None,
+    auto_created_customer: bool = False,
+) -> CustomerInvoiceResponse:
+    cust_name = customer.name if customer is not None else "Pelanggan"
+    cust_pub = customer.public_id if customer is not None else ""
+    cust_wa = customer.whatsapp if customer is not None else None
+    item_responses = [
+        CustomerInvoiceItemResponse(
+            id=it.id,
+            item_name=it.item_name,
+            item_type=it.item_type,  # type: ignore[arg-type]
+            qty=_q2(to_decimal(it.qty)),
+            unit=it.unit,
+            unit_price=_q2(to_decimal(it.unit_price)),
+            subtotal=_q2(to_decimal(it.subtotal)),
+            stock_action=it.stock_action,
+            source_module=it.source_module,
+            source_ref_id=it.source_ref_id,
+        )
+        for it in (invoice.items or [])
+    ]
+    return CustomerInvoiceResponse(
+        public_id=invoice.public_id,
+        branch_id=invoice.branch_id,
+        invoice_no=invoice.invoice_no,
+        customer_public_id=cust_pub,
+        customer_name=cust_name,
+        customer_whatsapp=cust_wa,
+        auto_created_customer=auto_created_customer,
+        invoice_date=invoice.invoice_date,
+        due_date=invoice.due_date,
+        billing_mode=invoice.billing_mode,  # type: ignore[arg-type]
+        recurring_frequency=invoice.recurring_frequency,  # type: ignore[arg-type]
+        recurring_interval_days=invoice.recurring_interval_days,
+        next_run_date=invoice.next_run_date,
+        is_recurring_active=bool(invoice.is_recurring_active),
+        parent_recurring_id=invoice.parent_recurring_id,
+        total_amount=_q2(to_decimal(invoice.total_amount)),
+        paid_amount=_q2(to_decimal(invoice.paid_amount)),
+        remaining_amount=_q2(to_decimal(invoice.remaining_amount)),
+        status=invoice.status,  # type: ignore[arg-type]
+        notes=invoice.notes,
+        created_at=ensure_utc(invoice.created_at) or utcnow(),
+        items=item_responses,
+    )
+
+
+def create_customer_invoice(
+    db: Session,
+    *,
+    tenant_id: str,
+    current_user: User,
+    payload: CustomerInvoiceCreate,
+    ip_address: Optional[str] = None,
+) -> CustomerInvoiceResponse:
+    """Buat tagihan pelanggan (satu kali / rutin) beserta auto-member, stok gudang, dan jurnal SAK."""
+    clean_req_id = (payload.client_request_id or "").strip()[:64] or None
+    if clean_req_id:
+        existing_idemp = db.execute(
+            select(CustomerInvoice)
+            .options(selectinload(CustomerInvoice.items))
+            .where(
+                CustomerInvoice.tenant_id == tenant_id,
+                CustomerInvoice.client_request_id == clean_req_id,
+            )
+        ).scalar_one_or_none()
+        if existing_idemp is not None:
+            cust = db.execute(
+                select(Customer).where(
+                    Customer.tenant_id == tenant_id,
+                    Customer.id == existing_idemp.customer_id,
+                )
+            ).scalar_one_or_none()
+            return serialize_customer_invoice(existing_idemp, customer=cust)
+
+    branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_id)
+    default_wh = get_or_create_default_warehouse(db, tenant_id, branch.public_id)
+
+    customer, auto_created_cust = _resolve_or_create_invoice_customer(
+        db,
+        tenant_id=tenant_id,
+        branch_id=branch.public_id,
+        customer_public_id=payload.customer_id,
+        customer_name=payload.customer_name,
+        customer_whatsapp=payload.customer_whatsapp,
+        customer_address=payload.customer_address,
+        user_id=current_user.id,
+        ip_address=ip_address,
+    )
+
+    payment_account = resolve_payment_account(
+        db,
+        tenant_id,
+        payment_account_public_id=payload.payment_account_id,
+    )
+    issue_date = payload.invoice_date or utcnow().date()
+
+    # Validasi total nominal tagihan dari items
+    total_amount = ZERO_MONEY
+    for item_in in payload.items:
+        total_amount += _q2(to_decimal(item_in.qty) * to_decimal(item_in.unit_price))
+    total_amount = _q2(total_amount)
+    if total_amount <= ZERO_MONEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Total nominal tagihan wajib lebih besar dari Rp 0.",
+        )
+
+    initial_paid = _q2(to_decimal(payload.initial_paid_amount))
+    if initial_paid > total_amount:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pembayaran awal / DP tidak boleh melebihi total tagihan.",
+        )
+    remaining_amount = _q2(total_amount - initial_paid)
+    if remaining_amount <= ZERO_MONEY or initial_paid >= total_amount:
+        remaining_amount = ZERO_MONEY
+        inv_status = "paid"
+    elif initial_paid > ZERO_MONEY:
+        inv_status = "partial"
+    else:
+        inv_status = "unpaid"
+
+    next_run_date: Optional[date] = None
+    is_rec_active = False
+    if payload.billing_mode == "recurring":
+        is_rec_active = bool(payload.is_recurring_active)
+        next_run_date = payload.next_run_date or advance_recurring_date(
+            issue_date,
+            payload.recurring_frequency,
+            payload.recurring_interval_days,
+        )
+
+    invoice_pub_id = str(uuid.uuid4())
+    invoice_no = _next_customer_invoice_no(db, tenant_id, issue_date)
+
+    built_items: List[CustomerInvoiceItem] = []
+    auto_in_cost_total = ZERO_MONEY
+    cogs_out_total = ZERO_MONEY
+    for item_in in payload.items:
+        inv_item, in_cost, out_cost = _resolve_warehouse_and_process_item(
+            db,
+            tenant_id=tenant_id,
+            branch_id=branch.public_id,
+            default_wh=default_wh,
+            invoice_public_id=invoice_pub_id,
+            invoice_no=invoice_no,
+            item_input=item_in,
+        )
+        built_items.append(inv_item)
+        auto_in_cost_total = _q2(auto_in_cost_total + in_cost)
+        cogs_out_total = _q2(cogs_out_total + out_cost)
+
+    invoice = CustomerInvoice(
+        public_id=invoice_pub_id,
+        tenant_id=tenant_id,
+        branch_id=branch.public_id,
+        invoice_no=invoice_no,
+        customer_id=customer.id,
+        invoice_date=issue_date,
+        due_date=payload.due_date,
+        billing_mode=payload.billing_mode,
+        recurring_frequency=payload.recurring_frequency if payload.billing_mode == "recurring" else None,
+        recurring_interval_days=(
+            payload.recurring_interval_days
+            if payload.billing_mode == "recurring" and payload.recurring_frequency == "custom"
+            else None
+        ),
+        next_run_date=next_run_date,
+        is_recurring_active=is_rec_active,
+        parent_recurring_id=None,
+        recurring_cycle_date=None,
+        total_amount=total_amount,
+        paid_amount=initial_paid,
+        remaining_amount=remaining_amount,
+        status=inv_status,
+        notes=(payload.notes or "").strip() or None,
+        client_request_id=clean_req_id,
+        created_by=current_user.id,
+        items=built_items,
+    )
+    db.add(invoice)
+    db.flush()
+
+    _post_customer_invoice_issue_journal(
+        db,
+        invoice=invoice,
+        customer_name=customer.name,
+        items=built_items,
+        payment_method=payload.payment_method,
+        payment_account_id=payment_account.id if payment_account else None,
+        auto_in_cost_total=auto_in_cost_total,
+        cogs_out_total=cogs_out_total,
+        created_by=current_user.id,
+    )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="customer_invoice_created",
+        entity_type="customer_invoice",
+        entity_public_id=invoice.public_id,
+        after_data={
+            "invoice_no": invoice.invoice_no,
+            "customer_id": customer.public_id,
+            "billing_mode": invoice.billing_mode,
+            "total_amount": str(invoice.total_amount),
+            "paid_amount": str(invoice.paid_amount),
+            "remaining_amount": str(invoice.remaining_amount),
+            "status": invoice.status,
+            "stock_actions": [it.stock_action for it in built_items],
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(invoice)
+    return serialize_customer_invoice(
+        invoice,
+        customer=customer,
+        auto_created_customer=auto_created_cust,
+    )
+
+
+def pay_customer_invoice(
+    db: Session,
+    *,
+    tenant_id: str,
+    current_user: User,
+    invoice_public_id: str,
+    payload: CustomerInvoicePayPayload,
+    ip_address: Optional[str] = None,
+) -> CustomerInvoiceResponse:
+    """Catat pembayaran/pelunasan tagihan & perbarui status lunas + jurnal kas/bank SAK."""
+    invoice = db.execute(
+        select(CustomerInvoice)
+        .options(selectinload(CustomerInvoice.items))
+        .where(
+            CustomerInvoice.tenant_id == tenant_id,
+            CustomerInvoice.public_id == invoice_public_id,
+        )
+    ).scalar_one_or_none()
+    if invoice is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tagihan pelanggan tidak ditemukan pada outlet/vendor Anda.",
+        )
+
+    remaining = _q2(to_decimal(invoice.remaining_amount))
+    if invoice.status == "paid" or remaining <= ZERO_MONEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tagihan ini sudah berstatus lunas / selesai.",
+        )
+
+    pay_amount = _q2(to_decimal(payload.amount))
+    if pay_amount <= ZERO_MONEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nominal pembayaran harus lebih besar dari Rp 0.",
+        )
+    if pay_amount > remaining:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Nominal pembayaran melebihi sisa tagihan ({remaining}).",
+        )
+
+    payment_account = resolve_payment_account(
+        db,
+        tenant_id,
+        payment_account_public_id=payload.payment_account_id,
+    )
+    customer = db.execute(
+        select(Customer).where(
+            Customer.tenant_id == tenant_id,
+            Customer.id == invoice.customer_id,
+        )
+    ).scalar_one_or_none()
+
+    before_snapshot = {
+        "paid_amount": str(invoice.paid_amount),
+        "remaining_amount": str(invoice.remaining_amount),
+        "status": invoice.status,
+    }
+
+    total_amount = _q2(to_decimal(invoice.total_amount))
+    new_paid = _q2(to_decimal(invoice.paid_amount) + pay_amount)
+    new_remaining = _q2(total_amount - new_paid)
+    if new_remaining <= ZERO_MONEY or new_paid >= total_amount:
+        new_remaining = ZERO_MONEY
+        new_status = "paid"
+    else:
+        new_status = "partial"
+
+    invoice.paid_amount = new_paid
+    invoice.remaining_amount = new_remaining
+    invoice.status = new_status
+    if payload.notes and payload.notes.strip():
+        prev_notes = (invoice.notes or "").strip()
+        pay_note = f"[Bayar {pay_amount}]: {payload.notes.strip()}"
+        invoice.notes = f"{prev_notes}\n{pay_note}".strip() if prev_notes else pay_note
+
+    pay_date = payload.payment_date or utcnow().date()
+    _post_customer_invoice_payment_journal(
+        db,
+        invoice=invoice,
+        customer_name=customer.name if customer else "Pelanggan",
+        pay_amount=pay_amount,
+        payment_method=payload.payment_method,
+        payment_account_id=payment_account.id if payment_account else None,
+        payment_date=pay_date,
+        pay_ref_id=f"{invoice.public_id}:{uuid.uuid4().hex[:8]}"[:36],
+        created_by=current_user.id,
+    )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="customer_invoice_paid",
+        entity_type="customer_invoice",
+        entity_public_id=invoice.public_id,
+        before_data=before_snapshot,
+        after_data={
+            "pay_amount": str(pay_amount),
+            "paid_amount": str(invoice.paid_amount),
+            "remaining_amount": str(invoice.remaining_amount),
+            "status": invoice.status,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(invoice)
+    return serialize_customer_invoice(invoice, customer=customer)
+
+
+def process_due_recurring_invoices(
+    db: Session,
+    *,
+    tenant_id: str,
+    current_user: Optional[User] = None,
+    as_of_date: Optional[date] = None,
+    ip_address: Optional[str] = None,
+) -> CustomerInvoiceProcessRecurringResponse:
+    """
+    Picu pembuatan tagihan rutin jatuh tempo (next_run_date <= today) tanpa cron job
+    secara idempoten (anti-duplikat siklus) beserta stok gudang & jurnal SAK.
+    """
+    cutoff = as_of_date or utcnow().date()
+    templates = db.execute(
+        select(CustomerInvoice)
+        .options(selectinload(CustomerInvoice.items))
+        .where(
+            CustomerInvoice.tenant_id == tenant_id,
+            CustomerInvoice.billing_mode == "recurring",
+            CustomerInvoice.is_recurring_active.is_(True),
+            CustomerInvoice.parent_recurring_id.is_(None),
+            CustomerInvoice.next_run_date.is_not(None),
+            CustomerInvoice.next_run_date <= cutoff,
+        )
+        .order_by(CustomerInvoice.next_run_date.asc(), CustomerInvoice.id.asc())
+    ).scalars().all()
+
+    generated: List[CustomerInvoiceResponse] = []
+    if not templates:
+        return CustomerInvoiceProcessRecurringResponse(
+            processed_as_of=cutoff,
+            generated_count=0,
+            generated_invoices=[],
+        )
+
+    user_id = current_user.id if current_user is not None else None
+    cust_ids = {t.customer_id for t in templates}
+    customers = {
+        c.id: c
+        for c in db.execute(
+            select(Customer).where(Customer.tenant_id == tenant_id, Customer.id.in_(cust_ids))
+        )
+        .scalars()
+        .all()
+    }
+
+    wh_cache: Dict[str, PondWarehouse] = {}
+
+    for tpl in templates:
+        customer = customers.get(tpl.customer_id)
+        if customer is None:
+            continue
+        due_delta_days = (
+            (tpl.due_date - tpl.invoice_date).days
+            if tpl.due_date and tpl.due_date >= tpl.invoice_date
+            else 0
+        )
+        freq = tpl.recurring_frequency if tpl.recurring_frequency in _RECURRING_FREQUENCIES else "monthly"
+
+        cycles_processed = 0
+        while tpl.next_run_date is not None and tpl.next_run_date <= cutoff and cycles_processed < 24:
+            cycles_processed += 1
+            cycle_date = tpl.next_run_date
+
+            existing_child = db.execute(
+                select(CustomerInvoice).where(
+                    CustomerInvoice.tenant_id == tenant_id,
+                    CustomerInvoice.parent_recurring_id == tpl.id,
+                    CustomerInvoice.recurring_cycle_date == cycle_date,
+                )
+            ).scalar_one_or_none()
+
+            if existing_child is not None:
+                tpl.next_run_date = advance_recurring_date(
+                    cycle_date, freq, tpl.recurring_interval_days
+                )
+                continue
+
+            branch_key = tpl.branch_id or ""
+            if branch_key not in wh_cache:
+                if tpl.branch_id:
+                    wh_cache[branch_key] = get_or_create_default_warehouse(
+                        db, tenant_id, tpl.branch_id
+                    )
+                elif current_user is not None:
+                    br = resolve_tenant_branch(db, tenant_id, current_user, None)
+                    wh_cache[branch_key] = get_or_create_default_warehouse(
+                        db, tenant_id, br.public_id
+                    )
+                else:
+                    existing_wh = db.execute(
+                        select(PondWarehouse)
+                        .where(PondWarehouse.tenant_id == tenant_id)
+                        .order_by(PondWarehouse.is_default_warehouse.desc(), PondWarehouse.id.asc())
+                    ).scalars().first()
+                    if existing_wh is None:
+                        continue
+                    wh_cache[branch_key] = existing_wh
+            default_wh = wh_cache[branch_key]
+
+            child_pub_id = str(uuid.uuid4())
+            child_no = _next_customer_invoice_no(db, tenant_id, cycle_date)
+            child_due = cycle_date + timedelta(days=due_delta_days) if due_delta_days > 0 else None
+
+            child_items: List[CustomerInvoiceItem] = []
+            auto_in_cost_total = ZERO_MONEY
+            cogs_out_total = ZERO_MONEY
+            child_total = ZERO_MONEY
+
+            for tpl_item in tpl.items:
+                item_in = CustomerInvoiceItemInput(
+                    item_name=tpl_item.item_name,
+                    item_type=tpl_item.item_type,  # type: ignore[arg-type]
+                    qty=to_decimal(tpl_item.qty),
+                    unit=tpl_item.unit,
+                    unit_price=to_decimal(tpl_item.unit_price),
+                    unit_cost=ZERO_MONEY,
+                )
+                child_it, in_cost, out_cost = _resolve_warehouse_and_process_item(
+                    db,
+                    tenant_id=tenant_id,
+                    branch_id=tpl.branch_id or default_wh.branch_id,
+                    default_wh=default_wh,
+                    invoice_public_id=child_pub_id,
+                    invoice_no=child_no,
+                    item_input=item_in,
+                )
+                child_items.append(child_it)
+                child_total = _q2(child_total + to_decimal(child_it.subtotal))
+                auto_in_cost_total = _q2(auto_in_cost_total + in_cost)
+                cogs_out_total = _q2(cogs_out_total + out_cost)
+
+            child_inv = CustomerInvoice(
+                public_id=child_pub_id,
+                tenant_id=tenant_id,
+                branch_id=tpl.branch_id or default_wh.branch_id,
+                invoice_no=child_no,
+                customer_id=customer.id,
+                invoice_date=cycle_date,
+                due_date=child_due,
+                billing_mode="recurring",
+                recurring_frequency=freq,
+                recurring_interval_days=tpl.recurring_interval_days,
+                next_run_date=None,
+                is_recurring_active=False,
+                parent_recurring_id=tpl.id,
+                recurring_cycle_date=cycle_date,
+                total_amount=child_total,
+                paid_amount=ZERO_MONEY,
+                remaining_amount=child_total,
+                status="unpaid",
+                notes=tpl.notes,
+                created_by=user_id,
+                items=child_items,
+            )
+            try:
+                with db.begin_nested():
+                    db.add(child_inv)
+                    db.flush()
+            except IntegrityError:
+                tpl.next_run_date = advance_recurring_date(
+                    cycle_date, freq, tpl.recurring_interval_days
+                )
+                continue
+
+            _post_customer_invoice_issue_journal(
+                db,
+                invoice=child_inv,
+                customer_name=customer.name,
+                items=child_items,
+                payment_method="transfer",
+                payment_account_id=None,
+                auto_in_cost_total=auto_in_cost_total,
+                cogs_out_total=cogs_out_total,
+                created_by=user_id,
+            )
+
+            log_audit(
+                db,
+                user_id=user_id,
+                tenant_id=tenant_id,
+                action="customer_invoice_recurring_generated",
+                entity_type="customer_invoice",
+                entity_public_id=child_inv.public_id,
+                after_data={
+                    "parent_recurring_id": tpl.id,
+                    "cycle_date": str(cycle_date),
+                    "invoice_no": child_inv.invoice_no,
+                    "total_amount": str(child_inv.total_amount),
+                },
+                ip_address=ip_address,
+            )
+            generated.append(serialize_customer_invoice(child_inv, customer=customer))
+            tpl.next_run_date = advance_recurring_date(
+                cycle_date, freq, tpl.recurring_interval_days
+            )
+
+    db.commit()
+    return CustomerInvoiceProcessRecurringResponse(
+        processed_as_of=cutoff,
+        generated_count=len(generated),
+        generated_invoices=generated,
+    )
+
+
+def get_customer_invoice_summary(
+    db: Session,
+    *,
+    tenant_id: str,
+) -> CustomerInvoiceSummaryResponse:
+    """Hitung indikator ringkasan tagihan terisolasi `tenant_id` memakai Decimal(18,2)."""
+    rows = db.execute(
+        select(CustomerInvoice).where(CustomerInvoice.tenant_id == tenant_id)
+    ).scalars().all()
+
+    active_recurring_count = 0
+    total_invoices_count = 0
+    total_invoices_amount = ZERO_MONEY
+    paid_invoices_count = 0
+    paid_invoices_amount = ZERO_MONEY
+    unpaid_invoices_count = 0
+    unpaid_invoices_amount = ZERO_MONEY
+    collected_amount = ZERO_MONEY
+    outstanding_amount = ZERO_MONEY
+
+    for row in rows:
+        total_invoices_count += 1
+        row_total = _q2(to_decimal(row.total_amount))
+        row_paid = _q2(to_decimal(row.paid_amount))
+        row_rem = _q2(to_decimal(row.remaining_amount))
+
+        total_invoices_amount += row_total
+        collected_amount += row_paid
+        outstanding_amount += row_rem
+
+        if (
+            row.billing_mode == "recurring"
+            and row.is_recurring_active
+            and row.parent_recurring_id is None
+        ):
+            active_recurring_count += 1
+
+        if row.status == "paid":
+            paid_invoices_count += 1
+            paid_invoices_amount += row_total
+        else:
+            unpaid_invoices_count += 1
+            unpaid_invoices_amount += row_rem
+
+    return CustomerInvoiceSummaryResponse(
+        active_recurring_count=active_recurring_count,
+        total_invoices_count=total_invoices_count,
+        total_invoices_amount=_q2(total_invoices_amount),
+        paid_invoices_count=paid_invoices_count,
+        paid_invoices_amount=_q2(paid_invoices_amount),
+        unpaid_invoices_count=unpaid_invoices_count,
+        unpaid_invoices_amount=_q2(unpaid_invoices_amount),
+        collected_amount=_q2(collected_amount),
+        outstanding_amount=_q2(outstanding_amount),
+    )

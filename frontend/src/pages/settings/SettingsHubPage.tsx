@@ -55,6 +55,12 @@ export function SettingsHubPage() {
       desc: 'Logo WebP, alamat, WA, & saklar toko online',
     },
     {
+      to: '/app/invoices',
+      badge: 'Penagihan',
+      title: 'Tagihan Pelanggan',
+      desc: 'Tagihan 1x & rutin, A4/thermal, WA, & otomatis stok gudang',
+    },
+    {
       to: '/app/customers',
       badge: 'Member',
       title: 'Data Pelanggan',

@@ -350,6 +350,7 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/pos', label: 'POS Kasir', icon: <PosSvg /> })
     }
     if (canAccess('pos', 'view') || canViewFinance) {
+      items.push({ to: '/app/invoices', label: 'Tagihan', icon: <ReceiptSvg /> })
       items.push({ to: '/app/customers', label: 'Data Pelanggan', icon: <UsersSvg /> })
       items.push({ to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceiptSvg /> })
     }
