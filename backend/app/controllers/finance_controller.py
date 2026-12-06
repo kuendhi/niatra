@@ -51,6 +51,7 @@ from app.services.finance_analytics_service import (
     MAX_ANALYTICS_PAGE_SIZE,
     build_finance_analytics_report,
 )
+from app.services.inventory_service import deduct_existing_stock_for_finance
 from app.services.tax_record_service import (
     confirm_tax_payment,
     list_tenant_tax_records,
@@ -384,6 +385,8 @@ def _serialize_expense(
         payment_account_id=row.payment_account_id,
         notes=row.notes,
         attachment_url=row.attachment_url,
+        source_module=getattr(row, "source_module", None),
+        source_ref_id=getattr(row, "source_ref_id", None),
         created_at=ensure_utc(row.created_at) or utcnow(),
     )
 
@@ -406,6 +409,8 @@ def _serialize_income(
         payment_account_id=row.payment_account_id,
         notes=row.notes,
         attachment_url=row.attachment_url,
+        source_module=getattr(row, "source_module", None),
+        source_ref_id=getattr(row, "source_ref_id", None),
         created_at=ensure_utc(row.created_at) or utcnow(),
     )
 
@@ -532,13 +537,48 @@ def create_operational_expense(
         payment_account_id=pay_account.id if pay_account is not None else None,
         notes=payload.notes.strip() if payload.notes else None,
         attachment_url=payload.attachment_url,
+        source_module=payload.source_module,
+        source_ref_id=payload.source_ref_id,
         created_by=current_user.id,
     )
     db.add(expense)
     db.flush()
 
+    use_stock = bool(payload.use_existing_stock and target_code != "2103")
+    if use_stock:
+        try:
+            _cost_used, _koi_id, _wh_id, res_mod, res_ref, _item_name = (
+                deduct_existing_stock_for_finance(
+                    db,
+                    tenant_id=tenant_id,
+                    branch_id=branch.public_id,
+                    item_name=(payload.stock_item_name or payload.title).strip(),
+                    qty=payload.stock_qty,
+                    koi_item_public_id=payload.koi_item_public_id,
+                    warehouse_public_id=payload.warehouse_public_id,
+                    reference_type="operational_expense",
+                    reference_id=expense.public_id,
+                    source_module=payload.source_module,
+                    source_ref_id=payload.source_ref_id,
+                    notes=f"Ambil stok gudang/panen untuk pengeluaran: {expense.title}",
+                )
+            )
+            if not expense.source_module:
+                expense.source_module = res_mod
+            if not expense.source_ref_id and res_ref:
+                expense.source_ref_id = res_ref
+            db.flush()
+        except HTTPException:
+            db.rollback()
+            raise
+
     try:
-        post_operational_expense_journal(db, expense=expense, created_by=current_user.id)
+        post_operational_expense_journal(
+            db,
+            expense=expense,
+            created_by=current_user.id,
+            use_existing_stock=use_stock,
+        )
     except (ValueError, TypeError) as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -557,6 +597,9 @@ def create_operational_expense(
             "amount": expense.amount,
             "payment_method": expense.payment_method,
             "attachment_url": expense.attachment_url,
+            "source_module": expense.source_module,
+            "source_ref_id": expense.source_ref_id,
+            "use_existing_stock": use_stock,
         },
         ip_address=client_ip(request),
     )
@@ -691,6 +734,12 @@ def create_operational_income(
     inc_date = payload.income_date or utcnow().date()
     client_req_id = payload.client_request_id.strip() if payload.client_request_id else str(uuid.uuid4())
 
+    if payload.use_existing_stock and target_code == "3101":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tambahan modal pemilik (3101) tidak dapat mengambil pengurangan stok gudang.",
+        )
+
     income = OperationalIncome(
         tenant_id=tenant_id,
         branch_id=branch.public_id,
@@ -704,13 +753,48 @@ def create_operational_income(
         payment_account_id=pay_account.id if pay_account is not None else None,
         notes=payload.notes.strip() if payload.notes else None,
         attachment_url=payload.attachment_url,
+        source_module=payload.source_module,
+        source_ref_id=payload.source_ref_id,
         created_by=current_user.id,
     )
     db.add(income)
     db.flush()
 
+    cogs_amount = ZERO_MONEY
+    if payload.use_existing_stock:
+        try:
+            cogs_amount, _koi_id, _wh_id, res_mod, res_ref, _item_name = (
+                deduct_existing_stock_for_finance(
+                    db,
+                    tenant_id=tenant_id,
+                    branch_id=branch.public_id,
+                    item_name=(payload.stock_item_name or payload.title).strip(),
+                    qty=payload.stock_qty,
+                    koi_item_public_id=payload.koi_item_public_id,
+                    warehouse_public_id=payload.warehouse_public_id,
+                    reference_type="operational_income",
+                    reference_id=income.public_id,
+                    source_module=payload.source_module,
+                    source_ref_id=payload.source_ref_id,
+                    notes=f"Ambil stok gudang/panen untuk pemasukan: {income.title}",
+                )
+            )
+            if not income.source_module:
+                income.source_module = res_mod
+            if not income.source_ref_id and res_ref:
+                income.source_ref_id = res_ref
+            db.flush()
+        except HTTPException:
+            db.rollback()
+            raise
+
     try:
-        post_operational_income_journal(db, income=income, created_by=current_user.id)
+        post_operational_income_journal(
+            db,
+            income=income,
+            created_by=current_user.id,
+            cogs_amount=cogs_amount,
+        )
     except (ValueError, TypeError) as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -730,6 +814,9 @@ def create_operational_income(
             "amount": income.amount,
             "payment_method": income.payment_method,
             "attachment_url": income.attachment_url,
+            "source_module": income.source_module,
+            "source_ref_id": income.source_ref_id,
+            "use_existing_stock": payload.use_existing_stock,
         },
         ip_address=client_ip(request),
     )

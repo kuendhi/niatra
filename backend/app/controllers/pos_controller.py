@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import TenantScopedRepository, get_db
-from app.middlewares.auth_guard import require_permission
+from app.middlewares.auth_guard import get_current_user, require_permission
 from app.models.branch import Branch
 from app.models.core_operations import InventoryMovement, SalesItem, SalesTransaction
 from app.models.customer_recurring import Customer
@@ -22,6 +22,8 @@ from app.schemas.pos_schema import (
     InventoryMovementListResponse,
     InventoryMovementResponse,
     InventoryStockInCreate,
+    StockLookupItemResponse,
+    StockLookupResponse,
     PosBootstrapBranchItem,
     PosBootstrapCatalogItem,
     PosBootstrapPackingFee,
@@ -43,9 +45,19 @@ from app.services.accounting_service import (
     post_pos_sale_journal,
     to_decimal,
 )
+from app.services.addon_registry_service import (
+    BRIDGE_POND_CULTIVATION,
+    BRIDGE_WAREHOUSE,
+    get_active_bridge_modules,
+)
 from app.services.audit_service import log_audit
 from app.services.customer_service import resolve_or_create_tenant_customer
-from app.services.inventory_service import get_or_create_default_warehouse
+from app.services.entitlement_service import get_effective_permissions
+from app.services.inventory_service import (
+    compute_warehouse_item_available_qty,
+    get_or_create_default_warehouse,
+    lookup_tenant_stock_items,
+)
 from app.services.pos_finance_helpers import (
     client_ip,
     get_or_create_tenant_setting,
@@ -249,6 +261,8 @@ def _to_sale_response(
                 subtotal_hpp=item.subtotal_hpp if can_view_cost else None,
                 subtotal_price=item.subtotal_price,
                 attachment_url=item.attachment_url,
+                source_module=getattr(item, "source_module", None),
+                source_ref_id=getattr(item, "source_ref_id", None),
             )
         )
 
@@ -550,12 +564,48 @@ def create_pos_sale(
                     detail=f"Harga jual item '{item_name}' wajib diisi.",
                 )
             unit_price = to_decimal(item_in.unit_price)
-            unit_hpp = (
-                to_decimal(item_in.unit_hpp) if item_in.unit_hpp is not None else ZERO_MONEY
-            )
-            target_wh_id = explicit_wh.id if explicit_wh is not None else default_wh.id
+            use_existing_stock = bool(item_in.use_existing_stock)
+            if use_existing_stock:
+                (
+                    avail_qty,
+                    latest_wh_cost,
+                    matched_wh_id,
+                    matched_mod,
+                    matched_ref,
+                ) = compute_warehouse_item_available_qty(
+                    db,
+                    tenant_id,
+                    item_name=item_name,
+                    warehouse_id=explicit_wh.id if explicit_wh is not None else None,
+                )
+                if avail_qty < item_in.qty:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Stok '{item_name}' di gudang tidak mencukupi (tersisa {avail_qty}).",
+                    )
+                req_hpp = (
+                    to_decimal(item_in.unit_hpp) if item_in.unit_hpp is not None else ZERO_MONEY
+                )
+                unit_hpp = req_hpp if req_hpp > ZERO_MONEY else latest_wh_cost
+                target_wh_id = (
+                    explicit_wh.id
+                    if explicit_wh is not None
+                    else (matched_wh_id if matched_wh_id is not None else default_wh.id)
+                )
+                item_source_module: Optional[str] = (
+                    item_in.source_module or matched_mod or BRIDGE_WAREHOUSE
+                )
+                item_source_ref_id: Optional[str] = item_in.source_ref_id or matched_ref
+            else:
+                unit_hpp = (
+                    to_decimal(item_in.unit_hpp) if item_in.unit_hpp is not None else ZERO_MONEY
+                )
+                target_wh_id = explicit_wh.id if explicit_wh is not None else default_wh.id
+                item_source_module = item_in.source_module
+                item_source_ref_id = item_in.source_ref_id
             koi_id: Optional[int] = None
         else:
+            use_existing_stock = False
             if not item_in.koi_item_public_id and item_in.koi_item_id is None:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -602,27 +652,33 @@ def create_pos_sale(
                 target_wh_id = pond_row.id if pond_row is not None else default_wh.id
             else:
                 target_wh_id = default_wh.id
+            item_source_module = item_in.source_module or (
+                BRIDGE_POND_CULTIVATION if koi.pond_id else BRIDGE_WAREHOUSE
+            )
+            item_source_ref_id = item_in.source_ref_id or f"koi:{koi.public_id}"
 
         sub_price = (unit_price * item_in.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         sub_hpp = (unit_hpp * item_in.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         subtotal_sales += sub_price
         total_hpp += sub_hpp
 
-        prepared_items.append(
-            SalesItem(
-                tenant_id=tenant_id,
-                source_mode=item_in.source_mode,
-                koi_item_id=koi_id,
-                warehouse_id=target_wh_id,
-                item_name=item_name,
-                qty=item_in.qty,
-                unit_hpp=unit_hpp,
-                unit_price=unit_price,
-                subtotal_hpp=sub_hpp,
-                subtotal_price=sub_price,
-                attachment_url=item_in.attachment_url,
-            )
+        sale_item_row = SalesItem(
+            tenant_id=tenant_id,
+            source_mode=item_in.source_mode,
+            koi_item_id=koi_id,
+            warehouse_id=target_wh_id,
+            item_name=item_name,
+            qty=item_in.qty,
+            unit_hpp=unit_hpp,
+            unit_price=unit_price,
+            subtotal_hpp=sub_hpp,
+            subtotal_price=sub_price,
+            attachment_url=item_in.attachment_url,
+            source_module=item_source_module,
+            source_ref_id=item_source_ref_id,
         )
+        setattr(sale_item_row, "_use_existing_stock", use_existing_stock)
+        prepared_items.append(sale_item_row)
 
     subtotal_sales = subtotal_sales.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     total_hpp = total_hpp.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -1133,6 +1189,8 @@ def list_inventory_movements(
             total_cost=r.total_cost if can_view_cost else None,
             reference_type=r.reference_type,
             reference_id=r.reference_id,
+            source_module=getattr(r, "source_module", None),
+            source_ref_id=getattr(r, "source_ref_id", None),
             notes=r.notes,
             created_at=ensure_utc(r.created_at) or utcnow(),
         )
@@ -1141,6 +1199,51 @@ def list_inventory_movements(
     return InventoryMovementListResponse(
         items=items,
         total=len(items),
+        can_view_cost=can_view_cost,
+    )
+
+
+@router.get("/inventory/stock-lookup", response_model=StockLookupResponse)
+def stock_lookup_on_typing(
+    q: str = Query(default="", max_length=150),
+    limit: int = Query(default=8, ge=1, le=20),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StockLookupResponse:
+    """
+    Deteksi cepat item yang sudah ada di gudang atau hasil panen kolam/lahan
+    saat mengetik nama item pada POS, Wizard, Pengeluaran, maupun Pemasukan.
+    """
+    tenant_id = require_user_tenant_id(current_user)
+    if current_user.role not in ("superadmin", "owner"):
+        perms, _ = get_effective_permissions(db, current_user)
+        allowed = any(
+            bool(perms.get(mod, {}).get("can_view", False))
+            or bool(perms.get(mod, {}).get("can_create_edit", False))
+            for mod in ("pos", "inventory", "finance_sak")
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Peran Anda belum memiliki izin melihat data stok.",
+            )
+
+    can_view_cost = (
+        get_user_can_view_cost(db, current_user, "inventory")
+        or get_user_can_view_cost(db, current_user, "pos")
+    )
+    active_modules = get_active_bridge_modules(db, tenant_id)
+    found = lookup_tenant_stock_items(
+        db,
+        tenant_id,
+        q,
+        include_cost=can_view_cost,
+        limit=limit,
+    )
+    return StockLookupResponse(
+        query=q.strip(),
+        items=[StockLookupItemResponse(**item) for item in found],
+        active_modules=active_modules,
         can_view_cost=can_view_cost,
     )
 
@@ -1230,6 +1333,8 @@ def create_manual_stock_in(
         total_cost=total_cost,
         reference_type="manual_stock",
         reference_id=None,
+        source_module=payload.source_module or BRIDGE_WAREHOUSE,
+        source_ref_id=payload.source_ref_id,
         notes=payload.notes.strip() if payload.notes else None,
     )
     db.add(movement)
@@ -1298,6 +1403,8 @@ def create_manual_stock_in(
         total_cost=movement.total_cost if can_view_cost else None,
         reference_type=movement.reference_type,
         reference_id=movement.reference_id,
+        source_module=getattr(movement, "source_module", None),
+        source_ref_id=getattr(movement, "source_ref_id", None),
         notes=movement.notes,
         created_at=ensure_utc(movement.created_at) or utcnow(),
     )

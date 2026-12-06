@@ -76,6 +76,8 @@ export interface OperationalExpenseDto {
   payment_account_id: number | null
   notes: string | null
   attachment_url?: string | null
+  source_module?: string | null
+  source_ref_id?: string | null
   created_at: string
   offline_queued?: boolean
 }
@@ -98,6 +100,13 @@ export interface OperationalExpenseCreatePayload {
   payment_account_public_id?: string | null
   notes?: string | null
   attachment_url?: string | null
+  source_module?: string | null
+  source_ref_id?: string | null
+  use_existing_stock?: boolean
+  stock_item_name?: string | null
+  stock_qty?: number
+  koi_item_public_id?: string | null
+  warehouse_public_id?: string | null
 }
 
 export interface OperationalIncomeDto {
@@ -115,6 +124,8 @@ export interface OperationalIncomeDto {
   payment_account_id: number | null
   notes: string | null
   attachment_url?: string | null
+  source_module?: string | null
+  source_ref_id?: string | null
   created_at: string
   offline_queued?: boolean
 }
@@ -139,6 +150,13 @@ export interface OperationalIncomeCreatePayload {
   payment_account_public_id?: string | null
   notes?: string | null
   attachment_url?: string | null
+  source_module?: string | null
+  source_ref_id?: string | null
+  use_existing_stock?: boolean
+  stock_item_name?: string | null
+  stock_qty?: number
+  koi_item_public_id?: string | null
+  warehouse_public_id?: string | null
 }
 
 export interface FinanceCategoryItemDto {

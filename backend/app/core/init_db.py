@@ -511,6 +511,35 @@ def _ensure_phase12d_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase14a_columns() -> None:
+    """Tambahkan kolom source_module & source_ref_id secara idempoten pada tabel transaksi & stok (TASK_14A)."""
+    inspector = inspect(engine)
+    target_tables = (
+        "sales_items",
+        "operational_incomes",
+        "operational_expenses",
+        "inventory_movements",
+    )
+    statements: list = []
+    for table_name in target_tables:
+        if not inspector.has_table(table_name):
+            continue
+        cols = {c["name"] for c in inspector.get_columns(table_name)}
+        if "source_module" not in cols:
+            statements.append(
+                f"ALTER TABLE {table_name} ADD COLUMN source_module VARCHAR(40) NULL"
+            )
+        if "source_ref_id" not in cols:
+            statements.append(
+                f"ALTER TABLE {table_name} ADD COLUMN source_ref_id VARCHAR(64) NULL"
+            )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -527,6 +556,7 @@ def run_migrations() -> None:
     _ensure_phase11g_columns()
     _ensure_phase12b_columns()
     _ensure_phase12d_columns()
+    _ensure_phase14a_columns()
     _ensure_all_tenants_coa()
 
 

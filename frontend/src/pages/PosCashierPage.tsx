@@ -13,7 +13,7 @@ import {
 } from '../components/SaleShippingSection'
 import { ShippingLabelA5Print } from '../components/ShippingLabelA5Print'
 import { SmartCustomerNameInput } from '../components/SmartCustomerNameInput'
-import { SmartItemNameInput } from '../components/SmartItemNameInput'
+import { SmartItemNameInput, type StockChoiceResult } from '../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../components/TransactionImagePicker'
 import { type CustomerSuggestionDto } from '../services/customerService'
 import {
@@ -55,11 +55,25 @@ interface CartLineItem {
   koiItemPublicId: string | null
   maxStock: number | null
   warehousePublicId: string | null
+  sourceModule?: string | null
+  sourceRefId?: string | null
+  useExistingStock?: boolean
   itemName: string
   qty: number
   unitHppCents: number
   unitPriceCents: number
   attachmentUrl?: string | null
+}
+
+interface DirectStockLinkState {
+  sourceMode: SaleSourceMode
+  koiItemPublicId: string | null
+  warehousePublicId: string | null
+  sourceModule: string
+  sourceRefId: string | null
+  useExistingStock: boolean
+  maxStock: number | null
+  badge: string
 }
 
 function defaultDueDate(): string {
@@ -86,6 +100,7 @@ export function PosCashierPage() {
   const [directPrice, setDirectPrice] = useState('')
   const [directAttachmentUrl, setDirectAttachmentUrl] = useState<string | null>(null)
   const [directImageBusy, setDirectImageBusy] = useState(false)
+  const [directStockLink, setDirectStockLink] = useState<DirectStockLinkState | null>(null)
   const [catalogSearch, setCatalogSearch] = useState('')
 
   // Keranjang & rincian transaksi
@@ -333,15 +348,22 @@ export function PosCashierPage() {
       setErrorMsg(buildItemAntiLossMessage(directAntiLoss.minPrice, canViewCost))
       return
     }
+    if (directStockLink?.maxStock !== null && directStockLink && qtyNum > directStockLink.maxStock) {
+      setErrorMsg(`Stok '${trimmedName}' di gudang/panen tersisa ${directStockLink.maxStock}.`)
+      return
+    }
 
     setCart((prev) => [
       ...prev,
       {
         localKey: `direct-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        sourceMode: 'direct',
-        koiItemPublicId: null,
-        maxStock: null,
-        warehousePublicId: null,
+        sourceMode: directStockLink ? directStockLink.sourceMode : 'direct',
+        koiItemPublicId: directStockLink ? directStockLink.koiItemPublicId : null,
+        maxStock: directStockLink ? directStockLink.maxStock : null,
+        warehousePublicId: directStockLink ? directStockLink.warehousePublicId : null,
+        sourceModule: directStockLink ? directStockLink.sourceModule : 'core',
+        sourceRefId: directStockLink ? directStockLink.sourceRefId : null,
+        useExistingStock: directStockLink ? directStockLink.useExistingStock : false,
         itemName: trimmedName,
         qty: qtyNum,
         unitHppCents: hppCents,
@@ -355,6 +377,32 @@ export function PosCashierPage() {
     setDirectHpp('')
     setDirectPrice('')
     setDirectAttachmentUrl(null)
+    setDirectStockLink(null)
+  }
+
+  function handleDirectStockAction(choice: StockChoiceResult) {
+    if (choice.action === 'new_item' || !choice.stockItem) {
+      setDirectStockLink(null)
+      return
+    }
+    const st = choice.stockItem
+    setDirectName(st.item_name)
+    if (st.unit_cost && canViewCost) {
+      setDirectHpp(String(Math.round(Number(st.unit_cost))))
+    }
+    if (st.sell_price && Number(st.sell_price) > 0) {
+      setDirectPrice(String(Math.round(Number(st.sell_price))))
+    }
+    setDirectStockLink({
+      sourceMode: st.stock_source === 'koi_catalog' ? 'catalog' : 'direct',
+      koiItemPublicId: st.koi_item_public_id,
+      warehousePublicId: st.warehouse_public_id,
+      sourceModule: st.source_module,
+      sourceRefId: st.source_ref_id,
+      useExistingStock: st.stock_source === 'warehouse_stock',
+      maxStock: st.available_qty,
+      badge: `Terhubung: ${st.source_badge} (${st.warehouse_name || 'Gudang'}) · Sisa ${st.available_qty} ${st.unit_label}`,
+    })
   }
 
   function handleAddCatalogItem(item: PosBootstrapCatalogItem) {
@@ -540,6 +588,9 @@ export function PosCashierPage() {
                 : null,
           unit_price: centsToDecimalString(line.unitPriceCents),
           attachment_url: line.attachmentUrl ?? null,
+          source_module: line.sourceModule ?? null,
+          source_ref_id: line.sourceRefId ?? null,
+          use_existing_stock: Boolean(line.useExistingStock),
         })),
       })
 
@@ -1040,9 +1091,17 @@ export function PosCashierPage() {
                         <SmartItemNameInput
                           testId="pos-direct-name-input"
                           value={directName}
-                          onChange={setDirectName}
+                          onChange={(nextVal) => {
+                            setDirectName(nextVal)
+                            if (directStockLink && nextVal.trim() !== directName.trim()) {
+                              setDirectStockLink(null)
+                            }
+                          }}
                           placeholder="Contoh: Kohaku Doitsu 42cm / Pelet 5kg"
                           className="pond-input mt-0.5 w-full px-2.5"
+                          activeStockBadge={directStockLink?.badge || null}
+                          onClearStockLink={() => setDirectStockLink(null)}
+                          onSelectStockAction={handleDirectStockAction}
                         />
                       </div>
 

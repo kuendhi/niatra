@@ -67,6 +67,8 @@ class InventoryMovement(TenantMixin, Base):
     )
     reference_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     reference_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    source_module: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    source_ref_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     notes: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
 
@@ -211,6 +213,8 @@ class SalesItem(Base):
     )
     subtotal_price: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    source_module: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    source_ref_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
 
     sale: Mapped["SalesTransaction"] = relationship("SalesTransaction", back_populates="items")
 
@@ -283,6 +287,8 @@ class OperationalExpense(TenantMixin, Base):
     )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    source_module: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    source_ref_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -319,6 +325,8 @@ class OperationalIncome(TenantMixin, Base):
     )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    source_module: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    source_ref_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

@@ -4,6 +4,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.services.addon_registry_service import validate_source_module
 from app.services.media_service import sanitize_internal_attachment_url
 
 CashPaymentMethod = Literal["cash", "transfer", "qris"]
@@ -76,6 +77,13 @@ class OperationalExpenseCreate(BaseModel):
     payment_account_id: Optional[int] = Field(default=None, ge=1)
     notes: Optional[str] = Field(default=None, max_length=1000)
     attachment_url: Optional[str] = Field(default=None, max_length=255)
+    source_module: Optional[str] = Field(default=None, max_length=40)
+    source_ref_id: Optional[str] = Field(default=None, max_length=64)
+    use_existing_stock: bool = False
+    stock_item_name: Optional[str] = Field(default=None, max_length=150)
+    stock_qty: int = Field(default=1, ge=1, le=100000)
+    koi_item_public_id: Optional[str] = Field(default=None, max_length=36)
+    warehouse_public_id: Optional[str] = Field(default=None, max_length=36)
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -86,6 +94,11 @@ class OperationalExpenseCreate(BaseModel):
     @classmethod
     def check_expense_attachment_url(cls, value: Optional[str]) -> Optional[str]:
         return sanitize_internal_attachment_url(value)
+
+    @field_validator("source_module", mode="before")
+    @classmethod
+    def check_expense_source_module(cls, value: Optional[str]) -> Optional[str]:
+        return validate_source_module(value)
 
 
 class OperationalExpenseResponse(BaseModel):
@@ -104,6 +117,8 @@ class OperationalExpenseResponse(BaseModel):
     payment_account_id: Optional[int]
     notes: Optional[str]
     attachment_url: Optional[str] = None
+    source_module: Optional[str] = None
+    source_ref_id: Optional[str] = None
     created_at: datetime
 
 
@@ -127,6 +142,13 @@ class OperationalIncomeCreate(BaseModel):
     payment_account_id: Optional[int] = Field(default=None, ge=1)
     notes: Optional[str] = Field(default=None, max_length=1000)
     attachment_url: Optional[str] = Field(default=None, max_length=255)
+    source_module: Optional[str] = Field(default=None, max_length=40)
+    source_ref_id: Optional[str] = Field(default=None, max_length=64)
+    use_existing_stock: bool = False
+    stock_item_name: Optional[str] = Field(default=None, max_length=150)
+    stock_qty: int = Field(default=1, ge=1, le=100000)
+    koi_item_public_id: Optional[str] = Field(default=None, max_length=36)
+    warehouse_public_id: Optional[str] = Field(default=None, max_length=36)
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -137,6 +159,11 @@ class OperationalIncomeCreate(BaseModel):
     @classmethod
     def check_income_attachment_url(cls, value: Optional[str]) -> Optional[str]:
         return sanitize_internal_attachment_url(value)
+
+    @field_validator("source_module", mode="before")
+    @classmethod
+    def check_income_source_module(cls, value: Optional[str]) -> Optional[str]:
+        return validate_source_module(value)
 
 
 class OperationalIncomeResponse(BaseModel):
@@ -156,6 +183,8 @@ class OperationalIncomeResponse(BaseModel):
     payment_account_id: Optional[int]
     notes: Optional[str]
     attachment_url: Optional[str] = None
+    source_module: Optional[str] = None
+    source_ref_id: Optional[str] = None
     created_at: datetime
 
 

@@ -5,11 +5,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
-from app.middlewares.auth_guard import require_roles
+from app.middlewares.auth_guard import require_roles, require_tenant_user
 from app.models.branch import Branch
 from app.models.tenant import Tenant
 from app.models.tenant_entitlement import TenantAddon, TenantRole, TenantRolePermission
 from app.models.user import User
+from app.schemas.pos_schema import AddonRegistryResponse, BridgeAddonItemResponse
 from app.schemas.rbac_addons_schema import (
     ModuleMetaItem,
     RbacMatrixResponse,
@@ -20,6 +21,10 @@ from app.schemas.rbac_addons_schema import (
     TenantRoleAutoSaveRequest,
     TenantRoleCreateRequest,
     TenantRoleResponse,
+)
+from app.services.addon_registry_service import (
+    get_active_bridge_modules,
+    get_tenant_addon_registry,
 )
 from app.services.audit_service import log_audit
 from app.services.entitlement_service import (
@@ -412,6 +417,24 @@ def _update_tenant_addons_impl(
     return _serialize_addons_summary(db, tenant)
 
 
+@superadmin_addons_router.get(
+    "/api/v1/addons/registry",
+    response_model=AddonRegistryResponse,
+)
+def get_tenant_addon_bridge_registry(
+    current_user: User = Depends(require_tenant_user()),
+    db: Session = Depends(get_db),
+) -> AddonRegistryResponse:
+    """Daftar kontrak modul Add-On standar (`core`, `warehouse`, `pond_cultivation`, `land_orchard`) milik tenant."""
+    tenant_id = str(current_user.tenant_id)
+    active_modules = get_active_bridge_modules(db, tenant_id)
+    modules_raw = get_tenant_addon_registry(db, tenant_id)
+    return AddonRegistryResponse(
+        active_modules=active_modules,
+        modules=[BridgeAddonItemResponse(**item) for item in modules_raw],
+    )
+
+
 @superadmin_addons_router.put(
     "/api/superadmin/tenants/{public_id}/addons",
     response_model=TenantAddonsSummaryResponse,
@@ -424,6 +447,24 @@ def superadmin_update_tenant_addons(
     db: Session = Depends(get_db),
 ) -> TenantAddonsSummaryResponse:
     return _update_tenant_addons_impl(public_id, payload, request, admin, db)
+
+
+@superadmin_addons_router.get(
+    "/api/v1/addons/registry",
+    response_model=AddonRegistryResponse,
+)
+def get_tenant_addon_bridge_registry(
+    current_user: User = Depends(require_tenant_user()),
+    db: Session = Depends(get_db),
+) -> AddonRegistryResponse:
+    """Daftar kontrak modul Add-On standar (`core`, `warehouse`, `pond_cultivation`, `land_orchard`) milik tenant."""
+    tenant_id = str(current_user.tenant_id)
+    active_modules = get_active_bridge_modules(db, tenant_id)
+    modules_raw = get_tenant_addon_registry(db, tenant_id)
+    return AddonRegistryResponse(
+        active_modules=active_modules,
+        modules=[BridgeAddonItemResponse(**item) for item in modules_raw],
+    )
 
 
 @superadmin_addons_router.put(

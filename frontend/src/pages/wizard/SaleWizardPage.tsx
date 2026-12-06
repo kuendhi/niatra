@@ -11,7 +11,7 @@ import {
 } from '../../components/SaleShippingSection'
 import { ShippingLabelA5Print } from '../../components/ShippingLabelA5Print'
 import { SmartCustomerNameInput } from '../../components/SmartCustomerNameInput'
-import { SmartItemNameInput } from '../../components/SmartItemNameInput'
+import { SmartItemNameInput, type StockChoiceResult } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
 import { WizardShell } from '../../components/wizard/WizardShell'
@@ -45,6 +45,12 @@ interface WizardSaleRow {
   rowId: string
   sourceMode: 'direct' | 'catalog'
   koiItemPublicId: string | null
+  warehousePublicId: string | null
+  sourceModule: string | null
+  sourceRefId: string | null
+  useExistingStock: boolean
+  stockBadge: string | null
+  maxStock: number | null
   itemName: string
   qty: number
   unitPrice: string
@@ -58,6 +64,12 @@ function makeEmptyRow(): WizardSaleRow {
     rowId: generateClientRequestId(),
     sourceMode: 'direct',
     koiItemPublicId: null,
+    warehousePublicId: null,
+    sourceModule: 'core',
+    sourceRefId: null,
+    useExistingStock: false,
+    stockBadge: null,
+    maxStock: null,
     itemName: '',
     qty: 1,
     unitPrice: '',
@@ -209,6 +221,10 @@ export function SaleWizardPage() {
         setErrorMsg(`Harga jual pada baris ${i + 1} wajib lebih dari Rp 0.`)
         return
       }
+      if (r.maxStock !== null && r.qty > r.maxStock) {
+        setErrorMsg(`Stok '${r.itemName}' di gudang/panen tersisa ${r.maxStock}.`)
+        return
+      }
       if (canViewCost && toMoneyCents(r.unitHpp) > 0 && rowAntiLossResults[i]?.isLoss) {
         setErrorMsg(buildItemAntiLossMessage(rowAntiLossResults[i].minPrice, canViewCost))
         return
@@ -295,6 +311,7 @@ export function SaleWizardPage() {
         items: rows.map((r) => ({
           source_mode: r.sourceMode,
           koi_item_public_id: r.sourceMode === 'catalog' ? r.koiItemPublicId : null,
+          warehouse_public_id: r.warehousePublicId,
           item_name: r.itemName.trim(),
           qty: Math.max(1, r.qty),
           unit_hpp:
@@ -305,6 +322,9 @@ export function SaleWizardPage() {
                 : '0.00',
           unit_price: centsToDecimalString(toMoneyCents(r.unitPrice)),
           attachment_url: r.attachmentUrl,
+          source_module: r.sourceModule,
+          source_ref_id: r.sourceRefId,
+          use_existing_stock: r.useExistingStock,
         })),
       })
       setCreatedSale(created)
@@ -613,8 +633,62 @@ export function SaleWizardPage() {
                       itemName: nextName,
                       sourceMode: 'direct',
                       koiItemPublicId: null,
+                      warehousePublicId: null,
+                      sourceModule: 'core',
+                      sourceRefId: null,
+                      useExistingStock: false,
+                      stockBadge: null,
+                      maxStock: null,
                     })
                   }
+                  activeStockBadge={row.stockBadge}
+                  onClearStockLink={() =>
+                    updateRow(row.rowId, {
+                      sourceMode: 'direct',
+                      koiItemPublicId: null,
+                      warehousePublicId: null,
+                      sourceModule: 'core',
+                      sourceRefId: null,
+                      useExistingStock: false,
+                      stockBadge: null,
+                      maxStock: null,
+                    })
+                  }
+                  onSelectStockAction={(choice: StockChoiceResult) => {
+                    if (choice.action === 'new_item' || !choice.stockItem) {
+                      updateRow(row.rowId, {
+                        sourceMode: 'direct',
+                        koiItemPublicId: null,
+                        warehousePublicId: null,
+                        sourceModule: 'core',
+                        sourceRefId: null,
+                        useExistingStock: false,
+                        stockBadge: null,
+                        maxStock: null,
+                      })
+                      return
+                    }
+                    const st = choice.stockItem
+                    updateRow(row.rowId, {
+                      itemName: st.item_name,
+                      sourceMode: st.stock_source === 'koi_catalog' ? 'catalog' : 'direct',
+                      koiItemPublicId: st.koi_item_public_id,
+                      warehousePublicId: st.warehouse_public_id,
+                      sourceModule: st.source_module,
+                      sourceRefId: st.source_ref_id,
+                      useExistingStock: st.stock_source === 'warehouse_stock',
+                      maxStock: st.available_qty,
+                      stockBadge: `Terhubung: ${st.source_badge} (${st.warehouse_name || 'Gudang'}) · Sisa ${st.available_qty} ${st.unit_label}`,
+                      unitPrice:
+                        st.sell_price && Number(st.sell_price) > 0
+                          ? String(Math.round(Number(st.sell_price)))
+                          : row.unitPrice,
+                      unitHpp:
+                        st.unit_cost && canViewCost
+                          ? String(Math.round(Number(st.unit_cost)))
+                          : row.unitHpp,
+                    })
+                  }}
                   placeholder="Contoh: Ikan Koi Kohaku 35cm / Pelet 1 Sak"
                   className="pond-input mt-0.5 min-h-[46px] w-full px-3 text-[14px] font-bold"
                 />

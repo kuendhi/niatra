@@ -1,5 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { DIRECT_SALE_ITEM_SUGGESTIONS } from '../data/directSaleItemSuggestions'
+import { lookupWarehouseAndHarvestStock, type StockLookupItemDto } from '../services/posService'
+import { formatRupiah } from '../utils/formatters'
+
+export interface StockChoiceResult {
+  action: 'use_stock' | 'new_item'
+  itemName: string
+  stockItem?: StockLookupItemDto
+}
 
 interface SmartItemNameInputProps {
   id?: string
@@ -12,6 +20,11 @@ interface SmartItemNameInputProps {
   maxResults?: number
   disabled?: boolean
   required?: boolean
+  enableStockDetection?: boolean
+  stockContextLabel?: string
+  activeStockBadge?: string | null
+  onClearStockLink?: () => void
+  onSelectStockAction?: (choice: StockChoiceResult) => void
 }
 
 interface RankedSuggestion {
@@ -104,13 +117,25 @@ export function SmartItemNameInput({
   maxResults = 9,
   disabled = false,
   required = false,
+  enableStockDetection = true,
+  stockContextLabel,
+  activeStockBadge = null,
+  onClearStockLink,
+  onSelectStockAction,
 }: SmartItemNameInputProps) {
   const listboxId = useId()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
 
-  const trimmedLen = value.trim().length
+  const [stockMatches, setStockMatches] = useState<StockLookupItemDto[]>([])
+  const [selectedStockIdx, setSelectedStockIdx] = useState(0)
+  const [dismissedForQuery, setDismissedForQuery] = useState<string | null>(null)
+
+  const trimmedQuery = value.trim()
+  const trimmedLen = trimmedQuery.length
+  const normalizedQuery = trimmedQuery.toLowerCase()
+
   const matches = useMemo(
     () => (trimmedLen >= 2 ? rankSmartSuggestions(value, suggestions, maxResults) : []),
     [maxResults, suggestions, trimmedLen, value],
@@ -121,6 +146,26 @@ export function SmartItemNameInput({
   useEffect(() => {
     setActiveIndex(-1)
   }, [value])
+
+  useEffect(() => {
+    if (!enableStockDetection || disabled || Boolean(activeStockBadge) || trimmedLen < 2) {
+      setStockMatches([])
+      return
+    }
+    let active = true
+    const timer = window.setTimeout(() => {
+      void lookupWarehouseAndHarvestStock(trimmedQuery, 5).then((res) => {
+        if (!active) return
+        setStockMatches(res.items || [])
+        setSelectedStockIdx(0)
+      })
+    }, 200)
+
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [activeStockBadge, disabled, enableStockDetection, trimmedLen, trimmedQuery])
 
   useEffect(() => {
     function handleOutsidePointer(ev: MouseEvent | TouchEvent) {
@@ -143,6 +188,7 @@ export function SmartItemNameInput({
 
   function selectSuggestion(selected: string) {
     onChange(selected)
+    setDismissedForQuery(null)
     setIsOpen(false)
     setActiveIndex(-1)
   }
@@ -164,6 +210,15 @@ export function SmartItemNameInput({
       setActiveIndex(-1)
     }
   }
+
+  const activeMatch = stockMatches[selectedStockIdx] || stockMatches[0] || null
+  const showStockBanner =
+    enableStockDetection &&
+    !disabled &&
+    !activeStockBadge &&
+    trimmedLen >= 2 &&
+    activeMatch !== null &&
+    dismissedForQuery !== normalizedQuery
 
   return (
     <div ref={containerRef} className="relative">
@@ -188,6 +243,7 @@ export function SmartItemNameInput({
         onChange={(e) => {
           const next = e.target.value
           onChange(next)
+          setDismissedForQuery(null)
           setIsOpen(next.trim().length >= 2)
         }}
         onKeyDown={handleKeyDown}
@@ -228,6 +284,100 @@ export function SmartItemNameInput({
             )
           })}
         </ul>
+      )}
+
+      {activeStockBadge && (
+        <div
+          data-testid="stock-link-active-pill"
+          className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#0A6EBD]/30 bg-[#D9F0FB] px-2.5 py-1.5"
+        >
+          <span className="text-[11.5px] font-bold text-[#063A5E]">{activeStockBadge}</span>
+          {onClearStockLink && (
+            <button
+              type="button"
+              onClick={onClearStockLink}
+              className="rounded-[8px] bg-white px-2 py-0.5 text-[11px] font-bold text-[#0A6EBD] hover:bg-[#EFF8FD]"
+            >
+              Lepas Tautan Stok
+            </button>
+          )}
+        </div>
+      )}
+
+      {showStockBanner && activeMatch && (
+        <div
+          data-testid="stock-detection-card"
+          className="mt-1.5 rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] p-2.5 shadow-[0_2px_10px_rgba(6,58,94,0.06)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <p className="text-[12px] font-extrabold text-[#063A5E]">
+              Item ini ada di gudang / stok hasil panen (sisa {activeMatch.available_qty}{' '}
+              {activeMatch.unit_label})
+            </p>
+            <span className="pond-chip bg-[#0A6EBD] px-2 py-0.5 text-[10px] font-bold text-white">
+              {activeMatch.source_badge}
+            </span>
+          </div>
+
+          <p className="mt-0.5 text-[11.5px] font-semibold text-[#5B7A8C]">
+            {activeMatch.item_name} · Lokasi: {activeMatch.warehouse_name || 'Gudang Farm'}
+            {activeMatch.sell_price ? ` · Harga: ${formatRupiah(activeMatch.sell_price)}` : ''}
+            {stockContextLabel ? ` · ${stockContextLabel}` : ''}
+          </p>
+
+          {stockMatches.length > 1 && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {stockMatches.slice(0, 3).map((m, idx) => (
+                <button
+                  key={`${m.stock_source}-${m.item_name}-${idx}`}
+                  type="button"
+                  onClick={() => setSelectedStockIdx(idx)}
+                  className={`rounded-[8px] border px-2 py-1 text-[10.5px] font-bold transition ${
+                    idx === selectedStockIdx
+                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                      : 'border-[#D6EBF7] bg-white text-[#063A5E]'
+                  }`}
+                >
+                  {m.item_name} ({m.available_qty} {m.unit_label})
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-2 grid grid-cols-1 gap-[6px] sm:grid-cols-2">
+            <button
+              type="button"
+              data-testid="stock-btn-use-existing"
+              onClick={() => {
+                setDismissedForQuery(activeMatch.item_name.trim().toLowerCase())
+                setIsOpen(false)
+                onSelectStockAction?.({
+                  action: 'use_stock',
+                  itemName: activeMatch.item_name,
+                  stockItem: activeMatch,
+                })
+              }}
+              className="pond-btn-primary min-h-[44px] px-3 text-[12px]"
+            >
+              Ambil dari Gudang / Panen
+            </button>
+            <button
+              type="button"
+              data-testid="stock-btn-new-item"
+              onClick={() => {
+                setDismissedForQuery(normalizedQuery)
+                setIsOpen(false)
+                onSelectStockAction?.({
+                  action: 'new_item',
+                  itemName: trimmedQuery,
+                })
+              }}
+              className="min-h-[44px] rounded-[12px] border border-[#D6EBF7] bg-white px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+            >
+              Catat Item / Transaksi Baru
+            </button>
+          </div>
+        </div>
       )}
     </div>
   )

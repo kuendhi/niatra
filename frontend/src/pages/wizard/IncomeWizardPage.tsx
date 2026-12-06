@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { RupiahInput } from '../../components/RupiahInput'
+import { SmartItemNameInput, type StockChoiceResult } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { WizardShell } from '../../components/wizard/WizardShell'
 import {
@@ -81,6 +82,16 @@ export function IncomeWizardPage() {
   const [selectedAccountId, setSelectedAccountId] = useState('')
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
   const [imageBusy, setImageBusy] = useState(false)
+  const [stockQty, setStockQty] = useState(1)
+  const [stockLink, setStockLink] = useState<{
+    itemName: string
+    sourceModule: string
+    sourceRefId: string | null
+    koiItemPublicId: string | null
+    warehousePublicId: string | null
+    maxStock: number
+    badge: string
+  } | null>(null)
 
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
@@ -139,6 +150,10 @@ export function IncomeWizardPage() {
       return
     }
     const cleanTitle = title.trim() || selectedOption.friendlyTitle
+    if (stockLink && selectedCode !== '3101' && stockQty > stockLink.maxStock) {
+      setErrorMsg(`Stok '${stockLink.itemName}' di gudang/panen tersisa ${stockLink.maxStock}.`)
+      return
+    }
 
     setSubmitting(true)
     try {
@@ -153,6 +168,13 @@ export function IncomeWizardPage() {
         payment_account_public_id:
           paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
         attachment_url: attachmentUrl,
+        source_module: stockLink && selectedCode !== '3101' ? stockLink.sourceModule : 'core',
+        source_ref_id: stockLink && selectedCode !== '3101' ? stockLink.sourceRefId : null,
+        use_existing_stock: Boolean(stockLink && selectedCode !== '3101'),
+        stock_item_name: stockLink ? stockLink.itemName : null,
+        stock_qty: stockLink ? Math.max(1, stockQty) : 1,
+        koi_item_public_id: stockLink ? stockLink.koiItemPublicId : null,
+        warehouse_public_id: stockLink ? stockLink.warehousePublicId : null,
       })
       setSavedResult({
         title: created.title,
@@ -172,6 +194,8 @@ export function IncomeWizardPage() {
     setPayerName('')
     setPaymentMethod('cash')
     setAttachmentUrl(null)
+    setStockLink(null)
+    setStockQty(1)
     setSavedResult(null)
     setErrorMsg('')
     setStep(1)
@@ -313,6 +337,78 @@ export function IncomeWizardPage() {
           </div>
 
           <div>
+            <label htmlFor="wiz-inc-title" className="pond-meta font-bold text-[#0B2A3F]">
+              Nama Barang / Keterangan Singkat
+            </label>
+            <SmartItemNameInput
+              id="wiz-inc-title"
+              testId="wiz-inc-title-input"
+              value={title}
+              onChange={(nextVal) => {
+                setTitle(nextVal)
+                if (stockLink && nextVal.trim() !== stockLink.itemName) {
+                  setStockLink(null)
+                }
+              }}
+              enableStockDetection={selectedCode !== '3101'}
+              stockContextLabel="Kurangi stok & masuk omzet SAK"
+              activeStockBadge={selectedCode !== '3101' ? stockLink?.badge || null : null}
+              onClearStockLink={() => setStockLink(null)}
+              onSelectStockAction={(choice: StockChoiceResult) => {
+                if (choice.action === 'new_item' || !choice.stockItem) {
+                  setStockLink(null)
+                  return
+                }
+                const st = choice.stockItem
+                setTitle(st.item_name)
+                setStockQty(1)
+                const fallbackNominal = st.sell_price || st.unit_cost
+                if (!amountInput.trim() && fallbackNominal && Number(fallbackNominal) > 0) {
+                  setAmountInput(String(Math.round(Number(fallbackNominal))))
+                }
+                setStockLink({
+                  itemName: st.item_name,
+                  sourceModule: st.source_module,
+                  sourceRefId: st.source_ref_id,
+                  koiItemPublicId: st.koi_item_public_id,
+                  warehousePublicId: st.warehouse_public_id,
+                  maxStock: st.available_qty,
+                  badge: `Ambil dari ${st.source_badge} (${st.warehouse_name || 'Gudang'}) · Sisa ${st.available_qty} ${st.unit_label}`,
+                })
+              }}
+              placeholder={selectedOption.placeholder}
+              className="pond-input mt-0.5 min-h-[46px] w-full px-3 font-semibold"
+            />
+          </div>
+
+          {stockLink && selectedCode !== '3101' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3 py-2">
+              <p className="text-[12px] font-bold text-[#063A5E]">
+                Jumlah Stok Diambil ({stockQty} dari {stockLink.maxStock})
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setStockQty((q) => Math.max(1, q - 1))}
+                  className="flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border border-[var(--border)] bg-white text-[16px] font-extrabold text-[#063A5E]"
+                >
+                  −
+                </button>
+                <span className="min-w-[28px] text-center text-[14px] font-extrabold text-[#0A6EBD]">
+                  {stockQty}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setStockQty((q) => Math.min(stockLink.maxStock, q + 1))}
+                  className="flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border border-[var(--border)] bg-white text-[16px] font-extrabold text-[#063A5E]"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div>
             <label htmlFor="wiz-inc-amt" className="pond-meta font-bold text-[#0B2A3F]">
               Jumlah Uang
             </label>
@@ -320,26 +416,11 @@ export function IncomeWizardPage() {
               id="wiz-inc-amt"
               testId="wiz-inc-amt"
               required
-              autoFocus
               value={amountInput}
               onChange={setAmountInput}
               placeholder="500.000"
               className="mt-0.5 min-h-[50px]"
               inputClassName="text-[20px] font-extrabold text-[#0A6EBD]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="wiz-inc-title" className="pond-meta font-bold text-[#0B2A3F]">
-              Keterangan Singkat
-            </label>
-            <input
-              id="wiz-inc-title"
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={selectedOption.placeholder}
-              className="pond-input mt-0.5 min-h-[46px] w-full px-3 font-semibold"
             />
           </div>
 

@@ -520,7 +520,11 @@ def post_pos_sale_journal(
         if unit_hpp < ZERO_MONEY or subtotal_hpp < ZERO_MONEY:
             raise ValueError(f"HPP item '{item.item_name}' tidak boleh negatif.")
 
-        if item.source_mode == "direct":
+        use_existing_stock = bool(getattr(item, "_use_existing_stock", False))
+        item_source_module = getattr(item, "source_module", None)
+        item_source_ref_id = getattr(item, "source_ref_id", None)
+
+        if item.source_mode == "direct" and not use_existing_stock:
             target_wh_id = item.warehouse_id or default_warehouse.id
             if item.warehouse_id is None:
                 item.warehouse_id = target_wh_id
@@ -538,10 +542,16 @@ def post_pos_sale_journal(
                     total_cost=subtotal_hpp,
                     reference_type="pos_sale",
                     reference_id=sale.public_id,
+                    source_module=item_source_module,
+                    source_ref_id=item_source_ref_id,
                     notes=f"Auto-In Gudang Fallback POS Sales-First ({sale.invoice_number})",
                 )
             )
             direct_hpp_total += subtotal_hpp
+        elif item.source_mode == "direct" and use_existing_stock:
+            target_wh_id = item.warehouse_id or default_warehouse.id
+            if item.warehouse_id is None:
+                item.warehouse_id = target_wh_id
         else:
             koi_row: Optional[KoiItem] = None
             if item.koi_item_id is not None:
@@ -586,6 +596,8 @@ def post_pos_sale_journal(
                 total_cost=subtotal_hpp,
                 reference_type="pos_sale",
                 reference_id=sale.public_id,
+                source_module=item_source_module,
+                source_ref_id=item_source_ref_id,
                 notes=f"Penjualan POS {sale.invoice_number}",
             )
         )
@@ -708,10 +720,12 @@ def post_operational_expense_journal(
     *,
     expense: OperationalExpense,
     created_by: Optional[int] = None,
+    use_existing_stock: bool = False,
 ) -> JournalEntry:
     """
     Buat jurnal pengeluaran operasional harian (6101..6108) maupun
     penyetoran Titipan Ongkir (2103) ke ekspedisi.
+    Jika `use_existing_stock=True`, kredit diarahkan ke Persediaan (1104) agar kas tidak terpotong ganda.
     """
     amount = to_decimal(expense.amount)
     if amount <= ZERO_MONEY:
@@ -732,8 +746,17 @@ def post_operational_expense_journal(
             f"Akun '{target_code}' ({target_acc.name}) tidak valid untuk pengeluaran kas/bank."
         )
 
-    cash_bank_code = _resolve_cash_or_bank_code(
-        expense.payment_method, payment_account_id=expense.payment_account_id
+    credit_account_code = (
+        "1104"
+        if use_existing_stock and target_code != "2103"
+        else _resolve_cash_or_bank_code(
+            expense.payment_method, payment_account_id=expense.payment_account_id
+        )
+    )
+    credit_memo = (
+        f"Pemakaian stok gudang/panen: {expense.title}"
+        if use_existing_stock and target_code != "2103"
+        else f"Pembayaran {expense.title}"
     )
     ref_type = "shipping_settlement" if target_code == "2103" else "operational_expense"
     return create_balanced_journal(
@@ -752,10 +775,10 @@ def post_operational_expense_journal(
                 "memo": expense.notes or expense.title,
             },
             {
-                "account_code": cash_bank_code,
+                "account_code": credit_account_code,
                 "debit": ZERO_MONEY,
                 "credit": amount,
-                "memo": f"Pembayaran {expense.title}",
+                "memo": credit_memo[:255],
             },
         ],
         created_by=created_by if created_by is not None else expense.created_by,
@@ -768,10 +791,12 @@ def post_operational_income_journal(
     *,
     income: OperationalIncome,
     created_by: Optional[int] = None,
+    cogs_amount: Decimal = ZERO_MONEY,
 ) -> JournalEntry:
     """
     Buat jurnal pemasukan operasional non-POS (4103..4109) maupun
-    Tambahan Modal Pemilik (3101) secara seimbang: Debit Kas/Bank, Kredit akun tujuan.
+    Tambahan Modal Pemilik (3101) secara seimbang: Debit Kas/Bank, Kredit akun tujuan,
+    serta catat HPP (5101 / 1104) bila mengambil stok gudang/panen.
     """
     amount = to_decimal(income.amount)
     if amount <= ZERO_MONEY:
@@ -798,6 +823,39 @@ def post_operational_income_journal(
     credit_memo = (
         f"Dari: {income.payer_name} — {income.title}" if income.payer_name else income.title
     )
+    lines: List[Dict[str, Any]] = [
+        {
+            "account_code": cash_bank_code,
+            "debit": amount,
+            "credit": ZERO_MONEY,
+            "memo": income.notes or income.title,
+        },
+        {
+            "account_code": target_code,
+            "debit": ZERO_MONEY,
+            "credit": amount,
+            "memo": credit_memo[:255],
+        },
+    ]
+    cogs_val = to_decimal(cogs_amount)
+    if cogs_val > ZERO_MONEY and target_code != "3101":
+        lines.append(
+            {
+                "account_code": "5101",
+                "debit": cogs_val,
+                "credit": ZERO_MONEY,
+                "memo": f"HPP stok keluar ({income.title})"[:255],
+            }
+        )
+        lines.append(
+            {
+                "account_code": "1104",
+                "debit": ZERO_MONEY,
+                "credit": cogs_val,
+                "memo": f"Pengurangan persediaan ({income.title})"[:255],
+            }
+        )
+
     return create_balanced_journal(
         db,
         tenant_id=income.tenant_id,
@@ -806,20 +864,7 @@ def post_operational_income_journal(
         reference_type="operational_income",
         reference_id=income.public_id,
         description=income.title,
-        lines=[
-            {
-                "account_code": cash_bank_code,
-                "debit": amount,
-                "credit": ZERO_MONEY,
-                "memo": income.notes or income.title,
-            },
-            {
-                "account_code": target_code,
-                "debit": ZERO_MONEY,
-                "credit": amount,
-                "memo": credit_memo[:255],
-            },
-        ],
+        lines=lines,
         created_by=created_by if created_by is not None else income.created_by,
         attachment_url=income.attachment_url,
     )

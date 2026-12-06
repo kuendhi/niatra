@@ -26,6 +26,9 @@ export interface PosSaleItemCreatePayload {
   unit_hpp?: string | null
   unit_price: string
   attachment_url?: string | null
+  source_module?: string | null
+  source_ref_id?: string | null
+  use_existing_stock?: boolean
 }
 
 export interface PosVendorInfoDto {
@@ -79,6 +82,8 @@ export interface PosSaleItemDto {
   subtotal_hpp: string | null
   subtotal_price: string
   attachment_url?: string | null
+  source_module?: string | null
+  source_ref_id?: string | null
 }
 
 export interface PosSaleDto {
@@ -233,6 +238,8 @@ export interface InventoryMovementDto {
   total_cost: string | null
   reference_type: string
   reference_id: string | null
+  source_module?: string | null
+  source_ref_id?: string | null
   notes: string | null
   created_at: string
 }
@@ -252,7 +259,33 @@ export interface InventoryStockInPayload {
   qty: number
   unit_cost: string
   credit_account_code: '1101' | '1102' | '3102'
+  source_module?: string | null
+  source_ref_id?: string | null
   notes?: string | null
+}
+
+export interface StockLookupItemDto {
+  stock_source: 'koi_catalog' | 'warehouse_stock'
+  item_name: string
+  sku?: string | null
+  variety?: string | null
+  available_qty: number
+  unit_label: string
+  unit_cost: string | null
+  sell_price: string | null
+  koi_item_public_id: string | null
+  warehouse_public_id: string | null
+  warehouse_name: string | null
+  source_module: string
+  source_badge: string
+  source_ref_id: string | null
+}
+
+export interface StockLookupResponseDto {
+  query: string
+  items: StockLookupItemDto[]
+  active_modules: string[]
+  can_view_cost: boolean
 }
 
 export interface ThermalReceiptBridgePayload extends ReceiptPrintPayload {
@@ -590,4 +623,33 @@ export async function createInventoryStockIn(
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+export async function lookupWarehouseAndHarvestStock(
+  query: string,
+  limit = 6,
+): Promise<StockLookupResponseDto> {
+  const cleaned = query.trim()
+  if (cleaned.length < 2) {
+    return {
+      query: cleaned,
+      items: [],
+      active_modules: ['core', 'warehouse'],
+      can_view_cost: false,
+    }
+  }
+  const qs = new URLSearchParams({
+    q: cleaned,
+    limit: String(limit),
+  })
+  try {
+    return await apiRequest<StockLookupResponseDto>(`/v1/inventory/stock-lookup?${qs.toString()}`)
+  } catch {
+    return {
+      query: cleaned,
+      items: [],
+      active_modules: ['core', 'warehouse'],
+      can_view_cost: false,
+    }
+  }
 }

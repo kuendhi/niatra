@@ -4,6 +4,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.services.addon_registry_service import validate_source_module
 from app.services.media_service import sanitize_internal_attachment_url
 
 SaleSourceMode = Literal["direct", "catalog"]
@@ -33,6 +34,9 @@ class PosSaleItemCreate(BaseModel):
     unit_hpp: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
     unit_price: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
     attachment_url: Optional[str] = Field(default=None, max_length=255)
+    source_module: Optional[str] = Field(default=None, max_length=40)
+    source_ref_id: Optional[str] = Field(default=None, max_length=64)
+    use_existing_stock: bool = False
 
     @field_validator("unit_hpp", "unit_price", mode="before")
     @classmethod
@@ -43,6 +47,11 @@ class PosSaleItemCreate(BaseModel):
     @classmethod
     def check_attachment_url(cls, value: Optional[str]) -> Optional[str]:
         return sanitize_internal_attachment_url(value)
+
+    @field_validator("source_module", mode="before")
+    @classmethod
+    def check_source_module(cls, value: Optional[str]) -> Optional[str]:
+        return validate_source_module(value)
 
 
 class PosSaleCreate(BaseModel):
@@ -116,6 +125,8 @@ class PosSaleItemResponse(BaseModel):
     subtotal_hpp: Optional[Decimal]
     subtotal_price: Decimal
     attachment_url: Optional[str] = None
+    source_module: Optional[str] = None
+    source_ref_id: Optional[str] = None
 
 
 class PosVendorInfo(BaseModel):
@@ -290,12 +301,19 @@ class InventoryStockInCreate(BaseModel):
     qty: int = Field(..., ge=1, le=100000)
     unit_cost: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
     credit_account_code: ManualStockCreditAccount = "3102"
+    source_module: Optional[str] = Field(default=None, max_length=40)
+    source_ref_id: Optional[str] = Field(default=None, max_length=64)
     notes: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("unit_cost", mode="before")
     @classmethod
     def check_no_float(cls, value: object) -> object:
         return _reject_float_money(value)
+
+    @field_validator("source_module", mode="before")
+    @classmethod
+    def check_source_module(cls, value: Optional[str]) -> Optional[str]:
+        return validate_source_module(value)
 
 
 class InventoryMovementResponse(BaseModel):
@@ -311,6 +329,8 @@ class InventoryMovementResponse(BaseModel):
     total_cost: Optional[Decimal]
     reference_type: str
     reference_id: Optional[str]
+    source_module: Optional[str] = None
+    source_ref_id: Optional[str] = None
     notes: Optional[str]
     created_at: datetime
 
@@ -319,3 +339,43 @@ class InventoryMovementListResponse(BaseModel):
     items: List[InventoryMovementResponse]
     total: int
     can_view_cost: bool
+
+
+class StockLookupItemResponse(BaseModel):
+    stock_source: Literal["koi_catalog", "warehouse_stock"]
+    item_name: str
+    sku: Optional[str] = None
+    variety: Optional[str] = None
+    available_qty: int
+    unit_label: str
+    unit_cost: Optional[Decimal] = None
+    sell_price: Optional[Decimal] = None
+    koi_item_public_id: Optional[str] = None
+    warehouse_public_id: Optional[str] = None
+    warehouse_name: Optional[str] = None
+    source_module: str
+    source_badge: str
+    source_ref_id: Optional[str] = None
+
+
+class StockLookupResponse(BaseModel):
+    query: str
+    items: List[StockLookupItemResponse]
+    active_modules: List[str]
+    can_view_cost: bool
+
+
+class BridgeAddonItemResponse(BaseModel):
+    code: str
+    name: str
+    short_label: str
+    source_badge: str
+    description: str
+    default_active: bool
+    is_active: bool
+    legacy_addon_code: Optional[str] = None
+
+
+class AddonRegistryResponse(BaseModel):
+    active_modules: List[str]
+    modules: List[BridgeAddonItemResponse]

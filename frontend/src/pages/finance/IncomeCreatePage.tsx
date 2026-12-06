@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { RupiahInput } from '../../components/RupiahInput'
+import { SmartItemNameInput, type StockChoiceResult } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
@@ -56,6 +57,16 @@ export function IncomeCreatePage() {
   const [notes, setNotes] = useState('')
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
   const [imageBusy, setImageBusy] = useState(false)
+  const [stockQty, setStockQty] = useState(1)
+  const [stockLink, setStockLink] = useState<{
+    itemName: string
+    sourceModule: string
+    sourceRefId: string | null
+    koiItemPublicId: string | null
+    warehousePublicId: string | null
+    maxStock: number
+    badge: string
+  } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [clientRequestId] = useState(() => generateClientRequestId())
@@ -111,6 +122,11 @@ export function IncomeCreatePage() {
       return
     }
 
+    if (stockLink && categoryCode !== '3101' && stockQty > stockLink.maxStock) {
+      setErrorMsg(`Stok '${stockLink.itemName}' di gudang/panen tersisa ${stockLink.maxStock}.`)
+      return
+    }
+
     setSubmitting(true)
     try {
       const created = await createIncome({
@@ -125,6 +141,13 @@ export function IncomeCreatePage() {
           paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
         notes: notes.trim() || null,
         attachment_url: attachmentUrl,
+        source_module: stockLink && categoryCode !== '3101' ? stockLink.sourceModule : 'core',
+        source_ref_id: stockLink && categoryCode !== '3101' ? stockLink.sourceRefId : null,
+        use_existing_stock: Boolean(stockLink && categoryCode !== '3101'),
+        stock_item_name: stockLink ? stockLink.itemName : null,
+        stock_qty: stockLink ? Math.max(1, stockQty) : 1,
+        koi_item_public_id: stockLink ? stockLink.koiItemPublicId : null,
+        warehouse_public_id: stockLink ? stockLink.warehousePublicId : null,
       })
       navigate('/app/finance/incomes', {
         replace: true,
@@ -214,22 +237,92 @@ export function IncomeCreatePage() {
 
             <div>
               <label htmlFor="inc-title" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                Judul Pemasukan
+                Judul / Item Pemasukan
               </label>
-              <input
+              <SmartItemNameInput
                 id="inc-title"
-                type="text"
+                testId="inc-title-input"
                 required
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(nextVal) => {
+                  setTitle(nextVal)
+                  if (stockLink && nextVal.trim() !== stockLink.itemName) {
+                    setStockLink(null)
+                  }
+                }}
+                enableStockDetection={categoryCode !== '3101'}
+                stockContextLabel="Jika diambil, stok berkurang & masuk laporan keuangan"
+                activeStockBadge={categoryCode !== '3101' ? stockLink?.badge || null : null}
+                onClearStockLink={() => setStockLink(null)}
+                onSelectStockAction={(choice: StockChoiceResult) => {
+                  if (choice.action === 'new_item' || !choice.stockItem) {
+                    setStockLink(null)
+                    return
+                  }
+                  const st = choice.stockItem
+                  setTitle(st.item_name)
+                  setStockQty(1)
+                  const fallbackNominal = st.sell_price || st.unit_cost
+                  if (!amountInput.trim() && fallbackNominal && Number(fallbackNominal) > 0) {
+                    setAmountInput(String(Math.round(Number(fallbackNominal))))
+                  }
+                  setStockLink({
+                    itemName: st.item_name,
+                    sourceModule: st.source_module,
+                    sourceRefId: st.source_ref_id,
+                    koiItemPublicId: st.koi_item_public_id,
+                    warehousePublicId: st.warehouse_public_id,
+                    maxStock: st.available_qty,
+                    badge: `Ambil dari ${st.source_badge} (${st.warehouse_name || 'Gudang'}) · Sisa ${st.available_qty} ${st.unit_label}`,
+                  })
+                }}
                 placeholder={
                   categoryCode === '3101'
                     ? 'Contoh: Tambahan Modal Pembesaran Kolam Baru'
-                    : 'Contoh: Jasa Karantina & Perawatan Kolam Pak Budi'
+                    : 'Contoh: Penjualan Non-Kasir Kohaku / Jasa Kolam Pak Budi'
                 }
                 className="pond-input mt-0.5 w-full px-3"
               />
             </div>
+
+            {stockLink && categoryCode !== '3101' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-[12px] font-bold text-[#063A5E]">
+                    Jumlah Stok Terjual / Diambil
+                  </p>
+                  <p className="text-[11px] text-[#5B7A8C]">
+                    Stok gudang/panen berkurang otomatis &amp; tercatat ke omzet SAK.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setStockQty((q) => Math.max(1, q - 1))}
+                    className="flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border border-[var(--border)] bg-white text-[16px] font-extrabold text-[#063A5E]"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={stockLink.maxStock}
+                    value={stockQty}
+                    onChange={(e) =>
+                      setStockQty(Math.min(stockLink.maxStock, Math.max(1, Number(e.target.value) || 1)))
+                    }
+                    className="pond-input h-[38px] w-16 text-center text-[14px] font-extrabold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setStockQty((q) => Math.min(stockLink.maxStock, q + 1))}
+                    className="flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border border-[var(--border)] bg-white text-[16px] font-extrabold text-[#063A5E]"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div>
               <label htmlFor="inc-payer" className="pond-meta font-bold text-[var(--blue-navy-text)]">
