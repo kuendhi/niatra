@@ -131,3 +131,21 @@ class TeamMemberResponse(BaseModel):
     is_active: bool
     last_login_at: Optional[datetime]
     created_at: datetime
+
+
+class TenantAiConfigResponse(BaseModel):
+    ai_api_enabled: bool
+    ai_provider: Optional[str] = None
+    ai_model: Optional[str] = None
+    has_api_key: bool
+    api_key_masked: str
+    is_connected: bool
+    connection_label: str
+
+
+class TenantAiConfigUpdateRequest(BaseModel):
+    ai_api_enabled: bool = False
+    ai_provider: Optional[str] = Field(default=None, max_length=40)
+    ai_model: Optional[str] = Field(default=None, max_length=80)
+    ai_api_key: Optional[str] = Field(default=None, max_length=500)
+    clear_api_key: bool = False

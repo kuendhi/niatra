@@ -4,6 +4,11 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.core.crypto_vault import (
+    encrypt_secret,
+    is_masked_or_empty,
+    mask_encrypted_secret,
+)
 from app.core.database import TenantScopedRepository, get_db
 from app.middlewares.auth_guard import require_roles, require_tenant_user
 from app.models.branch import Branch
@@ -24,7 +29,10 @@ from app.schemas.settings_schema import (
     TeamMemberCreateRequest,
     TeamMemberResponse,
     TeamMemberUpdateRequest,
+    TenantAiConfigResponse,
+    TenantAiConfigUpdateRequest,
 )
+from app.services.ai_recap_service import resolve_tenant_ai_credentials
 from app.services.audit_service import log_audit
 from app.services.media_service import (
     delete_uploaded_media_file,
@@ -792,3 +800,104 @@ def update_team_member(
     ).scalars().all()
     role_name_map = {r.id: r.name for r in custom_roles}
     return _to_team_response(member, branch_name_map, role_name_map)
+
+
+# --- 6. Pengaturan API AI Vendor (Rekap Harian) ---
+
+ALLOWED_VENDOR_AI_PROVIDERS = {
+    "gemini",
+    "openai",
+    "anthropic",
+    "groq",
+    "deepseek",
+    "openrouter",
+    "custom_compatible",
+}
+
+
+def _to_tenant_ai_config_response(
+    db: Session, tenant: Tenant
+) -> TenantAiConfigResponse:
+    has_key = bool(tenant.ai_api_key)
+    masked = mask_encrypted_secret(tenant.ai_api_key) if has_key else ""
+    is_conn, resolved_provider, resolved_model, _, conn_msg = resolve_tenant_ai_credentials(
+        db, tenant.public_id
+    )
+    return TenantAiConfigResponse(
+        ai_api_enabled=bool(tenant.ai_api_enabled),
+        ai_provider=tenant.ai_provider or resolved_provider,
+        ai_model=tenant.ai_model or resolved_model,
+        has_api_key=has_key or is_conn,
+        api_key_masked=masked or ("••••••••" if is_conn else ""),
+        is_connected=is_conn,
+        connection_label="Terkoneksi" if is_conn else conn_msg,
+    )
+
+
+@router.get("/ai-config", response_model=TenantAiConfigResponse)
+def get_tenant_ai_config(
+    current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
+    db: Session = Depends(get_db),
+) -> TenantAiConfigResponse:
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
+    return _to_tenant_ai_config_response(db, tenant)
+
+
+@router.put("/ai-config", response_model=TenantAiConfigResponse)
+def update_tenant_ai_config(
+    payload: TenantAiConfigUpdateRequest,
+    request: Request,
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> TenantAiConfigResponse:
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
+
+    provider_val: Optional[str] = None
+    if payload.ai_provider and payload.ai_provider.strip():
+        cleaned_provider = payload.ai_provider.strip().lower()
+        if cleaned_provider not in ALLOWED_VENDOR_AI_PROVIDERS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Provider AI tidak dikenal. Pilih gemini, openai, atau custom_compatible.",
+            )
+        provider_val = cleaned_provider
+    elif payload.ai_api_enabled:
+        provider_val = (tenant.ai_provider or "gemini").strip().lower()
+
+    model_val = payload.ai_model.strip() if payload.ai_model and payload.ai_model.strip() else None
+
+    if payload.clear_api_key:
+        tenant.ai_api_key = None
+    elif payload.ai_api_key is not None and not is_masked_or_empty(payload.ai_api_key):
+        tenant.ai_api_key = encrypt_secret(payload.ai_api_key.strip())
+
+    tenant.ai_api_enabled = bool(payload.ai_api_enabled)
+    tenant.ai_provider = provider_val if provider_val is not None else tenant.ai_provider
+    tenant.ai_model = model_val
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant.public_id,
+        action="SETTINGS_AI_CONFIG_UPDATE",
+        entity_type="tenant",
+        entity_public_id=tenant.public_id,
+        after_data={
+            "ai_api_enabled": tenant.ai_api_enabled,
+            "ai_provider": tenant.ai_provider,
+            "ai_model": tenant.ai_model,
+            "has_api_key": bool(tenant.ai_api_key),
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(tenant)
+    return _to_tenant_ai_config_response(db, tenant)

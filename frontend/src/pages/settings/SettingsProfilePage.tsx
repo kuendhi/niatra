@@ -7,6 +7,11 @@ import {
   SettingsPageHeader,
 } from '../../components/settings/SettingsPageHeader'
 import { ApiError, apiRequest } from '../../services/api'
+import {
+  getTenantAiConfig,
+  saveTenantAiConfig,
+  type TenantAiConfigDto,
+} from '../../services/aiRecapService'
 import { useAuth } from '../../stores/authStore'
 import type { ProfileSettings } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
@@ -33,6 +38,14 @@ export function SettingsProfilePage() {
   const [uploadingLogo, setUploadingLogo] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
 
+  const [aiConfig, setAiConfig] = useState<TenantAiConfigDto | null>(null)
+  const [aiEnabled, setAiEnabled] = useState(false)
+  const [aiProvider, setAiProvider] = useState('gemini')
+  const [aiModel, setAiModel] = useState('')
+  const [aiApiKey, setAiApiKey] = useState('')
+  const [savingAi, setSavingAi] = useState(false)
+  const [aiFeedback, setAiFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
   useEffect(() => {
     if (!canViewSettings) {
       setLoading(false)
@@ -40,8 +53,11 @@ export function SettingsProfilePage() {
     }
     let active = true
     setLoading(true)
-    void apiRequest<ProfileSettings>('/v1/settings/profile')
-      .then((res) => {
+    void Promise.all([
+      apiRequest<ProfileSettings>('/v1/settings/profile'),
+      getTenantAiConfig().catch(() => null),
+    ])
+      .then(([res, aiRes]) => {
         if (!active) return
         setLogoUrl(res.logo_url)
         setName(res.name || '')
@@ -50,6 +66,12 @@ export function SettingsProfilePage() {
         setFarmAddress(res.farm_address || '')
         setIsPublicMarketplace(res.is_public_marketplace)
         setStoreSlug(res.store_slug || '')
+        if (aiRes) {
+          setAiConfig(aiRes)
+          setAiEnabled(aiRes.ai_api_enabled)
+          setAiProvider(aiRes.ai_provider || 'gemini')
+          setAiModel(aiRes.ai_model || '')
+        }
       })
       .catch((err) => {
         if (!active) return
@@ -164,7 +186,8 @@ export function SettingsProfilePage() {
               Memuat profil farm...
             </div>
           ) : (
-            <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-[8px] lg:gap-4">
+            <>
+              <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-[8px] lg:gap-4">
               {!isOwner && (
                 <div className="pond-card border-[var(--blue-pond)]/25 bg-[var(--aqua-soft)]/50 p-2.5 lg:p-3">
                   <p className="pond-body font-semibold text-[var(--blue-deep)]">
@@ -367,6 +390,185 @@ export function SettingsProfilePage() {
                 </button>
               )}
             </form>
+
+            {/* Pengaturan API AI Vendor untuk Rekapitulasi Harian */}
+            <section
+              data-testid="settings-ai-config-card"
+              className="pond-card flex flex-col gap-3 border border-[#0A6EBD]/30 bg-white p-3 lg:p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[14.5px] font-extrabold text-[#063A5E]">
+                      Pengaturan API AI (Rekap Harian)
+                    </h2>
+                    <span
+                      data-testid="settings-ai-status-badge"
+                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold ${
+                        aiConfig?.is_connected
+                          ? 'bg-[#0A6EBD] text-white'
+                          : 'bg-[#FEF3C7] text-[#B45309]'
+                      }`}
+                    >
+                      {aiConfig?.is_connected ? 'Terkoneksi' : 'Belum Terkoneksi'}
+                    </span>
+                  </div>
+                  <p className="pond-meta mt-0.5 text-[#5B7A8C]">
+                    API Key disimpan aman &amp; terisolasi khusus farm Anda (maksimal 3x rekap/hari).
+                  </p>
+                </div>
+                <Link
+                  to="/app/ai-recaps"
+                  className="pond-btn-secondary inline-flex min-h-[36px] items-center px-3 text-[11.5px] font-bold text-[#0A6EBD]"
+                >
+                  Buka Log Rekap AI &rarr;
+                </Link>
+              </div>
+
+              {aiFeedback && (
+                <div
+                  className={`rounded-[10px] border px-3 py-2 text-[12px] font-semibold ${
+                    aiFeedback.type === 'ok'
+                      ? 'border-[#0A6EBD]/30 bg-[#E6F4FB] text-[#063A5E]'
+                      : 'border-[#DC2626]/35 bg-[#FEE2E2] text-[#DC2626]'
+                  }`}
+                >
+                  {aiFeedback.text}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-3 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2.5">
+                <div>
+                  <p className="text-[12.5px] font-bold text-[#063A5E]">Aktifkan Rekapitulasi AI</p>
+                  <p className="text-[11px] text-[#5B7A8C]">
+                    Hidupkan agar tombol Buat Rekap AI aktif di Dashboard Owner.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={aiEnabled}
+                  disabled={!isOwner}
+                  onChange={(e) => setAiEnabled(e.target.checked)}
+                  data-testid="settings-ai-enabled-toggle"
+                  className="h-5 w-5 accent-[#0A6EBD]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[12px] font-bold text-[#063A5E]">
+                    Provider AI
+                  </label>
+                  <select
+                    value={aiProvider}
+                    disabled={!isOwner}
+                    onChange={(e) => setAiProvider(e.target.value)}
+                    data-testid="settings-ai-provider-select"
+                    className="pond-input w-full"
+                  >
+                    <option value="gemini">Google Gemini</option>
+                    <option value="openai">OpenAI (ChatGPT)</option>
+                    <option value="anthropic">Anthropic Claude</option>
+                    <option value="groq">Groq</option>
+                    <option value="deepseek">DeepSeek</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="custom_compatible">Custom Compatible (OpenAI)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[12px] font-bold text-[#063A5E]">
+                    Model (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    disabled={!isOwner}
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value)}
+                    placeholder="Contoh: gemini-2.5-flash / gpt-4o-mini"
+                    data-testid="settings-ai-model-input"
+                    className="pond-input w-full"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[12px] font-bold text-[#063A5E]">
+                    API Key Vendor{' '}
+                    {aiConfig?.has_api_key && aiConfig.api_key_masked && (
+                      <span className="ml-1 font-semibold text-[#0A6EBD]">
+                        (Tersimpan: {aiConfig.api_key_masked})
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    disabled={!isOwner}
+                    value={aiApiKey}
+                    onChange={(e) => setAiApiKey(e.target.value)}
+                    placeholder={
+                      aiConfig?.has_api_key
+                        ? 'Biarkan kosong bila tidak ingin mengganti API Key tersimpan'
+                        : 'Tempel API Key dari penyedia AI Anda'
+                    }
+                    data-testid="settings-ai-key-input"
+                    className="pond-input w-full"
+                  />
+                </div>
+              </div>
+
+              {isOwner && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={savingAi}
+                    data-testid="settings-ai-save-btn"
+                    onClick={async () => {
+                      if (savingAi) return
+                      setSavingAi(true)
+                      setAiFeedback(null)
+                      try {
+                        const updated = await saveTenantAiConfig({
+                          ai_api_enabled: aiEnabled,
+                          ai_provider: aiProvider,
+                          ai_model: aiModel.trim() || null,
+                          ai_api_key: aiApiKey.trim() || undefined,
+                        })
+                        setAiConfig(updated)
+                        setAiApiKey('')
+                        setAiFeedback({
+                          type: 'ok',
+                          text: updated.is_connected
+                            ? 'Pengaturan API AI tersimpan & status Terkoneksi.'
+                            : `Tersimpan (${updated.connection_label}).`,
+                        })
+                      } catch (err) {
+                        setAiFeedback({
+                          type: 'err',
+                          text:
+                            err instanceof ApiError
+                              ? err.message
+                              : 'Gagal menyimpan konfigurasi API AI.',
+                        })
+                      } finally {
+                        setSavingAi(false)
+                      }
+                    }}
+                    className="pond-btn-primary min-h-[40px] px-4 text-[12.5px] font-extrabold disabled:opacity-60"
+                  >
+                    {savingAi ? 'Menyimpan...' : 'Simpan Pengaturan AI'}
+                  </button>
+                  <Link
+                    to="/app/settings/integrations/ai"
+                    className="pond-btn-secondary inline-flex min-h-[40px] items-center px-3 text-[12px]"
+                  >
+                    Multi-LLM Lanjutan
+                  </Link>
+                </div>
+              )}
+            </section>
+          </>
           )}
         </div>
       )}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
+import { AiRecapDashboardCard } from '../components/dashboard/AiRecapDashboardCard'
 import { DailyWizardCard } from '../components/dashboard/DailyWizardCard'
 import {
   SevenDayCashflowChart,
@@ -389,6 +390,9 @@ export function DashboardPage() {
                 </p>
               </Link>
             </section>
+
+            {/* Rekapitulasi Kegiatan Hari Ini (AI — Maks 3x/Hari) */}
+            <AiRecapDashboardCard />
 
             {/* Grafik Chart 7 Hari Terakhir & Komposisi Cash vs Piutang Hari Ini */}
             {summary && (

@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AccountProfilePage } from './pages/AccountProfilePage'
+import { AiRecapLogPage } from './pages/AiRecapLogPage'
 import { BranchesPage } from './pages/BranchesPage'
 import { CustomerDetailPage } from './pages/customers/CustomerDetailPage'
 import { CustomerFormPage } from './pages/customers/CustomerFormPage'
@@ -189,6 +190,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <IncomeCreatePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/ai-recaps"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <AiRecapLogPage />
               </ProtectedRoute>
             }
           />

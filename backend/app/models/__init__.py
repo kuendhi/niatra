@@ -1,4 +1,5 @@
 from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
+from app.models.ai_recap import AiDailyRecap
 from app.models.audit_log import AuditLog
 from app.models.branch import Branch
 from app.models.core_operations import (
@@ -41,6 +42,7 @@ from app.models.tenant_setting import TenantSetting
 from app.models.user import User
 
 __all__ = [
+    "AiDailyRecap",
     "AuditLog",
     "Branch",
     "ChartOfAccount",

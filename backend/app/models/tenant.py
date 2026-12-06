@@ -40,6 +40,12 @@ class Tenant(Base):
     )
     store_whatsapp: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     store_city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+
+    ai_api_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ai_provider: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    ai_model: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    ai_api_key: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow

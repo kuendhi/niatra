@@ -116,6 +116,15 @@ function AccountIcon() {
   )
 }
 
+function AiSparkIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="m12 3 1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />
+    </svg>
+  )
+}
+
 function getAccountInitials(name?: string): string {
   const clean = (name || 'NP').trim()
   if (!clean) return 'NP'
@@ -177,6 +186,9 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           : []),
         ...(canViewFinance || canViewTax
           ? [{ to: '/app/finance', label: 'Keuangan', icon: <FinanceIcon /> }]
+          : []),
+        ...(canViewFinance
+          ? [{ to: '/app/ai-recaps', label: 'Rekap AI', icon: <AiSparkIcon /> }]
           : []),
         { to: '/app/inventory', label: 'Gudang', icon: <WarehouseIcon />, moduleCode: 'inventory' },
         { to: '/app/koi', label: 'Koi', icon: <KoiIcon />, moduleCode: 'inventory' },

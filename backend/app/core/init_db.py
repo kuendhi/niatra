@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import (
+    AiDailyRecap,
     Branch,
     ChartOfAccount,
     Customer,
@@ -456,6 +457,37 @@ def _ensure_phase11g_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase12b_columns() -> None:
+    """Pastikan kolom konfigurasi API AI pada tabel tenants tersedia idempoten (TASK_12B)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("tenants"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("tenants")}
+    statements = []
+    if "ai_api_enabled" not in cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN ai_api_enabled TINYINT(1) NOT NULL DEFAULT 0"
+        )
+    if "ai_provider" not in cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN ai_provider VARCHAR(40) NULL"
+        )
+    if "ai_model" not in cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN ai_model VARCHAR(80) NULL"
+        )
+    if "ai_api_key" not in cols:
+        statements.append(
+            "ALTER TABLE tenants ADD COLUMN ai_api_key TEXT NULL"
+        )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -470,6 +502,7 @@ def run_migrations() -> None:
     _ensure_phase11c_columns()
     _ensure_phase11d_columns()
     _ensure_phase11g_columns()
+    _ensure_phase12b_columns()
     _ensure_all_tenants_coa()
 
 

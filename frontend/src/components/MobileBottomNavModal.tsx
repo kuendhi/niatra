@@ -186,6 +186,14 @@ function CloudSvg() {
   )
 }
 
+function SparkSvg() {
+  return (
+    <IconSvg>
+      <path d="m12 3 1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z" />
+    </IconSvg>
+  )
+}
+
 function IncomeSvg() {
   return (
     <IconSvg>
@@ -287,6 +295,7 @@ export function MobileBottomNavModal() {
     }
     if (canViewFinance) {
       items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
+      items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
     } else if (canViewTax) {
       items.push({ to: '/app/finance', label: 'Keuangan', icon: <FinanceSvg /> })
     }
@@ -331,6 +340,7 @@ export function MobileBottomNavModal() {
     }
     if (canViewFinance) {
       items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
+      items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
       items.push({ to: '/app/finance/profit-loss', label: 'Laba Rugi', icon: <DocSvg /> })
       items.push({ to: '/app/finance/balance-sheet', label: 'Neraca', icon: <ScaleSvg /> })
       items.push({ to: '/app/finance/general-ledger', label: 'Buku Besar', icon: <BookSvg /> })
