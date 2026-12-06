@@ -31,6 +31,7 @@ export function MasterItemsPage() {
   const [searchInput, setSearchInput] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('')
+  const [missingHppOnly, setMissingHppOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
@@ -444,39 +445,57 @@ export function MasterItemsPage() {
               placeholder="Cari nama atau kode barang (ketik min. 2 huruf)..."
               className="pond-input min-h-[44px] w-full px-3"
             />
-            {categories.length > 1 && (
+            {(categories.length > 1 || canViewCost) && (
               <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory('')
-                    setPage(1)
-                  }}
-                  className={`pond-chip min-h-[34px] shrink-0 border px-3 text-[11.5px] font-bold ${
-                    selectedCategory === ''
-                      ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
-                      : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
-                  }`}
-                >
-                  Semua Kategori
-                </button>
-                {categories.map((cat) => (
+                {categories.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory('')
+                        setPage(1)
+                      }}
+                      className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-bold ${
+                        selectedCategory === ''
+                          ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
+                          : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
+                      }`}
+                    >
+                      Semua Kategori
+                    </button>
+                    {categories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory(cat)
+                          setPage(1)
+                        }}
+                        className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-bold ${
+                          selectedCategory === cat
+                            ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
+                            : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </>
+                )}
+                {canViewCost && (
                   <button
-                    key={cat}
                     type="button"
-                    onClick={() => {
-                      setSelectedCategory(cat)
-                      setPage(1)
-                    }}
-                    className={`pond-chip min-h-[34px] shrink-0 border px-3 text-[11.5px] font-bold ${
-                      selectedCategory === cat
-                        ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
-                        : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
+                    data-testid="master-filter-missing-hpp"
+                    onClick={() => setMissingHppOnly((v) => !v)}
+                    className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-extrabold ${
+                      missingHppOnly
+                        ? 'border-[#DC2626] bg-[#DC2626] text-white'
+                        : 'border-[#DC2626]/35 bg-[#FEE2E2]/65 text-[#DC2626]'
                     }`}
                   >
-                    {cat}
+                    Belum ada HPP
                   </button>
-                ))}
+                )}
               </div>
             )}
           </div>
@@ -484,35 +503,60 @@ export function MasterItemsPage() {
           {/* Daftar Master Barang (Accordion Rapi per Item) */}
           {loading ? (
             <CardLoadingSkeleton variant="list" rows={5} label="Memuat Master Barang..." />
-          ) : items.length === 0 ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              {debouncedQuery
-                ? `Tidak ada barang yang cocok dengan "${debouncedQuery}".`
-                : 'Belum ada data di Master Barang. Klik "Impor Excel (.xlsx)" atau "+ Tambah Barang".'}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-[6px]">
-              {items.map((item) => {
-                const isExpanded = expandedId === item.public_id
-                const isEditing = editingId === item.public_id
-                const sellVal = Number(item.default_sell_price || 0)
+          ) : (() => {
+            const visibleItems =
+              canViewCost && missingHppOnly
+                ? items.filter(
+                    (it) =>
+                      it.default_cost_price === null ||
+                      Number(it.default_cost_price || 0) <= 0,
+                  )
+                : items
+            if (visibleItems.length === 0) {
+              return (
+                <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+                  {missingHppOnly
+                    ? 'Tidak ada barang tanpa HPP pada halaman ini.'
+                    : debouncedQuery
+                      ? `Tidak ada barang yang cocok dengan "${debouncedQuery}".`
+                      : 'Belum ada data di Master Barang. Klik "Impor Excel (.xlsx)" atau "+ Tambah Barang".'}
+                </div>
+              )
+            }
+            return (
+              <div className="flex flex-col gap-[6px]">
+                {visibleItems.map((item) => {
+                  const isExpanded = expandedId === item.public_id
+                  const isEditing = editingId === item.public_id
+                  const sellVal = Number(item.default_sell_price || 0)
+                  const missingHpp =
+                    canViewCost &&
+                    (item.default_cost_price === null ||
+                      Number(item.default_cost_price || 0) <= 0)
 
-                return (
-                  <article key={item.public_id} className="pond-card overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedId((prev) => (prev === item.public_id ? null : item.public_id))
-                      }
-                      className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-[var(--blue-water-bg-2)]"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
-                        {item.name}
-                      </span>
-                      <span className="shrink-0 text-[12px] font-extrabold text-[var(--blue-pond)]">
-                        {sellVal > 0 ? formatRupiah(item.default_sell_price) : item.unit_label}
-                      </span>
-                    </button>
+                  return (
+                    <article key={item.public_id} className="pond-card overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedId((prev) => (prev === item.public_id ? null : item.public_id))
+                        }
+                        className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-[var(--blue-water-bg-2)]"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                          <span className="truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
+                            {item.name}
+                          </span>
+                          {missingHpp && (
+                            <span className="pond-chip shrink-0 bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#DC2626]">
+                              Belum ada HPP
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 text-[12px] font-extrabold text-[var(--blue-pond)]">
+                          {sellVal > 0 ? formatRupiah(item.default_sell_price) : item.unit_label}
+                        </span>
+                      </button>
 
                     {isExpanded && (
                       <div className="border-t border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] px-3 py-2.5 text-[12px]">
@@ -610,9 +654,17 @@ export function MasterItemsPage() {
                                   Kode: <strong className="text-[var(--blue-navy-text)]">{item.item_code}</strong>
                                 </span>
                               )}
-                              {canViewCost && item.default_cost_price !== null && (
+                              {canViewCost && (
                                 <span>
-                                  Modal: <strong className="text-[var(--blue-navy-text)]">{formatRupiah(item.default_cost_price)}</strong>
+                                  Modal:{' '}
+                                  {Number(item.default_cost_price || 0) > 0 &&
+                                  item.default_cost_price !== null ? (
+                                    <strong className="text-[var(--blue-navy-text)]">
+                                      {formatRupiah(item.default_cost_price)}
+                                    </strong>
+                                  ) : (
+                                    <strong className="text-[#DC2626]">Belum ada HPP</strong>
+                                  )}
                                 </span>
                               )}
                               <span>
@@ -648,8 +700,9 @@ export function MasterItemsPage() {
                   </article>
                 )
               })}
-            </div>
-          )}
+              </div>
+            )
+          })()}
 
           {/* Paginasi Ringkas */}
           {totalPages > 1 && (

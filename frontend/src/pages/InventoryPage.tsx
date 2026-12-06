@@ -59,6 +59,12 @@ function movementBadge(type: InventoryMovementType): {
   }
 }
 
+function hasMissingHpp(mov: InventoryMovementDto): boolean {
+  if (mov.unit_cost === null || mov.unit_cost === undefined || mov.unit_cost === '') return true
+  const num = Number(mov.unit_cost)
+  return !Number.isFinite(num) || num <= 0
+}
+
 export function InventoryPage() {
   const { canAccess } = useAccess()
   const canViewInv = canAccess('inventory', 'view')
@@ -68,6 +74,7 @@ export function InventoryPage() {
   const [canViewCost, setCanViewCost] = useState(false)
   const [bootstrap, setBootstrap] = useState<PosBootstrapDto | null>(null)
   const [filterType, setFilterType] = useState('')
+  const [missingHppOnly, setMissingHppOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
@@ -127,6 +134,16 @@ export function InventoryPage() {
     }
     return set
   }, [bootstrap])
+
+  const missingHppCount = useMemo(
+    () => (canViewCost ? movements.filter(hasMissingHpp).length : 0),
+    [canViewCost, movements],
+  )
+
+  const visibleMovements = useMemo(
+    () => (canViewCost && missingHppOnly ? movements.filter(hasMissingHpp) : movements),
+    [canViewCost, missingHppOnly, movements],
+  )
 
   async function handleSubmitStockIn(event: React.FormEvent) {
     event.preventDefault()
@@ -214,13 +231,16 @@ export function InventoryPage() {
           {/* Filter Jenis Pergerakan */}
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {MOVEMENT_FILTERS.map((f) => {
-              const active = filterType === f.value
+              const active = filterType === f.value && !missingHppOnly
               return (
                 <button
                   key={f.value || 'all'}
                   type="button"
-                  onClick={() => setFilterType(f.value)}
-                  className={`pond-chip min-h-[34px] shrink-0 border px-3 text-[11.5px] font-bold transition ${
+                  onClick={() => {
+                    setFilterType(f.value)
+                    setMissingHppOnly(false)
+                  }}
+                  className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-bold transition ${
                     active
                       ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
                       : 'border-[var(--border)] bg-white text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
@@ -230,6 +250,20 @@ export function InventoryPage() {
                 </button>
               )
             })}
+            {canViewCost && (
+              <button
+                type="button"
+                data-testid="inventory-filter-missing-hpp"
+                onClick={() => setMissingHppOnly((prev) => !prev)}
+                className={`pond-chip min-h-[40px] shrink-0 border px-3 text-[11.5px] font-extrabold transition ${
+                  missingHppOnly
+                    ? 'border-[#DC2626] bg-[#DC2626] text-white'
+                    : 'border-[#DC2626]/35 bg-[#FEE2E2]/65 text-[#DC2626] hover:bg-[#FEE2E2]'
+                }`}
+              >
+                Belum ada HPP ({missingHppCount})
+              </button>
+            )}
           </div>
 
           {errorMsg && (
@@ -249,15 +283,18 @@ export function InventoryPage() {
               <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan pergerakan gudang..." />
               <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan saldo stok..." />
             </div>
-          ) : movements.length === 0 ? (
+          ) : visibleMovements.length === 0 ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">
-              Belum ada pergerakan stok pada filter ini.
+              {missingHppOnly
+                ? 'Semua pergerakan gudang pada tampilan ini sudah memiliki HPP.'
+                : 'Belum ada pergerakan stok pada filter ini.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
-              {movements.map((mov) => {
+              {visibleMovements.map((mov) => {
                 const badge = movementBadge(mov.movement_type)
                 const isDefaultWh = defaultWarehouseIds.has(mov.warehouse_id)
+                const missingHpp = canViewCost && hasMissingHpp(mov)
                 return (
                   <article
                     key={mov.public_id}
@@ -274,6 +311,14 @@ export function InventoryPage() {
                         {isDefaultWh && (
                           <span className="pond-chip bg-[var(--blue-pond)]/12 px-2 py-0.5 text-[10px] font-bold text-[var(--blue-pond)]">
                             Gudang Default
+                          </span>
+                        )}
+                        {missingHpp && (
+                          <span
+                            data-testid={`inv-missing-hpp-badge-${mov.public_id}`}
+                            className="pond-chip bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#DC2626]"
+                          >
+                            Belum ada HPP
                           </span>
                         )}
                       </div>
@@ -299,15 +344,21 @@ export function InventoryPage() {
                       >
                         {badge.isOutbound ? `-${mov.qty}` : `+${mov.qty}`}
                       </p>
-                      {canViewCost && mov.total_cost !== null && (
-                        <>
-                          <p className="pond-meta font-bold text-[var(--blue-deep)]">
-                            {formatRupiah(mov.total_cost)}
+                      {canViewCost && (
+                        missingHpp ? (
+                          <p className="pond-meta mt-0.5 font-extrabold text-[#DC2626]">
+                            HPP belum diisi
                           </p>
-                          <p className="pond-meta text-[var(--text-muted)]">
-                            @{formatRupiah(mov.unit_cost)}
-                          </p>
-                        </>
+                        ) : mov.total_cost !== null ? (
+                          <>
+                            <p className="pond-meta font-bold text-[var(--blue-deep)]">
+                              {formatRupiah(mov.total_cost)}
+                            </p>
+                            <p className="pond-meta text-[var(--text-muted)]">
+                              @{formatRupiah(mov.unit_cost)}
+                            </p>
+                          </>
+                        ) : null
                       )}
                     </div>
                   </article>

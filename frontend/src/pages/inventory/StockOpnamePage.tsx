@@ -116,10 +116,11 @@ export function StockOpnamePage() {
   const [customUnitCost, setCustomUnitCost] = useState('')
   const [showCustomForm, setShowCustomForm] = useState(false)
 
-  // Riwayat ber-accordion per hari -> per item log
+  // Riwayat ber-accordion per hari -> per sesi -> per item opname
   const [history, setHistory] = useState<StockOpnameSessionDto[]>([])
   const [openDays, setOpenDays] = useState<Record<string, boolean>>({})
   const [openSessions, setOpenSessions] = useState<Record<string, boolean>>({})
+  const [openHistoryItems, setOpenHistoryItems] = useState<Record<number, boolean>>({})
 
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -1067,51 +1068,141 @@ export function StockOpnamePage() {
                                           {sess.items.map((it) => {
                                             const dq = Number(it.diff_qty)
                                             const dv = Number(it.diff_value || 0)
+                                            const hetNum = it.selling_price ? Number(it.selling_price) : 0
+                                            const hppNum = it.unit_cost ? Number(it.unit_cost) : 0
+                                            const plNum = it.estimated_profit_loss
+                                              ? Number(it.estimated_profit_loss)
+                                              : 0
+                                            const isItemOpen = Boolean(openHistoryItems[it.id])
+                                            const diffSummary =
+                                              dq === 0
+                                                ? 'Sesuai'
+                                                : dq > 0
+                                                  ? `+${formatQtyText(dq)}`
+                                                  : formatQtyText(dq)
+
                                             return (
                                               <div
                                                 key={it.id}
-                                                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--border-soft)] bg-[#EFF8FD]/60 px-2.5 py-2 text-[12px]"
+                                                data-testid={`opname-item-accordion-${it.id}`}
+                                                className="overflow-hidden rounded-[10px] border border-[var(--border-soft)] bg-[#EFF8FD]/55"
                                               >
-                                                <div className="min-w-0">
-                                                  <p className="font-extrabold text-[#0B2A3F]">
-                                                    {it.item_name}
-                                                  </p>
-                                                  <p className="text-[11px] text-[#5B7A8C]">
-                                                    Sistem: {formatQtyText(it.system_qty)} · Fisik:{' '}
-                                                    {formatQtyText(it.physical_qty)}
-                                                    {it.reason ? ` · Alasan: ${it.reason}` : ''}
-                                                  </p>
-                                                  {canViewCost && it.hpp_missing && (
-                                                    <p className="mt-0.5 text-[10.5px] font-bold text-[#DC2626]">
-                                                      {it.profit_loss_note ||
-                                                        'Selisih keuntungan/kerugian belum dicatat (HPP kosong).'}
-                                                    </p>
-                                                  )}
-                                                </div>
-                                                <div className="text-right">
-                                                  <p
-                                                    className={`font-extrabold ${
-                                                      dq < 0
-                                                        ? 'text-[#DC2626]'
-                                                        : dq > 0
-                                                          ? 'text-[#0A6EBD]'
-                                                          : 'text-[#5B7A8C]'
-                                                    }`}
-                                                  >
-                                                    {dq === 0
-                                                      ? 'Sesuai'
-                                                      : dq > 0
-                                                        ? `+${formatQtyText(dq)}`
-                                                        : formatQtyText(dq)}
-                                                  </p>
-                                                  {canViewCost && it.diff_value !== null && Math.abs(dv) > 0 && (
-                                                    <p className="text-[11px] font-bold text-[#063A5E]">
-                                                      {dv > 0
-                                                        ? `+${formatRupiah(dv)}`
-                                                        : `-${formatRupiah(Math.abs(dv))}`}
-                                                    </p>
-                                                  )}
-                                                </div>
+                                                {/* Tertutup: Hanya tampil nama item + status/selisih ringkas */}
+                                                <button
+                                                  type="button"
+                                                  aria-expanded={isItemOpen}
+                                                  onClick={() =>
+                                                    setOpenHistoryItems((prev) => ({
+                                                      ...prev,
+                                                      [it.id]: !prev[it.id],
+                                                    }))
+                                                  }
+                                                  className={`flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] transition ${
+                                                    isItemOpen ? 'bg-[#D9F0FB]/60' : 'hover:bg-[#E6F4FB]'
+                                                  }`}
+                                                >
+                                                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                                    <span className="truncate font-extrabold text-[#0B2A3F]">
+                                                      {it.item_name}
+                                                    </span>
+                                                    {canViewCost && it.hpp_missing && (
+                                                      <span className="pond-chip shrink-0 bg-[#FEE2E2] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#DC2626]">
+                                                        Belum ada HPP
+                                                      </span>
+                                                    )}
+                                                  </div>
+                                                  <div className="flex shrink-0 items-center gap-2">
+                                                    <span
+                                                      className={`font-extrabold ${
+                                                        dq < 0
+                                                          ? 'text-[#DC2626]'
+                                                          : dq > 0
+                                                            ? 'text-[#0A6EBD]'
+                                                            : 'text-[#5B7A8C]'
+                                                      }`}
+                                                    >
+                                                      {diffSummary}
+                                                    </span>
+                                                    <ChevronIcon open={isItemOpen} />
+                                                  </div>
+                                                </button>
+
+                                                {isItemOpen && (
+                                                  <div className="flex flex-col gap-1.5 border-t border-[var(--border-soft)] bg-white px-3 py-2.5 text-[11.5px] text-[#0B2A3F]">
+                                                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[#5B7A8C]">
+                                                      <span>
+                                                        Stok Aplikasi:{' '}
+                                                        <strong className="text-[#0B2A3F]">
+                                                          {formatQtyText(it.system_qty)}
+                                                        </strong>
+                                                      </span>
+                                                      <span>
+                                                        Stok Fisik:{' '}
+                                                        <strong className="text-[#0A6EBD]">
+                                                          {formatQtyText(it.physical_qty)}
+                                                        </strong>
+                                                      </span>
+                                                      {it.reason && (
+                                                        <span>
+                                                          Alasan:{' '}
+                                                          <strong className="text-[#0B2A3F]">
+                                                            {it.reason}
+                                                          </strong>
+                                                        </span>
+                                                      )}
+                                                    </div>
+
+                                                    {canViewCost && (
+                                                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[#5B7A8C]">
+                                                        <span>
+                                                          HET:{' '}
+                                                          <strong className="text-[#063A5E]">
+                                                            {hetNum > 0 ? formatRupiah(hetNum) : '-'}
+                                                          </strong>
+                                                        </span>
+                                                        <span>
+                                                          HPP:{' '}
+                                                          {hppNum > 0 ? (
+                                                            <strong className="text-[#063A5E]">
+                                                              {formatRupiah(hppNum)}
+                                                            </strong>
+                                                          ) : (
+                                                            <strong className="text-[#DC2626]">
+                                                              Belum ada HPP
+                                                            </strong>
+                                                          )}
+                                                        </span>
+                                                        {!it.hpp_missing && Math.abs(dv) > 0 && (
+                                                          <span>
+                                                            Nilai SAK:{' '}
+                                                            <strong className="text-[#0A6EBD]">
+                                                              {dv > 0
+                                                                ? `+${formatRupiah(dv)}`
+                                                                : `-${formatRupiah(Math.abs(dv))}`}
+                                                            </strong>
+                                                          </span>
+                                                        )}
+                                                        {!it.hpp_missing && Math.abs(plNum) > 0 && (
+                                                          <span>
+                                                            Est. Laba/Rugi:{' '}
+                                                            <strong className="text-[#063A5E]">
+                                                              {plNum > 0
+                                                                ? `+${formatRupiah(plNum)}`
+                                                                : `-${formatRupiah(Math.abs(plNum))}`}
+                                                            </strong>
+                                                          </span>
+                                                        )}
+                                                      </div>
+                                                    )}
+
+                                                    {canViewCost && it.hpp_missing && (
+                                                      <p className="rounded-[8px] border border-[#DC2626]/30 bg-[#FEE2E2]/80 px-2.5 py-1.5 text-[11px] font-bold text-[#DC2626]">
+                                                        {it.profit_loss_note ||
+                                                          'Selisih keuntungan dan kerugian belum dicatat karena HPP belum diinput.'}
+                                                      </p>
+                                                    )}
+                                                  </div>
+                                                )}
                                               </div>
                                             )
                                           })}
