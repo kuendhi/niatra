@@ -85,7 +85,7 @@ export function BalanceSheetPage() {
         <div className="flex flex-col gap-[8px] lg:gap-4">
           <FinancePageHeader
             title="Neraca Keuangan (Balance Sheet)"
-            subtitle="Otomatis seimbang dari setiap transaksi POS, biaya, dan stok."
+            subtitle={`Acuan: ${data?.sak_standard || 'SAK EMKM / SAK Entitas Privat'} · Posisi Aset, Kewajiban & Ekuitas (Harta = Utang + Modal).`}
             dateMode="as_of"
             asOfDate={asOfDate}
             onAsOfDateChange={(val) => setAsOfDate(val)}
@@ -121,7 +121,30 @@ export function BalanceSheetPage() {
               <CardLoadingSkeleton variant="list" rows={3} label="Menyiapkan Ekuitas..." />
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-3 lg:gap-4">
+            <>
+              {/* Kartu Ringkasan Atas selaras dengan urutan rincian bawah */}
+              <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-4">
+                <div className="pond-card p-2.5 lg:p-4">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Aset</p>
+                  <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-pond)] lg:text-[21px]">
+                    {formatRupiah(data.total_assets)}
+                  </p>
+                </div>
+                <div className="pond-card p-2.5 lg:p-4">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Kewajiban</p>
+                  <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-navy-text)] lg:text-[21px]">
+                    {formatRupiah(data.total_liabilities)}
+                  </p>
+                </div>
+                <div className="pond-card p-2.5 lg:p-4">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Ekuitas + Laba</p>
+                  <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-deep)] lg:text-[21px]">
+                    {formatRupiah(data.total_equity)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-3 lg:gap-4">
               {/* Aset */}
               <section className="pond-card flex flex-col justify-between p-2.5 lg:p-4">
                 <div>
@@ -202,6 +225,7 @@ export function BalanceSheetPage() {
                 </div>
               </section>
             </div>
+            </>
           )}
         </div>
       )}

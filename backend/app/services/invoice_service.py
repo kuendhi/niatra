@@ -500,6 +500,17 @@ def _post_customer_invoice_issue_journal(
     created_by: Optional[int],
 ) -> Optional[JournalEntry]:
     """Catat jurnal akrual/tunai tagihan pelanggan SAK seimbang ke Jurnal Umum & Laporan Keuangan."""
+    if invoice.public_id:
+        existing_issue_journal = db.execute(
+            select(JournalEntry).where(
+                JournalEntry.tenant_id == invoice.tenant_id,
+                JournalEntry.reference_type == "customer_invoice",
+                JournalEntry.reference_id == invoice.public_id,
+            )
+        ).scalar_one_or_none()
+        if existing_issue_journal is not None:
+            return existing_issue_journal
+
     total_amount = _q2(to_decimal(invoice.total_amount))
     if total_amount <= ZERO_MONEY:
         return None
@@ -564,24 +575,6 @@ def _post_customer_invoice_issue_journal(
                 "debit": ZERO_MONEY,
                 "credit": overpaid,
                 "memo": f"Titipan / kelebihan bayar tagihan {invoice.invoice_no} ({customer_name})",
-            }
-        )
-
-    if auto_in_cost_total > ZERO_MONEY:
-        lines.append(
-            {
-                "account_code": "1104",
-                "debit": auto_in_cost_total,
-                "credit": ZERO_MONEY,
-                "memo": f"Aset gudang otomatis tagihan {invoice.invoice_no}",
-            }
-        )
-        lines.append(
-            {
-                "account_code": "3102",
-                "debit": ZERO_MONEY,
-                "credit": auto_in_cost_total,
-                "memo": f"Penyesuaian pengadaan aset {invoice.invoice_no}",
             }
         )
 

@@ -118,7 +118,7 @@ export function InventoryPage() {
   const [stockMovementType, setStockMovementType] = useState<'stock_in' | 'adjustment'>('stock_in')
   const [qtyInput, setQtyInput] = useState('1')
   const [unitCostInput, setUnitCostInput] = useState('0')
-  const [creditAccountCode, setCreditAccountCode] = useState<'3102' | '1101' | '1102'>('3102')
+  const [creditAccountCode, setCreditAccountCode] = useState<'2101' | '1101' | '1102' | '3101'>('2101')
   const [stockListedOnline, setStockListedOnline] = useState(true)
   const [notesInput, setNotesInput] = useState('')
   const [savingStock, setSavingStock] = useState(false)
@@ -929,13 +929,14 @@ export function InventoryPage() {
                 <select
                   value={creditAccountCode}
                   onChange={(e) =>
-                    setCreditAccountCode(e.target.value as '3102' | '1101' | '1102')
+                    setCreditAccountCode(e.target.value as '2101' | '1101' | '1102' | '3101')
                   }
                   className="pond-input mt-0.5 w-full px-2.5"
                 >
-                  <option value="3102">Penyesuaian Persediaan (Non-Kas)</option>
+                  <option value="2101">Utang Usaha / Pengadaan Kredit (2101 Non-Kas)</option>
                   <option value="1101">Kas Tunai (1101)</option>
                   <option value="1102">Bank / Transfer (1102)</option>
+                  <option value="3101">Setoran Persediaan / Modal Pemilik (3101)</option>
                 </select>
               </div>
 

@@ -14,7 +14,7 @@ SalePaymentStatus = Literal["paid", "partial", "unpaid"]
 ShippingPayer = Literal["buyer", "vendor"]
 InventoryMovementType = Literal["auto_in", "stock_in", "sale_out", "adjustment"]
 ManualStockMovementType = Literal["stock_in", "adjustment"]
-ManualStockCreditAccount = Literal["1101", "1102", "3102"]
+ManualStockCreditAccount = Literal["1101", "1102", "2101", "3101"]
 
 
 def _reject_float_money(value: object) -> object:
@@ -301,11 +301,18 @@ class InventoryStockInCreate(BaseModel):
     movement_type: ManualStockMovementType = "stock_in"
     qty: int = Field(..., ge=1, le=100000)
     unit_cost: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
-    credit_account_code: ManualStockCreditAccount = "3102"
+    credit_account_code: ManualStockCreditAccount = "2101"
     source_module: Optional[str] = Field(default=None, max_length=40)
     source_ref_id: Optional[str] = Field(default=None, max_length=64)
     is_listed_online: Optional[bool] = None
     notes: Optional[str] = Field(default=None, max_length=255)
+
+    @field_validator("credit_account_code", mode="before")
+    @classmethod
+    def normalize_credit_account(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() == "3102":
+            return "2101"
+        return value
 
     @field_validator("unit_cost", mode="before")
     @classmethod

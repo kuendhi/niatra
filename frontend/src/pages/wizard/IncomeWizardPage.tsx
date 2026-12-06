@@ -30,8 +30,8 @@ interface FriendlyIncomeOption {
 
 const INCOME_WIZARD_META: Record<string, { friendlyTitle: string; helper: string; placeholder: string }> = {
   '4103': {
-    friendlyTitle: 'Jasa Perawatan / Layanan',
-    helper: 'Rawat kolam, karantina, atau keeping ikan',
+    friendlyTitle: 'Jasa Perawatan / Tagihan Langsung',
+    helper: 'Rawat kolam, karantina, keeping, atau tagihan & kuitansi langsung non-barang',
     placeholder: 'Contoh: Jasa rawat kolam Pak Budi',
   },
   '4104': {
@@ -40,14 +40,14 @@ const INCOME_WIZARD_META: Record<string, { friendlyTitle: string; helper: string
     placeholder: 'Contoh: Komisi penjualan koi atau hadiah kontes',
   },
   '4105': {
-    friendlyTitle: 'Penjualan Borongan / Non-Kasir',
-    helper: 'Penjualan ikan borongan di luar nota kasir',
+    friendlyTitle: 'Penjualan Barang Non-Kasir',
+    helper: 'Penjualan ikan/barang borongan di luar nota kasir POS & di luar 4103',
     placeholder: 'Contoh: Jual borongan ikan kolam A',
   },
   '4109': {
-    friendlyTitle: 'Pemasukan Lain-Lain',
-    helper: 'Uang masuk usaha selain penjualan harian',
-    placeholder: 'Contoh: Pemasukan usaha lainnya',
+    friendlyTitle: 'Pendapatan Lain-Lain (Non-Operasional)',
+    helper: 'Uang masuk di luar usaha utama (tampil terpisah setelah Laba Usaha)',
+    placeholder: 'Contoh: Pemasukan non-operasional lainnya',
   },
   '3101': {
     friendlyTitle: 'Tambah Modal Sendiri',

@@ -218,19 +218,27 @@ class AccountBalanceLine(BaseModel):
 
 
 class ProfitLossResponse(BaseModel):
+    sak_standard: str = "SAK EMKM / SAK Entitas Privat"
     start_date: date
     end_date: date
     revenues: List[AccountBalanceLine]
     cogs: List[AccountBalanceLine]
     expenses: List[AccountBalanceLine]
+    other_incomes: List[AccountBalanceLine] = Field(default_factory=list)
+    tax_expenses: List[AccountBalanceLine] = Field(default_factory=list)
     total_revenue: Decimal
     total_cogs: Decimal
     gross_profit: Decimal
     total_expenses: Decimal
+    operating_profit: Decimal = Decimal("0.00")
+    total_other_income: Decimal = Decimal("0.00")
+    profit_before_tax: Decimal = Decimal("0.00")
+    total_tax_expense: Decimal = Decimal("0.00")
     net_profit: Decimal
 
 
 class BalanceSheetResponse(BaseModel):
+    sak_standard: str = "SAK EMKM / SAK Entitas Privat"
     as_of_date: date
     assets: List[AccountBalanceLine]
     liabilities: List[AccountBalanceLine]

@@ -74,38 +74,38 @@ def _draw_kop_a4(
     printed_wib = format_tanggal_jam_wib(datetime.now(WIB_TZ), with_wib=True)
 
     pdf.draw_text(MARGIN_X + 12.0, y + 10.0, vendor_name.upper(), size=12.5, bold=True, rgb=WHITE)
-    pdf.draw_text(MARGIN_X + 12.0, y + 26.0, "Standar Akuntansi Keuangan (SAK) Niatra ERP", size=8.0, bold=True, rgb=AQUA)
+    pdf.draw_text(MARGIN_X + 12.0, y + 26.0, "Acuan: SAK EMKM / SAK Entitas Privat - Niatra ERP", size=7.8, bold=True, rgb=AQUA)
     pdf.draw_text(MARGIN_X + 12.0, y + 38.0, f"Alamat: {addr_line[:62]}", size=7.4, rgb=WHITE)
     pdf.draw_text(MARGIN_X + 12.0, y + 49.0, f"Telp / WA: {phone_line[:35]}", size=7.4, rgb=WHITE)
 
     pdf.draw_text(
-        MARGIN_X + CONTENT_W - 220.0,
+        MARGIN_X + CONTENT_W - 244.0,
         y + 11.0,
         title.upper(),
-        size=12.5,
+        size=11.8,
         bold=True,
         rgb=AQUA,
         align="right",
-        max_width=208.0,
+        max_width=232.0,
     )
     pdf.draw_text(
-        MARGIN_X + CONTENT_W - 220.0,
+        MARGIN_X + CONTENT_W - 244.0,
         y + 27.0,
-        subtitle[:46],
-        size=8.0,
+        subtitle[:48],
+        size=7.8,
         bold=True,
         rgb=WHITE,
         align="right",
-        max_width=208.0,
+        max_width=232.0,
     )
     pdf.draw_text(
-        MARGIN_X + CONTENT_W - 220.0,
+        MARGIN_X + CONTENT_W - 244.0,
         y + 42.0,
         f"Dicetak: {printed_wib}",
         size=7.0,
         rgb=(0.88, 0.94, 0.98),
         align="right",
-        max_width=208.0,
+        max_width=232.0,
     )
     y += kop_h + 9.0
 
@@ -257,21 +257,62 @@ def _draw_account_section_table(
     return y + 26.0
 
 
+def _draw_sak_subtotal_bar(
+    pdf: _MinimalA4PdfBuilder,
+    y: float,
+    label: str,
+    amount: Decimal,
+    *,
+    fill_rgb: Tuple[float, float, float] = SOFT_BG,
+    val_rgb: Tuple[float, float, float] = DEEP_BLUE,
+) -> float:
+    y = _ensure_space(pdf, y, 24.0)
+    pdf.draw_rect(MARGIN_X, y, CONTENT_W, 19.0, fill_rgb=fill_rgb, stroke_rgb=BORDER)
+    pdf.draw_text(MARGIN_X + 8.0, y + 5.5, label, size=8.2, bold=True, rgb=DEEP_BLUE)
+    pdf.draw_text(
+        MARGIN_X + 360.0,
+        y + 5.0,
+        _format_rupiah_id(amount),
+        size=8.8,
+        bold=True,
+        rgb=val_rgb,
+        align="right",
+        max_width=160.0,
+    )
+    return y + 25.0
+
+
 def generate_profit_loss_a4_pdf(report: ProfitLossResponse, *, tenant: Tenant) -> bytes:
-    """Bangun PDF A4 Laporan Laba Rugi (SAK) dengan grafik ringkasan & rincian akun penuh."""
+    """Bangun PDF A4 Laporan Laba Rugi (SAK EMKM / Entitas Privat) dengan pemisahan 4109 & 6109."""
     pdf = _MinimalA4PdfBuilder()
     period_str = f"Periode: {_format_date_id(report.start_date)} s/d {_format_date_id(report.end_date)}"
-    y = _draw_kop_a4(pdf, tenant, "LAPORAN LABA RUGI", "Standar Akuntansi Keuangan (SAK)", period_str, "Titipan Ongkir (2103) dipisahkan dari omzet")
+    sak_std = getattr(report, "sak_standard", None) or "SAK EMKM / SAK Entitas Privat"
+    y = _draw_kop_a4(
+        pdf,
+        tenant,
+        "LAPORAN LABA RUGI",
+        f"Acuan: {sak_std}",
+        period_str,
+        "Titipan Ongkir (2103) non-omzet | 4109 & 6109 terpisah",
+    )
 
+    op_profit = getattr(report, "operating_profit", report.gross_profit - report.total_expenses)
+    other_inc_total = getattr(report, "total_other_income", ZERO_MONEY)
+    pbt_val = getattr(report, "profit_before_tax", op_profit + other_inc_total)
+    tax_exp_total = getattr(report, "total_tax_expense", ZERO_MONEY)
+    other_lines = list(getattr(report, "other_incomes", []) or [])
+    tax_lines = list(getattr(report, "tax_expenses", []) or [])
+
+    op_rgb = RED_ALERT if op_profit < ZERO_MONEY else POND_BLUE
     net_rgb = RED_ALERT if report.net_profit < ZERO_MONEY else POND_BLUE
     y = _draw_kpi_row(
         pdf,
         y,
         [
-            ("Total Omzet", _format_rupiah_id(report.total_revenue), DEEP_BLUE),
-            ("Total HPP", _format_rupiah_id(report.total_cogs), TEXT_DARK),
-            ("Laba Kotor", _format_rupiah_id(report.gross_profit), POND_BLUE),
-            ("Laba Bersih", _format_rupiah_id(report.net_profit), net_rgb),
+            ("Pendapatan Usaha", _format_rupiah_id(report.total_revenue), DEEP_BLUE),
+            ("Laba / Rugi Usaha", _format_rupiah_id(op_profit), op_rgb),
+            ("Laba Sblm Pajak", _format_rupiah_id(pbt_val), DEEP_BLUE),
+            ("Laba / Rugi Bersih", _format_rupiah_id(report.net_profit), net_rgb),
         ],
     )
 
@@ -284,30 +325,135 @@ def generate_profit_loss_a4_pdf(report: ProfitLossResponse, *, tenant: Tenant) -
             ("Harga Pokok (HPP)", report.total_cogs, _format_rupiah_id(report.total_cogs), AMBER_WARN),
             ("Laba Kotor", report.gross_profit, _format_rupiah_id(report.gross_profit), AQUA),
             ("Beban Operasional", report.total_expenses, _format_rupiah_id(report.total_expenses), RED_ALERT),
+            ("Lain-Lain (4109)", other_inc_total, _format_rupiah_id(other_inc_total), POND_BLUE),
+            ("Pajak UMKM (6109)", tax_exp_total, _format_rupiah_id(tax_exp_total), AMBER_WARN),
             ("Laba / Rugi Bersih", report.net_profit, _format_rupiah_id(report.net_profit), net_rgb),
         ],
     )
 
-    y = _draw_account_section_table(pdf, y, "I. PENDAPATAN USAHA", report.revenues, "Total Pendapatan Usaha", report.total_revenue, POND_BLUE)
-    y = _draw_account_section_table(pdf, y, "II. HARGA POKOK PENJUALAN (HPP)", report.cogs, "Total HPP", report.total_cogs, TEXT_DARK)
-    y = _draw_account_section_table(pdf, y, "III. BEBAN OPERASIONAL", report.expenses, "Total Beban Operasional", report.total_expenses, RED_ALERT)
+    y = _draw_account_section_table(
+        pdf,
+        y,
+        "I. PENDAPATAN USAHA",
+        report.revenues,
+        "Total Pendapatan Usaha",
+        report.total_revenue,
+        POND_BLUE,
+    )
+    y = _ensure_space(pdf, y, 22.0)
+    pdf.draw_rect(MARGIN_X, y - 4.0, CONTENT_W, 18.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER, line_width=0.4)
+    pdf.draw_text(
+        MARGIN_X + 6.0,
+        y + 1.0,
+        "Pemetaan: 4103 = Jasa, Perawatan & Tagihan/Kuitansi Langsung | 4105 = Penjualan Barang Non-Kasir (di luar POS & 4103).",
+        size=6.8,
+        rgb=DEEP_BLUE,
+    )
+    y += 18.0
+
+    y = _draw_account_section_table(
+        pdf,
+        y,
+        "II. HARGA POKOK PENJUALAN (HPP)",
+        report.cogs,
+        "Total HPP",
+        report.total_cogs,
+        TEXT_DARK,
+    )
+    y = _draw_sak_subtotal_bar(
+        pdf,
+        y - 4.0,
+        "LABA KOTOR (GROSS PROFIT)",
+        report.gross_profit,
+        fill_rgb=(0.86, 0.95, 0.99),
+        val_rgb=POND_BLUE if report.gross_profit >= ZERO_MONEY else RED_ALERT,
+    )
+
+    y = _draw_account_section_table(
+        pdf,
+        y,
+        "III. BEBAN OPERASIONAL",
+        report.expenses,
+        "Total Beban Operasional",
+        report.total_expenses,
+        RED_ALERT,
+    )
+    y = _draw_sak_subtotal_bar(
+        pdf,
+        y - 4.0,
+        "LABA / RUGI USAHA (OPERASIONAL)",
+        op_profit,
+        fill_rgb=(0.86, 0.95, 0.99),
+        val_rgb=op_rgb,
+    )
+
+    y = _draw_account_section_table(
+        pdf,
+        y,
+        "IV. PENDAPATAN / BEBAN LAIN-LAIN (NON-OPERASIONAL)",
+        other_lines,
+        "Total Pendapatan Lain-Lain (4109)",
+        other_inc_total,
+        POND_BLUE,
+    )
+    y = _draw_sak_subtotal_bar(
+        pdf,
+        y - 4.0,
+        "LABA / RUGI SEBELUM PAJAK",
+        pbt_val,
+        fill_rgb=SOFT_BG,
+        val_rgb=POND_BLUE if pbt_val >= ZERO_MONEY else RED_ALERT,
+    )
+
+    y = _draw_account_section_table(
+        pdf,
+        y,
+        "V. BEBAN PAJAK PENGHASILAN / PPh FINAL UMKM",
+        tax_lines,
+        "Total Beban Pajak (6109)",
+        tax_exp_total,
+        RED_ALERT,
+    )
 
     y = _ensure_space(pdf, y, 36.0)
     hero_bg = RED_ALERT if report.net_profit < ZERO_MONEY else DEEP_BLUE
     pdf.draw_rect(MARGIN_X, y, CONTENT_W, 30.0, fill_rgb=hero_bg)
-    pdf.draw_text(MARGIN_X + 12.0, y + 9.0, "LABA / RUGI BERSIH PERIODE INI", size=9.5, bold=True, rgb=WHITE if report.net_profit < ZERO_MONEY else AQUA)
-    pdf.draw_text(MARGIN_X + CONTENT_W - 210.0, y + 8.0, _format_rupiah_id(report.net_profit), size=13.0, bold=True, rgb=WHITE, align="right", max_width=198.0)
+    pdf.draw_text(
+        MARGIN_X + 12.0,
+        y + 9.0,
+        "LABA / RUGI BERSIH PERIODE BERJALAN",
+        size=9.5,
+        bold=True,
+        rgb=WHITE if report.net_profit < ZERO_MONEY else AQUA,
+    )
+    pdf.draw_text(
+        MARGIN_X + CONTENT_W - 210.0,
+        y + 8.0,
+        _format_rupiah_id(report.net_profit),
+        size=13.0,
+        bold=True,
+        rgb=WHITE,
+        align="right",
+        max_width=198.0,
+    )
 
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Laporan Laba Rugi SAK")
     return pdf.build_bytes()
 
 
 def generate_balance_sheet_a4_pdf(report: BalanceSheetResponse, *, tenant: Tenant) -> bytes:
-    """Bangun PDF A4 Neraca Keuangan (Balance Sheet SAK) lengkap."""
+    """Bangun PDF A4 Neraca Keuangan (Balance Sheet SAK EMKM / Entitas Privat) lengkap."""
     pdf = _MinimalA4PdfBuilder()
     period_str = f"Posisi Per Tanggal: {_format_date_id(report.as_of_date)}"
-    bal_status = "Status: SEIMBANG (Balance)" if report.is_balanced else "Status: PERLU PEMERIKSAAN"
-    y = _draw_kop_a4(pdf, tenant, "NERACA KEUANGAN", "Posisi Aset, Kewajiban & Ekuitas", period_str, bal_status)
+    sak_std = getattr(report, "sak_standard", None) or "SAK EMKM / SAK Entitas Privat"
+    y = _draw_kop_a4(
+        pdf,
+        tenant,
+        "NERACA KEUANGAN",
+        f"Acuan: {sak_std}",
+        period_str,
+        "Posisi Aset, Kewajiban & Ekuitas (Harta = Utang + Modal)",
+    )
 
     eq_with_earn = _q2(report.total_equity)
     y = _draw_kpi_row(
@@ -317,7 +463,6 @@ def generate_balance_sheet_a4_pdf(report: BalanceSheetResponse, *, tenant: Tenan
             ("Total Aset", _format_rupiah_id(report.total_assets), POND_BLUE),
             ("Total Kewajiban", _format_rupiah_id(report.total_liabilities), TEXT_DARK),
             ("Total Ekuitas + Laba", _format_rupiah_id(eq_with_earn), DEEP_BLUE),
-            ("Keseimbangan", "SEIMBANG" if report.is_balanced else "SELISIH", POND_BLUE if report.is_balanced else RED_ALERT),
         ],
     )
 
@@ -332,8 +477,24 @@ def generate_balance_sheet_a4_pdf(report: BalanceSheetResponse, *, tenant: Tenan
         ],
     )
 
-    y = _draw_account_section_table(pdf, y, "I. ASET (HARTA)", report.assets, "Total Aset", report.total_assets, POND_BLUE)
-    y = _draw_account_section_table(pdf, y, "II. KEWAJIBAN (UTANG & TITIPAN)", report.liabilities, "Total Kewajiban", report.total_liabilities, TEXT_DARK)
+    y = _draw_account_section_table(
+        pdf,
+        y,
+        "I. ASET (HARTA)",
+        report.assets,
+        "Total Aset",
+        report.total_assets,
+        POND_BLUE,
+    )
+    y = _draw_account_section_table(
+        pdf,
+        y,
+        "II. KEWAJIBAN (UTANG & TITIPAN)",
+        report.liabilities,
+        "Total Kewajiban",
+        report.total_liabilities,
+        TEXT_DARK,
+    )
 
     eq_lines = list(report.equities) + [
         AccountBalanceLine(
@@ -343,13 +504,37 @@ def generate_balance_sheet_a4_pdf(report: BalanceSheetResponse, *, tenant: Tenan
             amount=report.current_earnings,
         )
     ]
-    y = _draw_account_section_table(pdf, y, "III. EKUITAS / MODAL", eq_lines, "Total Kewajiban + Ekuitas", report.total_liabilities_and_equity, DEEP_BLUE)
+    y = _draw_account_section_table(
+        pdf,
+        y,
+        "III. EKUITAS / MODAL",
+        eq_lines,
+        "Total Ekuitas (Modal + Laba)",
+        report.total_equity,
+        DEEP_BLUE,
+    )
 
     y = _ensure_space(pdf, y, 34.0)
     hero_bg = DEEP_BLUE if report.is_balanced else RED_ALERT
     pdf.draw_rect(MARGIN_X, y, CONTENT_W, 28.0, fill_rgb=hero_bg)
-    pdf.draw_text(MARGIN_X + 12.0, y + 8.5, f"NERACA {'SEIMBANG (ASET = KEWAJIBAN + EKUITAS)' if report.is_balanced else 'SELISIH — PERLU REKONSILIASI'}", size=9.0, bold=True, rgb=WHITE)
-    pdf.draw_text(MARGIN_X + CONTENT_W - 200.0, y + 7.5, _format_rupiah_id(report.total_assets), size=12.0, bold=True, rgb=AQUA if report.is_balanced else WHITE, align="right", max_width=188.0)
+    pdf.draw_text(
+        MARGIN_X + 12.0,
+        y + 8.5,
+        f"NERACA {'SEIMBANG (ASET = KEWAJIBAN + EKUITAS)' if report.is_balanced else 'SELISIH - PERLU REKONSILIASI'}",
+        size=9.0,
+        bold=True,
+        rgb=WHITE,
+    )
+    pdf.draw_text(
+        MARGIN_X + CONTENT_W - 200.0,
+        y + 7.5,
+        _format_rupiah_id(report.total_liabilities_and_equity),
+        size=12.0,
+        bold=True,
+        rgb=AQUA if report.is_balanced else WHITE,
+        align="right",
+        max_width=188.0,
+    )
 
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Neraca Keuangan SAK")
     return pdf.build_bytes()
@@ -367,7 +552,14 @@ def generate_general_ledger_a4_pdf(
     pdf = _MinimalA4PdfBuilder()
     period_str = f"Periode: {_format_date_id(start_date)} s/d {_format_date_id(end_date)}"
     acc_str = f"Akun: {account_code}" if account_code else "Akun: Semua Akun COA SAK"
-    y = _draw_kop_a4(pdf, tenant, "BUKU BESAR SAK", "Jurnal Umum Debit & Kredit Otomatis", period_str, acc_str)
+    y = _draw_kop_a4(
+        pdf,
+        tenant,
+        "BUKU BESAR SAK",
+        "Acuan: SAK EMKM / SAK Entitas Privat",
+        period_str,
+        acc_str,
+    )
 
     grand_debit = _q2(sum((to_decimal(e.total_debit) for e in entries), ZERO_MONEY))
     grand_credit = _q2(sum((to_decimal(e.total_credit) for e in entries), ZERO_MONEY))
@@ -386,11 +578,11 @@ def generate_general_ledger_a4_pdf(
 
     def _draw_hdr(top_y: float) -> float:
         pdf.draw_rect(MARGIN_X, top_y, CONTENT_W, 18.0, fill_rgb=DEEP_BLUE)
-        pdf.draw_text(MARGIN_X + 5.0, top_y + 5.0, "Tanggal / No.", size=7.4, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 88.0, top_y + 5.0, "Akun COA", size=7.4, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 206.0, top_y + 5.0, "Keterangan / Memo", size=7.4, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 365.0, top_y + 5.0, "Debit (Rp)", size=7.4, bold=True, rgb=WHITE, align="right", max_width=76.0)
-        pdf.draw_text(MARGIN_X + 445.0, top_y + 5.0, "Kredit (Rp)", size=7.4, bold=True, rgb=WHITE, align="right", max_width=76.0)
+        pdf.draw_text(MARGIN_X + 4.0, top_y + 5.0, "Tanggal / No. Jurnal", size=7.2, bold=True, rgb=WHITE)
+        pdf.draw_text(MARGIN_X + 106.0, top_y + 5.0, "Akun COA", size=7.2, bold=True, rgb=WHITE)
+        pdf.draw_text(MARGIN_X + 218.0, top_y + 5.0, "Keterangan / Memo", size=7.2, bold=True, rgb=WHITE)
+        pdf.draw_text(MARGIN_X + 370.0, top_y + 5.0, "Debit (Rp)", size=7.2, bold=True, rgb=WHITE, align="right", max_width=75.0)
+        pdf.draw_text(MARGIN_X + 448.0, top_y + 5.0, "Kredit (Rp)", size=7.2, bold=True, rgb=WHITE, align="right", max_width=75.0)
         return top_y + 18.0
 
     y = _draw_hdr(y)
@@ -405,31 +597,35 @@ def generate_general_ledger_a4_pdf(
                 memo_txt = entry.description if line_i == 0 else (line.memo or entry.description)
                 if line_i == 0 and line.memo and line.memo != entry.description:
                     memo_txt = f"{entry.description} - {line.memo}"
-                wrapped = _wrap_text(memo_txt, 152.0, 7.2, False)[:2]
-                row_h = max(16.0, 7.0 + len(wrapped) * 8.8)
+                wrapped = _wrap_text(memo_txt, 146.0, 7.0, False)[:3]
+                coa_wrapped = _wrap_text(f"{line.account_code} {line.account_name}", 108.0, 6.9, True)[:2]
+                content_lines = max(len(wrapped), len(coa_wrapped))
+                min_h = 22.0 if line_i == 0 else 16.0
+                row_h = max(min_h, 7.0 + content_lines * 8.6)
                 y = _ensure_space(pdf, y, row_h, on_new_page=_draw_hdr)
 
                 bg = ROW_ALT if row_idx % 2 == 1 else WHITE
                 pdf.draw_rect(MARGIN_X, y, CONTENT_W, row_h, fill_rgb=bg, stroke_rgb=BORDER, line_width=0.3)
                 if line_i == 0:
-                    pdf.draw_text(MARGIN_X + 5.0, y + 3.0, date_lbl[:14], size=6.8, bold=True, rgb=TEXT_DARK)
-                    pdf.draw_text(MARGIN_X + 5.0, y + 11.0, entry.entry_number[:15], size=6.4, rgb=TEXT_MUTED)
-                pdf.draw_text(MARGIN_X + 88.0, y + 3.8, f"{line.account_code} {line.account_name[:17]}", size=7.1, bold=True, rgb=DEEP_BLUE)
+                    pdf.draw_text(MARGIN_X + 4.0, y + 3.0, date_lbl, size=6.7, bold=True, rgb=TEXT_DARK)
+                    pdf.draw_text(MARGIN_X + 4.0, y + 11.8, entry.entry_number, size=6.4, bold=True, rgb=POND_BLUE)
+                for ci, ctxt in enumerate(coa_wrapped):
+                    pdf.draw_text(MARGIN_X + 106.0, y + 3.5 + ci * 8.4, ctxt, size=6.9, bold=True, rgb=DEEP_BLUE)
                 for wi, wtxt in enumerate(wrapped):
-                    pdf.draw_text(MARGIN_X + 206.0, y + 3.5 + wi * 8.5, wtxt, size=7.1, rgb=TEXT_DARK)
+                    pdf.draw_text(MARGIN_X + 218.0, y + 3.5 + wi * 8.4, wtxt, size=7.0, rgb=TEXT_DARK)
 
                 deb_val = to_decimal(line.debit)
                 cred_val = to_decimal(line.credit)
-                pdf.draw_text(MARGIN_X + 365.0, y + 4.0, _format_rupiah_id(deb_val) if deb_val > ZERO_MONEY else "-", size=7.2, bold=(deb_val > ZERO_MONEY), rgb=POND_BLUE if deb_val > ZERO_MONEY else TEXT_MUTED, align="right", max_width=76.0)
-                pdf.draw_text(MARGIN_X + 445.0, y + 4.0, _format_rupiah_id(cred_val) if cred_val > ZERO_MONEY else "-", size=7.2, bold=(cred_val > ZERO_MONEY), rgb=DEEP_BLUE if cred_val > ZERO_MONEY else TEXT_MUTED, align="right", max_width=76.0)
+                pdf.draw_text(MARGIN_X + 370.0, y + 4.0, _format_rupiah_id(deb_val) if deb_val > ZERO_MONEY else "-", size=7.1, bold=(deb_val > ZERO_MONEY), rgb=POND_BLUE if deb_val > ZERO_MONEY else TEXT_MUTED, align="right", max_width=75.0)
+                pdf.draw_text(MARGIN_X + 448.0, y + 4.0, _format_rupiah_id(cred_val) if cred_val > ZERO_MONEY else "-", size=7.1, bold=(cred_val > ZERO_MONEY), rgb=DEEP_BLUE if cred_val > ZERO_MONEY else TEXT_MUTED, align="right", max_width=75.0)
                 y += row_h
                 row_idx += 1
 
         y = _ensure_space(pdf, y, 22.0)
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 20.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER)
         pdf.draw_text(MARGIN_X + 6.0, y + 5.5, "TOTAL DEBIT & KREDIT BUKU BESAR", size=8.0, bold=True, rgb=DEEP_BLUE)
-        pdf.draw_text(MARGIN_X + 365.0, y + 5.5, _format_rupiah_id(grand_debit), size=8.0, bold=True, rgb=POND_BLUE, align="right", max_width=76.0)
-        pdf.draw_text(MARGIN_X + 445.0, y + 5.5, _format_rupiah_id(grand_credit), size=8.0, bold=True, rgb=DEEP_BLUE, align="right", max_width=76.0)
+        pdf.draw_text(MARGIN_X + 370.0, y + 5.5, _format_rupiah_id(grand_debit), size=8.0, bold=True, rgb=POND_BLUE, align="right", max_width=75.0)
+        pdf.draw_text(MARGIN_X + 448.0, y + 5.5, _format_rupiah_id(grand_credit), size=8.0, bold=True, rgb=DEEP_BLUE, align="right", max_width=75.0)
 
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Buku Besar SAK")
     return pdf.build_bytes()

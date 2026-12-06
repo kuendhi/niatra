@@ -1,9 +1,10 @@
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
 from app.models.core_operations import (
@@ -23,6 +24,7 @@ from app.services.inventory_service import get_or_create_default_warehouse
 
 ZERO_MONEY = Decimal("0.00")
 MONEY_QUANT = Decimal("0.01")
+JOURNAL_NUMBER_PATTERN = re.compile(r"^JRN-\d{8}-\d{4,}$")
 
 # Akun standar SAK otomatis per tenant (idempoten, aman ditambah tanpa menimpa akun existing)
 STANDARD_SAK_COA: List[Tuple[str, str, str, str]] = [
@@ -35,7 +37,6 @@ STANDARD_SAK_COA: List[Tuple[str, str, str, str]] = [
     ("2103", "Titipan Ongkir (Pass-Through)", "liability", "credit"),
     ("2104", "Titipan / Uang Muka Pelanggan", "liability", "credit"),
     ("3101", "Modal Pemilik", "equity", "credit"),
-    ("3102", "Penyesuaian Persediaan (Pengadaan Langsung)", "equity", "credit"),
     ("4101", "Pendapatan Penjualan", "revenue", "credit"),
     ("4102", "Pendapatan Packing & Kemasan", "revenue", "credit"),
     ("4103", "Pendapatan Jasa & Perawatan", "revenue", "credit"),
@@ -130,20 +131,20 @@ FINANCE_CATEGORY_CATALOG: Dict[str, Dict[str, str]] = {
         "sak_note": "Mengurangi saldo Utang Titipan Ongkir (bukan beban Laba Rugi).",
     },
     "4103": {
-        "friendly_name": "Jasa & Perawatan Kolam",
-        "sak_note": "Pendapatan jasa kolam/karantina/keeping (masuk Laba Rugi & Omzet Pajak).",
+        "friendly_name": "Jasa, Perawatan & Tagihan Langsung",
+        "sak_note": "Pendapatan jasa kolam/karantina/keeping serta tagihan & kuitansi langsung non-barang (masuk Pendapatan Usaha Laba Rugi & Omzet Pajak).",
     },
     "4104": {
         "friendly_name": "Komisi, Lelang & Kontes",
         "sak_note": "Hadiah kontes, komisi makelar, & fee lelang (masuk Laba Rugi & Omzet Pajak).",
     },
     "4105": {
-        "friendly_name": "Penjualan Non-Kasir",
-        "sak_note": "Penjualan langsung di luar nota kasir POS (masuk Laba Rugi & Omzet Pajak).",
+        "friendly_name": "Penjualan Barang Non-Kasir",
+        "sak_note": "Penjualan barang/ikan langsung di luar nota kasir POS & tagihan jasa 4103 (masuk Pendapatan Usaha Laba Rugi & Omzet Pajak).",
     },
     "4109": {
-        "friendly_name": "Pendapatan Lain-Lain",
-        "sak_note": "Pemasukan usaha lainnya di luar kasir (masuk Laba Rugi & Omzet Pajak).",
+        "friendly_name": "Pendapatan Lain-Lain (Non-Operasional)",
+        "sak_note": "Pemasukan non-operasional di luar usaha utama (disajikan terpisah pada kelompok Pendapatan/Beban Lain-Lain setelah Laba Usaha).",
     },
     "3101": {
         "friendly_name": "Tambahan Modal Pemilik",
@@ -283,9 +284,10 @@ def create_balanced_journal(
             f"Jurnal SAK tidak seimbang: Total Debit ({total_debit}) != Total Kredit ({total_credit})."
         )
 
+    cleaned_custom_no = entry_number.strip() if entry_number and entry_number.strip() else ""
     final_entry_number = (
-        entry_number.strip()
-        if entry_number and entry_number.strip()
+        cleaned_custom_no
+        if cleaned_custom_no and JOURNAL_NUMBER_PATTERN.match(cleaned_custom_no)
         else _next_entry_number(db, tenant_id, entry_date)
     )
     entry = JournalEntry(
@@ -374,6 +376,17 @@ def post_pos_sale_journal(
     sale_items = list(items) if items is not None else list(sale.items)
     if not sale_items:
         raise ValueError("Transaksi penjualan wajib memiliki minimal 1 item.")
+
+    if sale.public_id:
+        existing_journal = db.execute(
+            select(JournalEntry).where(
+                JournalEntry.tenant_id == sale.tenant_id,
+                JournalEntry.reference_type == "pos_sale",
+                JournalEntry.reference_id == sale.public_id,
+            )
+        ).scalar_one_or_none()
+        if existing_journal is not None:
+            return existing_journal
 
     subtotal_sales = to_decimal(sale.subtotal_sales)
     discount_amount = to_decimal(sale.discount_amount)
@@ -610,24 +623,6 @@ def post_pos_sale_journal(
 
     direct_hpp_total = direct_hpp_total.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
     all_hpp_total = all_hpp_total.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
-
-    if direct_hpp_total > ZERO_MONEY:
-        journal_lines.append(
-            {
-                "account_code": "1104",
-                "debit": direct_hpp_total,
-                "credit": ZERO_MONEY,
-                "memo": f"Pengadaan otomatis Gudang Fallback ({sale.invoice_number})",
-            }
-        )
-        journal_lines.append(
-            {
-                "account_code": "3102",
-                "debit": ZERO_MONEY,
-                "credit": direct_hpp_total,
-                "memo": f"Penyesuaian persediaan pengadaan langsung ({sale.invoice_number})",
-            }
-        )
 
     if all_hpp_total > ZERO_MONEY:
         journal_lines.append(
@@ -1183,3 +1178,254 @@ def post_stock_opname_journal(
         lines=lines,
         created_by=created_by if created_by is not None else session.created_by,
     )
+
+
+def reconcile_sak_journals_task46a(db: Session) -> Dict[str, int]:
+    """
+    Rekonsiliasi & pembersihan idempoten TASK_46A:
+    1. Hapus duplikat jurnal customer_invoice & pos_sale (pertahankan id terendah).
+    2. Hapus jurnal customer_invoice yatim (orphan) yang tagihannya tidak ada.
+    3. Hapus pasangan Gudang Fallback Dr 1104 / Cr 3102 dari jurnal pos_sale & customer_invoice.
+    4. Reklasifikasi baris akun 3102 yang tersisa (mis. manual_stock) ke 2101 Utang Usaha,
+       lalu nonaktifkan akun 3102 jika sudah bersih.
+    5. Seragamkan seluruh entry_number yang tidak sesuai pola JRN-YYYYMMDD-XXXX.
+    """
+    from app.models.customer_invoice import CustomerInvoice, CustomerInvoicePayment
+
+    stats: Dict[str, int] = {
+        "duplicates_removed": 0,
+        "orphans_removed": 0,
+        "fallback_3102_cleaned": 0,
+        "manual_3102_reclassified": 0,
+        "entry_numbers_fixed": 0,
+    }
+
+    # 1. Deduplikasi customer_invoice & pos_sale
+    dup_groups = db.execute(
+        select(
+            JournalEntry.tenant_id,
+            JournalEntry.reference_type,
+            JournalEntry.reference_id,
+        )
+        .where(
+            JournalEntry.reference_type.in_(["customer_invoice", "pos_sale"]),
+            JournalEntry.reference_id.is_not(None),
+        )
+        .group_by(
+            JournalEntry.tenant_id,
+            JournalEntry.reference_type,
+            JournalEntry.reference_id,
+        )
+        .having(func.count(JournalEntry.id) > 1)
+    ).all()
+
+    for t_id, ref_type, ref_id in dup_groups:
+        entries = (
+            db.execute(
+                select(JournalEntry)
+                .where(
+                    JournalEntry.tenant_id == t_id,
+                    JournalEntry.reference_type == ref_type,
+                    JournalEntry.reference_id == ref_id,
+                )
+                .order_by(JournalEntry.id.asc())
+            )
+            .scalars()
+            .all()
+        )
+        if len(entries) <= 1:
+            continue
+        keep_entry = entries[0]
+        for extra in entries[1:]:
+            linked_payments = (
+                db.execute(
+                    select(CustomerInvoicePayment).where(
+                        CustomerInvoicePayment.journal_entry_id == extra.id
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for pay in linked_payments:
+                pay.journal_entry_id = keep_entry.id
+            db.delete(extra)
+            stats["duplicates_removed"] += 1
+    db.flush()
+
+    # 2. Hapus jurnal customer_invoice orphan
+    inv_journals = (
+        db.execute(
+            select(JournalEntry).where(
+                JournalEntry.reference_type == "customer_invoice",
+                JournalEntry.reference_id.is_not(None),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if inv_journals:
+        valid_inv_keys = set(
+            db.execute(select(CustomerInvoice.tenant_id, CustomerInvoice.public_id)).all()
+        )
+        for je in inv_journals:
+            if (je.tenant_id, je.reference_id) not in valid_inv_keys:
+                linked_payments = (
+                    db.execute(
+                        select(CustomerInvoicePayment).where(
+                            CustomerInvoicePayment.journal_entry_id == je.id
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for pay in linked_payments:
+                    pay.journal_entry_id = None
+                db.delete(je)
+                stats["orphans_removed"] += 1
+        db.flush()
+
+    # 3. Bersihkan pasangan Gudang Fallback Dr 1104 / Cr 3102 pada pos_sale & customer_invoice
+    coa_3102_ids = (
+        db.execute(
+            select(ChartOfAccount.id).where(ChartOfAccount.code == "3102")
+        )
+        .scalars()
+        .all()
+    )
+    if coa_3102_ids:
+        candidate_entry_ids = (
+            db.execute(
+                select(JournalEntry.id)
+                .join(JournalLine, JournalLine.journal_entry_id == JournalEntry.id)
+                .where(
+                    JournalEntry.reference_type.in_(["pos_sale", "customer_invoice"]),
+                    JournalLine.account_id.in_(coa_3102_ids),
+                )
+                .distinct()
+            )
+            .scalars()
+            .all()
+        )
+        if candidate_entry_ids:
+            entries_with_3102 = (
+                db.execute(
+                    select(JournalEntry)
+                    .options(selectinload(JournalEntry.lines).selectinload(JournalLine.account))
+                    .where(JournalEntry.id.in_(candidate_entry_ids))
+                )
+                .scalars()
+                .all()
+            )
+            for je in entries_with_3102:
+                lines_all = list(je.lines)
+                lines_3102 = [
+                    ln for ln in lines_all if ln.account and ln.account.code == "3102"
+                ]
+                if not lines_3102:
+                    continue
+
+                removed_ids = set()
+                for ln3102 in lines_3102:
+                    amt = to_decimal(ln3102.credit)
+                    if amt <= ZERO_MONEY or to_decimal(ln3102.debit) > ZERO_MONEY:
+                        continue
+                    match_1104 = None
+                    for ln in lines_all:
+                        if ln.id in removed_ids or not ln.account or ln.account.code != "1104":
+                            continue
+                        if to_decimal(ln.debit) != amt or to_decimal(ln.credit) != ZERO_MONEY:
+                            continue
+                        memo_low = (ln.memo or "").lower()
+                        if "gudang fallback" in memo_low or "aset gudang otomatis" in memo_low:
+                            match_1104 = ln
+                            break
+                        if match_1104 is None:
+                            match_1104 = ln
+                    if match_1104 is not None:
+                        removed_ids.add(ln3102.id)
+                        removed_ids.add(match_1104.id)
+
+                if not removed_ids:
+                    continue
+
+                remaining = [ln for ln in lines_all if ln.id not in removed_ids]
+                new_deb = sum((to_decimal(ln.debit) for ln in remaining), ZERO_MONEY).quantize(
+                    MONEY_QUANT, rounding=ROUND_HALF_UP
+                )
+                new_cred = sum((to_decimal(ln.credit) for ln in remaining), ZERO_MONEY).quantize(
+                    MONEY_QUANT, rounding=ROUND_HALF_UP
+                )
+                if remaining and new_deb == new_cred and new_deb > ZERO_MONEY:
+                    for ln in lines_all:
+                        if ln.id in removed_ids:
+                            db.delete(ln)
+                    je.total_debit = new_deb
+                    je.total_credit = new_cred
+                    stats["fallback_3102_cleaned"] += 1
+            db.flush()
+
+        # 4. Reklasifikasi baris 3102 tersisa (misal manual_stock) ke 2101 Utang Usaha
+        remaining_3102_lines = (
+            db.execute(
+                select(JournalLine)
+                .join(ChartOfAccount, ChartOfAccount.id == JournalLine.account_id)
+                .where(ChartOfAccount.code == "3102")
+            )
+            .scalars()
+            .all()
+        )
+        coa_cache: Dict[str, Dict[str, ChartOfAccount]] = {}
+        for ln in remaining_3102_lines:
+            if ln.tenant_id not in coa_cache:
+                coa_cache[ln.tenant_id] = ensure_tenant_coa(db, ln.tenant_id)
+            acc_2101 = coa_cache[ln.tenant_id].get("2101")
+            if acc_2101 is not None:
+                ln.account_id = acc_2101.id
+                if ln.memo:
+                    ln.memo = (
+                        ln.memo.replace("3102", "2101")
+                        .replace("Penyesuaian persediaan", "Pengadaan stok utang usaha")
+                    )[:255]
+                stats["manual_3102_reclassified"] += 1
+        db.flush()
+
+        # Nonaktifkan akun 3102 yang sudah bersih dari mutasi
+        acc_3102_rows = (
+            db.execute(select(ChartOfAccount).where(ChartOfAccount.code == "3102"))
+            .scalars()
+            .all()
+        )
+        for acc_3102 in acc_3102_rows:
+            used_cnt = int(
+                db.execute(
+                    select(func.count(JournalLine.id)).where(
+                        JournalLine.account_id == acc_3102.id
+                    )
+                ).scalar_one()
+                or 0
+            )
+            if used_cnt == 0 and acc_3102.is_active:
+                acc_3102.is_active = False
+        db.flush()
+
+    # 5. Seragamkan nomor jurnal ke JRN-YYYYMMDD-XXXX
+    all_entries_for_no = (
+        db.execute(
+            select(JournalEntry).order_by(
+                JournalEntry.tenant_id.asc(),
+                JournalEntry.entry_date.asc(),
+                JournalEntry.id.asc(),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for je in all_entries_for_no:
+        curr_no = (je.entry_number or "").strip()
+        if not JOURNAL_NUMBER_PATTERN.match(curr_no):
+            je.entry_number = _next_entry_number(db, je.tenant_id, je.entry_date)
+            db.flush()
+            stats["entry_numbers_fixed"] += 1
+
+    db.flush()
+    return stats

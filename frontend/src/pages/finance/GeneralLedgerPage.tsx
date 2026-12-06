@@ -111,7 +111,7 @@ export function GeneralLedgerPage() {
         <div className="flex flex-col gap-[8px] lg:gap-4">
           <FinancePageHeader
             title="Buku Besar & Jurnal Umum"
-            subtitle="Catatan Debit & Kredit otomatis setiap transaksi."
+            subtitle="Acuan: SAK EMKM / SAK Entitas Privat · Catatan Debit & Kredit otomatis setiap transaksi."
             dateMode="range"
             startDate={startDate}
             endDate={endDate}

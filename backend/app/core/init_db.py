@@ -54,7 +54,10 @@ from app.models import (
     User,
     UserBiometricCredential,
 )
-from app.services.accounting_service import ensure_tenant_coa
+from app.services.accounting_service import (
+    ensure_tenant_coa,
+    reconcile_sak_journals_task46a,
+)
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
 from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.security_utils import hash_password, utcnow, verify_password
@@ -1067,6 +1070,7 @@ def seed_initial_data(db: Session) -> None:
 
     _migrate_legacy_users_pin(db, settings)
     _ensure_superadmin_pin_task38a(db, settings)
+    reconcile_sak_journals_task46a(db)
     db.commit()
 
 

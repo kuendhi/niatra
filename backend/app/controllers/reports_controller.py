@@ -130,24 +130,31 @@ def _compute_profit_loss(
     revenues: List[AccountBalanceLine] = []
     cogs: List[AccountBalanceLine] = []
     expenses: List[AccountBalanceLine] = []
+    other_incomes: List[AccountBalanceLine] = []
+    tax_expenses: List[AccountBalanceLine] = []
 
     total_revenue = ZERO_MONEY
     total_cogs = ZERO_MONEY
     total_expenses = ZERO_MONEY
+    total_other_income = ZERO_MONEY
+    total_tax_expense = ZERO_MONEY
 
     for acc in sorted(coa_map.values(), key=lambda a: a.code):
         deb, cred = totals_by_acc_id.get(acc.id, (ZERO_MONEY, ZERO_MONEY))
         if acc.account_type == "revenue":
             amount = (cred - deb).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            revenues.append(
-                AccountBalanceLine(
-                    account_code=acc.code,
-                    account_name=acc.name,
-                    account_type=acc.account_type,
-                    amount=amount,
-                )
+            line = AccountBalanceLine(
+                account_code=acc.code,
+                account_name=acc.name,
+                account_type=acc.account_type,
+                amount=amount,
             )
-            total_revenue += amount
+            if acc.code == "4109":
+                other_incomes.append(line)
+                total_other_income += amount
+            else:
+                revenues.append(line)
+                total_revenue += amount
         elif acc.account_type == "cogs":
             amount = (deb - cred).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             cogs.append(
@@ -161,32 +168,52 @@ def _compute_profit_loss(
             total_cogs += amount
         elif acc.account_type == "expense":
             amount = (deb - cred).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            expenses.append(
-                AccountBalanceLine(
-                    account_code=acc.code,
-                    account_name=acc.name,
-                    account_type=acc.account_type,
-                    amount=amount,
-                )
+            line = AccountBalanceLine(
+                account_code=acc.code,
+                account_name=acc.name,
+                account_type=acc.account_type,
+                amount=amount,
             )
-            total_expenses += amount
+            if acc.code == "6109":
+                tax_expenses.append(line)
+                total_tax_expense += amount
+            else:
+                expenses.append(line)
+                total_expenses += amount
 
     total_revenue = total_revenue.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     total_cogs = total_cogs.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     total_expenses = total_expenses.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_other_income = total_other_income.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_tax_expense = total_tax_expense.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     gross_profit = (total_revenue - total_cogs).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    net_profit = (gross_profit - total_expenses).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    operating_profit = (gross_profit - total_expenses).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    profit_before_tax = (operating_profit + total_other_income).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    net_profit = (profit_before_tax - total_tax_expense).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
 
     return ProfitLossResponse(
+        sak_standard="SAK EMKM / SAK Entitas Privat",
         start_date=start_date,
         end_date=end_date,
         revenues=revenues,
         cogs=cogs,
         expenses=expenses,
+        other_incomes=other_incomes,
+        tax_expenses=tax_expenses,
         total_revenue=total_revenue,
         total_cogs=total_cogs,
         gross_profit=gross_profit,
         total_expenses=total_expenses,
+        operating_profit=operating_profit,
+        total_other_income=total_other_income,
+        profit_before_tax=profit_before_tax,
+        total_tax_expense=total_tax_expense,
         net_profit=net_profit,
     )
 
@@ -250,6 +277,8 @@ def _compute_balance_sheet(
             total_liabilities += bal
         elif acc.account_type == "equity":
             bal = (cred - deb).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if (acc.code == "3102" or not acc.is_active) and bal == ZERO_MONEY:
+                continue
             equities.append(
                 AccountBalanceLine(
                     account_code=acc.code,
@@ -656,15 +685,19 @@ def export_report_csv(
 
     if report_type == "profit_loss":
         pl = _compute_profit_loss(db, tenant_id, s_date, e_date)
-        rows.append(["Laporan Laba Rugi SAK", f"{pl.start_date} s/d {pl.end_date}", ""])
+        rows.append(["Laporan Laba Rugi SAK", f"{pl.start_date} s/d {pl.end_date}", pl.sak_standard, ""])
         rows.append(["Kode Akun", "Nama Akun", "Kategori", "Nominal (Rp)"])
-        for line in pl.revenues + pl.cogs + pl.expenses:
+        for line in pl.revenues + pl.cogs + pl.expenses + pl.other_incomes + pl.tax_expenses:
             rows.append([line.account_code, line.account_name, line.account_type, str(line.amount)])
-        rows.append(["", "Total Pendapatan", "summary", str(pl.total_revenue)])
+        rows.append(["", "Total Pendapatan Usaha", "summary", str(pl.total_revenue)])
         rows.append(["", "Total HPP", "summary", str(pl.total_cogs)])
         rows.append(["", "Laba Kotor", "summary", str(pl.gross_profit)])
         rows.append(["", "Total Beban Operasional", "summary", str(pl.total_expenses)])
-        rows.append(["", "Laba Bersih", "summary", str(pl.net_profit)])
+        rows.append(["", "Laba / Rugi Usaha", "summary", str(pl.operating_profit)])
+        rows.append(["", "Total Pendapatan Lain-Lain (Non-Operasional)", "summary", str(pl.total_other_income)])
+        rows.append(["", "Laba / Rugi Sebelum Pajak", "summary", str(pl.profit_before_tax)])
+        rows.append(["", "Total Beban Pajak & PPh Final UMKM", "summary", str(pl.total_tax_expense)])
+        rows.append(["", "Laba / Rugi Bersih Periode Berjalan", "summary", str(pl.net_profit)])
 
     elif report_type == "balance_sheet":
         bs = _compute_balance_sheet(db, tenant_id, target_date)

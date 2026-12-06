@@ -67,8 +67,21 @@ def _pdf_safe_text(raw: str) -> str:
 
 
 def _estimate_text_width(text: str, font_size: float, bold: bool = False) -> float:
-    factor = 0.56 if bold else 0.52
-    return len(text) * font_size * factor
+    """Estimasi lebar teks Helvetica/Helvetica-Bold per karakter agar rata kanan presisi."""
+    total = 0.0
+    for ch in text or "":
+        if ch in "iIl1.,:;|!' ":
+            w = 0.30 if bold else 0.28
+        elif ch in "MW":
+            w = 0.90 if bold else 0.86
+        elif "A" <= ch <= "Z":
+            w = 0.73 if bold else 0.69
+        elif "0" <= ch <= "9":
+            w = 0.58 if bold else 0.56
+        else:
+            w = 0.55 if bold else 0.52
+        total += w
+    return total * font_size
 
 
 def _wrap_text(text: str, max_width: float, font_size: float, bold: bool = False) -> List[str]:

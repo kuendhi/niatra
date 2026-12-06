@@ -183,19 +183,27 @@ export interface AccountBalanceLineDto {
 }
 
 export interface ProfitLossDto {
+  sak_standard?: string
   start_date: string
   end_date: string
   revenues: AccountBalanceLineDto[]
   cogs: AccountBalanceLineDto[]
   expenses: AccountBalanceLineDto[]
+  other_incomes?: AccountBalanceLineDto[]
+  tax_expenses?: AccountBalanceLineDto[]
   total_revenue: string
   total_cogs: string
   gross_profit: string
   total_expenses: string
+  operating_profit?: string
+  total_other_income?: string
+  profit_before_tax?: string
+  total_tax_expense?: string
   net_profit: string
 }
 
 export interface BalanceSheetDto {
+  sak_standard?: string
   as_of_date: string
   assets: AccountBalanceLineDto[]
   liabilities: AccountBalanceLineDto[]
@@ -421,27 +429,30 @@ export const INCOME_CATEGORY_OPTIONS: Array<{
 }> = [
   {
     code: '4103',
-    shortLabel: 'Jasa Kolam / Karantina / Layanan',
+    shortLabel: 'Jasa Kolam / Karantina / Tagihan Langsung',
     label: '4103 · Pendapatan Jasa & Perawatan',
-    description: 'Masuk Pendapatan di Laba Rugi, Arus Kas & rekap omzet.',
+    description:
+      'Pendapatan jasa kolam/karantina/keeping serta tagihan & kuitansi langsung non-barang (Pendapatan Usaha).',
   },
   {
     code: '4104',
     shortLabel: 'Komisi / Lelang / Hadiah Kontes',
     label: '4104 · Komisi, Lelang & Kontes',
-    description: 'Masuk Pendapatan di Laba Rugi, Arus Kas & rekap omzet.',
+    description: 'Masuk Pendapatan Usaha di Laba Rugi, Arus Kas & rekap omzet.',
   },
   {
     code: '4105',
-    shortLabel: 'Penjualan Non-Kasir / Borongan',
-    label: '4105 · Penjualan Non-Kasir',
-    description: 'Masuk Pendapatan di Laba Rugi, Arus Kas & rekap omzet.',
+    shortLabel: 'Penjualan Barang Non-Kasir / Borongan',
+    label: '4105 · Penjualan Barang Non-Kasir',
+    description:
+      'Penjualan barang/ikan langsung di luar nota kasir POS & di luar tagihan jasa 4103 (Pendapatan Usaha).',
   },
   {
     code: '4109',
-    shortLabel: 'Pendapatan Lain-Lain',
+    shortLabel: 'Pendapatan Lain-Lain (Non-Operasional)',
     label: '4109 · Pendapatan Lain-Lain',
-    description: 'Masuk Pendapatan di Laba Rugi, Arus Kas & rekap omzet.',
+    description:
+      'Pemasukan non-operasional di luar usaha utama (disajikan terpisah setelah Laba Usaha).',
   },
   {
     code: '3101',
@@ -459,14 +470,14 @@ export const COA_FILTER_OPTIONS: Array<{ code: string; name: string }> = [
   { code: '2101', name: '2101 · Utang Usaha' },
   { code: '2102', name: '2102 · Utang PPN Keluaran' },
   { code: '2103', name: '2103 · Titipan Ongkir (Pass-Through)' },
+  { code: '2104', name: '2104 · Titipan / Uang Muka Pelanggan' },
   { code: '3101', name: '3101 · Modal Pemilik' },
-  { code: '3102', name: '3102 · Penyesuaian Persediaan' },
   { code: '4101', name: '4101 · Pendapatan Penjualan' },
   { code: '4102', name: '4102 · Pendapatan Packing & Kemasan' },
-  { code: '4103', name: '4103 · Pendapatan Jasa & Perawatan' },
+  { code: '4103', name: '4103 · Pendapatan Jasa, Perawatan & Tagihan' },
   { code: '4104', name: '4104 · Pendapatan Komisi, Lelang & Kontes' },
-  { code: '4105', name: '4105 · Pendapatan Penjualan Non-Kasir' },
-  { code: '4109', name: '4109 · Pendapatan Lain-Lain' },
+  { code: '4105', name: '4105 · Pendapatan Penjualan Barang Non-Kasir' },
+  { code: '4109', name: '4109 · Pendapatan Lain-Lain (Non-Operasional)' },
   { code: '5101', name: '5101 · Harga Pokok Penjualan (HPP)' },
   { code: '6101', name: '6101 · Beban Operasional Umum' },
   { code: '6102', name: '6102 · Beban Pakan & Perawatan' },
@@ -476,6 +487,7 @@ export const COA_FILTER_OPTIONS: Array<{ code: string; name: string }> = [
   { code: '6106', name: '6106 · Beban Listrik, Air & Utilitas' },
   { code: '6107', name: '6107 · Beban Obat, Karantina & Kesehatan' },
   { code: '6108', name: '6108 · Beban Pemasaran, Kontes & Promosi' },
+  { code: '6109', name: '6109 · Beban Pajak & PPh Final UMKM' },
 ]
 
 function toLocalIsoDate(dt: Date): string {

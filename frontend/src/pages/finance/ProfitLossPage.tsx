@@ -79,6 +79,17 @@ export function ProfitLossPage() {
   }
 
   const netProfitNum = Number(data?.net_profit ?? 0)
+  const operatingProfitVal =
+    data?.operating_profit ??
+    String(Number(data?.gross_profit ?? 0) - Number(data?.total_expenses ?? 0))
+  const totalOtherIncomeVal = data?.total_other_income ?? '0.00'
+  const profitBeforeTaxVal =
+    data?.profit_before_tax ??
+    String(Number(operatingProfitVal) + Number(totalOtherIncomeVal))
+  const totalTaxExpenseVal = data?.total_tax_expense ?? '0.00'
+  const otherIncomes = data?.other_incomes ?? []
+  const taxExpenses = data?.tax_expenses ?? []
+  const sakStandard = data?.sak_standard || 'SAK EMKM / SAK Entitas Privat'
 
   return (
     <AppShell title="Laba Rugi SAK" subtitle="Omzet, HPP & Profit">
@@ -92,7 +103,7 @@ export function ProfitLossPage() {
         <div className="flex flex-col gap-[8px] lg:gap-4">
           <FinancePageHeader
             title="Laporan Laba Rugi (SAK)"
-            subtitle="Titipan Ongkir (2103) tidak dihitung ke dalam omzet."
+            subtitle={`Acuan: ${sakStandard} · Titipan Ongkir (2103) tidak dihitung ke dalam omzet.`}
             dateMode="range"
             startDate={startDate}
             endDate={endDate}
@@ -122,17 +133,37 @@ export function ProfitLossPage() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-[6px] lg:gap-4">
+              <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
                 <div className="pond-card p-2.5 lg:p-4">
-                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Omzet</p>
-                  <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-deep)] lg:text-[22px]">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Pendapatan Usaha</p>
+                  <p className="mt-0.5 text-[15px] font-extrabold text-[var(--blue-deep)] lg:text-[20px]">
                     {formatRupiah(data.total_revenue)}
                   </p>
                 </div>
                 <div className="pond-card p-2.5 lg:p-4">
-                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Laba Bersih</p>
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Laba / Rugi Usaha</p>
                   <p
-                    className={`mt-0.5 text-[16px] font-extrabold lg:text-[22px] ${
+                    className={`mt-0.5 text-[15px] font-extrabold lg:text-[20px] ${
+                      Number(operatingProfitVal) < 0 ? 'text-[var(--danger)]' : 'text-[var(--blue-deep)]'
+                    }`}
+                  >
+                    {formatRupiah(operatingProfitVal)}
+                  </p>
+                </div>
+                <div className="pond-card p-2.5 lg:p-4">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Laba Sblm Pajak</p>
+                  <p
+                    className={`mt-0.5 text-[15px] font-extrabold lg:text-[20px] ${
+                      Number(profitBeforeTaxVal) < 0 ? 'text-[var(--danger)]' : 'text-[var(--blue-deep)]'
+                    }`}
+                  >
+                    {formatRupiah(profitBeforeTaxVal)}
+                  </p>
+                </div>
+                <div className="pond-card p-2.5 lg:p-4">
+                  <p className="pond-meta font-semibold text-[var(--text-muted)]">Laba / Rugi Bersih</p>
+                  <p
+                    className={`mt-0.5 text-[15px] font-extrabold lg:text-[20px] ${
                       netProfitNum < 0 ? 'text-[var(--danger)]' : 'text-[var(--blue-pond)]'
                     }`}
                   >
@@ -158,10 +189,13 @@ export function ProfitLossPage() {
                       </div>
                     ))}
                     <div className="flex justify-between bg-[var(--blue-water-bg-2)] px-2 py-1.5 text-[13px] font-extrabold text-[var(--blue-deep)]">
-                      <span>Total Pendapatan</span>
+                      <span>Total Pendapatan Usaha</span>
                       <span>{formatRupiah(data.total_revenue)}</span>
                     </div>
                   </div>
+                  <p className="mt-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-1)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--blue-deep)]">
+                    <strong>Pemetaan Akun:</strong> <code>4103</code> untuk jasa kolam, perawatan &amp; tagihan/kuitansi langsung non-barang · <code>4105</code> untuk penjualan barang/ikan langsung di luar kasir POS &amp; <code>4103</code>.
+                  </p>
                 </div>
 
                 <div>
@@ -203,12 +237,66 @@ export function ProfitLossPage() {
                       <span>Total Beban Operasional</span>
                       <span>{formatRupiah(data.total_expenses)}</span>
                     </div>
+                    <div className="flex justify-between bg-[var(--aqua-soft)]/55 px-2 py-1.5 text-[13px] font-extrabold text-[var(--blue-deep)]">
+                      <span>Laba / Rugi Usaha (Operasional)</span>
+                      <span>{formatRupiah(operatingProfitVal)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <h2 className="pond-h2 text-[var(--blue-deep)]">
+                    4. Pendapatan / Beban Lain-Lain (Non-Operasional)
+                  </h2>
+                  <div className="mt-1.5 divide-y divide-[var(--border-soft)]">
+                    {otherIncomes.map((line) => (
+                      <div key={line.account_code} className="flex justify-between gap-2 py-1.5 text-[12.5px]">
+                        <span className="min-w-0 truncate">
+                          <strong className="text-[var(--text-muted)]">{line.account_code}</strong>{' '}
+                          {line.account_name}
+                        </span>
+                        <span className="shrink-0 font-bold text-[var(--blue-navy-text)]">
+                          {formatRupiah(line.amount)}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between bg-[var(--blue-water-bg-2)] px-2 py-1.5 text-[13px] font-extrabold text-[var(--blue-deep)]">
+                      <span>Total Pendapatan Lain-Lain (4109)</span>
+                      <span>{formatRupiah(totalOtherIncomeVal)}</span>
+                    </div>
+                    <div className="flex justify-between bg-[var(--aqua-soft)]/55 px-2 py-1.5 text-[13px] font-extrabold text-[var(--blue-deep)]">
+                      <span>Laba / Rugi Sebelum Pajak</span>
+                      <span>{formatRupiah(profitBeforeTaxVal)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <h2 className="pond-h2 text-[var(--blue-deep)]">
+                    5. Beban Pajak Penghasilan / PPh Final UMKM
+                  </h2>
+                  <div className="mt-1.5 divide-y divide-[var(--border-soft)]">
+                    {taxExpenses.map((line) => (
+                      <div key={line.account_code} className="flex justify-between gap-2 py-1.5 text-[12.5px]">
+                        <span className="min-w-0 truncate">
+                          <strong className="text-[var(--text-muted)]">{line.account_code}</strong>{' '}
+                          {line.account_name}
+                        </span>
+                        <span className="shrink-0 font-bold text-[var(--blue-navy-text)]">
+                          {formatRupiah(line.amount)}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between bg-[var(--blue-water-bg-2)] px-2 py-1.5 text-[13px] font-extrabold text-[var(--blue-navy-text)]">
+                      <span>Total Beban Pajak (6109)</span>
+                      <span>{formatRupiah(totalTaxExpenseVal)}</span>
+                    </div>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between rounded-[12px] bg-[var(--aqua-soft)] px-3 py-2.5">
                   <span className="text-[14px] font-extrabold text-[var(--blue-deep)]">
-                    Laba / Rugi Bersih
+                    Laba / Rugi Bersih Periode Berjalan
                   </span>
                   <span
                     className={`text-[18px] font-extrabold ${

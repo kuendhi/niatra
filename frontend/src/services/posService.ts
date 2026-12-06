@@ -301,7 +301,7 @@ export interface InventoryStockInPayload {
   movement_type: 'stock_in' | 'adjustment'
   qty: number
   unit_cost: string
-  credit_account_code: '1101' | '1102' | '3102'
+  credit_account_code: '1101' | '1102' | '2101' | '3101'
   source_module?: string | null
   source_ref_id?: string | null
   is_listed_online?: boolean
