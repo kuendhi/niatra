@@ -418,7 +418,9 @@ p, li {
   .niatra-ripple-3,
   .niatra-koi-swim,
   .pond-shimmer::after,
-  .pond-ripple-dot {
+  .pond-ripple-dot,
+  .pond-logo-float,
+  .pond-logo-ring {
     animation: none !important;
   }
 }
@@ -483,4 +485,35 @@ p, li {
 .pond-ripple-dot-3 {
   background-color: #0A6EBD;
   animation-delay: 0.36s;
+}
+
+/* Animasi Logo Utama Niatra (GPU-Friendly + Halus Biru Kolam — TASK_19A) */
+@keyframes niatraLogoFloat {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.04);
+  }
+}
+
+@keyframes niatraLogoRing {
+  0% {
+    transform: scale(0.84);
+    opacity: 0.7;
+  }
+  75%, 100% {
+    transform: scale(1.3);
+    opacity: 0;
+  }
+}
+
+.pond-logo-float {
+  animation: niatraLogoFloat 2.1s ease-in-out infinite;
+  will-change: transform;
+}
+
+.pond-logo-ring {
+  animation: niatraLogoRing 1.9s cubic-bezier(0.2, 0.7, 0.4, 1) infinite;
+  will-change: transform, opacity;
 }

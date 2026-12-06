@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
+import { NiatraLogoLoader } from '../components/NiatraLogoLoader'
 import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import {
@@ -185,9 +186,10 @@ export function SyncQueuePage() {
             type="button"
             disabled={!isOnline || syncing}
             onClick={handleManualSync}
-            className="pond-btn-primary min-h-[44px] px-4 text-[13px] disabled:opacity-55"
+            className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 px-4 text-[13px] disabled:opacity-55"
           >
-            {syncing ? 'Menyinkronkan...' : 'Kirim Antrean Sekarang'}
+            {syncing && <NiatraLogoLoader size="xs" showLabel={false} label="Sedang menyinkronkan..." />}
+            <span>{syncing ? 'Menyinkronkan...' : 'Kirim Antrean Sekarang'}</span>
           </button>
         </section>
 

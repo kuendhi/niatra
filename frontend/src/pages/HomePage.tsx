@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { NiatraBrandMark, NiatraLogoLoader } from '../components/NiatraLogoLoader'
 import { apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import { getBrowserPlatformInfo, isBrowserVisitor } from '../utils/androidBridge'
@@ -126,7 +127,10 @@ export function HomePage() {
               </span>
             )}
           </div>
-          <h1 className="pond-h1 mt-1.5 text-white">Niatra — POS &amp; ERP Ikan Koi</h1>
+          <div className="mt-1.5 flex items-center gap-2.5">
+            <NiatraBrandMark sizeClass="h-10 w-10 lg:h-12 lg:w-12" />
+            <h1 className="pond-h1 text-white">Niatra — POS &amp; ERP Ikan Koi</h1>
+          </div>
           <p className="pond-body mt-1 text-[var(--aqua-soft)]">
             Catat ikan koi, penjualan kolam, pakan, dan pembukuan harian dalam satu tempat yang jelas.
           </p>
@@ -231,16 +235,7 @@ export function HomePage() {
             </>
           ) : state === 'loading' ? (
             <div className="flex w-full items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1" aria-hidden="true">
-                  <span className="pond-ripple-dot" />
-                  <span className="pond-ripple-dot pond-ripple-dot-2" />
-                  <span className="pond-ripple-dot pond-ripple-dot-3" />
-                </span>
-                <span className="text-[12.5px] font-semibold text-[#063A5E]">
-                  Menghubungkan layanan...
-                </span>
-              </div>
+              <NiatraLogoLoader size="sm" label="Menghubungkan layanan..." />
               <span className="pond-shimmer rounded-full px-3 py-1 text-[11px] font-bold text-[#063A5E]">
                 Memeriksa
               </span>

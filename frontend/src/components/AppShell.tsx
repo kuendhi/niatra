@@ -5,6 +5,7 @@ import { useSyncStatus } from '../stores/syncStore'
 import { checkCanAccess, checkHasAddon } from '../utils/access'
 import { resolveMediaUrl } from '../utils/media'
 import { MobileBottomNavModal } from './MobileBottomNavModal'
+import { NIATRA_BRAND_LOGO, NiatraBrandMark, NiatraLogoLoader } from './NiatraLogoLoader'
 
 interface NavItem {
   to: string
@@ -153,11 +154,11 @@ function getAccountInitials(name?: string): string {
 
 export function AppShell({ title, subtitle, children }: AppShellProps) {
   const { user, logout, isOfflineSession, sessionNeedsReauth } = useAuth()
-  const { isHybrid, isOnline, pendingCount, authRequiredCount, conflictCount } = useSyncStatus()
+  const { isHybrid, isOnline, pendingCount, authRequiredCount, conflictCount, syncing } = useSyncStatus()
   const location = useLocation()
   const navigate = useNavigate()
 
-  const showSyncBadge = isHybrid || pendingCount > 0 || !isOnline || isOfflineSession || sessionNeedsReauth
+  const showSyncBadge = isHybrid || pendingCount > 0 || !isOnline || isOfflineSession || sessionNeedsReauth || syncing
   const syncBadgeClass =
     sessionNeedsReauth || authRequiredCount > 0 || conflictCount > 0
       ? 'bg-[#F59E0B] text-[#0B2A3F]'
@@ -169,6 +170,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
 
   const isSuperAdmin = user?.role === 'superadmin'
   const logoSrc = resolveMediaUrl(user?.tenant?.logo_url)
+  const effectiveLogoSrc = logoSrc || NIATRA_BRAND_LOGO
   const avatarSrc = resolveMediaUrl(user?.avatar_url)
   const [avatarBroken, setAvatarBroken] = useState(false)
 
@@ -299,13 +301,11 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       {/* Header Sticky HP (< 1024px), tinggi 46px 1 baris rapat */}
       <header className="no-print sticky top-0 z-30 flex h-[46px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--white)] px-[8px] lg:hidden">
         <div className="flex min-w-0 items-center gap-1.5">
-          {logoSrc && (
-            <img
-              src={logoSrc}
-              alt="Logo Farm"
-              className="h-[28px] w-[28px] shrink-0 rounded-[8px] border border-[var(--border)] object-cover"
-            />
-          )}
+          <img
+            src={effectiveLogoSrc}
+            alt={logoSrc ? 'Logo Farm' : 'Logo Niatra'}
+            className="h-[28px] w-[28px] shrink-0 rounded-[8px] border border-[var(--border)] bg-white object-contain p-0.5"
+          />
           <div className="flex min-w-0 items-baseline gap-1.5">
             <p className="truncate text-[14px] font-extrabold leading-none text-[var(--blue-navy-text)]">
               {title}
@@ -324,9 +324,13 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               aria-label={`Antrean Sinkronisasi (${pendingCount})`}
               className={`inline-flex h-[28px] shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold ${syncBadgeClass}`}
             >
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 0 1-.88-7.9A5.5 5.5 0 0 1 17 9h.5a3.5 3.5 0 0 1 0 7H7Z" />
-              </svg>
+              {syncing ? (
+                <NiatraLogoLoader size="xs" showLabel={false} label="Menyinkronkan data..." />
+              ) : (
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 0 1-.88-7.9A5.5 5.5 0 0 1 17 9h.5a3.5 3.5 0 0 1 0 7H7Z" />
+                </svg>
+              )}
               <span className="tabular-nums">
                 {pendingCount > 0
                   ? pendingCount
@@ -382,16 +386,15 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           {/* Identitas Brand & Akun Sidebar PC */}
           <div className="mb-3 hidden rounded-[14px] p-3.5 text-white lg:flex lg:flex-col lg:gap-2.5 pond-hero">
             <div className="flex items-center gap-2.5">
-              {logoSrc && (
-                <img
-                  src={logoSrc}
-                  alt="Logo Farm"
-                  className="h-[40px] w-[40px] shrink-0 rounded-[10px] border border-white/25 bg-white object-cover"
-                />
-              )}
+              <img
+                src={effectiveLogoSrc}
+                alt={logoSrc ? 'Logo Farm' : 'Logo Niatra'}
+                className="h-[40px] w-[40px] shrink-0 rounded-[10px] border border-white/25 bg-white object-contain p-0.5"
+              />
               <div className="min-w-0 flex-1">
-                <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
-                  Niatra Koi ERP
+                <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
+                  {logoSrc && <NiatraBrandMark sizeClass="h-4 w-4" framed={false} alt="" />}
+                  <span>Niatra Koi ERP</span>
                 </p>
                 <p className="mt-0.5 truncate text-[16px] font-extrabold">
                   {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || 'Farm Koi'}
@@ -433,9 +436,13 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               className={`mb-2 hidden h-[28px] items-center justify-between rounded-full px-3 text-[11.5px] font-bold lg:flex ${syncBadgeClass}`}
             >
               <span className="flex items-center gap-1.5">
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 0 1-.88-7.9A5.5 5.5 0 0 1 17 9h.5a3.5 3.5 0 0 1 0 7H7Z" />
-                </svg>
+                {syncing ? (
+                  <NiatraLogoLoader size="xs" showLabel={false} label="Menyinkronkan data..." />
+                ) : (
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 0 1-.88-7.9A5.5 5.5 0 0 1 17 9h.5a3.5 3.5 0 0 1 0 7H7Z" />
+                  </svg>
+                )}
                 <span>
                   {sessionNeedsReauth
                     ? 'Perlu Login Ulang'

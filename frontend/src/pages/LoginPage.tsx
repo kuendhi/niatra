@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { NiatraBrandMark, NiatraLogoLoader } from '../components/NiatraLogoLoader'
 import { ApiError } from '../services/api'
 import { buildOfflineSessionSnapshot, useAuth } from '../stores/authStore'
 import type { UserRole } from '../types/niatra'
@@ -293,9 +294,12 @@ export function LoginPage() {
       {/* Panel Kiri PC (45%) — Tersembunyi di HP agar tanpa ilustrasi besar */}
       <aside className="hidden lg:flex lg:w-[45%] lg:flex-col lg:justify-between lg:p-10 pond-hero">
         <div>
-          <span className="pond-chip inline-block bg-white/15 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
-            Niatra — Ekosistem Koi
-          </span>
+          <div className="flex items-center gap-3">
+            <NiatraBrandMark sizeClass="h-12 w-12" />
+            <span className="pond-chip inline-block bg-white/15 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
+              Niatra — Ekosistem Koi
+            </span>
+          </div>
           <h2 className="mt-5 text-[28px] font-extrabold leading-tight text-white">
             Kelola Kolam, Kasir, dan Pembukuan Koi dalam Satu Layar Biru yang Jernih
           </h2>
@@ -336,9 +340,12 @@ export function LoginPage() {
 
           <div className="pond-card-lg p-3 lg:p-7">
             <div className="flex items-center justify-between gap-2">
-              <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2.5 py-0.5 font-extrabold text-[var(--blue-pond)]">
-                Niatra Koi ERP
-              </span>
+              <div className="flex items-center gap-2">
+                <NiatraBrandMark sizeClass="h-9 w-9" />
+                <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2.5 py-0.5 font-extrabold text-[var(--blue-pond)]">
+                  Niatra Koi ERP
+                </span>
+              </div>
               {hasSavedIdentity && (
                 <button
                   type="button"
@@ -471,12 +478,7 @@ export function LoginPage() {
                 disabled={submitting}
                 className="pond-btn-primary flex min-h-[44px] w-full items-center justify-center gap-2 px-4 text-[14px] disabled:opacity-60 lg:text-[15px]"
               >
-                {submitting && (
-                  <span
-                    aria-hidden="true"
-                    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
-                  />
-                )}
+                {submitting && <NiatraLogoLoader size="xs" showLabel={false} label="Sedang memeriksa akun..." />}
                 <span>{submitting ? 'Memeriksa...' : 'Masuk Sekarang'}</span>
               </button>
             </form>

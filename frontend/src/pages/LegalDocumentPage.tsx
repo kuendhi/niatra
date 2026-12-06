@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { NiatraBrandMark } from '../components/NiatraLogoLoader'
 
 export type LegalDocKind = 'terms-and-conditions' | 'terms-of-service'
 
@@ -173,9 +174,12 @@ export function LegalDocumentPage({ initialDoc }: LegalDocumentPageProps) {
             </span>
           </div>
 
-          <h1 className="mt-2.5 text-[20px] font-extrabold leading-tight lg:text-[26px]">
-            {pageTitle}
-          </h1>
+          <div className="mt-2.5 flex items-center gap-3">
+            <NiatraBrandMark sizeClass="h-11 w-11" />
+            <h1 className="text-[20px] font-extrabold leading-tight lg:text-[26px]">
+              {pageTitle}
+            </h1>
+          </div>
           <p className="mt-1 text-[12.5px] leading-relaxed text-[#D9F0FB] lg:text-[14px]">
             Berlaku untuk seluruh pengguna aplikasi web &amp; Android{' '}
             <strong className="font-bold text-white">{DEVELOPER_INFO.appName}</strong>.

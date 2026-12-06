@@ -1,3 +1,5 @@
+import { NiatraLogoLoader } from './NiatraLogoLoader'
+
 export type CardSkeletonVariant = 'metric' | 'chart' | 'list' | 'detail'
 
 interface PondRippleIndicatorProps {
@@ -11,15 +13,11 @@ export function PondRippleIndicator({
 }: PondRippleIndicatorProps) {
   return (
     <div
-      className={`inline-flex items-center gap-1.5 rounded-full bg-[#E6F4FB] px-2.5 py-0.5 text-[#0A6EBD] ${
+      className={`inline-flex items-center gap-1.5 rounded-full border border-[#2EC5E6]/45 bg-[#E6F4FB] px-2.5 py-0.5 text-[#063A5E] ${
         compact ? 'text-[10px]' : 'text-[11px]'
       } font-bold`}
     >
-      <span className="inline-flex items-center gap-1" aria-hidden="true">
-        <span className="pond-ripple-dot" />
-        <span className="pond-ripple-dot pond-ripple-dot-2" />
-        <span className="pond-ripple-dot pond-ripple-dot-3" />
-      </span>
+      <NiatraLogoLoader size="xs" label={label} showLabel={false} />
       <span>{label}</span>
     </div>
   )
@@ -52,11 +50,7 @@ export function CardLoadingSkeleton({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="pond-shimmer h-3 w-20 rounded-full" />
-          <span className="inline-flex items-center gap-1" aria-hidden="true">
-            <span className="pond-ripple-dot" />
-            <span className="pond-ripple-dot pond-ripple-dot-2" />
-            <span className="pond-ripple-dot pond-ripple-dot-3" />
-          </span>
+          <NiatraLogoLoader size="xs" label={label} showLabel={false} />
         </div>
         <div className="pond-shimmer mt-2.5 h-6 w-32 rounded-[8px]" />
         <div className="pond-shimmer mt-2 h-2.5 w-24 rounded-full opacity-80" />

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
+import { NiatraBrandMark } from '../components/NiatraLogoLoader'
 import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { PublicMarketplaceKoiItem, PublicMarketplaceListResponse } from '../types/niatra'
@@ -130,11 +131,14 @@ export function MarketplacePage() {
       <header className="pond-hero px-[8px] py-2 shadow-[var(--shadow-card)] lg:px-[24px] lg:py-5">
         <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-1.5 lg:gap-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h1 className="pond-h1 truncate text-white">Marketplace Koi Niatra</h1>
-              <p className="pond-body hidden text-[var(--aqua-soft)] lg:block">
-                Temukan ikan koi pilihan langsung dari kolam petani terpercaya.
-              </p>
+            <div className="flex min-w-0 items-center gap-2.5">
+              <NiatraBrandMark sizeClass="h-9 w-9 lg:h-11 lg:w-11" />
+              <div className="min-w-0">
+                <h1 className="pond-h1 truncate text-white">Marketplace Koi Niatra</h1>
+                <p className="pond-body hidden text-[var(--aqua-soft)] lg:block">
+                  Temukan ikan koi pilihan langsung dari kolam petani terpercaya.
+                </p>
+              </div>
             </div>
             <Link
               to={user ? (user.role === 'superadmin' ? '/superadmin' : '/app') : '/login'}
