@@ -1,6 +1,6 @@
 import calendar
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -1150,17 +1150,22 @@ def process_due_recurring_invoices(
     )
 
 
+_WIB_TZ = timezone(timedelta(hours=7))
+
+
 def get_customer_invoice_summary(
     db: Session,
     *,
     tenant_id: str,
+    branch_public_id: Optional[str] = None,
 ) -> CustomerInvoiceSummaryResponse:
-    """Hitung indikator ringkasan & bulanan tagihan terisolasi `tenant_id` memakai Decimal(18,2)."""
-    rows = db.execute(
-        select(CustomerInvoice).where(CustomerInvoice.tenant_id == tenant_id)
-    ).scalars().all()
+    """Hitung indikator ringkasan & pembayaran kuitansi (rutin & sekali bayar) terisolasi `tenant_id` memakai Decimal(18,2)."""
+    stmt = select(CustomerInvoice).where(CustomerInvoice.tenant_id == tenant_id)
+    if branch_public_id:
+        stmt = stmt.where(CustomerInvoice.branch_id == branch_public_id)
+    rows = db.execute(stmt).scalars().all()
 
-    today = utcnow().date()
+    today = datetime.now(_WIB_TZ).date()
     month_start = date(today.year, today.month, 1)
     month_end = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
     month_label = today.strftime("%Y-%m")
@@ -1178,6 +1183,16 @@ def get_customer_invoice_summary(
     unbilled_month_count = 0
     unbilled_month_amount = ZERO_MONEY
 
+    recurring_collected_amount = ZERO_MONEY
+    recurring_outstanding_amount = ZERO_MONEY
+    recurring_paid_count = 0
+    recurring_unpaid_count = 0
+
+    one_time_collected_amount = ZERO_MONEY
+    one_time_outstanding_amount = ZERO_MONEY
+    one_time_paid_count = 0
+    one_time_unpaid_count = 0
+
     inv_by_pub: Dict[str, CustomerInvoice] = {}
     generated_cycles: Set[Tuple[int, date]] = set()
 
@@ -1190,13 +1205,21 @@ def get_customer_invoice_summary(
         row_total = _q2(to_decimal(row.total_amount))
         row_paid = _q2(to_decimal(row.paid_amount))
         row_rem = _q2(to_decimal(row.remaining_amount))
+        is_recurring = row.billing_mode == "recurring"
 
         total_invoices_amount += row_total
         collected_amount += row_paid
         outstanding_amount += row_rem
 
+        if is_recurring:
+            recurring_collected_amount += row_paid
+            recurring_outstanding_amount += row_rem
+        else:
+            one_time_collected_amount += row_paid
+            one_time_outstanding_amount += row_rem
+
         if (
-            row.billing_mode == "recurring"
+            is_recurring
             and row.is_recurring_active
             and row.parent_recurring_id is None
         ):
@@ -1212,18 +1235,32 @@ def get_customer_invoice_summary(
         if row.status == "paid":
             paid_invoices_count += 1
             paid_invoices_amount += row_total
+            if is_recurring:
+                recurring_paid_count += 1
+            else:
+                one_time_paid_count += 1
         else:
             unpaid_invoices_count += 1
             unpaid_invoices_amount += row_rem
+            if is_recurring:
+                recurring_unpaid_count += 1
+            else:
+                one_time_unpaid_count += 1
 
     paid_customer_ids_month: Set[int] = set()
     paid_amount_this_month = ZERO_MONEY
+    paid_amount_today = ZERO_MONEY
+    recurring_paid_this_month = ZERO_MONEY
+    recurring_paid_today = ZERO_MONEY
+    one_time_paid_this_month = ZERO_MONEY
+    one_time_paid_today = ZERO_MONEY
     journaled_issue_pubs: Set[str] = set()
 
     pay_rows = db.execute(
         select(
             JournalEntry.reference_type,
             JournalEntry.reference_id,
+            JournalEntry.entry_date,
             JournalLine.debit,
         )
         .join(JournalLine, JournalLine.journal_entry_id == JournalEntry.id)
@@ -1238,27 +1275,58 @@ def get_customer_invoice_summary(
         )
     ).all()
 
-    for ref_type, ref_id, debit_val in pay_rows:
-        paid_amount_this_month += _q2(to_decimal(debit_val))
+    for ref_type, ref_id, entry_dt, debit_val in pay_rows:
         pub_key = (
             str(ref_id or "").split(":", 1)[0]
             if ref_type == "customer_invoice_payment"
             else str(ref_id or "")
         )
+        matched_inv = inv_by_pub.get(pub_key)
+        if branch_public_id and matched_inv is None:
+            continue
+
+        amt = _q2(to_decimal(debit_val))
+        paid_amount_this_month += amt
+        if entry_dt == today:
+            paid_amount_today += amt
+
         if pub_key:
             journaled_issue_pubs.add(pub_key)
-        matched_inv = inv_by_pub.get(pub_key)
         if matched_inv is not None:
             paid_customer_ids_month.add(matched_inv.customer_id)
+            if matched_inv.billing_mode == "recurring":
+                recurring_paid_this_month += amt
+                if entry_dt == today:
+                    recurring_paid_today += amt
+            else:
+                one_time_paid_this_month += amt
+                if entry_dt == today:
+                    one_time_paid_today += amt
+        else:
+            one_time_paid_this_month += amt
+            if entry_dt == today:
+                one_time_paid_today += amt
 
     for row in rows:
+        row_paid_amt = _q2(to_decimal(row.paid_amount))
         if (
             row.public_id not in journaled_issue_pubs
             and month_start <= row.invoice_date <= month_end
-            and _q2(to_decimal(row.paid_amount)) > ZERO_MONEY
+            and row_paid_amt > ZERO_MONEY
         ):
-            paid_amount_this_month += _q2(to_decimal(row.paid_amount))
+            paid_amount_this_month += row_paid_amt
             paid_customer_ids_month.add(row.customer_id)
+            is_rec = row.billing_mode == "recurring"
+            if is_rec:
+                recurring_paid_this_month += row_paid_amt
+            else:
+                one_time_paid_this_month += row_paid_amt
+            if row.invoice_date == today:
+                paid_amount_today += row_paid_amt
+                if is_rec:
+                    recurring_paid_today += row_paid_amt
+                else:
+                    one_time_paid_today += row_paid_amt
 
     return CustomerInvoiceSummaryResponse(
         active_recurring_count=active_recurring_count,
@@ -1275,4 +1343,17 @@ def get_customer_invoice_summary(
         unbilled_month_amount=_q2(unbilled_month_amount),
         paid_customers_this_month_count=len(paid_customer_ids_month),
         paid_amount_this_month=_q2(paid_amount_this_month),
+        paid_amount_today=_q2(paid_amount_today),
+        recurring_collected_amount=_q2(recurring_collected_amount),
+        recurring_outstanding_amount=_q2(recurring_outstanding_amount),
+        recurring_paid_this_month=_q2(recurring_paid_this_month),
+        recurring_paid_today=_q2(recurring_paid_today),
+        recurring_paid_count=recurring_paid_count,
+        recurring_unpaid_count=recurring_unpaid_count,
+        one_time_collected_amount=_q2(one_time_collected_amount),
+        one_time_outstanding_amount=_q2(one_time_outstanding_amount),
+        one_time_paid_this_month=_q2(one_time_paid_this_month),
+        one_time_paid_today=_q2(one_time_paid_today),
+        one_time_paid_count=one_time_paid_count,
+        one_time_unpaid_count=one_time_unpaid_count,
     )

@@ -138,6 +138,19 @@ export interface CustomerInvoiceSummaryDto {
   unbilled_month_amount?: string
   paid_customers_this_month_count?: number
   paid_amount_this_month?: string
+  paid_amount_today?: string
+  recurring_collected_amount?: string
+  recurring_outstanding_amount?: string
+  recurring_paid_this_month?: string
+  recurring_paid_today?: string
+  recurring_paid_count?: number
+  recurring_unpaid_count?: number
+  one_time_collected_amount?: string
+  one_time_outstanding_amount?: string
+  one_time_paid_this_month?: string
+  one_time_paid_today?: string
+  one_time_paid_count?: number
+  one_time_unpaid_count?: number
   is_cached_offline?: boolean
 }
 

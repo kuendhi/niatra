@@ -196,6 +196,19 @@ class CustomerInvoiceSummaryResponse(BaseModel):
     unbilled_month_amount: Decimal = Decimal("0.00")
     paid_customers_this_month_count: int = 0
     paid_amount_this_month: Decimal = Decimal("0.00")
+    paid_amount_today: Decimal = Decimal("0.00")
+    recurring_collected_amount: Decimal = Decimal("0.00")
+    recurring_outstanding_amount: Decimal = Decimal("0.00")
+    recurring_paid_this_month: Decimal = Decimal("0.00")
+    recurring_paid_today: Decimal = Decimal("0.00")
+    recurring_paid_count: int = 0
+    recurring_unpaid_count: int = 0
+    one_time_collected_amount: Decimal = Decimal("0.00")
+    one_time_outstanding_amount: Decimal = Decimal("0.00")
+    one_time_paid_this_month: Decimal = Decimal("0.00")
+    one_time_paid_today: Decimal = Decimal("0.00")
+    one_time_paid_count: int = 0
+    one_time_unpaid_count: int = 0
 
 
 class CustomerInvoiceImportRowError(BaseModel):

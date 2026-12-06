@@ -4,6 +4,8 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel
 
+from app.schemas.invoice_schema import CustomerInvoiceSummaryResponse
+
 
 class DashboardDailySeriesPoint(BaseModel):
     date: date
@@ -40,3 +42,4 @@ class DashboardOwnerSummaryResponse(BaseModel):
     active_fixed_expense_count: int
     attention_notes: List[str]
     last_7_days_series: List[DashboardDailySeriesPoint]
+    receipt_payments: Optional[CustomerInvoiceSummaryResponse] = None

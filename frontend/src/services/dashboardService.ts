@@ -1,4 +1,5 @@
 import { apiRequest } from './api'
+import { type CustomerInvoiceSummaryDto } from './invoiceService'
 import { isDeviceOffline, isNetworkDisconnectError } from '../utils/androidBridge'
 import { readTenantLocalCache, writeTenantLocalCache } from '../utils/localOfflineStore'
 
@@ -37,6 +38,7 @@ export interface DashboardOwnerSummaryDto {
   active_fixed_expense_count: number
   attention_notes: string[]
   last_7_days_series: DashboardDailySeriesPointDto[]
+  receipt_payments?: CustomerInvoiceSummaryDto | null
   is_cached_offline?: boolean
   cached_at?: number | null
 }

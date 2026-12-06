@@ -33,18 +33,155 @@ import { formatRupiah } from '../../utils/formatters'
 
 interface DashboardInvoiceSectionProps {
   onInvoiceMutated?: () => void
+  onSummaryLoaded?: (sum: CustomerInvoiceSummaryDto) => void
+}
+
+interface ReceiptPaymentWidgetCardProps {
+  summary: CustomerInvoiceSummaryDto | null
+  loading?: boolean
+}
+
+export function ReceiptPaymentWidgetCard({
+  summary,
+  loading = false,
+}: ReceiptPaymentWidgetCardProps) {
+  if (loading && !summary) {
+    return (
+      <div className="col-span-2 lg:col-span-3">
+        <CardLoadingSkeleton
+          variant="detail"
+          rows={2}
+          label="Menghitung pembayaran kuitansi..."
+        />
+      </div>
+    )
+  }
+
+  const totalCollected = summary?.collected_amount || '0'
+  const totalOutstanding = summary?.outstanding_amount || '0'
+  const paidToday = summary?.paid_amount_today || '0'
+  const paidThisMonth = summary?.paid_amount_this_month || '0'
+
+  const recCollected = summary?.recurring_collected_amount || '0'
+  const recOutstanding = summary?.recurring_outstanding_amount || '0'
+  const recUnpaidCount = summary?.recurring_unpaid_count ?? 0
+
+  const oneCollected = summary?.one_time_collected_amount || '0'
+  const oneOutstanding = summary?.one_time_outstanding_amount || '0'
+  const oneUnpaidCount = summary?.one_time_unpaid_count ?? 0
+
+  const hasOutstanding = Number(totalOutstanding) > 0
+
+  return (
+    <div
+      data-testid="widget-receipt-payments"
+      className="pond-card col-span-2 flex flex-col gap-2.5 border-[#0A6EBD]/25 bg-white p-3 lg:col-span-3 lg:p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="pond-h2 text-[#063A5E]">Pembayaran Kuitansi</p>
+            <span className="pond-chip bg-[#D9F0FB] px-2 py-0.5 text-[10px] font-extrabold text-[#0A6EBD]">
+              Rutin &amp; Sekali Bayar
+            </span>
+          </div>
+          <p className="pond-meta text-[#5B7A8C]">
+            Sudah masuk total{' '}
+            <strong className="text-[#063A5E]">{formatRupiah(totalCollected)}</strong> &bull;
+            Hari ini{' '}
+            <strong className="text-[#0A6EBD]">{formatRupiah(paidToday)}</strong> &bull;
+            Bulan ini{' '}
+            <strong className="text-[#063A5E]">{formatRupiah(paidThisMonth)}</strong>
+          </p>
+        </div>
+
+        <Link
+          to="/app/invoices"
+          data-testid="widget-receipt-open-invoices-btn"
+          className="pond-btn-secondary inline-flex min-h-[44px] shrink-0 items-center px-3.5 text-[12px]"
+        >
+          Kelola Kuitansi &rarr;
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:gap-3">
+        {/* Rutin / Bulanan */}
+        <Link
+          to="/app/invoices?mode=recurring"
+          data-testid="widget-receipt-recurring-box"
+          className="flex items-center justify-between gap-2 rounded-[12px] border border-[#2EC5E6]/50 bg-[#EFF8FD] px-3 py-2.5 transition hover:border-[#0A6EBD]"
+        >
+          <div className="min-w-0">
+            <p className="pond-meta font-extrabold text-[#063A5E]">Rutin / Bulanan</p>
+            <p className="mt-0.5 text-[15px] font-extrabold text-[#0A6EBD] tabular-nums lg:text-[17px]">
+              {formatRupiah(recCollected)}
+            </p>
+            <p className="pond-meta text-[#5B7A8C]">Sudah dibayar pelanggan</p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="pond-meta font-bold text-[#B45309]">Belum dibayar</p>
+            <p className="text-[13px] font-extrabold text-[#DC2626] tabular-nums">
+              {formatRupiah(recOutstanding)}
+            </p>
+            <p className="pond-meta font-semibold text-[#5B7A8C]">
+              {recUnpaidCount} belum lunas
+            </p>
+          </div>
+        </Link>
+
+        {/* Sekali Bayar */}
+        <Link
+          to="/app/invoices?mode=one_time"
+          data-testid="widget-receipt-onetime-box"
+          className="flex items-center justify-between gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#F8FCFF] px-3 py-2.5 transition hover:border-[#0A6EBD]"
+        >
+          <div className="min-w-0">
+            <p className="pond-meta font-extrabold text-[#063A5E]">Sekali Bayar</p>
+            <p className="mt-0.5 text-[15px] font-extrabold text-[#063A5E] tabular-nums lg:text-[17px]">
+              {formatRupiah(oneCollected)}
+            </p>
+            <p className="pond-meta text-[#5B7A8C]">Sudah dibayar pelanggan</p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="pond-meta font-bold text-[#B45309]">Belum dibayar</p>
+            <p className="text-[13px] font-extrabold text-[#DC2626] tabular-nums">
+              {formatRupiah(oneOutstanding)}
+            </p>
+            <p className="pond-meta font-semibold text-[#5B7A8C]">
+              {oneUnpaidCount} belum lunas
+            </p>
+          </div>
+        </Link>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-1.5 text-[11.5px]">
+        <span className="font-semibold text-[#5B7A8C]">
+          Total Kuitansi:{' '}
+          <strong className="text-[#063A5E]">{summary?.total_invoices_count ?? 0}</strong> ({summary?.paid_invoices_count ?? 0} lunas)
+        </span>
+        <span
+          className={`font-extrabold tabular-nums ${
+            hasOutstanding ? 'text-[#DC2626]' : 'text-[#0A6EBD]'
+          }`}
+        >
+          {hasOutstanding
+            ? `Sisa belum dibayar: ${formatRupiah(totalOutstanding)}`
+            : 'Semua kuitansi sudah lunas'}
+        </span>
+      </div>
+    </div>
+  )
 }
 
 export function DashboardInvoiceSection({
   onInvoiceMutated,
+  onSummaryLoaded,
 }: DashboardInvoiceSectionProps) {
   const { canAccess } = useAccess()
   const canViewInvoices = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
   const canCreateInvoices =
     canAccess('pos', 'create_edit') || canAccess('finance_sak', 'create_edit')
 
-  const [summary, setSummary] = useState<CustomerInvoiceSummaryDto | null>(null)
-  const [loading, setLoading] = useState(true)
   const [autoGeneratedNotice, setAutoGeneratedNotice] = useState('')
 
   // Wizard Buat Kuitansi Cepat 3 Langkah di Dashboard (Sinkron Multi-Item dengan /app/invoices)
@@ -82,7 +219,6 @@ export function DashboardInvoiceSection({
 
   const loadSummary = useCallback(async () => {
     if (!canViewInvoices) {
-      setLoading(false)
       return
     }
     try {
@@ -90,18 +226,15 @@ export function DashboardInvoiceSection({
         getCustomerInvoiceSummary(),
         getPosBootstrap().catch(() => null),
       ])
-      setSummary(res)
+      onSummaryLoaded?.(res)
       if (bootRes) setBootstrap(bootRes)
     } catch {
       // Abaikan sementara jika offline tanpa cache
-    } finally {
-      setLoading(false)
     }
-  }, [canViewInvoices])
+  }, [canViewInvoices, onSummaryLoaded])
 
   useEffect(() => {
     if (!canViewInvoices) {
-      setLoading(false)
       return
     }
     if (!triggeredRef.current && canCreateInvoices) {
@@ -215,17 +348,19 @@ export function DashboardInvoiceSection({
     }
   }
 
+  if (!canCreateInvoices && !autoGeneratedNotice) return null
+
   return (
     <section
       data-testid="dashboard-invoice-section"
-      aria-label="Buat Kuitansi dan Ringkasan Tagihan Pelanggan"
+      aria-label="Buat Kuitansi Cepat Pelanggan"
       className="pond-card border-[#0A6EBD]/25 p-3 lg:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="pond-h2 text-[#063A5E]">Buat Kuitansi &amp; Tagihan Pelanggan</h2>
+          <h2 className="pond-h2 text-[#063A5E]">Buat Kuitansi Cepat</h2>
           <p className="pond-meta text-[#5B7A8C]">
-            Buat kuitansi, pantau tagihan rutin, total tagihan, &amp; status lunas secara langsung.
+            Catat tagihan rutin bulanan atau sekali bayar langsung untuk pelanggan.
           </p>
         </div>
 
@@ -256,57 +391,6 @@ export function DashboardInvoiceSection({
       {autoGeneratedNotice && (
         <div className="mt-2 rounded-[10px] border border-[#2EC5E6]/60 bg-[#EFF8FD] px-3 py-2 text-[12px] font-bold text-[#063A5E]">
           {autoGeneratedNotice}
-        </div>
-      )}
-
-      {loading && !summary ? (
-        <div className="mt-2.5 grid grid-cols-2 gap-[6px] sm:grid-cols-3 lg:grid-cols-5">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <CardLoadingSkeleton key={i} variant="metric" wrapped={false} label="Menyiapkan tagihan..." />
-          ))}
-        </div>
-      ) : (
-        <div className="mt-2.5 grid grid-cols-2 gap-[6px] sm:grid-cols-3 lg:grid-cols-5">
-          <div className="rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] p-2.5">
-            <p className="pond-meta font-bold text-[#5B7A8C]">Tagihan Rutin</p>
-            <p className="mt-0.5 text-[16px] font-extrabold text-[#0A6EBD] tabular-nums">
-              {summary?.active_recurring_count ?? 0} Aktif
-            </p>
-          </div>
-
-          <div className="rounded-[12px] border border-[#D6EBF7] bg-white p-2.5">
-            <p className="pond-meta font-bold text-[#5B7A8C]">Jumlah Tagihan</p>
-            <p className="mt-0.5 text-[16px] font-extrabold text-[#063A5E] tabular-nums">
-              {summary?.total_invoices_count ?? 0} Nota
-            </p>
-          </div>
-
-          <div className="rounded-[12px] border border-[#D6EBF7] bg-white p-2.5">
-            <p className="pond-meta font-bold text-[#5B7A8C]">Total Nominal</p>
-            <p className="mt-0.5 text-[14px] font-extrabold text-[#063A5E] tabular-nums">
-              {formatRupiah(summary?.total_invoices_amount || '0')}
-            </p>
-          </div>
-
-          <div className="rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] p-2.5">
-            <p className="pond-meta font-bold text-[#0A6EBD]">Lunas (Selesai)</p>
-            <p className="mt-0.5 text-[14px] font-extrabold text-[#063A5E] tabular-nums">
-              {formatRupiah(summary?.paid_invoices_amount || '0')}
-            </p>
-            <p className="pond-meta font-bold text-[#0A6EBD]">
-              {summary?.paid_invoices_count ?? 0} selesai
-            </p>
-          </div>
-
-          <div className="col-span-2 rounded-[12px] border border-[#F59E0B]/45 bg-[#FFFBEB] p-2.5 sm:col-span-1">
-            <p className="pond-meta font-bold text-[#B45309]">Belum Lunas</p>
-            <p className="mt-0.5 text-[14px] font-extrabold text-[#DC2626] tabular-nums">
-              {formatRupiah(summary?.unpaid_invoices_amount || '0')}
-            </p>
-            <p className="pond-meta font-bold text-[#B45309]">
-              {summary?.unpaid_invoices_count ?? 0} belum selesai
-            </p>
-          </div>
         </div>
       )}
 

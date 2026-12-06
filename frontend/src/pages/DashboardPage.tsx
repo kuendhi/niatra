@@ -4,7 +4,11 @@ import { AppShell } from '../components/AppShell'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { AiRecapDashboardCard } from '../components/dashboard/AiRecapDashboardCard'
 import { DailyWizardCard } from '../components/dashboard/DailyWizardCard'
-import { DashboardInvoiceSection } from '../components/dashboard/DashboardInvoiceSection'
+import {
+  DashboardInvoiceSection,
+  ReceiptPaymentWidgetCard,
+} from '../components/dashboard/DashboardInvoiceSection'
+import { type CustomerInvoiceSummaryDto } from '../services/invoiceService'
 import {
   SevenDayCashflowChart,
   TodayCashVsReceivableChart,
@@ -46,6 +50,8 @@ export function DashboardPage() {
   })
   const [loadingStats, setLoadingStats] = useState(canViewFinance)
   const [refreshingStats, setRefreshingStats] = useState(false)
+  const [fallbackReceiptSummary, setFallbackReceiptSummary] =
+    useState<CustomerInvoiceSummaryDto | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
 
   const loadSummary = useCallback(
@@ -227,8 +233,11 @@ export function DashboardPage() {
         {/* Wizard Harian Terpandu (Zero-Regression TASK_09A) */}
         <DailyWizardCard />
 
-        {/* Indikator Tagihan, Pemicu Rutin Tanpa Cron & Wizard Tagihan Cepat (TASK_20B) */}
-        <DashboardInvoiceSection onInvoiceMutated={() => void loadSummary(true)} />
+        {/* Pemicu Kuitansi Cepat & Wizard Tagihan 3 Langkah */}
+        <DashboardInvoiceSection
+          onInvoiceMutated={() => void loadSummary(true)}
+          onSummaryLoaded={setFallbackReceiptSummary}
+        />
 
         {!canViewFinance ? (
           /* Tampilan Ringkas Khusus Peran Non-Keuangan (Kasir/Seller) */
@@ -272,6 +281,9 @@ export function DashboardPage() {
                 <p className="pond-meta text-[var(--text-muted)]">Sesi kerja siap pakai</p>
               </div>
             </div>
+            {canViewPos && (
+              <ReceiptPaymentWidgetCard summary={fallbackReceiptSummary} loading={false} />
+            )}
           </section>
         ) : (
           <>
@@ -589,6 +601,14 @@ export function DashboardPage() {
                       : 'Belum ada pengeluaran tetap'}
                   </p>
                 </Link>
+              )}
+
+              {/* 7. Widget Pembayaran Kuitansi (Rutin & Sekali Bayar) Tergabung di Grid Metrik */}
+              {(canViewPos || canViewFinance) && (
+                <ReceiptPaymentWidgetCard
+                  summary={summary?.receipt_payments ?? fallbackReceiptSummary}
+                  loading={loadingStats && !summary}
+                />
               )}
             </section>
 

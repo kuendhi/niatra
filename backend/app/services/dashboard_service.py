@@ -20,6 +20,7 @@ from app.schemas.dashboard_schema import (
 )
 from app.services.accounting_service import MONEY_QUANT, ZERO_MONEY, to_decimal
 from app.services.customer_service import normalize_customer_name
+from app.services.invoice_service import get_customer_invoice_summary
 from app.services.security_utils import ensure_utc
 
 WIB_TZ = timezone(timedelta(hours=7))
@@ -437,6 +438,12 @@ def build_owner_dashboard_summary(
             )
         )
 
+    receipt_payments = get_customer_invoice_summary(
+        db,
+        tenant_id=tenant_id,
+        branch_public_id=branch_public_id,
+    )
+
     return DashboardOwnerSummaryResponse(
         today_date=today_wib,
         branch_public_id=branch_public_id,
@@ -464,4 +471,5 @@ def build_owner_dashboard_summary(
         active_fixed_expense_count=active_fixed_expense_count,
         attention_notes=attention_notes,
         last_7_days_series=series,
+        receipt_payments=receipt_payments,
     )
