@@ -6,7 +6,6 @@ import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import {
   retryAndroidFailedSyncItem,
-  triggerAndroidManualSync,
 } from '../utils/androidBridge'
 import { warmTenantOfflineCache } from '../utils/localOfflineStore'
 import { formatTanggalJamId } from '../utils/dateId'
@@ -48,7 +47,7 @@ function formatEpochMillis(epochMs: number): string {
 }
 
 export function SyncQueuePage() {
-  const { user, isOfflineSession } = useAuth()
+  const { user, isOfflineSession, sessionNeedsReauth } = useAuth()
   const {
     isHybrid,
     isOnline,
@@ -60,34 +59,86 @@ export function SyncQueuePage() {
     lastError,
     queueItems,
     storageSummary,
+    autoSyncEnabled,
+    lastSyncedAt,
+    setAutoSyncEnabled,
+    syncNow,
     refreshSyncState,
   } = useSyncStatus()
 
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [warmingCache, setWarmingCache] = useState(false)
 
-  function handleManualSync() {
-    if (!isOnline) {
-      setNotice({
-        type: 'err',
-        text: 'Perangkat masih offline. Nyalakan data/WiFi untuk sinkronisasi.',
-      })
-      return
-    }
-    const triggered = triggerAndroidManualSync()
-    refreshSyncState()
-    if (triggered) {
-      setNotice({
-        type: 'ok',
-        text: 'Sinkronisasi antrean dijalankan...',
-      })
-    } else {
-      setNotice({
-        type: 'err',
-        text: 'Gagal menjalankan sinkronisasi antrean.',
-      })
-    }
+  async function handleManualSync() {
+    const result = await syncNow({ refreshCache: true })
+    setNotice({
+      type: result.ok ? 'ok' : 'err',
+      text: result.message,
+    })
   }
+
+  function handleToggleAutoSync() {
+    const nextEnabled = !autoSyncEnabled
+    setAutoSyncEnabled(nextEnabled)
+    setNotice({
+      type: 'ok',
+      text: nextEnabled
+        ? 'Auto Sinkronisasi Selalu ON diaktifkan. Transaksi otomatis dikirim saat sinyal aktif.'
+        : 'Auto Sinkronisasi dimatikan (Mode Manual). Anda tetap bisa menekan Sinkronisasi Sekarang kapan saja.',
+    })
+  }
+
+  const syncStatusSummary = (() => {
+    if (syncing) {
+      return {
+        label: 'Sedang Menyinkronkan...',
+        badgeClass: 'bg-[#0A6EBD] text-white',
+        hint: 'Sedang mengirim antrean transaksi dan memperbarui data lokal dengan server.',
+      }
+    }
+    if (sessionNeedsReauth || authRequiredCount > 0) {
+      return {
+        label: 'Perlu Masuk Ulang',
+        badgeClass: 'bg-[#FEF3C7] text-[#B45309]',
+        hint: 'Data tetap aman tersimpan di perangkat. Silakan masuk ulang agar sinkronisasi berjalan.',
+      }
+    }
+    if (!isOnline) {
+      return {
+        label: 'Menunggu Koneksi / Tersimpan Lokal',
+        badgeClass: 'bg-[#063A5E] text-white',
+        hint: autoSyncEnabled
+          ? 'Sinyal internet sedang putus. Begitu online kembali, transaksi dikirim otomatis.'
+          : 'Sinyal internet sedang putus. Data tetap aman tersimpan lokal di perangkat.',
+      }
+    }
+    if (lastError && pendingCount > 0) {
+      return {
+        label: 'Kendala Sinkronisasi',
+        badgeClass: 'bg-[#FEE2E2] text-[#DC2626]',
+        hint: lastError,
+      }
+    }
+    if (!autoSyncEnabled) {
+      return {
+        label: 'Mode Manual (Auto Sinkron OFF)',
+        badgeClass: 'bg-[#EFF8FD] text-[#5B7A8C]',
+        hint: 'Tekan tombol Sinkronisasi Sekarang kapan saja untuk mengirim antrean data.',
+      }
+    }
+    if (pendingCount > 0) {
+      return {
+        label: 'Auto Sinkronisasi Aktif',
+        badgeClass: 'bg-[#D9F0FB] text-[#063A5E]',
+        hint: `Ada ${pendingCount} data menunggu antrean aman. Otomatis dikirim tanpa duplikasi.`,
+      }
+    }
+    return {
+      label: 'Tersinkronisasi',
+      badgeClass: 'bg-[#D9F0FB] text-[#0A6EBD]',
+      hint: 'Auto Sinkronisasi aktif. Semua data di HP sudah selaras dengan server.',
+    }
+  })()
 
   async function handleRefreshLocalCache() {
     if (!isOnline || !user) {
@@ -175,13 +226,62 @@ export function SyncQueuePage() {
 
           <button
             type="button"
-            disabled={!isOnline || syncing}
-            onClick={handleManualSync}
-            className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 px-4 text-[13px] disabled:opacity-55"
+            disabled={syncing}
+            data-testid="sync-now-manual-btn"
+            onClick={() => void handleManualSync()}
+            className="pond-btn-primary inline-flex min-h-[46px] w-full items-center justify-center gap-2 px-4 text-[13px] font-extrabold disabled:opacity-55 sm:w-auto"
           >
             {syncing && <NiatraLogoLoader size="xs" showLabel={false} label="Sedang menyinkronkan..." />}
-            <span>{syncing ? 'Menyinkronkan...' : 'Kirim Antrean Sekarang'}</span>
+            <span>{syncing ? 'Menyinkronkan...' : 'Sinkronisasi Sekarang'}</span>
           </button>
+        </section>
+
+        {/* Pengaturan Auto Sinkronisasi Selalu ON + Status Ramah Petani */}
+        <section
+          aria-label="Pengaturan Auto Sinkronisasi"
+          data-testid="auto-sync-control-card"
+          className="pond-card flex flex-col gap-2.5 border-[#0A6EBD]/25 bg-white p-3 lg:p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="pond-h2 text-[#063A5E]">Auto Sinkronisasi Selalu ON</h2>
+                <span
+                  data-testid="auto-sync-status-badge"
+                  className={`pond-chip px-2.5 py-0.5 text-[11px] font-extrabold ${syncStatusSummary.badgeClass}`}
+                >
+                  {syncStatusSummary.label}
+                </span>
+              </div>
+              <p className="pond-meta mt-1 text-[#355E78]">{syncStatusSummary.hint}</p>
+              {lastSyncedAt && (
+                <p className="pond-meta mt-0.5 font-semibold text-[#5B7A8C]">
+                  Terakhir sinkron: {formatEpochMillis(lastSyncedAt)}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoSyncEnabled}
+              data-testid="toggle-auto-sync-always-on"
+              onClick={handleToggleAutoSync}
+              className={`inline-flex min-h-[44px] min-w-[132px] shrink-0 items-center justify-center gap-2 rounded-[14px] border px-3.5 text-[12.5px] font-extrabold transition ${
+                autoSyncEnabled
+                  ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white hover:bg-[#0E7CC7]'
+                  : 'border-[#D6EBF7] bg-[#EFF8FD] text-[#063A5E] hover:bg-[#D9F0FB]'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-2.5 w-2.5 rounded-full ${
+                  autoSyncEnabled ? 'bg-[#2EC5E6]' : 'bg-[#5B7A8C]/50'
+                }`}
+              />
+              <span>{autoSyncEnabled ? 'ON • Aktif' : 'OFF • Manual'}</span>
+            </button>
+          </div>
         </section>
 
         {notice && (

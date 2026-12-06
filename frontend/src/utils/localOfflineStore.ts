@@ -51,7 +51,11 @@ interface WebVaultStoreData {
 
 const LOCAL_CACHE_PREFIX = 'niatra_local_db::'
 const WEB_OUTBOX_PREFIX = 'niatra_web_outbox::'
+const AUTO_SYNC_SETTING_PREFIX = 'niatra_auto_sync_always_on::'
+const LAST_SYNC_AT_PREFIX = 'niatra_last_sync_at::'
 const WEB_VAULT_KEY = 'niatra_web_offline_vault_v1'
+export const AUTO_SYNC_SETTING_EVENT = 'niatra-auto-sync-setting'
+export const OUTBOX_ENQUEUED_EVENT = 'niatra-outbox-enqueued'
 const PBKDF2_ITERATIONS = 100000
 const ALLOWED_NAMESPACES: LocalCacheNamespace[] = [
   'smart_search_items',
@@ -62,6 +66,54 @@ const ALLOWED_NAMESPACES: LocalCacheNamespace[] = [
   'pos_bootstrap',
   'offline_receipts',
 ]
+
+export function readAutoSyncAlwaysOn(tenantId?: string | null): boolean {
+  const safeTenant = resolveCurrentTenantId(tenantId)
+  try {
+    const raw = localStorage.getItem(`${AUTO_SYNC_SETTING_PREFIX}${safeTenant}`)
+    if (raw === null) return true
+    return raw !== 'false' && raw !== '0'
+  } catch {
+    return true
+  }
+}
+
+export function writeAutoSyncAlwaysOn(enabled: boolean, tenantId?: string | null): void {
+  const safeTenant = resolveCurrentTenantId(tenantId)
+  try {
+    localStorage.setItem(`${AUTO_SYNC_SETTING_PREFIX}${safeTenant}`, enabled ? 'true' : 'false')
+  } catch {
+    // Abaikan error storage
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(AUTO_SYNC_SETTING_EVENT, {
+        detail: { tenant_id: safeTenant, enabled },
+      }),
+    )
+  }
+}
+
+export function readLastSyncTimestamp(tenantId?: string | null): number | null {
+  const safeTenant = resolveCurrentTenantId(tenantId)
+  try {
+    const raw = localStorage.getItem(`${LAST_SYNC_AT_PREFIX}${safeTenant}`)
+    if (!raw) return null
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export function writeLastSyncTimestamp(epochMs: number, tenantId?: string | null): void {
+  const safeTenant = resolveCurrentTenantId(tenantId)
+  try {
+    localStorage.setItem(`${LAST_SYNC_AT_PREFIX}${safeTenant}`, String(Math.round(epochMs)))
+  } catch {
+    // Abaikan error storage
+  }
+}
 
 export function resolveCurrentTenantId(explicitTenantId?: string | null): string {
   if (explicitTenantId && explicitTenantId.trim()) {
@@ -285,6 +337,13 @@ export function enqueueBrowserOutboxAction(params: {
   }
 
   emitSyncStatusSnapshot(safeTenant)
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(OUTBOX_ENQUEUED_EVENT, {
+        detail: { tenant_id: safeTenant, client_request_id: params.clientRequestId },
+      }),
+    )
+  }
   return {
     success: true,
     client_request_id: params.clientRequestId,
@@ -316,19 +375,69 @@ export function retryBrowserOutboxItem(clientRequestId: string, tenantId?: strin
   return changed
 }
 
+export interface BrowserOutboxFlushResult {
+  attempted: number
+  syncedCount: number
+  failedCount: number
+  authRequired: boolean
+  lastError: string | null
+  skippedReason?: 'in_flight' | 'hybrid' | 'offline' | 'empty'
+}
+
 let browserFlushInFlight = false
 
-export async function flushBrowserOutbox(tenantId?: string | null): Promise<void> {
-  if (browserFlushInFlight || hasBridgeHybrid()) return
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+export async function flushBrowserOutbox(
+  tenantId?: string | null,
+): Promise<BrowserOutboxFlushResult> {
+  if (browserFlushInFlight) {
+    return {
+      attempted: 0,
+      syncedCount: 0,
+      failedCount: 0,
+      authRequired: false,
+      lastError: null,
+      skippedReason: 'in_flight',
+    }
+  }
+  if (hasBridgeHybrid()) {
+    return {
+      attempted: 0,
+      syncedCount: 0,
+      failedCount: 0,
+      authRequired: false,
+      lastError: null,
+      skippedReason: 'hybrid',
+    }
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      attempted: 0,
+      syncedCount: 0,
+      failedCount: 0,
+      authRequired: false,
+      lastError: null,
+      skippedReason: 'offline',
+    }
+  }
 
   const safeTenant = resolveCurrentTenantId(tenantId)
   const queue = readBrowserOutbox(safeTenant)
   const pending = queue.filter((i) => i.status === 'PENDING' || i.status === 'AUTH_REQUIRED')
-  if (pending.length === 0) return
+  if (pending.length === 0) {
+    return {
+      attempted: 0,
+      syncedCount: 0,
+      failedCount: 0,
+      authRequired: false,
+      lastError: null,
+      skippedReason: 'empty',
+    }
+  }
 
   browserFlushInFlight = true
   const syncedIds: string[] = []
+  let failedCount = 0
+  let authRequired = false
   let lastError: string | null = null
 
   try {
@@ -361,8 +470,10 @@ export async function flushBrowserOutbox(tenantId?: string | null): Promise<void
           err && typeof err === 'object' && 'status' in err ? Number((err as { status: number }).status) : 0
         const errMsg = err instanceof Error ? err.message : 'Gagal mengirim ke server.'
         lastError = errMsg
+        failedCount += 1
 
         if (errStatus === 401 || errStatus === 403) {
+          authRequired = true
           working = working.map((row) =>
             row.client_request_id === target.client_request_id
               ? { ...row, status: 'AUTH_REQUIRED', last_error: errMsg, updated_at: Date.now() }
@@ -413,7 +524,17 @@ export async function flushBrowserOutbox(tenantId?: string | null): Promise<void
       }
       writeBrowserOutbox(safeTenant, working)
     }
+    if (syncedIds.length > 0 || failedCount === 0) {
+      writeLastSyncTimestamp(Date.now(), safeTenant)
+    }
     emitSyncStatusSnapshot(safeTenant, syncedIds, lastError)
+    return {
+      attempted: pending.length,
+      syncedCount: syncedIds.length,
+      failedCount,
+      authRequired,
+      lastError,
+    }
   } finally {
     browserFlushInFlight = false
   }

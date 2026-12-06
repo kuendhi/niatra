@@ -1,5 +1,6 @@
 import { ApiError } from '../services/api'
 import {
+  OUTBOX_ENQUEUED_EVENT,
   endWebOfflineSession,
   enqueueBrowserOutboxAction,
   flushBrowserOutbox,
@@ -427,6 +428,14 @@ export function enqueueAndroidOfflineAction(params: {
         tenant_id: parsed.tenant_id || activeTenantId,
         pending_count: Number(parsed.pending_count || getAndroidPendingSyncCount()),
         syncing: false,
+      },
+    }),
+  )
+  window.dispatchEvent(
+    new CustomEvent(OUTBOX_ENQUEUED_EVENT, {
+      detail: {
+        tenant_id: parsed.tenant_id || activeTenantId,
+        client_request_id: cleanId,
       },
     }),
   )
