@@ -1,20 +1,53 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
+import { AttachmentThumbnail, ImagePreviewLightbox } from '../../components/ImagePreviewLightbox'
+import { RupiahInput } from '../../components/RupiahInput'
+import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import {
+  confirmTaxPayment,
   downloadReportCsv,
   getDatePresetRange,
   getTaxSummary,
+  type CashPaymentMethod,
+  type TaxRecordDto,
   type TaxSummaryDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
 import { formatRupiah } from '../../utils/formatters'
 
+function getLocalTodayIso(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function formatShortDate(raw?: string | null): string {
+  if (!raw) return '-'
+  const parsed = new Date(raw.length === 10 ? `${raw}T00:00:00` : raw)
+  if (Number.isNaN(parsed.getTime())) return raw
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(parsed)
+}
+
+function paymentMethodLabel(method?: string | null): string {
+  if (method === 'cash') return 'Tunai / Kas'
+  if (method === 'qris') return 'QRIS'
+  if (method === 'transfer') return 'Transfer Bank'
+  return method || '-'
+}
+
 export function TaxReportPage() {
   const { canAccess } = useAccess()
   const canView = canAccess('tax_report', 'view')
+  const canPayTax = canAccess('tax_report', 'create_edit')
   const canExport = canAccess('finance_sak', 'view')
 
   const initial = getDatePresetRange('this_month')
@@ -24,6 +57,23 @@ export function TaxReportPage() {
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+
+  const [payingRecord, setPayingRecord] = useState<TaxRecordDto | null>(null)
+  const [paidDate, setPaidDate] = useState(getLocalTodayIso)
+  const [paidAmount, setPaidAmount] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('transfer')
+  const [paymentNotes, setPaymentNotes] = useState('')
+  const [paymentProofUrl, setPaymentProofUrl] = useState<string | null>(null)
+  const [proofBusy, setProofBusy] = useState(false)
+  const [submittingPay, setSubmittingPay] = useState(false)
+  const [payErrorMsg, setPayErrorMsg] = useState('')
+  const [paySuccessMsg, setPaySuccessMsg] = useState('')
+
+  const [lightbox, setLightbox] = useState<{ open: boolean; url: string; title: string }>({
+    open: false,
+    url: '',
+    title: '',
+  })
 
   const loadReport = useCallback(async () => {
     if (!canView) return
@@ -43,6 +93,57 @@ export function TaxReportPage() {
     void loadReport()
   }, [loadReport])
 
+  function openPayPanel(record: TaxRecordDto) {
+    setPayingRecord(record)
+    setPaidDate(getLocalTodayIso())
+    const dueNum = Number(record.tax_due_amount || 0)
+    setPaidAmount(dueNum > 0 ? String(Math.round(dueNum)) : '')
+    setPaymentMethod('transfer')
+    setPaymentNotes('')
+    setPaymentProofUrl(null)
+    setPayErrorMsg('')
+    setPaySuccessMsg('')
+  }
+
+  function closePayPanel() {
+    setPayingRecord(null)
+    setPayErrorMsg('')
+  }
+
+  async function handleConfirmPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!payingRecord || submittingPay || proofBusy) return
+
+    const amountNum = Number(paidAmount || 0)
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      setPayErrorMsg('Nominal pembayaran pajak wajib lebih dari Rp 0.')
+      return
+    }
+
+    setSubmittingPay(true)
+    setPayErrorMsg('')
+    try {
+      const updated = await confirmTaxPayment(payingRecord.public_id, {
+        paid_at: paidDate || getLocalTodayIso(),
+        paid_amount: paidAmount,
+        payment_method: paymentMethod,
+        payment_notes: paymentNotes.trim() || undefined,
+        payment_proof_url: paymentProofUrl,
+      })
+      setPayingRecord(null)
+      setPaySuccessMsg(
+        `Pembayaran pajak ${updated.tax_type} (${formatShortDate(updated.period_start)} s/d ${formatShortDate(updated.period_end)}) sebesar ${formatRupiah(updated.paid_amount)} berhasil disimpan & dijurnal.`,
+      )
+      await loadReport()
+    } catch (err) {
+      setPayErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menyimpan konfirmasi pembayaran pajak.',
+      )
+    } finally {
+      setSubmittingPay(false)
+    }
+  }
+
   async function handleExport() {
     setExporting(true)
     try {
@@ -53,6 +154,9 @@ export function TaxReportPage() {
       setExporting(false)
     }
   }
+
+  const activeRec = data?.active_record ?? null
+  const historyList = data?.tax_history ?? []
 
   return (
     <AppShell title="Laporan Pajak" subtitle="PKP / Non-PKP UMKM">
@@ -85,12 +189,59 @@ export function TaxReportPage() {
             </div>
           )}
 
+          {paySuccessMsg && (
+            <div
+              data-testid="tax-pay-success-banner"
+              className="rounded-[12px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 py-2.5 text-[12px] font-semibold text-[#063A5E]"
+            >
+              {paySuccessMsg}
+            </div>
+          )}
+
           {loading || !data ? (
             <div className="pond-card p-4 text-center text-[var(--text-muted)]">
               Menghitung ringkasan pajak...
             </div>
           ) : (
             <>
+              {/* Peringatan Jatuh Tempo / Keterlambatan Pajak */}
+              {activeRec && !activeRec.is_paid && activeRec.is_overdue && (
+                <div
+                  data-testid="tax-overdue-banner"
+                  className="rounded-[12px] border border-[#DC2626]/40 bg-[#FEE2E2] px-3 py-2.5 text-[12px] text-[#991B1B]"
+                >
+                  <p className="font-extrabold text-[#DC2626]">
+                    Pajak Periode Ini Lewat Jatuh Tempo ({activeRec.overdue_days} Hari)
+                  </p>
+                  <p className="mt-0.5 leading-snug">
+                    Batas setor {activeRec.tax_type} jatuh pada{' '}
+                    <span className="font-bold">{formatShortDate(activeRec.due_date)}</span>. Segera
+                    lakukan pembayaran dan unggah bukti setor/NTPN untuk mencegah denda &amp; bunga
+                    keterlambatan.
+                  </p>
+                </div>
+              )}
+
+              {activeRec &&
+                !activeRec.is_paid &&
+                !activeRec.is_overdue &&
+                Number(activeRec.tax_due_amount || 0) > 0 && (
+                  <div
+                    data-testid="tax-unpaid-reminder-banner"
+                    className="rounded-[12px] border border-[#D97706]/40 bg-[#FEF3C7] px-3 py-2.5 text-[12px] text-[#92400E]"
+                  >
+                    <p className="font-extrabold text-[#B45309]">
+                      Kewajiban Pajak Periode Ini Belum Ditandai Dibayar
+                    </p>
+                    <p className="mt-0.5 leading-snug">
+                      Estimasi kewajiban {activeRec.tax_type} sebesar{' '}
+                      <span className="font-bold">{formatRupiah(activeRec.tax_due_amount)}</span>{' '}
+                      jatuh tempo pada{' '}
+                      <span className="font-bold">{formatShortDate(activeRec.due_date)}</span>.
+                    </p>
+                  </div>
+                )}
+
               {/* Kartu Status Pajak Aktif */}
               <section className="pond-card flex flex-wrap items-center justify-between gap-2 bg-[var(--blue-water-bg-2)] p-3 lg:p-4">
                 <div>
@@ -121,6 +272,212 @@ export function TaxReportPage() {
                   Ubah di Pengaturan
                 </Link>
               </section>
+
+              {/* Status Pembayaran & Bukti Bayar Periode Aktif */}
+              {activeRec && (
+                <section
+                  data-testid="tax-active-status-card"
+                  className="pond-card flex flex-col gap-2.5 border border-[#2EC5E6]/45 bg-white p-3 lg:p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-[14px] font-extrabold text-[#063A5E]">
+                          Status Pembayaran Pajak Periode Ini ({activeRec.tax_type})
+                        </h2>
+                        {activeRec.is_paid ? (
+                          <span
+                            data-testid="tax-paid-badge"
+                            className="inline-flex items-center rounded-full bg-[#0A6EBD] px-2.5 py-0.5 text-[11px] font-extrabold text-white"
+                          >
+                            Sudah Dibayar
+                          </span>
+                        ) : activeRec.is_overdue ? (
+                          <span className="inline-flex items-center rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                            Terlambat ({activeRec.overdue_days} hr)
+                          </span>
+                        ) : (
+                          <span
+                            data-testid="tax-unpaid-badge"
+                            className="inline-flex items-center rounded-full border border-[#D97706]/50 bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-extrabold text-[#B45309]"
+                          >
+                            Belum Dibayar
+                          </span>
+                        )}
+                      </div>
+                      <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                        Periode: {formatShortDate(activeRec.period_start)} s/d{' '}
+                        {formatShortDate(activeRec.period_end)} &bull; Jatuh Tempo:{' '}
+                        <span className="font-bold text-[#063A5E]">
+                          {formatShortDate(activeRec.due_date)}
+                        </span>
+                      </p>
+                    </div>
+
+                    {!activeRec.is_paid && canPayTax && (
+                      <button
+                        type="button"
+                        data-testid="tax-mark-paid-btn"
+                        onClick={() => openPayPanel(activeRec)}
+                        className="pond-btn-primary inline-flex min-h-[40px] items-center px-3.5 text-[12.5px] font-extrabold"
+                      >
+                        Tandai Sudah Dibayar
+                      </button>
+                    )}
+                  </div>
+
+                  {activeRec.is_paid && (
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-3 py-2 text-[12px]">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-bold text-[#063A5E]">
+                          Dibayar {formatRupiah(activeRec.paid_amount ?? activeRec.tax_due_amount)}{' '}
+                          via {paymentMethodLabel(activeRec.payment_method)}
+                        </span>
+                        <span className="text-[11px] text-[#0B2A3F]/80">
+                          Tanggal Bayar: {formatShortDate(activeRec.paid_at)}
+                          {activeRec.payment_notes ? ` • Catatan/NTPN: ${activeRec.payment_notes}` : ''}
+                        </span>
+                      </div>
+                      {activeRec.payment_proof_url && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold text-[#063A5E]">Bukti Bayar:</span>
+                          <AttachmentThumbnail
+                            url={activeRec.payment_proof_url}
+                            label={`Bukti Pajak ${activeRec.period_key}`}
+                            onOpen={(url, title) => setLightbox({ open: true, url, title })}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Panel Inline Konfirmasi Pembayaran & Bukti Bayar <= 200 KB */}
+              {payingRecord && (
+                <section
+                  data-testid="tax-payment-form-section"
+                  className="pond-card border-2 border-[#0A6EBD] bg-[#E6F4FB]/45 p-3 lg:p-4"
+                >
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-[14px] font-extrabold text-[#063A5E]">
+                        Konfirmasi Pembayaran Pajak {payingRecord.tax_type}
+                      </h3>
+                      <p className="pond-meta text-[var(--text-muted)]">
+                        Periode {formatShortDate(payingRecord.period_start)} s/d{' '}
+                        {formatShortDate(payingRecord.period_end)} &bull; Tercatat di Jurnal Umum
+                        SAK otomatis.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={closePayPanel}
+                      className="pond-btn-secondary min-h-[34px] px-2.5 text-[11.5px]"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+
+                  {payErrorMsg && (
+                    <div className="mb-2 rounded-[10px] border border-[#DC2626]/40 bg-[#FEE2E2] px-3 py-2 text-[12px] font-semibold text-[#DC2626]">
+                      {payErrorMsg}
+                    </div>
+                  )}
+
+                  <form onSubmit={(e) => void handleConfirmPayment(e)} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-bold text-[#063A5E]">
+                        Tanggal Bayar
+                      </label>
+                      <input
+                        type="date"
+                        value={paidDate}
+                        onChange={(e) => setPaidDate(e.target.value)}
+                        required
+                        data-testid="tax-paid-date-input"
+                        className="pond-input w-full"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-bold text-[#063A5E]">
+                        Nominal Dibayar (Rp)
+                      </label>
+                      <RupiahInput
+                        value={paidAmount}
+                        onChange={setPaidAmount}
+                        placeholder="Contoh: 50000"
+                        testId="tax-paid-amount-input"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-bold text-[#063A5E]">
+                        Metode Pembayaran
+                      </label>
+                      <select
+                        value={paymentMethod}
+                        onChange={(e) => setPaymentMethod(e.target.value as CashPaymentMethod)}
+                        data-testid="tax-payment-method-select"
+                        className="pond-input w-full"
+                      >
+                        <option value="transfer">Transfer Bank / e-Billing</option>
+                        <option value="qris">QRIS</option>
+                        <option value="cash">Tunai / Kas</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-bold text-[#063A5E]">
+                        Catatan / Nomor NTPN (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={250}
+                        value={paymentNotes}
+                        onChange={(e) => setPaymentNotes(e.target.value)}
+                        placeholder="Misal: NTPN / ID Billing / Bank"
+                        data-testid="tax-payment-notes-input"
+                        className="pond-input w-full"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <TransactionImagePicker
+                        compact
+                        attachmentUrl={paymentProofUrl}
+                        onChange={setPaymentProofUrl}
+                        onProcessingChange={setProofBusy}
+                        label="Bukti Pembayaran / Struk e-Billing (Maks 200 KB)"
+                        testId="tax-proof-picker"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1 sm:col-span-2">
+                      <button
+                        type="submit"
+                        disabled={submittingPay || proofBusy}
+                        data-testid="tax-submit-pay-btn"
+                        className="pond-btn-primary min-h-[42px] px-4 text-[13px] font-extrabold disabled:opacity-60"
+                      >
+                        {submittingPay
+                          ? 'Menyimpan...'
+                          : proofBusy
+                            ? 'Memproses Foto...'
+                            : 'Simpan Bukti Pembayaran'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={closePayPanel}
+                        className="pond-btn-secondary min-h-[42px] px-3.5 text-[12.5px]"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              )}
 
               {/* Sorotan Pajak Utama */}
               <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:gap-4">
@@ -209,10 +566,180 @@ export function TaxReportPage() {
                   </span>
                 </div>
               </section>
+
+              {/* Riwayat Kewajiban & Pembayaran Pajak */}
+              {historyList.length > 0 && (
+                <section
+                  data-testid="tax-history-section"
+                  className="pond-card flex flex-col gap-2 p-3 lg:p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[14px] font-extrabold text-[#063A5E]">
+                      Riwayat Kewajiban &amp; Bukti Bayar Pajak
+                    </h2>
+                    <span className="pond-meta font-semibold text-[var(--text-muted)]">
+                      {historyList.length} Periode
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col divide-y divide-[var(--border-soft)]">
+                    {historyList.map((rec) => (
+                      <div
+                        key={rec.public_id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12px]"
+                      >
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-extrabold text-[#063A5E]">
+                              {rec.tax_type} &bull; {formatShortDate(rec.period_start)} s/d{' '}
+                              {formatShortDate(rec.period_end)}
+                            </span>
+                            {rec.is_paid ? (
+                              <span className="rounded-full bg-[#0A6EBD] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                Sudah Dibayar
+                              </span>
+                            ) : rec.is_overdue ? (
+                              <span className="rounded-full bg-[#DC2626] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                Terlambat {rec.overdue_days} hr
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-extrabold text-[#B45309]">
+                                Belum Dibayar
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            Jatuh tempo {formatShortDate(rec.due_date)} &bull; Kewajiban:{' '}
+                            <span className="font-bold text-[#0B2A3F]">
+                              {formatRupiah(rec.tax_due_amount)}
+                            </span>
+                            {rec.is_paid && rec.paid_at
+                              ? ` • Dibayar ${formatRupiah(rec.paid_amount ?? rec.tax_due_amount)} (${formatShortDate(rec.paid_at)})`
+                              : ''}
+                          </span>
+                          {rec.payment_notes && (
+                            <span className="text-[11px] text-[#063A5E]">
+                              Catatan/NTPN: {rec.payment_notes}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {rec.payment_proof_url && (
+                            <AttachmentThumbnail
+                              url={rec.payment_proof_url}
+                              label={`Bukti ${rec.tax_type} ${rec.period_key}`}
+                              onOpen={(url, title) => setLightbox({ open: true, url, title })}
+                            />
+                          )}
+                          {!rec.is_paid && canPayTax && (
+                            <button
+                              type="button"
+                              onClick={() => openPayPanel(rec)}
+                              className="pond-btn-secondary min-h-[34px] px-2.5 text-[11.5px] font-bold text-[#0A6EBD]"
+                            >
+                              Tandai Dibayar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Edukasi Kepatuhan & Konsekuensi Keterlambatan Pajak */}
+              <section
+                data-testid="tax-compliance-education"
+                className="grid grid-cols-1 gap-[8px] lg:grid-cols-2 lg:gap-4"
+              >
+                <div className="pond-card border border-[#D97706]/40 bg-[#FEF3C7]/45 p-3 lg:p-4">
+                  <div className="mb-1.5 flex items-center gap-2">
+                    <span className="rounded-full bg-[#D97706] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                      PERHATIAN
+                    </span>
+                    <h3 className="text-[13.5px] font-extrabold text-[#92400E]">
+                      Konsekuensi Jika Telat Pembayaran Pajak
+                    </h3>
+                  </div>
+                  <ul className="space-y-1.5 text-[12px] leading-snug text-[#0B2A3F]">
+                    <li>
+                      <span className="font-bold text-[#B45309]">
+                        1. Sanksi Administrasi, Bunga &amp; Denda:
+                      </span>{' '}
+                      Keterlambatan penyetoran atau pelaporan SPT masa/tahunan dikenakan denda tetap
+                      serta sanksi bunga per bulan sesuai aturan perpajakan yang memperbesar beban
+                      usaha.
+                    </li>
+                    <li>
+                      <span className="font-bold text-[#B45309]">
+                        2. Surat Teguran hingga Penagihan Paksa:
+                      </span>{' '}
+                      Tunggakan yang dibiarkan berlarut dapat memicu penerbitan STP (Surat Tagihan
+                      Pajak), Surat Teguran, hingga penagihan paksa/blokir rekening usaha.
+                    </li>
+                    <li>
+                      <span className="font-bold text-[#B45309]">
+                        3. Hambatan Administrasi &amp; Kredibilitas Usaha:
+                      </span>{' '}
+                      Menghambat pengajuan kredit bank/KUR, lelang resmi, pengurusan Surat
+                      Keterangan Fiskal (SKF), maupun layanan administrasi PKP.
+                    </li>
+                    <li>
+                      <span className="font-bold text-[#B45309]">
+                        4. Beban Tunggakan Menumpuk:
+                      </span>{' '}
+                      Kewajiban pajak beberapa bulan yang tertunda akan menumpuk menjadi tagihan
+                      besar sekaligus dan mengganggu arus kas farm ikan koi.
+                    </li>
+                  </ul>
+                </div>
+
+                <div className="pond-card border border-[#0A6EBD]/30 bg-[#E6F4FB]/70 p-3 lg:p-4">
+                  <div className="mb-1.5 flex items-center gap-2">
+                    <span className="rounded-full bg-[#0A6EBD] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                      MANFAAT
+                    </span>
+                    <h3 className="text-[13.5px] font-extrabold text-[#063A5E]">
+                      Kenapa Pajak Harus Tetap Dibayar
+                    </h3>
+                  </div>
+                  <ul className="space-y-1.5 text-[12px] leading-snug text-[#0B2A3F]">
+                    <li>
+                      <span className="font-bold text-[#0A6EBD]">
+                        1. Kepatuhan Hukum &amp; Keberlangsungan Usaha:
+                      </span>{' '}
+                      Usaha farm/outlet berjalan tenang, legal, dan terlindungi dari risiko denda
+                      maupun sengketa pemeriksaan di masa depan.
+                    </li>
+                    <li>
+                      <span className="font-bold text-[#0A6EBD]">
+                        2. Mendukung Pembangunan &amp; Infrastruktur Logistik:
+                      </span>{' '}
+                      Pajak membiayai jalan raya, akses pengiriman ikan antar-kota, jaringan listrik,
+                      air, dan fasilitas umum yang menopang bisnis sehari-hari.
+                    </li>
+                    <li>
+                      <span className="font-bold text-[#0A6EBD]">
+                        3. Reputasi Usaha &amp; Kemudahan Pendanaan:
+                      </span>{' '}
+                      Riwayat bayar pajak &amp; arsip bukti NTPN yang rapi di Niatra membangun
+                      kepercayaan bank, mitra B2B, dan investor saat usaha naik skala.
+                    </li>
+                  </ul>
+                </div>
+              </section>
             </>
           )}
         </div>
       )}
+
+      <ImagePreviewLightbox
+        open={lightbox.open}
+        imageUrl={lightbox.url}
+        title={lightbox.title}
+        onClose={() => setLightbox({ open: false, url: '', title: '' })}
+      />
     </AppShell>
   )
 }

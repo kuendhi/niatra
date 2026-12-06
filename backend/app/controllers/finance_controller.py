@@ -29,6 +29,9 @@ from app.schemas.finance_schema import (
     ReceivableListResponse,
     ReceivablePaymentCreate,
     ReceivablePaymentHistoryResponse,
+    TaxPaymentConfirmPayload,
+    TaxRecordItemResponse,
+    TaxRecordListResponse,
 )
 from app.services.accounting_service import (
     ALLOWED_EXPENSE_CATEGORY_CODES,
@@ -42,6 +45,11 @@ from app.services.accounting_service import (
     to_decimal,
 )
 from app.services.audit_service import log_audit
+from app.services.tax_record_service import (
+    confirm_tax_payment,
+    list_tenant_tax_records,
+    serialize_tax_record,
+)
 from app.services.pos_finance_helpers import (
     client_ip,
     require_user_tenant_id,
@@ -725,3 +733,36 @@ def create_operational_income(
     acc = coa_map.get(income.category_account_code)
     response.status_code = status.HTTP_201_CREATED
     return _serialize_income(income, acc.name if acc else None)
+
+
+@router.get("/tax", response_model=TaxRecordListResponse)
+def list_tax_records(
+    limit: int = Query(default=24, ge=1, le=60),
+    current_user: User = Depends(require_permission("tax_report", "view")),
+    db: Session = Depends(get_db),
+) -> TaxRecordListResponse:
+    """Daftar riwayat kewajiban & bukti pembayaran pajak per periode milik tenant."""
+    tenant_id = require_user_tenant_id(current_user)
+    items = list_tenant_tax_records(db, tenant_id, limit=limit)
+    return TaxRecordListResponse(items=items)
+
+
+@router.post("/tax/{tax_id}/pay", response_model=TaxRecordItemResponse)
+def pay_tax_record(
+    tax_id: str,
+    payload: TaxPaymentConfirmPayload,
+    request: Request,
+    current_user: User = Depends(require_permission("tax_report", "create_edit")),
+    db: Session = Depends(get_db),
+) -> TaxRecordItemResponse:
+    """Konfirmasi pembayaran pajak periode tertentu beserta lampiran bukti <= 200 KB & Jurnal SAK."""
+    tenant_id = require_user_tenant_id(current_user)
+    record = confirm_tax_payment(
+        db,
+        tenant_id=tenant_id,
+        tax_id=tax_id,
+        payload=payload,
+        current_user=current_user,
+        ip_address=client_ip(request),
+    )
+    return serialize_tax_record(record)

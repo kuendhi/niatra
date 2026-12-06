@@ -31,6 +31,11 @@ from app.services.accounting_service import (
     to_decimal,
 )
 from app.services.audit_service import log_audit
+from app.services.tax_record_service import (
+    list_tenant_tax_records,
+    serialize_tax_record,
+    upsert_tax_record,
+)
 from app.services.pos_finance_helpers import (
     build_csv_response,
     client_ip,
@@ -550,6 +555,21 @@ def _compute_tax_summary(
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     _ = coa_map
+    active_tax_type = "PPN" if setting.is_pkp else "UMKM"
+    active_due_amount = total_ppn_keluaran if setting.is_pkp else estimated_umkm_final_tax
+    today_ref = utcnow().date()
+    active_obj = upsert_tax_record(
+        db,
+        tenant_id=tenant_id,
+        period_start=start_date,
+        period_end=end_date,
+        tax_type=active_tax_type,
+        taxable_turnover=total_taxable_turnover,
+        tax_due_amount=active_due_amount,
+    )
+    active_record = serialize_tax_record(active_obj, today_ref) if active_obj is not None else None
+    tax_history = list_tenant_tax_records(db, tenant_id, today_date=today_ref)
+
     return TaxSummaryResponse(
         start_date=start_date,
         end_date=end_date,
@@ -570,6 +590,8 @@ def _compute_tax_summary(
         total_shipping_passthrough=total_shipping_passthrough,
         total_ppn_keluaran=total_ppn_keluaran,
         estimated_umkm_final_tax=estimated_umkm_final_tax,
+        active_record=active_record,
+        tax_history=tax_history,
     )
 
 

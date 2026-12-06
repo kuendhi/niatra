@@ -13,6 +13,7 @@ from app.models.core_operations import (
     ReceivablePayment,
     SalesItem,
     SalesTransaction,
+    TaxRecord,
 )
 from app.models.customer_recurring import RecurringInvoice
 from app.models.koi_item import KoiItem
@@ -48,6 +49,7 @@ STANDARD_SAK_COA: List[Tuple[str, str, str, str]] = [
     ("6106", "Beban Listrik, Air & Utilitas", "expense", "debit"),
     ("6107", "Beban Obat, Karantina & Kesehatan", "expense", "debit"),
     ("6108", "Beban Pemasaran, Kontes & Promosi", "expense", "debit"),
+    ("6109", "Beban Pajak & PPh Final UMKM", "expense", "debit"),
 ]
 
 ALLOWED_EXPENSE_CATEGORY_CODES: Tuple[str, ...] = (
@@ -984,4 +986,63 @@ def post_recurring_invoice_payment_journal(
         description=desc,
         lines=lines,
         created_by=created_by,
+    )
+
+
+def post_tax_payment_journal(
+    db: Session,
+    *,
+    tax_record: TaxRecord,
+    payment_method: str,
+    payment_account_id: Optional[int] = None,
+    created_by: Optional[int] = None,
+) -> JournalEntry:
+    """
+    Buat jurnal SAK seimbang pelunasan/penyetoran pajak periode:
+    - Mode PKP (PPN): Debit 2102 Utang PPN Keluaran, Kredit 1101/1102 Kas/Bank.
+    - Mode UMKM / Non-PKP: Debit 6109 Beban Pajak & PPh Final UMKM, Kredit 1101/1102 Kas/Bank.
+    """
+    amount = to_decimal(tax_record.paid_amount if tax_record.paid_amount is not None else tax_record.tax_due_amount)
+    if amount <= ZERO_MONEY:
+        raise ValueError("Nominal pembayaran pajak harus lebih besar dari 0.")
+
+    cash_bank_code = _resolve_cash_or_bank_code(
+        payment_method, payment_account_id=payment_account_id
+    )
+    debit_code = "2102" if tax_record.tax_type == "PPN" else "6109"
+    debit_label = (
+        f"Penyetoran Utang PPN Keluaran ({tax_record.period_key})"
+        if tax_record.tax_type == "PPN"
+        else f"Pembayaran PPh Final UMKM ({tax_record.period_key})"
+    )
+    entry_day = (
+        tax_record.paid_at.date()
+        if isinstance(tax_record.paid_at, datetime)
+        else tax_record.due_date
+    )
+
+    return create_balanced_journal(
+        db,
+        tenant_id=tax_record.tenant_id,
+        branch_id=tax_record.branch_id,
+        entry_date=entry_day,
+        reference_type="tax_payment",
+        reference_id=tax_record.public_id,
+        description=debit_label,
+        lines=[
+            {
+                "account_code": debit_code,
+                "debit": amount,
+                "credit": ZERO_MONEY,
+                "memo": debit_label,
+            },
+            {
+                "account_code": cash_bank_code,
+                "debit": ZERO_MONEY,
+                "credit": amount,
+                "memo": f"Pembayaran pajak periode {tax_record.period_key}",
+            },
+        ],
+        created_by=created_by if created_by is not None else tax_record.paid_by,
+        attachment_url=tax_record.payment_proof_url,
     )

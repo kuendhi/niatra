@@ -29,6 +29,7 @@ from app.models import (
     RecurringSchedule,
     SalesItem,
     SalesTransaction,
+    TaxRecord,
     Tenant,
     TenantAddon,
     TenantAiProvider,
@@ -420,6 +421,41 @@ def _ensure_phase11d_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase11g_columns() -> None:
+    """Pastikan kolom pembayaran pajak & bukti bayar pada tax_records tersedia idempoten (TASK_11G)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("tax_records"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("tax_records")}
+    statements = []
+    if "is_paid" not in cols:
+        statements.append(
+            "ALTER TABLE tax_records ADD COLUMN is_paid TINYINT(1) NOT NULL DEFAULT 0"
+        )
+    if "paid_at" not in cols:
+        statements.append(
+            "ALTER TABLE tax_records ADD COLUMN paid_at DATETIME NULL"
+        )
+    if "paid_amount" not in cols:
+        statements.append(
+            "ALTER TABLE tax_records ADD COLUMN paid_amount DECIMAL(18,2) NULL"
+        )
+    if "payment_notes" not in cols:
+        statements.append(
+            "ALTER TABLE tax_records ADD COLUMN payment_notes TEXT NULL"
+        )
+    if "payment_proof_url" not in cols:
+        statements.append(
+            "ALTER TABLE tax_records ADD COLUMN payment_proof_url VARCHAR(255) NULL"
+        )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -433,6 +469,7 @@ def run_migrations() -> None:
     _ensure_phase11b_columns()
     _ensure_phase11c_columns()
     _ensure_phase11d_columns()
+    _ensure_phase11g_columns()
     _ensure_all_tenants_coa()
 
 
@@ -571,6 +608,7 @@ if __name__ == "__main__":
         RecurringSchedule,
         SalesItem,
         SalesTransaction,
+        TaxRecord,
         TenantSetting,
     )
     init_db()

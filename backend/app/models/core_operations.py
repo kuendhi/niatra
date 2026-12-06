@@ -322,3 +322,53 @@ class OperationalIncome(TenantMixin, Base):
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+
+
+class TaxRecord(TenantMixin, Base):
+    """Catatan kewajiban, status pelunasan, & bukti pembayaran pajak per periode tenant."""
+
+    __tablename__ = "tax_records"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.public_id"], ondelete="CASCADE"),
+        UniqueConstraint(
+            "tenant_id",
+            "period_key",
+            "tax_type",
+            name="uq_tax_record_tenant_period_type",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    branch_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("branches.public_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    period_key: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    tax_type: Mapped[str] = mapped_column(String(20), nullable=False, default="UMKM")
+    period_start: Mapped[date] = mapped_column(Date, nullable=False)
+    period_end: Mapped[date] = mapped_column(Date, nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    taxable_turnover: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    tax_due_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+
+    is_paid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(18, 2), nullable=True)
+    payment_method: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    payment_account_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    payment_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    payment_proof_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    journal_entry_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("journal_entries.id", ondelete="SET NULL"), nullable=True
+    )
+    paid_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

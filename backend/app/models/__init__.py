@@ -8,6 +8,7 @@ from app.models.core_operations import (
     ReceivablePayment,
     SalesItem,
     SalesTransaction,
+    TaxRecord,
 )
 from app.models.customer_recurring import (
     Customer,
@@ -59,6 +60,7 @@ __all__ = [
     "RefreshToken",
     "SalesItem",
     "SalesTransaction",
+    "TaxRecord",
     "Tenant",
     "TenantAddon",
     "TenantAiProvider",

@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from typing import List, Literal, Optional
 
@@ -280,6 +280,33 @@ class GeneralLedgerResponse(BaseModel):
     page_size: int
 
 
+class TaxRecordItemResponse(BaseModel):
+    public_id: str
+    period_key: str
+    tax_type: str
+    period_start: date
+    period_end: date
+    due_date: date
+    taxable_turnover: Decimal
+    tax_due_amount: Decimal
+    is_paid: bool
+    paid_at: Optional[datetime] = None
+    paid_amount: Optional[Decimal] = None
+    payment_method: Optional[str] = None
+    payment_account_id: Optional[int] = None
+    payment_notes: Optional[str] = None
+    payment_proof_url: Optional[str] = None
+    journal_entry_id: Optional[int] = None
+    is_overdue: bool = False
+    overdue_days: int = 0
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TaxRecordListResponse(BaseModel):
+    items: List[TaxRecordItemResponse]
+
+
 class TaxSummaryResponse(BaseModel):
     start_date: date
     end_date: date
@@ -300,3 +327,47 @@ class TaxSummaryResponse(BaseModel):
     total_shipping_passthrough: Decimal
     total_ppn_keluaran: Decimal
     estimated_umkm_final_tax: Decimal
+    active_record: Optional[TaxRecordItemResponse] = None
+    tax_history: List[TaxRecordItemResponse] = Field(default_factory=list)
+
+
+class TaxPaymentConfirmPayload(BaseModel):
+    paid_at: Optional[datetime] = None
+    paid_amount: Decimal = Field(..., gt=Decimal("0.00"))
+    payment_method: CashPaymentMethod = "transfer"
+    payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_account_id: Optional[int] = Field(default=None, ge=1)
+    payment_notes: Optional[str] = Field(default=None, max_length=1000)
+    payment_proof_url: Optional[str] = Field(default=None, max_length=255)
+
+    @field_validator("paid_amount", mode="before")
+    @classmethod
+    def check_no_float_paid_amount(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+    @field_validator("paid_at", mode="before")
+    @classmethod
+    def parse_paid_at_date_or_datetime(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return None
+            if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+                parsed_day = date.fromisoformat(raw)
+                return datetime.combine(parsed_day, time(12, 0), tzinfo=timezone.utc)
+        return value
+
+    @field_validator("payment_notes", mode="before")
+    @classmethod
+    def normalize_payment_notes(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+
+    @field_validator("payment_proof_url")
+    @classmethod
+    def validate_proof_url(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(value)

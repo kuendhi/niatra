@@ -33,7 +33,8 @@ async def upload_transaction_image(
     perms, _ = get_effective_permissions(db, current_user)
     can_pos = bool(perms.get("pos", {}).get("can_create_edit"))
     can_fin = bool(perms.get("finance_sak", {}).get("can_create_edit"))
-    if not (can_pos or can_fin):
+    can_tax = bool(perms.get("tax_report", {}).get("can_create_edit"))
+    if not (can_pos or can_fin or can_tax):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Anda tidak memiliki izin mengunggah lampiran transaksi.",

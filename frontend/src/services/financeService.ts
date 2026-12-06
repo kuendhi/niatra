@@ -254,6 +254,36 @@ export interface GeneralLedgerDto {
   page_size: number
 }
 
+export interface TaxRecordDto {
+  public_id: string
+  period_key: string
+  tax_type: string
+  period_start: string
+  period_end: string
+  due_date: string
+  taxable_turnover: string
+  tax_due_amount: string
+  is_paid: boolean
+  paid_at?: string | null
+  paid_amount?: string | null
+  payment_method?: string | null
+  payment_account_id?: number | null
+  payment_notes?: string | null
+  payment_proof_url?: string | null
+  journal_entry_id?: number | null
+  is_overdue: boolean
+  overdue_days: number
+}
+
+export interface TaxPaymentConfirmPayload {
+  paid_at?: string
+  paid_amount: string
+  payment_method: CashPaymentMethod
+  payment_account_public_id?: string
+  payment_notes?: string
+  payment_proof_url?: string | null
+}
+
 export interface TaxSummaryDto {
   start_date: string
   end_date: string
@@ -274,6 +304,8 @@ export interface TaxSummaryDto {
   total_shipping_passthrough: string
   total_ppn_keluaran: string
   estimated_umkm_final_tax: string
+  active_record?: TaxRecordDto | null
+  tax_history?: TaxRecordDto[]
 }
 
 export const EXPENSE_CATEGORY_OPTIONS: Array<{
@@ -676,6 +708,16 @@ export async function getTaxSummary(params?: {
   end_date?: string
 }): Promise<TaxSummaryDto> {
   return apiRequest<TaxSummaryDto>(`/v1/reports/tax-summary${buildQuery(params || {})}`)
+}
+
+export async function confirmTaxPayment(
+  taxId: string,
+  payload: TaxPaymentConfirmPayload,
+): Promise<TaxRecordDto> {
+  return apiRequest<TaxRecordDto>(`/v1/finance/tax/${encodeURIComponent(taxId)}/pay`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }
 
 export async function downloadReportCsv(
