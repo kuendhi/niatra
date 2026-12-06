@@ -3,8 +3,12 @@ import { Link } from 'react-router-dom'
 import {
   generateAiRecap,
   getAiRecapStatus,
+  type AiRecapItemDto,
   type AiRecapStatusDto,
+  type AiRecapType,
 } from '../../services/aiRecapService'
+import { formatRupiah } from '../../utils/formatters'
+import { AiRecapA4Print } from '../AiRecapA4Print'
 
 function formatRecapTime(raw?: string | null): string {
   if (!raw) return '-'
@@ -21,9 +25,10 @@ function formatRecapTime(raw?: string | null): string {
 export function AiRecapDashboardCard() {
   const [statusData, setStatusData] = useState<AiRecapStatusDto | null>(null)
   const [loading, setLoading] = useState(true)
-  const [generating, setGenerating] = useState(false)
+  const [generatingType, setGeneratingType] = useState<AiRecapType | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+  const [printRecap, setPrintRecap] = useState<AiRecapItemDto | null>(null)
 
   const loadStatus = useCallback(async () => {
     setLoading(true)
@@ -41,23 +46,28 @@ export function AiRecapDashboardCard() {
     void loadStatus()
   }, [loadStatus])
 
-  async function handleGenerate() {
-    if (generating || !statusData?.can_generate) return
-    setGenerating(true)
+  async function handleGenerate(recapType: AiRecapType) {
+    if (generatingType || !statusData?.can_generate) return
+    setGeneratingType(recapType)
     setErrorMsg('')
     setSuccessMsg('')
     try {
-      const item = await generateAiRecap()
-      setSuccessMsg(`Rekapitulasi AI ke-${item.run_sequence} hari ini berhasil dibuat & disimpan.`)
+      const item = await generateAiRecap(recapType)
+      const label =
+        recapType === 'spending_expansion'
+          ? 'Analisa Belanja Aman & Ekspansi'
+          : 'Rekap Kegiatan Harian'
+      setSuccessMsg(`${label} ke-${item.run_sequence} hari ini berhasil dibuat & disimpan.`)
       await loadStatus()
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat Rekapitulasi AI.')
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat analisa AI.')
     } finally {
-      setGenerating(false)
+      setGeneratingType(null)
     }
   }
 
-  const latest = statusData?.latest_recap ?? null
+  const latestDaily = statusData?.latest_daily_recap ?? null
+  const latestSpending = statusData?.latest_spending_recap ?? null
   const isConnected = statusData?.is_connected ?? false
   const usedToday = statusData?.used_today ?? 0
   const maxQuota = statusData?.max_daily_quota ?? 3
@@ -75,7 +85,7 @@ export function AiRecapDashboardCard() {
               AI REKAP
             </span>
             <h2 className="text-[14.5px] font-extrabold text-[#063A5E] lg:text-[16px]">
-              Rekapitulasi Kegiatan Hari Ini (AI)
+              Insight AI Harian, Belanja Aman &amp; Ekspansi
             </h2>
             {statusData && (
               <span
@@ -93,7 +103,7 @@ export function AiRecapDashboardCard() {
             )}
           </div>
           <p className="pond-meta mt-0.5 text-[#5B7A8C]">
-            Analisa otomatis terpecah dari fakta database hari ini (maksimal 3x/hari agar hemat token).
+            Pilih tombol insight terpisah sesuai kebutuhan agar hemat token (kuota gabungan maks 3x/hari).
           </p>
         </div>
 
@@ -102,7 +112,7 @@ export function AiRecapDashboardCard() {
           data-testid="ai-recap-log-link"
           className="pond-btn-secondary inline-flex min-h-[38px] items-center px-3 text-[12px] font-bold text-[#0A6EBD]"
         >
-          Log Rekapitulasi &rarr;
+          Log &amp; Cetak A4 &rarr;
         </Link>
       </div>
 
@@ -125,13 +135,27 @@ export function AiRecapDashboardCard() {
       ) : !isConnected ? (
         <div
           data-testid="ai-recap-disconnected-box"
-          className="flex flex-col gap-2 rounded-[12px] border border-[#F59E0B]/40 bg-[#FEF3C7]/60 p-3 text-[12px] text-[#92400E]"
+          className="flex flex-col gap-2.5 rounded-[12px] border border-[#F59E0B]/40 bg-[#FEF3C7]/60 p-3 text-[12px] text-[#92400E]"
         >
           <p className="font-bold text-[#B45309]">
             {statusData?.connection_message ||
-              'API AI belum terkoneksi. Hubungkan API Key AI di Pengaturan Vendor agar fitur Rekapitulasi Harian dapat digunakan.'}
+              'API AI belum terkoneksi. Aktifkan & hubungkan API Key AI di Pengaturan Vendor agar Insight Harian dan Belanja & Ekspansi dapat dibuat.'}
           </p>
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled
+              className="pond-btn-primary min-h-[38px] px-3 text-[12px] opacity-45"
+            >
+              Insight Rekap Hari Ini
+            </button>
+            <button
+              type="button"
+              disabled
+              className="pond-btn-secondary min-h-[38px] px-3 text-[12px] opacity-55"
+            >
+              Insight Belanja &amp; Ekspansi
+            </button>
             <Link
               to="/app/settings/profile"
               className="pond-btn-primary inline-flex min-h-[38px] items-center px-3.5 text-[12px] font-extrabold"
@@ -142,12 +166,13 @@ export function AiRecapDashboardCard() {
               to="/app/ai-recaps"
               className="pond-btn-secondary inline-flex min-h-[38px] items-center px-3 text-[12px] font-bold"
             >
-              Buka Log Rekapitulasi
+              Buka Log
             </Link>
           </div>
         </div>
       ) : (
         <>
+          {/* Baris 2 Tombol Insight Terpisah (Hemat Token) */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#2EC5E6]/40 bg-[#EFF8FD] px-3 py-2.5">
             <div className="text-[12px] text-[#0B2A3F]">
               <p className="font-bold text-[#063A5E]">
@@ -156,38 +181,126 @@ export function AiRecapDashboardCard() {
               </p>
               <p className="text-[11px] text-[#5B7A8C]">
                 {remainingQuota > 0
-                  ? `Terpakai ${usedToday}/${maxQuota} kali hari ini. Klik tombol untuk analisa terbaru.`
-                  : `Batas maksimal ${maxQuota} kali hari ini sudah tercapai. Buka arsip log tersimpan.`}
+                  ? `Terpakai ${usedToday}/${maxQuota} kali hari ini. Pilih analisa spesifik:`
+                  : `Batas maksimal ${maxQuota} kali hari ini tercapai. Buka arsip log atau cetak A4.`}
               </p>
             </div>
 
-            <button
-              type="button"
-              disabled={generating || remainingQuota <= 0}
-              onClick={() => void handleGenerate()}
-              data-testid="ai-recap-generate-btn"
-              className="pond-btn-primary min-h-[42px] px-4 text-[12.5px] font-extrabold disabled:opacity-55"
-            >
-              {generating
-                ? 'Menganalisa...'
-                : remainingQuota <= 0
-                  ? `Kuota ${maxQuota}/${maxQuota} Penuh`
-                  : 'Buat Rekap Hari Ini'}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={Boolean(generatingType) || remainingQuota <= 0}
+                onClick={() => void handleGenerate('daily_summary')}
+                data-testid="ai-recap-generate-btn"
+                className="pond-btn-primary min-h-[40px] px-3.5 text-[12px] font-extrabold disabled:opacity-55"
+              >
+                {generatingType === 'daily_summary'
+                  ? 'Menganalisa...'
+                  : 'Insight Rekap Hari Ini'}
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(generatingType) || remainingQuota <= 0}
+                onClick={() => void handleGenerate('spending_expansion')}
+                data-testid="ai-spending-generate-btn"
+                className="min-h-[40px] rounded-[12px] border border-[#063A5E] bg-[#063A5E] px-3.5 text-[12px] font-extrabold text-white transition hover:bg-[#0A6EBD] disabled:opacity-55"
+              >
+                {generatingType === 'spending_expansion'
+                  ? 'Menganalisa...'
+                  : 'Insight Belanja & Ekspansi'}
+              </button>
+            </div>
           </div>
 
-          {latest && (
+          {/* Hasil Analisa Belanja Aman & Ekspansi Terbaru Hari Ini */}
+          {latestSpending && latestSpending.spending_meta && (
+            <div
+              data-testid="dashboard-ai-spending-box"
+              className="flex flex-col gap-2 rounded-[12px] border-2 border-[#0A6EBD]/40 bg-[#EFF8FD] p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="rounded-full bg-[#063A5E] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                    BELANJA AMAN &amp; EKSPANSI (KE-{latestSpending.run_sequence})
+                  </span>
+                  <p className="mt-1 text-[11.5px] font-bold text-[#5B7A8C]">
+                    Rekomendasi Belanja Maksimal Dana Aman
+                  </p>
+                  <p className="text-[19px] font-extrabold text-[#063A5E] lg:text-[22px]">
+                    {formatRupiah(latestSpending.spending_meta.max_safe_spend_amount)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${
+                      latestSpending.spending_meta.stance_code === 'HOLD_SPENDING'
+                        ? 'bg-[#FEE2E2] text-[#DC2626]'
+                        : latestSpending.spending_meta.stance_code === 'CAUTIOUS_LIMITED'
+                          ? 'bg-[#FEF3C7] text-[#B45309]'
+                          : 'bg-[#0A6EBD] text-white'
+                    }`}
+                  >
+                    {latestSpending.spending_meta.stance_label}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPrintRecap(latestSpending)}
+                    className="pond-btn-secondary min-h-[34px] px-2.5 text-[11.5px]"
+                  >
+                    Cetak A4
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded-[10px] border border-[var(--border)] bg-white p-2.5">
+                  <p className="text-[11px] font-extrabold text-[#0A6EBD]">
+                    Alasan Belanja / Tidak Belanja
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-[#0B2A3F]">
+                    {latestSpending.spending_meta.spend_decision_stance}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border)] bg-white p-2.5">
+                  <p className="text-[11px] font-extrabold text-[#063A5E]">
+                    Strategi Belanja Aman &amp; Jaga Portofolio
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-[#0B2A3F]">
+                    {latestSpending.spending_meta.safe_shopping_strategy}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border)] bg-white p-2.5 sm:col-span-2">
+                  <p className="text-[11px] font-extrabold text-[#0A6EBD]">
+                    Analisa Peluang Ekspansi Bisnis
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-[#0B2A3F]">
+                    {latestSpending.spending_meta.expansion_analysis}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Hasil Rekap Kegiatan Harian Terbaru */}
+          {latestDaily && (
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-[#5B7A8C]">
                 <span className="font-extrabold text-[#0A6EBD]">
-                  Hasil Terakhir: Rekap ke-{latest.run_sequence} ({latest.recap_date})
+                  Rekap Harian: ke-{latestDaily.run_sequence} ({latestDaily.recap_date}) &bull;{' '}
+                  {formatRecapTime(latestDaily.created_at)}
                 </span>
-                <span>{formatRecapTime(latest.created_at)}</span>
+                <button
+                  type="button"
+                  onClick={() => setPrintRecap(latestDaily)}
+                  className="font-extrabold text-[#063A5E] hover:underline"
+                >
+                  Cetak A4 &rarr;
+                </button>
               </div>
 
-              {latest.summary_text && (
+              {latestDaily.summary_text && (
                 <p className="rounded-[10px] border border-[#0A6EBD]/20 bg-[#E6F4FB] px-3 py-2 text-[12.5px] font-bold text-[#063A5E]">
-                  {latest.summary_text}
+                  {latestDaily.summary_text}
                 </p>
               )}
 
@@ -197,7 +310,7 @@ export function AiRecapDashboardCard() {
                     1. Penjualan &amp; Transaksi
                   </p>
                   <p className="mt-1 text-[12px] leading-snug text-[#0B2A3F]">
-                    {latest.insights_json.sales_insight}
+                    {latestDaily.insights_json.sales_insight}
                   </p>
                 </div>
 
@@ -206,7 +319,7 @@ export function AiRecapDashboardCard() {
                     2. Pemasukan, Kas &amp; Pengeluaran
                   </p>
                   <p className="mt-1 text-[12px] leading-snug text-[#0B2A3F]">
-                    {latest.insights_json.cashflow_insight}
+                    {latestDaily.insights_json.cashflow_insight}
                   </p>
                 </div>
 
@@ -215,7 +328,7 @@ export function AiRecapDashboardCard() {
                     3. Piutang &amp; Jatuh Tempo
                   </p>
                   <p className="mt-1 text-[12px] leading-snug text-[#0B2A3F]">
-                    {latest.insights_json.receivables_insight}
+                    {latestDaily.insights_json.receivables_insight}
                   </p>
                 </div>
 
@@ -224,7 +337,7 @@ export function AiRecapDashboardCard() {
                     4. Saran Praktis untuk Petani
                   </p>
                   <p className="mt-1 text-[12px] leading-snug text-[#063A5E]">
-                    {latest.insights_json.farmer_advice}
+                    {latestDaily.insights_json.farmer_advice}
                   </p>
                 </div>
               </div>
@@ -232,6 +345,12 @@ export function AiRecapDashboardCard() {
           )}
         </>
       )}
+
+      <AiRecapA4Print
+        open={printRecap !== null}
+        recap={printRecap}
+        onClose={() => setPrintRecap(null)}
+      />
     </section>
   )
 }

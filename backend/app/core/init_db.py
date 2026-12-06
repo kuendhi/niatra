@@ -488,6 +488,29 @@ def _ensure_phase12b_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase12d_columns() -> None:
+    """Pastikan kolom recap_type & spending_meta_json pada ai_daily_recaps tersedia idempoten (TASK_12D)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("ai_daily_recaps"):
+        return
+
+    cols = {c["name"] for c in inspector.get_columns("ai_daily_recaps")}
+    statements = []
+    if "recap_type" not in cols:
+        statements.append(
+            "ALTER TABLE ai_daily_recaps ADD COLUMN recap_type VARCHAR(32) NOT NULL DEFAULT 'daily_summary'"
+        )
+    if "spending_meta_json" not in cols:
+        statements.append(
+            "ALTER TABLE ai_daily_recaps ADD COLUMN spending_meta_json TEXT NULL"
+        )
+
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -503,6 +526,7 @@ def run_migrations() -> None:
     _ensure_phase11d_columns()
     _ensure_phase11g_columns()
     _ensure_phase12b_columns()
+    _ensure_phase12d_columns()
     _ensure_all_tenants_coa()
 
 

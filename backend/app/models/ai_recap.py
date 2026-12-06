@@ -32,9 +32,13 @@ class AiDailyRecap(TenantMixin, Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     recap_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    recap_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="daily_summary", index=True
+    )
     run_sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     provider_used: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     model_used: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     snapshot_json: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False)
     insights_json: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False)
+    spending_meta_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     summary_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

@@ -14,12 +14,14 @@ from app.schemas.ai_recap_schema import (
     AiRecapItemResponse,
     AiRecapListResponse,
     AiRecapStatusResponse,
+    AiRecapType,
 )
 from app.services.ai_recap_service import (
     MAX_RECAPS_PER_DAY,
     generate_daily_recap,
     get_latest_recap_for_date,
     get_recap_daily_count,
+    get_tenant_vendor_info,
     resolve_tenant_ai_credentials,
     serialize_ai_recap,
 )
@@ -39,13 +41,21 @@ def get_ai_recap_status(
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> AiRecapStatusResponse:
-    """Status koneksi API AI, sisa kuota harian (maks 3), & rekap terbaru hari target."""
+    """Status koneksi API AI, sisa kuota harian (maks 3), & rekap terbaru per jenis."""
     tenant_id = require_user_tenant_id(current_user)
     target_day = recap_date or _wib_today()
     is_conn, provider, model, _, conn_msg = resolve_tenant_ai_credentials(db, tenant_id)
     used = get_recap_daily_count(db, tenant_id, target_day)
     remaining = max(0, MAX_RECAPS_PER_DAY - used)
+    vendor_info = get_tenant_vendor_info(db, tenant_id)
+
     latest = get_latest_recap_for_date(db, tenant_id, target_day)
+    latest_daily = get_latest_recap_for_date(
+        db, tenant_id, target_day, recap_type="daily_summary"
+    )
+    latest_spending = get_latest_recap_for_date(
+        db, tenant_id, target_day, recap_type="spending_expansion"
+    )
 
     return AiRecapStatusResponse(
         recap_date=target_day,
@@ -57,7 +67,15 @@ def get_ai_recap_status(
         used_today=used,
         remaining_quota=remaining,
         can_generate=bool(is_conn and remaining > 0),
-        latest_recap=serialize_ai_recap(latest) if latest is not None else None,
+        latest_recap=serialize_ai_recap(latest, vendor_info=vendor_info)
+        if latest is not None
+        else None,
+        latest_daily_recap=serialize_ai_recap(latest_daily, vendor_info=vendor_info)
+        if latest_daily is not None
+        else None,
+        latest_spending_recap=serialize_ai_recap(latest_spending, vendor_info=vendor_info)
+        if latest_spending is not None
+        else None,
     )
 
 
@@ -68,31 +86,37 @@ def create_ai_recap(
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> AiRecapItemResponse:
-    """Bangkitkan Rekapitulasi AI harian terstruktur (maksimal 3 kali/hari per tenant)."""
+    """Bangkitkan Rekapitulasi AI harian atau Analisa Belanja & Ekspansi (maksimal 3x/hari)."""
     tenant_id = require_user_tenant_id(current_user)
     target_day = payload.recap_date if payload and payload.recap_date else _wib_today()
+    recap_type = payload.recap_type if payload else "daily_summary"
     recap = generate_daily_recap(
         db,
         tenant_id=tenant_id,
         user_id=current_user.id,
         target_date=target_day,
+        recap_type=recap_type,
         ip_address=client_ip(request),
     )
-    return serialize_ai_recap(recap)
+    vendor_info = get_tenant_vendor_info(db, tenant_id)
+    return serialize_ai_recap(recap, vendor_info=vendor_info)
 
 
 @router.get("", response_model=AiRecapListResponse)
 def list_ai_recaps(
     recap_date: Optional[date] = Query(default=None),
+    recap_type: Optional[AiRecapType] = Query(default=None),
     limit: int = Query(default=30, ge=1, le=90),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> AiRecapListResponse:
-    """Daftar log arsip Rekapitulasi AI milik tenant aktif (urut terbaru)."""
+    """Daftar log arsip Rekapitulasi AI milik tenant aktif (bisa difilter per recap_type)."""
     tenant_id = require_user_tenant_id(current_user)
     stmt = select(AiDailyRecap).where(AiDailyRecap.tenant_id == tenant_id)
     if recap_date is not None:
         stmt = stmt.where(AiDailyRecap.recap_date == recap_date)
+    if recap_type is not None:
+        stmt = stmt.where(AiDailyRecap.recap_type == recap_type)
     rows = (
         db.execute(
             stmt.order_by(
@@ -104,7 +128,8 @@ def list_ai_recaps(
         .scalars()
         .all()
     )
-    items = [serialize_ai_recap(r) for r in rows]
+    vendor_info = get_tenant_vendor_info(db, tenant_id)
+    items = [serialize_ai_recap(r, vendor_info=vendor_info) for r in rows]
     return AiRecapListResponse(items=items, total=len(items))
 
 
@@ -114,7 +139,7 @@ def get_ai_recap_detail(
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> AiRecapItemResponse:
-    """Detail satu log Rekapitulasi AI terisolasi tenant_id."""
+    """Detail satu log Rekapitulasi AI lengkap dengan identitas Kop Surat A4 terisolasi tenant."""
     tenant_id = require_user_tenant_id(current_user)
     row = db.execute(
         select(AiDailyRecap).where(
@@ -127,4 +152,5 @@ def get_ai_recap_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Log Rekapitulasi AI tidak ditemukan pada farm Anda.",
         )
-    return serialize_ai_recap(row)
+    vendor_info = get_tenant_vendor_info(db, tenant_id)
+    return serialize_ai_recap(row, vendor_info=vendor_info)
