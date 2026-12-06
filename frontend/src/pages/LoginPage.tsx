@@ -19,6 +19,10 @@ import {
   verifyAndroidOfflineLogin,
 } from '../utils/androidBridge'
 import {
+  FINGERPRINT_PREF_EVENT,
+  readFingerprintLoginEnabled,
+} from '../utils/fingerprintPreference'
+import {
   getTenantLocalStorageSummary,
   saveWebOfflineLoginProfile,
   verifyWebOfflineLogin,
@@ -162,6 +166,9 @@ export function LoginPage() {
   const [deviceCanBiometric] = useState<boolean>(() => canUseAndroidBiometric())
   const [biometricPolicyEnabled, setBiometricPolicyEnabled] = useState<boolean>(false)
   const [hasDeviceBiometricBinding, setHasDeviceBiometricBinding] = useState<boolean>(false)
+  const [fingerprintEnabled, setFingerprintEnabled] = useState<boolean>(() =>
+    readFingerprintLoginEnabled(initialSavedIdentifier, null),
+  )
   const [isOffline, setIsOffline] = useState<boolean>(() => isDeviceOffline())
 
   const pinInputRefs = useRef<Array<HTMLInputElement | null>>([])
@@ -196,6 +203,21 @@ export function LoginPage() {
       navigate(resolveSafeRedirect(redirectParam, stateFrom, user.role), { replace: true })
     }
   }, [user, sessionNeedsReauth, navigate, redirectParam, stateFrom])
+
+  // Sinkronkan indikator aktif/redup fingerprint di LoginPage dengan pengaturan Akun & Keamanan Login
+  useEffect(() => {
+    const recomputeFingerprintState = () => {
+      const serverHint = isHybrid && deviceCanBiometric ? biometricPolicyEnabled : null
+      setFingerprintEnabled(readFingerprintLoginEnabled(identifier, serverHint))
+    }
+    recomputeFingerprintState()
+    window.addEventListener(FINGERPRINT_PREF_EVENT, recomputeFingerprintState)
+    window.addEventListener('storage', recomputeFingerprintState)
+    return () => {
+      window.removeEventListener(FINGERPRINT_PREF_EVENT, recomputeFingerprintState)
+      window.removeEventListener('storage', recomputeFingerprintState)
+    }
+  }, [biometricPolicyEnabled, deviceCanBiometric, identifier, isHybrid])
 
   // Cek kesiapan sidik jari Android sesuai pengaturan owner/vendor/outlet
   useEffect(() => {
@@ -522,6 +544,13 @@ export function LoginPage() {
 
   async function handleBiometricLoginClick() {
     if (biometricBusy || submitting) return
+    if (!fingerprintEnabled) return
+    if (!isHybrid || !deviceCanBiometric) {
+      setErrorMessage(
+        'Pemindai fingerprint hanya berjalan di Aplikasi Android Niatra pada HP yang mendukung sidik jari. Silakan ketik PIN 6 angka di atas.',
+      )
+      return
+    }
     const cleanIdentifier = identifier.trim()
     if (cleanIdentifier.length < 3) {
       setErrorMessage('Isi No. HP / WA atau Email terlebih dahulu.')
@@ -590,7 +619,7 @@ export function LoginPage() {
     }
   }
 
-  const showFingerprintOption =
+  const fingerprintReadyOnDevice =
     isHybrid &&
     deviceCanBiometric &&
     biometricPolicyEnabled &&
@@ -896,30 +925,70 @@ export function LoginPage() {
                 </div>
               )}
 
-              {showFingerprintOption && (
-                <button
-                  type="button"
-                  data-testid="login-biometric-btn"
-                  disabled={biometricBusy || submitting}
-                  onClick={() => void handleBiometricLoginClick()}
-                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-[#0A6EBD] bg-[#E6F4FB] px-4 text-[13.5px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA] disabled:opacity-60"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="h-5 w-5 text-[#0A6EBD]"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    aria-hidden="true"
+              {fingerprintEnabled ? (
+                <div className="space-y-1 pt-0.5">
+                  <button
+                    type="button"
+                    data-testid="login-biometric-btn"
+                    disabled={biometricBusy || submitting}
+                    onClick={() => void handleBiometricLoginClick()}
+                    className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-[14px] border-[1.5px] border-[#0A6EBD] bg-[#E6F4FB] px-4 text-[13.5px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA] disabled:opacity-60"
                   >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04.054-.09A13.916 13.916 0 0 0 8 11a4 4 0 1 1 8 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0 0 15.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 0 0 8 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"
-                    />
-                  </svg>
-                  <span>{biometricBusy ? 'Membuka Sidik Jari...' : 'Masuk dengan Sidik Jari'}</span>
-                </button>
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-6 w-6 shrink-0 text-[#0A6EBD]"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04.054-.09A13.916 13.916 0 0 0 8 11a4 4 0 1 1 8 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0 0 15.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 0 0 8 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"
+                      />
+                    </svg>
+                    <span>
+                      {biometricBusy ? 'Membuka Fingerprint...' : 'Masuk dengan Fingerprint'}
+                    </span>
+                  </button>
+                  <p className="text-center text-[11px] font-semibold text-[#0A6EBD]">
+                    {fingerprintReadyOnDevice
+                      ? 'Fingerprint aktif — sentuh untuk masuk cepat dengan sidik jari.'
+                      : isHybrid && deviceCanBiometric
+                        ? 'Fingerprint aktif — masuk 1x pakai PIN jika sidik jari HP belum terhubung.'
+                        : 'Fingerprint aktif — pemindaian sidik jari berjalan di Aplikasi Android Niatra.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1 pt-0.5">
+                  <div
+                    data-testid="login-biometric-disabled"
+                    aria-disabled="true"
+                    className="flex min-h-[48px] w-full select-none items-center justify-center gap-2.5 rounded-[14px] border border-dashed border-[#D6EBF7] bg-[#EFF8FD]/60 px-4 opacity-50"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-6 w-6 shrink-0 text-[#5B7A8C]"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04.054-.09A13.916 13.916 0 0 0 8 11a4 4 0 1 1 8 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0 0 15.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 0 0 8 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"
+                      />
+                    </svg>
+                    <span className="text-[13px] font-bold text-[#5B7A8C]">
+                      Fingerprint Nonaktif
+                    </span>
+                  </div>
+                  <p className="text-center text-[11px] font-semibold text-[#5B7A8C]">
+                    Fingerprint nonaktif — atur di menu Akun &amp; Keamanan Login setelah masuk.
+                  </p>
+                </div>
               )}
             </div>
           </div>

@@ -7,12 +7,20 @@ import {
   updateAccountProfile,
   uploadAccountAvatar,
 } from '../services/accountService'
-import { ApiError } from '../services/api'
+import { ApiError, apiRequest } from '../services/api'
 import { buildOfflineSessionSnapshot, useAuth } from '../stores/authStore'
 import {
+  canUseAndroidBiometric,
+  getAndroidBiometricDeviceId,
   isAndroidHybridApp,
+  isDeviceOffline,
+  saveAndroidBiometricBinding,
   saveAndroidOfflineLoginProfile,
 } from '../utils/androidBridge'
+import {
+  readFingerprintLoginEnabled,
+  writeFingerprintLoginEnabled,
+} from '../utils/fingerprintPreference'
 import { saveWebOfflineLoginProfile } from '../utils/localOfflineStore'
 import { resolveMediaUrl } from '../utils/media'
 
@@ -81,9 +89,19 @@ export function AccountProfilePage() {
   const [avatarBroken, setAvatarBroken] = useState(false)
   const [profileBusy, setProfileBusy] = useState(false)
   const [passwordBusy, setPasswordBusy] = useState(false)
+  const [fingerprintBusy, setFingerprintBusy] = useState(false)
+  const [fingerprintEnabled, setFingerprintEnabled] = useState<boolean>(() =>
+    readFingerprintLoginEnabled(
+      [user?.identifier, user?.email, user?.phone],
+      user?.biometric_login_enabled ?? null,
+    ),
+  )
 
   const [toastMsg, setToastMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
+
+  const isHybrid = isAndroidHybridApp()
+  const deviceCanBiometric = canUseAndroidBiometric()
 
   useEffect(() => {
     setFullName(user?.full_name || '')
@@ -95,12 +113,25 @@ export function AccountProfilePage() {
       .toLowerCase()
     const nextPhone = normalizePhoneCompare(
       user?.phone ||
-        (user?.identifier && !user.identifier.includes('@') ? user.identifier : ''),
+        (user?.identifier && !user?.identifier.includes('@') ? user.identifier : ''),
     )
     setEmail(nextEmail)
     setPhone(nextPhone)
     setAvatarBroken(false)
-  }, [user?.full_name, user?.email, user?.phone, user?.identifier, user?.avatar_url])
+    setFingerprintEnabled(
+      readFingerprintLoginEnabled(
+        [user?.identifier, user?.email, user?.phone],
+        user?.biometric_login_enabled ?? null,
+      ),
+    )
+  }, [
+    user?.full_name,
+    user?.email,
+    user?.phone,
+    user?.identifier,
+    user?.avatar_url,
+    user?.biometric_login_enabled,
+  ])
 
   const backTarget = user?.role === 'superadmin' ? '/superadmin' : '/app/dashboard'
   const avatarSrc = resolveMediaUrl(user?.avatar_url)
@@ -223,6 +254,67 @@ export function AccountProfilePage() {
       )
     } finally {
       setPasswordBusy(false)
+    }
+  }
+
+  async function handleToggleFingerprintLogin() {
+    if (fingerprintBusy) return
+    const nextEnabled = !fingerprintEnabled
+    setFingerprintBusy(true)
+    setErrorMsg('')
+    try {
+      const idList = [user?.identifier, user?.email, user?.phone]
+      writeFingerprintLoginEnabled(nextEnabled, idList)
+      setFingerprintEnabled(nextEnabled)
+
+      if (nextEnabled && !isDeviceOffline()) {
+        if (user?.role === 'owner' && !user.tenant_biometric_enabled) {
+          try {
+            await apiRequest('/v1/settings/profile', {
+              method: 'PUT',
+              body: JSON.stringify({ biometric_login_enabled: true }),
+            })
+            await refreshUser(true)
+          } catch {
+            // Tetap simpan preferensi perangkat walau sinkronisasi profil usaha dilewati
+          }
+        }
+        if (isHybrid && deviceCanBiometric) {
+          const deviceId = getAndroidBiometricDeviceId()
+          const targetIdent = (user?.identifier || user?.email || user?.phone || '').trim()
+          if (deviceId && targetIdent) {
+            try {
+              const reg = await apiRequest<{
+                biometric_login_enabled: boolean
+                biometric_token: string
+              }>(
+                '/v1/auth/biometric/register',
+                {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    device_id: deviceId,
+                    device_label: 'Niatra Android',
+                  }),
+                },
+                false,
+              )
+              if (reg.biometric_login_enabled && reg.biometric_token) {
+                saveAndroidBiometricBinding(targetIdent, reg.biometric_token, true)
+              }
+            } catch {
+              // Non-blocking bila perangkat belum mendaftar ulang
+            }
+          }
+        }
+      }
+
+      showSuccessToast(
+        nextEnabled
+          ? 'Login dengan Fingerprint (Sidik Jari) DIAKTIFKAN. Ikon fingerprint kini aktif di halaman Login.'
+          : 'Login dengan Fingerprint (Sidik Jari) DINONAKTIFKAN. Ikon fingerprint di halaman Login akan tampil redup.',
+      )
+    } finally {
+      setFingerprintBusy(false)
     }
   }
 
@@ -499,6 +591,77 @@ export function AccountProfilePage() {
               {passwordBusy ? 'Menyimpan...' : 'Simpan PIN 6 Angka'}
             </button>
           </form>
+        </section>
+
+        {/* Kartu 4 — Login Fingerprint (Sidik Jari) */}
+        <section
+          data-testid="account-fingerprint-card"
+          className="pond-card border-[#0A6EBD]/25 p-3 lg:p-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2.5 py-0.5 font-bold text-[var(--blue-pond)]">
+                  Keamanan Perangkat
+                </span>
+                <span
+                  data-testid="account-fingerprint-status-pill"
+                  className={`pond-chip pond-meta px-2.5 py-0.5 font-extrabold ${
+                    fingerprintEnabled
+                      ? 'bg-[#D9F0FB] text-[#0A6EBD]'
+                      : 'bg-[#EFF8FD] text-[#5B7A8C]'
+                  }`}
+                >
+                  {fingerprintEnabled ? 'Aktif (ON)' : 'Nonaktif (OFF)'}
+                </span>
+              </div>
+
+              <h2 className="pond-h2 mt-1.5 text-[var(--blue-navy-text)]">
+                Login dengan Fingerprint (Sidik Jari)
+              </h2>
+              <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                Aktifkan untuk menyalakan tombol fingerprint di halaman Login dan menghubungkan fitur sidik jari HP Anda. Jika dimatikan, ikon fingerprint di halaman Login akan tampak redup dan nonaktif.
+              </p>
+
+              <p className="mt-1.5 text-[11px] font-semibold text-[#355E78]">
+                {isHybrid && deviceCanBiometric
+                  ? user?.biometric_login_enabled || user?.role === 'owner'
+                    ? 'Sensor sidik jari Android terdeteksi dan siap dipakai pada perangkat ini.'
+                    : 'Sensor sidik jari Android terdeteksi. Pastikan Owner mengizinkan sidik jari di Pengaturan Profil Farm agar bisa dipakai masuk.'
+                  : isHybrid
+                    ? 'HP Android ini belum memiliki sidik jari terdaftar di pengaturan perangkat.'
+                    : 'Pengaturan ini tersimpan untuk halaman Login. Untuk pemindaian sidik jari langsung, gunakan Aplikasi Android Niatra.'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={fingerprintEnabled}
+              aria-label="Aktifkan atau nonaktifkan login fingerprint"
+              data-testid="account-fingerprint-switch"
+              disabled={fingerprintBusy}
+              onClick={() => void handleToggleFingerprintLogin()}
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-[14px] border px-3.5 text-[12.5px] font-extrabold transition disabled:opacity-60 ${
+                fingerprintEnabled
+                  ? 'border-[#0A6EBD] bg-[#E6F4FB] text-[#063A5E]'
+                  : 'border-[#D6EBF7] bg-[#EFF8FD] text-[#5B7A8C]'
+              }`}
+            >
+              <span
+                className={`relative inline-flex h-[26px] w-[48px] items-center rounded-full p-0.5 transition ${
+                  fingerprintEnabled ? 'bg-[#0A6EBD]' : 'bg-[#BCD8EA]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-[22px] w-[22px] rounded-full bg-white shadow transition-transform ${
+                    fingerprintEnabled ? 'translate-x-[22px]' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+              <span>{fingerprintEnabled ? 'ON • Aktif' : 'OFF • Nonaktif'}</span>
+            </button>
+          </div>
         </section>
       </div>
     </AppShell>

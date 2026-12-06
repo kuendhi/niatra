@@ -20,6 +20,7 @@ import {
   syncAndroidBiometricPolicy,
   updateAndroidOfflineSessionSnapshot,
 } from '../utils/androidBridge'
+import { readFingerprintLoginEnabled } from '../utils/fingerprintPreference'
 import { warmTenantOfflineCache } from '../utils/localOfflineStore'
 
 export const OFFLINE_SESSION_SNAPSHOT_KEY = 'niatra_offline_session_snapshot'
@@ -222,7 +223,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (profile: UserProfile, explicitIdentifier?: string) => {
       const targetIdent = (explicitIdentifier || profile.identifier || profile.email || profile.phone || '').trim()
       if (!targetIdent || !canUseAndroidBiometric()) return
-      const policyEnabled = Boolean(profile.biometric_login_enabled)
+      const localPrefEnabled = readFingerprintLoginEnabled(
+        [targetIdent, profile.identifier, profile.email, profile.phone],
+        Boolean(profile.biometric_login_enabled),
+      )
+      const policyEnabled = Boolean(profile.biometric_login_enabled) && localPrefEnabled
       syncAndroidBiometricPolicy(targetIdent, policyEnabled)
       if (!policyEnabled) return
 
