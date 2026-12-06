@@ -19,9 +19,90 @@
       referrerpolicy="no-referrer"
     />
     <title>Niatra — POS & ERP Ikan Koi</title>
+    <style>
+      #niatra-boot-splash {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: linear-gradient(180deg, #E6F4FB 0%, #FFFFFF 100%);
+        font-family: 'Barlow', system-ui, -apple-system, sans-serif;
+        text-align: center;
+      }
+      .niatra-boot-badge {
+        position: relative;
+        width: 112px;
+        height: 112px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 28px;
+        background: #FFFFFF;
+        border: 1.5px solid #CFE8F6;
+        box-shadow: 0 12px 30px rgba(10, 110, 189, 0.14);
+        animation: niatraBootFloat 2.4s ease-in-out infinite;
+      }
+      .niatra-boot-ring {
+        position: absolute;
+        inset: -8px;
+        border-radius: 34px;
+        border: 2px solid rgba(46, 197, 230, 0.45);
+        animation: niatraBootPulse 2s ease-out infinite;
+      }
+      .niatra-boot-logo {
+        width: 82px;
+        height: auto;
+        max-height: 68px;
+        object-fit: contain;
+        display: block;
+      }
+      .niatra-boot-title {
+        margin-top: 16px;
+        font-size: 16px;
+        font-weight: 800;
+        color: #063A5E;
+        letter-spacing: 0.01em;
+      }
+      .niatra-boot-sub {
+        margin-top: 4px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #456B82;
+      }
+      @keyframes niatraBootFloat {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-5px); }
+      }
+      @keyframes niatraBootPulse {
+        0% { transform: scale(0.95); opacity: 0.75; }
+        70% { transform: scale(1.08); opacity: 0; }
+        100% { transform: scale(1.08); opacity: 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .niatra-boot-badge,
+        .niatra-boot-ring {
+          animation: none !important;
+        }
+      }
+    </style>
   </head>
   <body class="antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div id="niatra-boot-splash" role="status" aria-live="polite">
+        <div class="niatra-boot-badge">
+          <span class="niatra-boot-ring" aria-hidden="true"></span>
+          <img
+            src="%BASE_URL%logo_tr_kecil.png"
+            alt="Logo Niatra"
+            class="niatra-boot-logo"
+          />
+        </div>
+        <div class="niatra-boot-title">Niatra Koi</div>
+        <div class="niatra-boot-sub">Menyiapkan aplikasi usaha Anda...</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -3,6 +3,7 @@ import { ApiError } from '../services/api'
 import { uploadTransactionImage } from '../services/mediaService'
 import { isDeviceOffline, isNetworkDisconnectError } from '../utils/androidBridge'
 import { resolveMediaUrl } from '../utils/media'
+import NiatraLogoLoader from './NiatraLogoLoader'
 
 const MAX_CLIENT_BYTES = 200 * 1024 // 204800 bytes
 const MAX_SIDE_PX = 1280
@@ -303,13 +304,9 @@ export function TransactionImagePicker({
       ) : processing ? (
         <div
           data-testid={`${testId}-loading`}
-          className="flex min-h-[46px] items-center gap-2 rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3 py-2 text-[12px] font-bold text-[#063A5E]"
+          className="flex min-h-[46px] items-center rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3 py-2"
         >
-          <span
-            aria-hidden="true"
-            className="inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[#0A6EBD]/30 border-t-[#0A6EBD]"
-          />
-          <span>Memproses &amp; mengecilkan gambar...</span>
+          <NiatraLogoLoader size="xs" label="Memproses & mengecilkan gambar..." />
         </div>
       ) : (
         <div
