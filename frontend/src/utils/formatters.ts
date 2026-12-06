@@ -14,9 +14,15 @@ export function normalizeWhatsappNumber(rawPhone: string | null | undefined): st
   if (!rawPhone) return ''
   const digits = rawPhone.replace(/\D/g, '')
   if (!digits) return ''
-  if (digits.startsWith('0')) return `62${digits.slice(1)}`
-  if (digits.startsWith('62')) return digits
-  return digits
+  let normalized = digits
+  if (normalized.startsWith('620')) {
+    normalized = `62${normalized.slice(3)}`
+  } else if (normalized.startsWith('0')) {
+    normalized = `62${normalized.slice(1)}`
+  } else if (normalized.startsWith('8') && normalized.length >= 8 && normalized.length <= 13) {
+    normalized = `62${normalized}`
+  }
+  return normalized.length >= 8 ? normalized : ''
 }
 
 export function buildWhatsappOrderUrl(params: {

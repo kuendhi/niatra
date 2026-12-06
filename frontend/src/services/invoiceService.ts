@@ -258,34 +258,68 @@ export function invoiceStatusMeta(status: InvoiceStatus): {
   }
 }
 
+function formatInvoiceDateIndo(raw: string | null | undefined): string {
+  if (!raw) return '-'
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim())
+  if (match) {
+    const dt = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      })
+    }
+  }
+  const dt = new Date(raw)
+  if (!Number.isNaN(dt.getTime())) {
+    return dt.toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    })
+  }
+  return raw
+}
+
 export function buildInvoiceWhatsappText(
   invoice: CustomerInvoiceDto,
   vendorName: string,
+  vendorWhatsapp?: string | null,
 ): string {
+  const safeVendorName = (vendorName || 'Niatra Farm').trim() || 'Niatra Farm'
+  const safeVendorContact = (vendorWhatsapp || '').trim()
+
   const itemLines = invoice.items
     .map(
       (it, idx) =>
-        `${idx + 1}. ${it.item_name} (${Number(it.qty)} ${it.unit}) = ${formatRupiah(it.subtotal)}`,
+        `${idx + 1}. ${it.item_name} (${Number(it.qty)} ${it.unit} x ${formatRupiah(it.unit_price)}) = ${formatRupiah(it.subtotal)}`,
     )
     .join('\n')
 
-  const statusText =
-    invoice.status === 'paid'
-      ? 'LUNAS (SELESAI)'
-      : invoice.status === 'partial'
-        ? `CICILAN / DP (Sisa: ${formatRupiah(invoice.remaining_amount)})`
-        : `BELUM LUNAS (Sisa: ${formatRupiah(invoice.remaining_amount)})`
+  const isPaid = invoice.status === 'paid' || Number(invoice.remaining_amount) <= 0
+  const statusText = isPaid
+    ? 'SUDAH LUNAS (SELESAI)'
+    : invoice.status === 'partial'
+      ? `CICILAN / DP (Sisa Belum Lunas: ${formatRupiah(invoice.remaining_amount)})`
+      : `BELUM LUNAS (Sisa Belum Lunas: ${formatRupiah(invoice.remaining_amount)})`
 
-  const dueText = invoice.due_date ? invoice.due_date : 'Segera / Tunai'
+  const issuedText = formatInvoiceDateIndo(invoice.invoice_date)
+  const dueText = invoice.due_date ? formatInvoiceDateIndo(invoice.due_date) : 'Segera / Tunai'
   const recText =
     invoice.billing_mode === 'recurring' && invoice.recurring_frequency
       ? `\nJadwal Rutin: ${RECURRING_FREQUENCY_LABELS[invoice.recurring_frequency] || invoice.recurring_frequency}`
       : ''
 
-  return [
-    `*TAGIHAN RESMI — ${vendorName || 'Niatra Farm'}*`,
-    `No. Tagihan: *${invoice.invoice_no}*`,
-    `Tanggal: ${invoice.invoice_date}`,
+  const lines: string[] = [
+    `*KUITANSI / TAGIHAN RESMI — ${safeVendorName}*`,
+  ]
+  if (safeVendorContact) {
+    lines.push(`Kontak Outlet: ${safeVendorContact}`)
+  }
+  lines.push(
+    `No. Kuitansi: *${invoice.invoice_no}*`,
+    `Tanggal Terbit: ${issuedText}`,
     `Pelanggan: *${invoice.customer_name}*`,
     `Jatuh Tempo: ${dueText}${recText}`,
     '',
@@ -294,20 +328,27 @@ export function buildInvoiceWhatsappText(
     '',
     `Total Tagihan: *${formatRupiah(invoice.total_amount)}*`,
     `Sudah Dibayar: ${formatRupiah(invoice.paid_amount)}`,
+    `Sisa Tagihan: *${formatRupiah(invoice.remaining_amount)}*`,
     `Status: *${statusText}*`,
-    invoice.notes ? `\nCatatan: ${invoice.notes}` : '',
+  )
+  if (invoice.notes && invoice.notes.trim()) {
+    lines.push('', `Catatan: ${invoice.notes.trim()}`)
+  }
+  lines.push(
     '',
-    `Terima kasih telah mempercayai ${vendorName || 'kami'}.`,
-  ]
-    .filter((line) => line !== undefined)
-    .join('\n')
+    `Terima kasih atas kepercayaan Anda kepada ${safeVendorName}${safeVendorContact ? ` (${safeVendorContact})` : ''}.`,
+  )
+  return lines.join('\n')
 }
 
 export function buildInvoiceWhatsappUrl(
   invoice: CustomerInvoiceDto,
   vendorName: string,
+  vendorWhatsapp?: string | null,
 ): string {
-  const message = encodeURIComponent(buildInvoiceWhatsappText(invoice, vendorName))
+  const message = encodeURIComponent(
+    buildInvoiceWhatsappText(invoice, vendorName, vendorWhatsapp),
+  )
   const phone = normalizeWhatsappNumber(invoice.customer_whatsapp)
   if (phone) {
     return `https://wa.me/${phone}?text=${message}`
@@ -337,7 +378,8 @@ export function buildInvoiceThermalReceiptPayload(
   }))
 
   const farmName = settings?.farm_name || fallbackFarmName || 'Niatra Farm'
-  const waText = buildInvoiceWhatsappText(invoice, farmName)
+  const waText = buildInvoiceWhatsappText(invoice, farmName, settings?.store_whatsapp ?? null)
+  const isPaid = invoice.status === 'paid' || Number(invoice.remaining_amount) <= 0
 
   return {
     paperSize: settings?.receipt_paper_size || '58mm',
@@ -345,10 +387,10 @@ export function buildInvoiceThermalReceiptPayload(
     farmAddress: settings?.farm_address ?? null,
     storeWhatsapp: settings?.store_whatsapp ?? null,
     show_whatsapp: settings?.receipt_show_whatsapp ?? true,
-    headerNote: settings?.receipt_header_note || 'TAGIHAN PELANGGAN RESMI',
+    headerNote: settings?.receipt_header_note || 'KUITANSI / TAGIHAN RESMI',
     footerNote:
       settings?.receipt_footer_note ||
-      `Jatuh tempo: ${invoice.due_date || '-'} | Terima kasih.`,
+      `Status: ${isPaid ? 'LUNAS' : 'BELUM LUNAS'} | Terima kasih.`,
     sale: {
       public_id: invoice.public_id,
       branch_id: invoice.branch_id || '',

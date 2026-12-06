@@ -1,8 +1,9 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   RECURRING_FREQUENCY_LABELS,
   buildInvoiceThermalReceiptPayload,
+  buildInvoiceWhatsappUrl,
   type CustomerInvoiceDto,
 } from '../../services/invoiceService'
 import { triggerReceiptPrint, type PosBootstrapReceiptSettings } from '../../services/posService'
@@ -64,6 +65,12 @@ export function InvoiceA4PrintModal({
   onModeChange,
   onThermalNotice,
 }: InvoiceA4PrintModalProps) {
+  const [modalNotice, setModalNotice] = useState('')
+
+  useEffect(() => {
+    setModalNotice('')
+  }, [open, invoice?.public_id, mode])
+
   useEffect(() => {
     if (!open || !invoice) return undefined
     document.body.classList.add('niatra-a4-receipt-active')
@@ -88,7 +95,7 @@ export function InvoiceA4PrintModal({
   const vendorAddress =
     settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = settings?.store_whatsapp || '-'
-  const logoSrc = resolveMediaUrl(settings?.logo_url)
+  const logoSrc = settings?.receipt_show_logo === false ? '' : resolveMediaUrl(settings?.logo_url)
 
   const isPaid = invoice.status === 'paid' || Number(invoice.remaining_amount) <= 0
   const isPartial = !isPaid && Number(invoice.paid_amount) > 0
@@ -98,15 +105,24 @@ export function InvoiceA4PrintModal({
       ? 'CICILAN / DP'
       : 'BELUM LUNAS'
   const paperWidthMm = settings?.receipt_paper_size === '80mm' ? '80mm' : '58mm'
+  const whatsappUrl = buildInvoiceWhatsappUrl(invoice, vendorName, settings?.store_whatsapp ?? null)
 
   function handleThermalPrintClick() {
     if (!invoice) return
     const payload = buildInvoiceThermalReceiptPayload(invoice, settings, fallbackFarmName)
     const via = triggerReceiptPrint(payload, (res) => {
-      onThermalNotice?.(res.message)
+      const msg = res.success
+        ? `Kuitansi berhasil dicetak ke ${res.printerName || 'Printer Thermal'}${
+            res.pingMs > 0 ? ` (Ping ${res.pingMs} ms)` : ''
+          }.`
+        : res.message
+      setModalNotice(msg)
+      onThermalNotice?.(msg)
     })
     if (via === 'android') {
-      onThermalNotice?.('Mengirim tagihan ke Printer Thermal Android...')
+      const sendingMsg = 'Mengirim ping bangun & data kuitansi ke printer Bluetooth...'
+      setModalNotice(sendingMsg)
+      onThermalNotice?.(sendingMsg)
     }
   }
 
@@ -148,10 +164,13 @@ export function InvoiceA4PrintModal({
           body.niatra-a4-receipt-active .niatra-invoice-a4-sheet {
             box-shadow: none !important;
             border: none !important;
+            border-radius: 0 !important;
             width: ${mode === 'thermal' ? paperWidthMm : '100%'} !important;
             max-width: ${mode === 'thermal' ? paperWidthMm : 'none'} !important;
             margin: 0 !important;
             padding: 0 !important;
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
           }
         }
       `}</style>
@@ -163,8 +182,10 @@ export function InvoiceA4PrintModal({
       >
         <div className="min-w-0">
           <p className="truncate text-[13.5px] font-extrabold">
-            {mode === 'thermal' ? `Struk Thermal (${paperWidthMm})` : 'Invoice A4 Tagihan'} &bull;{' '}
-            {invoice.invoice_no}
+            {mode === 'thermal'
+              ? `Struk Thermal (${paperWidthMm})`
+              : 'Pratinjau Kuitansi · Kertas A4 (210 × 297 mm)'}{' '}
+            &bull; {invoice.invoice_no}
           </p>
           <p className="truncate text-[11px] text-[#CBEAFB]">
             {invoice.customer_name} &bull; {formatRupiah(invoice.total_amount)}
@@ -177,7 +198,7 @@ export function InvoiceA4PrintModal({
               <button
                 type="button"
                 onClick={() => onModeChange('a4')}
-                className={`min-h-[38px] rounded-[8px] px-3 text-[12px] font-bold transition ${
+                className={`min-h-[40px] rounded-[8px] px-3 text-[12px] font-bold transition ${
                   mode === 'a4' ? 'bg-white text-[#063A5E]' : 'text-white hover:bg-white/10'
                 }`}
               >
@@ -186,7 +207,7 @@ export function InvoiceA4PrintModal({
               <button
                 type="button"
                 onClick={() => onModeChange('thermal')}
-                className={`min-h-[38px] rounded-[8px] px-3 text-[12px] font-bold transition ${
+                className={`min-h-[40px] rounded-[8px] px-3 text-[12px] font-bold transition ${
                   mode === 'thermal' ? 'bg-white text-[#063A5E]' : 'text-white hover:bg-white/10'
                 }`}
               >
@@ -202,7 +223,7 @@ export function InvoiceA4PrintModal({
               data-testid="invoice-a4-print-btn"
               className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#2EC5E6] hover:text-[#063A5E]"
             >
-              Cetak / Simpan PDF A4
+              Cetak / Simpan PDF (A4)
             </button>
           ) : (
             <button
@@ -215,6 +236,16 @@ export function InvoiceA4PrintModal({
             </button>
           )}
 
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="invoice-modal-wa-btn"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+          >
+            Kirim WA
+          </a>
+
           <button
             type="button"
             onClick={onClose}
@@ -224,6 +255,16 @@ export function InvoiceA4PrintModal({
           </button>
         </div>
       </div>
+
+      {modalNotice && (
+        <div
+          role="status"
+          onClick={(e) => e.stopPropagation()}
+          className="no-print border-b border-[#2EC5E6]/40 bg-[#EFF8FD] px-4 py-2 text-center text-[12px] font-bold text-[#063A5E]"
+        >
+          {modalNotice}
+        </div>
+      )}
 
       {/* Konten Kertas */}
       <div
@@ -236,13 +277,20 @@ export function InvoiceA4PrintModal({
             style={{ maxWidth: settings?.receipt_paper_size === '80mm' ? '340px' : '270px' }}
           >
             <div className="border-b border-dashed border-[#5B7A8C] pb-2 text-center">
+              {logoSrc && (
+                <img
+                  src={logoSrc}
+                  alt={vendorName}
+                  className="mx-auto mb-1.5 h-10 w-10 rounded-[8px] border border-[#D6EBF7] object-cover"
+                />
+              )}
               <p className="text-[13px] font-extrabold uppercase">{vendorName}</p>
               {settings?.farm_address && <p className="text-[10px]">{settings.farm_address}</p>}
               {settings?.receipt_show_whatsapp !== false && settings?.store_whatsapp && (
                 <p className="text-[10px]">WA: {settings.store_whatsapp}</p>
               )}
               <p className="mt-1 font-bold">
-                {settings?.receipt_header_note || 'TAGIHAN PELANGGAN RESMI'}
+                {settings?.receipt_header_note || 'KUITANSI / TAGIHAN RESMI'}
               </p>
             </div>
 
@@ -299,43 +347,54 @@ export function InvoiceA4PrintModal({
             </p>
           </article>
         ) : (
-          <article className="niatra-invoice-a4-sheet mx-auto w-full max-w-[794px] rounded-[12px] border border-[#D6EBF7] bg-white p-5 text-[#0B2A3F] shadow-xl lg:p-9">
-            {/* Kop Dokumen + QR */}
-            <header className="flex flex-col justify-between gap-4 border-b-2 border-[#063A5E] pb-4 sm:flex-row sm:items-start">
-              <div className="flex items-start gap-3">
+          <article
+            data-testid="invoice-a4-sheet"
+            className="niatra-invoice-a4-sheet mx-auto flex w-full max-w-[794px] flex-col gap-5 rounded-[12px] border border-[#0B2A3F]/20 bg-white p-6 text-[#0B2A3F] shadow-xl sm:p-8"
+          >
+            {/* 1. Header Modern + QR Code Nomor Kuitansi (Selaras ReceiptA4ModernPrint) */}
+            <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#063A5E] pb-4">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
                 {logoSrc && (
                   <img
                     src={logoSrc}
                     alt={vendorName}
-                    className="h-14 w-14 shrink-0 rounded-[10px] border border-[#D6EBF7] object-cover"
+                    className="h-14 w-14 shrink-0 rounded-[8px] border border-[#063A5E]/25 object-cover"
                   />
                 )}
-                <div>
-                  <h1 className="text-[19px] font-extrabold uppercase tracking-tight text-[#063A5E]">
+                <div className="min-w-0">
+                  <span className="inline-block rounded-[4px] bg-[#063A5E] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">
+                    KUITANSI / TAGIHAN RESMI
+                  </span>
+                  <h1 className="mt-1.5 text-[20px] font-extrabold leading-tight text-[#0B2A3F]">
                     {vendorName}
                   </h1>
-                  <p className="mt-0.5 max-w-[360px] text-[11.5px] leading-snug text-[#476B84]">
+                  <p className="mt-0.5 text-[12px] leading-snug text-[#486581]">
                     {vendorAddress}
                   </p>
-                  <p className="mt-0.5 text-[11.5px] font-semibold text-[#063A5E]">
-                    WhatsApp / Telp: {vendorPhone}
+                  <p className="mt-0.5 text-[12px] font-semibold text-[#0A6EBD]">
+                    Telp / WA: {vendorPhone}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-start justify-between gap-3 sm:justify-end">
-                <div className="sm:text-right">
-                  <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#0A6EBD]">
-                    TAGIHAN PELANGGAN RESMI
+              <div className="flex shrink-0 items-center gap-3 rounded-[10px] border border-[#063A5E]/25 bg-[#F8FCFF] p-3">
+                <div className="text-right">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#486581]">
+                    No. Kuitansi
                   </p>
-                  <h2 className="mt-0.5 text-[18px] font-extrabold text-[#063A5E]">INVOICE</h2>
-                  <p className="text-[12.5px] font-bold text-[#0B2A3F] tabular-nums">
+                  <p
+                    data-testid="invoice-a4-no"
+                    className="font-mono text-[14px] font-extrabold text-[#063A5E]"
+                  >
                     {invoice.invoice_no}
                   </p>
+                  <p className="mt-0.5 text-[11px] text-[#486581]">
+                    Tanggal: {formatDateId(invoice.invoice_date)}
+                  </p>
                   <span
-                    className={`mt-1 inline-block rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                    className={`mt-1 inline-block rounded-[4px] px-2 py-0.5 text-[10.5px] font-extrabold uppercase ${
                       isPaid
-                        ? 'bg-[#D9F0FB] text-[#063A5E]'
+                        ? 'bg-[#E6F4FB] text-[#0A6EBD]'
                         : isPartial
                           ? 'bg-[#FEF3C7] text-[#B45309]'
                           : 'bg-[#FEE2E2] text-[#DC2626]'
@@ -343,50 +402,58 @@ export function InvoiceA4PrintModal({
                   >
                     {statusLabel}
                   </span>
+                  {!isPaid && invoice.due_date && (
+                    <p className="mt-0.5 text-[10.5px] font-bold text-[#DC2626]">
+                      Jatuh Tempo: {formatDateId(invoice.due_date)}
+                    </p>
+                  )}
                 </div>
 
                 {qrModel.size > 0 && qrModel.pathData && (
-                  <div className="shrink-0 rounded-[8px] border border-[#D6EBF7] bg-white p-1.5">
+                  <div className="flex flex-col items-center rounded-[6px] border border-[#0B2A3F]/20 bg-white p-1.5">
                     <svg
-                      aria-label={`QR ${invoice.invoice_no}`}
-                      width="68"
-                      height="68"
+                      aria-label={`QR Code Kuitansi ${invoice.invoice_no}`}
                       viewBox={`0 0 ${qrModel.size} ${qrModel.size}`}
+                      className="h-[74px] w-[74px]"
                     >
                       <rect x="0" y="0" width={qrModel.size} height={qrModel.size} fill="#FFFFFF" />
-                      <path d={qrModel.pathData} fill="#063A5E" />
+                      <path d={qrModel.pathData} fill="#0B2A3F" />
                     </svg>
+                    <span className="mt-0.5 font-mono text-[8px] font-bold text-[#486581]">
+                      {invoice.invoice_no}
+                    </span>
                   </div>
                 )}
               </div>
             </header>
 
-            {/* Metadata Pelanggan & Jadwal */}
-            <section className="mt-4 grid grid-cols-1 gap-3 rounded-[10px] border border-[#D6EBF7] bg-[#EFF8FD] p-3.5 sm:grid-cols-2">
+            {/* 2. Metadata Pelanggan & Jadwal */}
+            <section className="grid grid-cols-1 gap-3 rounded-[10px] border border-[#D6EBF7] bg-[#F8FCFF] p-3.5 sm:grid-cols-2">
               <div className="space-y-1 text-[12px]">
-                <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#5B7A8C]">
-                  Ditagihkan Kepada
+                <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#063A5E]">
+                  Diterima Dari / Ditagihkan Kepada
                 </p>
-                <p className="text-[14px] font-extrabold text-[#063A5E]">
+                <p className="text-[14.5px] font-extrabold text-[#0B2A3F]">
                   {invoice.customer_name}
                 </p>
-                {invoice.customer_whatsapp && (
-                  <p className="text-[#476B84]">WA: {invoice.customer_whatsapp}</p>
-                )}
+                <p className="text-[#334E68]">
+                  Telp / WA:{' '}
+                  <strong className="text-[#0B2A3F]">{invoice.customer_whatsapp || '-'}</strong>
+                </p>
               </div>
 
               <div className="space-y-1 text-[12px] sm:text-right">
-                <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#5B7A8C]">
-                  Detail Penagihan
+                <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#063A5E]">
+                  Detail Kuitansi &amp; Penagihan
                 </p>
                 <p>
-                  Tanggal Tagihan:{' '}
+                  Tanggal Terbit:{' '}
                   <strong className="text-[#063A5E]">{formatDateId(invoice.invoice_date)}</strong>
                 </p>
                 <p>
                   Jatuh Tempo:{' '}
                   <strong className={isPaid ? 'text-[#063A5E]' : 'text-[#DC2626]'}>
-                    {invoice.due_date ? formatDateId(invoice.due_date) : '-'}
+                    {invoice.due_date ? formatDateId(invoice.due_date) : 'Segera / Tunai'}
                   </strong>
                 </p>
                 <p>
@@ -397,39 +464,47 @@ export function InvoiceA4PrintModal({
                       : 'Satu Kali'}
                   </strong>
                 </p>
+                {invoice.billing_mode === 'recurring' && invoice.next_run_date && (
+                  <p className="text-[11px] text-[#486581]">
+                    Terbit Berikutnya:{' '}
+                    <strong className="text-[#063A5E]">{formatDateId(invoice.next_run_date)}</strong>
+                  </p>
+                )}
               </div>
             </section>
 
-            {/* Tabel Rincian Item Barang / Jasa */}
-            <section className="mt-4 overflow-hidden rounded-[10px] border border-[#D6EBF7]">
+            {/* 3. Tabel Rincian Item Barang / Jasa */}
+            <section className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-[12px]">
                 <thead>
-                  <tr className="bg-[#063A5E] text-white">
-                    <th className="px-3 py-2 font-bold">No</th>
-                    <th className="px-3 py-2 font-bold">Rincian Item / Jasa</th>
-                    <th className="px-3 py-2 font-bold">Sumber</th>
-                    <th className="px-3 py-2 text-right font-bold">Qty</th>
-                    <th className="px-3 py-2 text-right font-bold">Harga</th>
-                    <th className="px-3 py-2 text-right font-bold">Subtotal</th>
+                  <tr className="border-y-2 border-[#063A5E] bg-[#EFF8FD] text-[11px] font-extrabold uppercase text-[#063A5E]">
+                    <th className="w-10 px-2.5 py-2 text-center">No</th>
+                    <th className="px-2.5 py-2">Rincian Item / Jasa</th>
+                    <th className="px-2.5 py-2">Sumber</th>
+                    <th className="w-24 px-2.5 py-2 text-center">Qty</th>
+                    <th className="w-32 px-2.5 py-2 text-right">Harga Satuan</th>
+                    <th className="w-36 px-2.5 py-2 text-right">Subtotal</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#EAF4FA]">
+                <tbody className="divide-y divide-[#E2EDF5]">
                   {invoice.items.map((item, idx) => (
                     <tr key={item.id || idx}>
-                      <td className="px-3 py-2 text-[#5B7A8C] tabular-nums">{idx + 1}</td>
-                      <td className="px-3 py-2 font-semibold text-[#0B2A3F]">
+                      <td className="px-2.5 py-2 text-center font-semibold text-[#486581] tabular-nums">
+                        {idx + 1}
+                      </td>
+                      <td className="px-2.5 py-2 font-bold text-[#0B2A3F]">
                         {item.item_name}
                       </td>
-                      <td className="px-3 py-2 text-[11px] font-bold text-[#0A6EBD]">
+                      <td className="px-2.5 py-2 text-[11px] font-bold text-[#0A6EBD]">
                         {stockBadgeLabel(item.stock_action)}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
+                      <td className="px-2.5 py-2 text-center font-semibold tabular-nums">
                         {Number(item.qty)} {item.unit}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
+                      <td className="px-2.5 py-2 text-right font-mono tabular-nums">
                         {formatRupiah(item.unit_price)}
                       </td>
-                      <td className="px-3 py-2 text-right font-bold text-[#063A5E] tabular-nums">
+                      <td className="px-2.5 py-2 text-right font-mono font-bold text-[#0B2A3F] tabular-nums">
                         {formatRupiah(item.subtotal)}
                       </td>
                     </tr>
@@ -438,54 +513,68 @@ export function InvoiceA4PrintModal({
               </table>
             </section>
 
-            {/* Ringkasan Nominal & Terbilang */}
-            <section className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-12">
-              <div className="space-y-2 sm:col-span-7">
-                <div className="rounded-[10px] border border-[#D6EBF7] bg-[#EFF8FD] p-3">
-                  <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#5B7A8C]">
-                    Terbilang
+            {/* 4. Ringkasan Pembayaran & Terbilang */}
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_280px]">
+              <div className="flex flex-col justify-between gap-2 rounded-[10px] border border-[#D6EBF7] bg-[#F8FCFF] p-3.5 text-[12px]">
+                <div>
+                  <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#063A5E]">
+                    Terbilang Total Tagihan
                   </p>
-                  <p className="mt-0.5 text-[12px] font-bold italic text-[#063A5E]">
-                    {terbilangRupiah(invoice.total_amount)}
+                  <p className="mt-1 font-bold italic text-[#0B2A3F]">
+                    &ldquo;{terbilangRupiah(invoice.total_amount)}&rdquo;
                   </p>
                 </div>
                 {invoice.notes && (
-                  <div className="rounded-[10px] border border-[#D6EBF7] bg-white p-3">
-                    <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#5B7A8C]">
-                      Catatan
+                  <div className="border-t border-dashed border-[#BCD8EA] pt-2">
+                    <p className="text-[10.5px] font-bold uppercase text-[#486581]">
+                      Catatan Kuitansi
                     </p>
-                    <p className="mt-0.5 whitespace-pre-wrap text-[12px] text-[#0B2A3F]">
+                    <p className="mt-0.5 whitespace-pre-wrap text-[11.5px] text-[#0B2A3F]">
                       {invoice.notes}
                     </p>
                   </div>
                 )}
               </div>
 
-              <div className="rounded-[10px] border border-[#0A6EBD]/30 bg-white p-3.5 sm:col-span-5">
-                <div className="space-y-1.5 text-[12px] tabular-nums">
-                  <div className="flex justify-between font-bold">
-                    <span className="text-[#5B7A8C]">Total Tagihan</span>
-                    <span className="text-[14px] font-extrabold text-[#063A5E]">
-                      {formatRupiah(invoice.total_amount)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#5B7A8C]">Sudah Dibayar</span>
-                    <span className="font-bold text-[#0A6EBD]">
-                      {formatRupiah(invoice.paid_amount)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between border-t border-[#D6EBF7] pt-2 text-[13px] font-extrabold">
-                    <span className={isPaid ? 'text-[#063A5E]' : 'text-[#DC2626]'}>
-                      Sisa Belum Lunas
-                    </span>
-                    <span className={isPaid ? 'text-[#063A5E]' : 'text-[#DC2626]'}>
-                      {formatRupiah(invoice.remaining_amount)}
-                    </span>
-                  </div>
+              <div className="space-y-1.5 rounded-[10px] border border-[#063A5E]/25 p-3.5 text-[12px] tabular-nums">
+                <div className="flex justify-between border-b-2 border-[#063A5E] pb-1.5 text-[14px] font-extrabold text-[#063A5E]">
+                  <span>TOTAL TAGIHAN</span>
+                  <span className="font-mono">{formatRupiah(invoice.total_amount)}</span>
+                </div>
+                <div className="flex justify-between pt-1 text-[#0A6EBD]">
+                  <span className="font-semibold">Sudah Dibayar / DP</span>
+                  <span className="font-mono font-bold">{formatRupiah(invoice.paid_amount)}</span>
+                </div>
+                <div
+                  className={`flex justify-between rounded-[6px] px-2 py-1 font-extrabold ${
+                    isPaid ? 'bg-[#E6F4FB] text-[#063A5E]' : 'bg-[#FEE2E2] text-[#DC2626]'
+                  }`}
+                >
+                  <span>{isPaid ? 'Status Pembayaran' : 'Sisa Belum Lunas'}</span>
+                  <span className="font-mono">
+                    {isPaid ? 'LUNAS' : formatRupiah(invoice.remaining_amount)}
+                  </span>
                 </div>
               </div>
             </section>
+
+            {/* 5. Footer Kuitansi Modern Resmi */}
+            <footer className="mt-2 flex flex-wrap items-end justify-between gap-4 border-t border-[#D6EBF7] pt-4 text-[11.5px]">
+              <div className="max-w-[380px] text-[#486581]">
+                <p className="font-bold text-[#063A5E]">Keterangan Sah:</p>
+                <p className="mt-0.5">
+                  Dokumen kuitansi ini diterbitkan secara resmi oleh{' '}
+                  <strong className="text-[#0B2A3F]">{vendorName}</strong> untuk nomor kuitansi{' '}
+                  <span className="font-mono font-bold text-[#063A5E]">{invoice.invoice_no}</span>.
+                </p>
+              </div>
+              <div className="min-w-[160px] text-center">
+                <p className="text-[#486581]">Hormat Kami,</p>
+                <div className="mt-10 border-t border-[#0B2A3F]/40 pt-1 font-bold text-[#0B2A3F]">
+                  {vendorName}
+                </div>
+              </div>
+            </footer>
           </article>
         )}
       </div>

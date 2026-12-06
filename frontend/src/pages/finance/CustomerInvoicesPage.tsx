@@ -392,10 +392,18 @@ export function CustomerInvoicesPage() {
       const payload = buildInvoiceThermalReceiptPayload(
         inv,
         bootstrap?.settings ?? null,
-        user?.tenant?.name || 'Niatra Farm',
+        vendorName,
       )
+      setNoticeMsg('Mengirim ping bangun & data kuitansi ke printer Bluetooth...')
       triggerReceiptPrint(payload, (res) => {
-        setNoticeMsg(res.message)
+        if (res.success) {
+          const printerLabel = res.printerName || 'Printer Thermal'
+          const pingInfo = res.pingMs > 0 ? ` (Ping ${res.pingMs} ms)` : ''
+          setNoticeMsg(`Kuitansi berhasil dicetak ke ${printerLabel}${pingInfo}.`)
+        } else {
+          setErrorMsg(res.message)
+          setNoticeMsg('')
+        }
       })
       return
     }
@@ -462,6 +470,7 @@ export function CustomerInvoicesPage() {
   }, [invoices])
 
   const vendorName = bootstrap?.settings?.farm_name || user?.tenant?.name || 'Niatra Farm'
+  const vendorWhatsapp = bootstrap?.settings?.store_whatsapp ?? null
 
   return (
     <AppShell title="Buat Kuitansi" subtitle="Kuitansi & Tagihan Pelanggan">
@@ -1189,7 +1198,7 @@ export function CustomerInvoicesPage() {
                                       Printer Thermal
                                     </button>
                                     <a
-                                      href={buildInvoiceWhatsappUrl(inv, vendorName)}
+                                      href={buildInvoiceWhatsappUrl(inv, vendorName, vendorWhatsapp)}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD] bg-[#E6F4FB] px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA]"
