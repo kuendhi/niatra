@@ -33,7 +33,11 @@ from app.services.accounting_service import (
     to_decimal,
 )
 from app.services.audit_service import log_audit
-from app.services.cashflow_pdf_service import compute_sak_cash_flow, generate_cashflow_sak_a4_pdf
+from app.services.cashflow_pdf_service import (
+    _format_rupiah_id,
+    compute_sak_cash_flow,
+    generate_cashflow_sak_a4_pdf,
+)
 from app.services.entitlement_service import get_effective_permissions
 from app.services.finance_analytics_service import build_finance_analytics_report
 from app.services.financial_report_pdf_service import (
@@ -508,10 +512,27 @@ def _compute_tax_summary(
 
     umkm_pct = to_decimal(setting.umkm_final_tax_percent)
     estimated_umkm_final_tax = ZERO_MONEY
-    if (not setting.is_pkp) and setting.umkm_final_tax_enabled and umkm_pct > ZERO_MONEY:
+    if setting.is_pkp:
+        tax_rule_note = (
+            f"Mode PKP: PPN Keluaran {to_decimal(setting.tax_percent)}% diterapkan pada DPP "
+            f"penjualan & jasa (Titipan Ongkir 2103 dikecualikan)."
+        )
+    elif setting.umkm_final_tax_enabled and umkm_pct > ZERO_MONEY:
         estimated_umkm_final_tax = (
             total_taxable_turnover * umkm_pct / Decimal("100")
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        tax_rule_note = (
+            f"Mode Non-PKP UMKM (PP 23/2018 & PP 55/2022): PPh Final UMKM {umkm_pct}% "
+            f"dihitung langsung atas DPP usaha {_format_rupiah_id(total_taxable_turnover)} "
+            f"(Titipan Ongkir 2103 dikecualikan). Catatan: WP Orang Pribadi memiliki batas "
+            f"omzet tidak kena pajak Rp 500.000.000/tahun sesuai UU HPP."
+        )
+    else:
+        tax_rule_note = (
+            "Mode Non-PKP: Perhitungan PPh Final UMKM sedang nonaktif (Rp 0 - berlaku bila "
+            "WP Orang Pribadi masih di bawah batas omzet tidak kena pajak Rp 500.000.000/tahun "
+            "sesuai UU HPP)."
+        )
 
     _ = coa_map
     active_tax_type = "PPN" if setting.is_pkp else "UMKM"
@@ -549,6 +570,7 @@ def _compute_tax_summary(
         total_shipping_passthrough=total_shipping_passthrough,
         total_ppn_keluaran=total_ppn_keluaran,
         estimated_umkm_final_tax=estimated_umkm_final_tax,
+        tax_rule_note=tax_rule_note,
         active_record=active_record,
         tax_history=tax_history,
     )
@@ -1142,6 +1164,15 @@ def export_report_pdf_a4(
             .scalars()
             .all()
         )
+        capital_inflow_total = ZERO_MONEY
+        filtered_inc_list: List[OperationalIncome] = []
+        for item in inc_list:
+            if clean_acc is None and item.category_account_code == "3101":
+                capital_inflow_total += to_decimal(item.amount)
+                continue
+            filtered_inc_list.append(item)
+        capital_inflow_total = capital_inflow_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
         inc_rows = [
             (
                 item,
@@ -1149,10 +1180,52 @@ def export_report_pdf_a4(
                 if item.category_account_code in coa_map
                 else item.category_account_code,
             )
-            for item in inc_list
+            for item in filtered_inc_list
         ]
+
+        inv_cash_raw = db.execute(
+            select(func.coalesce(func.sum(JournalLine.debit), 0))
+            .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+            .join(ChartOfAccount, ChartOfAccount.id == JournalLine.account_id)
+            .where(
+                JournalEntry.tenant_id == tenant_id,
+                JournalEntry.reference_type.in_(["customer_invoice", "customer_invoice_payment"]),
+                JournalEntry.entry_date >= s_date,
+                JournalEntry.entry_date <= e_date,
+                ChartOfAccount.code.in_(("1101", "1102")),
+            )
+        ).scalar_one()
+        invoice_cash_collections = to_decimal(inv_cash_raw).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+
+        accrual_rows = db.execute(
+            select(
+                func.coalesce(func.sum(JournalLine.debit), 0),
+                func.coalesce(func.sum(JournalLine.credit), 0),
+            )
+            .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+            .join(ChartOfAccount, ChartOfAccount.id == JournalLine.account_id)
+            .where(
+                JournalEntry.tenant_id == tenant_id,
+                JournalEntry.entry_date >= s_date,
+                JournalEntry.entry_date <= e_date,
+                ChartOfAccount.code.in_(NON_POS_REVENUE_CODES),
+            )
+        ).one()
+        accrual_non_pos_revenue = (
+            to_decimal(accrual_rows[1]) - to_decimal(accrual_rows[0])
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
         pdf_bytes = generate_incomes_a4_pdf(
-            inc_rows, start_date=s_date, end_date=e_date, account_code=clean_acc, tenant=tenant
+            inc_rows,
+            start_date=s_date,
+            end_date=e_date,
+            account_code=clean_acc,
+            tenant=tenant,
+            invoice_cash_collections=invoice_cash_collections,
+            accrual_non_pos_revenue=accrual_non_pos_revenue,
+            capital_inflow_total=capital_inflow_total,
         )
     elif report_type == "receivables":
         stmt_rec = select(SalesTransaction).where(SalesTransaction.tenant_id == tenant_id)

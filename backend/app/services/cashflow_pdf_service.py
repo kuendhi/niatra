@@ -311,19 +311,51 @@ def compute_sak_cash_flow(
     today_wib = datetime.now(WIB_TZ).date()
     use_all_time = bool(all_time) or (start_date is None and end_date is None and all_time)
 
+    clean_acc = (account_code or "").strip()
+    if clean_acc in ("1101", "1102"):
+        cash_codes: Tuple[str, ...] = (clean_acc,)
+    else:
+        cash_codes = ("1101", "1102")
+    cash_acc_ids = [coa_map[c].id for c in cash_codes if c in coa_map]
+
     if use_all_time:
-        minmax_stmt = select(
-            func.min(JournalEntry.entry_date),
-            func.max(JournalEntry.entry_date),
-        ).where(JournalEntry.tenant_id == tenant_id)
-        if branch_public_id:
-            minmax_stmt = minmax_stmt.where(JournalEntry.branch_id == branch_public_id)
-        min_d, max_d = db.execute(minmax_stmt).one()
+        min_d = None
+        max_d = None
+        if cash_acc_ids:
+            cash_minmax_stmt = (
+                select(
+                    func.min(JournalEntry.entry_date),
+                    func.max(JournalEntry.entry_date),
+                )
+                .join(JournalLine, JournalLine.journal_entry_id == JournalEntry.id)
+                .where(
+                    JournalEntry.tenant_id == tenant_id,
+                    JournalLine.account_id.in_(cash_acc_ids),
+                )
+            )
+            if branch_public_id:
+                cash_minmax_stmt = cash_minmax_stmt.where(JournalEntry.branch_id == branch_public_id)
+            min_d, max_d = db.execute(cash_minmax_stmt).one()
+
+        if min_d is None or max_d is None:
+            minmax_stmt = select(
+                func.min(JournalEntry.entry_date),
+                func.max(JournalEntry.entry_date),
+            ).where(JournalEntry.tenant_id == tenant_id)
+            if branch_public_id:
+                minmax_stmt = minmax_stmt.where(JournalEntry.branch_id == branch_public_id)
+            min_d, max_d = db.execute(minmax_stmt).one()
+
         resolved_start = min_d or today_wib
         resolved_end = max_d or today_wib
         if resolved_end < resolved_start:
             resolved_end = resolved_start
-        period_label = "Semua Data (Sepanjang Masa)"
+        date_range_str = (
+            _format_date_id(resolved_start)
+            if resolved_start == resolved_end
+            else f"{_format_date_id(resolved_start)} s/d {_format_date_id(resolved_end)}"
+        )
+        period_label = f"Semua Data ({date_range_str})"
     else:
         resolved_start = start_date or today_wib.replace(day=1)
         resolved_end = end_date or today_wib
@@ -332,14 +364,11 @@ def compute_sak_cash_flow(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Tanggal awal tidak boleh melebihi tanggal akhir.",
             )
-        period_label = f"{_format_date_id(resolved_start)} s/d {_format_date_id(resolved_end)}"
-
-    clean_acc = (account_code or "").strip()
-    if clean_acc in ("1101", "1102"):
-        cash_codes: Tuple[str, ...] = (clean_acc,)
-    else:
-        cash_codes = ("1101", "1102")
-    cash_acc_ids = [coa_map[c].id for c in cash_codes if c in coa_map]
+        period_label = (
+            _format_date_id(resolved_start)
+            if resolved_start == resolved_end
+            else f"{_format_date_id(resolved_start)} s/d {_format_date_id(resolved_end)}"
+        )
 
     opening_by_id: Dict[int, Decimal] = {}
     if not use_all_time and cash_acc_ids:
@@ -497,6 +526,67 @@ def compute_sak_cash_flow(
     fin_in = _q2(sak_sums["financing_in"])
     fin_out = _q2(sak_sums["financing_out"])
 
+    # Hitung Laba Bersih periode & Piutang Usaha aktif (1103) untuk rekonsiliasi Laba vs Kas
+    pl_stmt = (
+        select(
+            ChartOfAccount.account_type,
+            func.coalesce(func.sum(JournalLine.debit), 0),
+            func.coalesce(func.sum(JournalLine.credit), 0),
+        )
+        .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+        .join(ChartOfAccount, ChartOfAccount.id == JournalLine.account_id)
+        .where(
+            JournalEntry.tenant_id == tenant_id,
+            ChartOfAccount.account_type.in_(("revenue", "cogs", "expense")),
+        )
+    )
+    if not use_all_time:
+        pl_stmt = pl_stmt.where(
+            JournalEntry.entry_date >= resolved_start,
+            JournalEntry.entry_date <= resolved_end,
+        )
+    if branch_public_id:
+        pl_stmt = pl_stmt.where(JournalEntry.branch_id == branch_public_id)
+    pl_rows = db.execute(pl_stmt.group_by(ChartOfAccount.account_type)).all()
+
+    period_net_profit = ZERO_MONEY
+    for acc_type, deb_raw, cred_raw in pl_rows:
+        d_val = to_decimal(deb_raw)
+        c_val = to_decimal(cred_raw)
+        if acc_type == "revenue":
+            period_net_profit += c_val - d_val
+        elif acc_type in ("cogs", "expense"):
+            period_net_profit -= d_val - c_val
+    period_net_profit = _q2(period_net_profit)
+
+    active_receivables_total = ZERO_MONEY
+    acc_1103 = coa_map.get("1103")
+    if acc_1103 is not None:
+        rec_stmt = (
+            select(
+                func.coalesce(func.sum(JournalLine.debit), 0),
+                func.coalesce(func.sum(JournalLine.credit), 0),
+            )
+            .join(JournalEntry, JournalEntry.id == JournalLine.journal_entry_id)
+            .where(
+                JournalEntry.tenant_id == tenant_id,
+                JournalLine.account_id == acc_1103.id,
+                JournalEntry.entry_date <= resolved_end,
+            )
+        )
+        if branch_public_id:
+            rec_stmt = rec_stmt.where(JournalEntry.branch_id == branch_public_id)
+        rec_deb, rec_cred = db.execute(rec_stmt).one()
+        active_receivables_total = _q2(to_decimal(rec_deb) - to_decimal(rec_cred))
+
+    diff_val = _q2(period_net_profit - net_flow)
+    reconciliation_note = (
+        f"Rekonsiliasi Laba vs Kas: Laba Bersih SAK {_format_rupiah_id(period_net_profit)} vs "
+        f"Arus Kas Bersih {_format_rupiah_id(net_flow)} (selisih {_format_rupiah_id(diff_val)}). "
+        f"Selisih terutama berasal dari Piutang Usaha aktif (1103) sebesar {_format_rupiah_id(active_receivables_total)} "
+        f"(tagihan kuitansi yang belum dilunasi dan sisa tagihan POS) serta pos non-kas/titipan."
+    )
+
     return CashFlowResponse(
         start_date=resolved_start,
         end_date=resolved_end,
@@ -520,6 +610,9 @@ def compute_sak_cash_flow(
             financing_out=fin_out,
             financing_net=_q2(fin_in - fin_out),
         ),
+        period_net_profit=period_net_profit,
+        active_receivables_total=active_receivables_total,
+        reconciliation_note=reconciliation_note,
     )
 
 
@@ -566,33 +659,33 @@ def generate_cashflow_sak_a4_pdf(
     pdf.draw_text(MARGIN_X + 12.0, y + 50.0, f"Telp/WA: {phone_line}", size=8.0, rgb=(0.88, 0.94, 0.98))
 
     pdf.draw_text(
-        MARGIN_X + CONTENT_W - 210.0,
-        y + 12.0,
+        MARGIN_X + CONTENT_W - 244.0,
+        y + 11.0,
         "LAPORAN ARUS KAS",
-        size=13.0,
+        size=12.0,
         bold=True,
         rgb=WHITE,
         align="right",
-        max_width=198.0,
+        max_width=232.0,
     )
     pdf.draw_text(
-        MARGIN_X + CONTENT_W - 230.0,
-        y + 29.0,
-        "BERBASIS STANDAR AKUNTANSI KEUANGAN (SAK)",
-        size=7.5,
+        MARGIN_X + CONTENT_W - 244.0,
+        y + 28.0,
+        "Acuan: SAK EMKM / SAK Entitas Privat",
+        size=7.6,
         bold=True,
         rgb=AQUA,
         align="right",
-        max_width=218.0,
+        max_width=232.0,
     )
     pdf.draw_text(
-        MARGIN_X + CONTENT_W - 210.0,
-        y + 44.0,
+        MARGIN_X + CONTENT_W - 244.0,
+        y + 43.0,
         f"Dicetak: {printed_wib}",
-        size=7.8,
+        size=7.4,
         rgb=(0.88, 0.94, 0.98),
         align="right",
-        max_width=198.0,
+        max_width=232.0,
     )
     y += kop_h + 10.0
 
@@ -605,18 +698,18 @@ def generate_cashflow_sak_a4_pdf(
     acc_label = f"Akun {account_code}" if account_code in ("1101", "1102") else "Semua Akun Kas & Bank (1101 & 1102)"
 
     pdf.draw_rect(MARGIN_X, y, CONTENT_W, 24.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER)
-    pdf.draw_text(MARGIN_X + 8.0, y + 7.5, f"Periode: {report.period_label}", size=8.5, bold=True, rgb=DEEP_BLUE)
+    pdf.draw_text(MARGIN_X + 8.0, y + 7.5, f"Periode: {report.period_label}"[:52], size=8.0, bold=True, rgb=DEEP_BLUE)
     filter_desc = f"Filter: {flow_label} | {acc_label}"
     if search_query and search_query.strip():
-        filter_desc += f" | Cari: '{search_query.strip()[:25]}'"
+        filter_desc += f" | Cari: '{search_query.strip()[:20]}'"
     pdf.draw_text(
-        MARGIN_X + 205.0,
-        y + 7.5,
+        MARGIN_X + 240.0,
+        y + 7.8,
         filter_desc,
-        size=8.0,
+        size=7.4,
         rgb=TEXT_DARK,
         align="right",
-        max_width=CONTENT_W - 213.0,
+        max_width=CONTENT_W - 248.0,
     )
     y += 30.0
 
@@ -672,39 +765,54 @@ def generate_cashflow_sak_a4_pdf(
     pdf.draw_text(MARGIN_X, y, "I. RINGKASAN ARUS KAS MENURUT AKTIVITAS (PSAK 2 / SAK)", size=9.5, bold=True, rgb=DEEP_BLUE)
     y += 14.0
     pdf.draw_rect(MARGIN_X, y, CONTENT_W, 18.0, fill_rgb=POND_BLUE)
-    pdf.draw_text(MARGIN_X + 6.0, y + 5.0, "Kelompok Aktivitas SAK", size=8.0, bold=True, rgb=WHITE)
-    pdf.draw_text(MARGIN_X + 250.0, y + 5.0, "Kas Masuk", size=8.0, bold=True, rgb=WHITE, align="right", max_width=85.0)
-    pdf.draw_text(MARGIN_X + 340.0, y + 5.0, "Kas Keluar", size=8.0, bold=True, rgb=WHITE, align="right", max_width=85.0)
-    pdf.draw_text(MARGIN_X + 430.0, y + 5.0, "Arus Bersih", size=8.0, bold=True, rgb=WHITE, align="right", max_width=91.0)
+    pdf.draw_text(MARGIN_X + 6.0, y + 5.0, "Kelompok Aktivitas SAK", size=7.8, bold=True, rgb=WHITE)
+    pdf.draw_text(MARGIN_X + 248.0, y + 5.0, "Kas Masuk", size=7.8, bold=True, rgb=WHITE, align="right", max_width=86.0)
+    pdf.draw_text(MARGIN_X + 338.0, y + 5.0, "Kas Keluar", size=7.8, bold=True, rgb=WHITE, align="right", max_width=86.0)
+    pdf.draw_text(MARGIN_X + 428.0, y + 5.0, "Arus Bersih", size=7.8, bold=True, rgb=WHITE, align="right", max_width=93.0)
     y += 18.0
 
     sak_rows = [
-        ("A. Aktivitas Operasi (Penjualan, Piutang, Operasional, Pajak)", sak.operating_in, sak.operating_out, sak.operating_net),
+        ("A. Aktivitas Operasi (Usaha, Piutang, Pajak)", sak.operating_in, sak.operating_out, sak.operating_net),
         ("B. Aktivitas Investasi (Aset / Peralatan)", sak.investing_in, sak.investing_out, sak.investing_net),
-        ("C. Aktivitas Pendanaan (Modal Pemilik / Ekuitas 3101)", sak.financing_in, sak.financing_out, sak.financing_net),
+        ("C. Aktivitas Pendanaan (Modal Pemilik 3101)", sak.financing_in, sak.financing_out, sak.financing_net),
     ]
     for idx, (label_txt, s_in, s_out, s_net) in enumerate(sak_rows):
         bg = ROW_ALT if idx % 2 == 1 else WHITE
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 17.0, fill_rgb=bg, stroke_rgb=BORDER, line_width=0.4)
-        pdf.draw_text(MARGIN_X + 6.0, y + 4.5, label_txt, size=7.8, rgb=TEXT_DARK)
-        pdf.draw_text(MARGIN_X + 250.0, y + 4.5, _format_rupiah_id(s_in), size=7.8, rgb=POND_BLUE, align="right", max_width=85.0)
-        pdf.draw_text(MARGIN_X + 340.0, y + 4.5, _format_rupiah_id(s_out), size=7.8, rgb=RED_ALERT, align="right", max_width=85.0)
-        pdf.draw_text(MARGIN_X + 430.0, y + 4.5, _format_rupiah_id(s_net), size=7.8, bold=True, rgb=TEXT_DARK, align="right", max_width=91.0)
+        pdf.draw_text(MARGIN_X + 6.0, y + 4.5, label_txt, size=7.6, rgb=TEXT_DARK)
+        pdf.draw_text(MARGIN_X + 248.0, y + 4.5, _format_rupiah_id(s_in), size=7.7, bold=True, rgb=POND_BLUE, align="right", max_width=86.0)
+        pdf.draw_text(MARGIN_X + 338.0, y + 4.5, _format_rupiah_id(s_out), size=7.7, bold=True, rgb=RED_ALERT, align="right", max_width=86.0)
+        pdf.draw_text(MARGIN_X + 428.0, y + 4.5, _format_rupiah_id(s_net), size=7.7, bold=True, rgb=TEXT_DARK, align="right", max_width=93.0)
         y += 17.0
 
+    if report.net_cash_flow >= ZERO_MONEY:
+        rec_eq_str = f"{_format_rupiah_id(report.opening_balance)} + {_format_rupiah_id(report.net_cash_flow)} = {_format_rupiah_id(report.closing_balance)}"
+    else:
+        rec_eq_str = f"{_format_rupiah_id(report.opening_balance)} - {_format_rupiah_id(abs(report.net_cash_flow))} = {_format_rupiah_id(report.closing_balance)}"
+
     pdf.draw_rect(MARGIN_X, y, CONTENT_W, 19.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER)
-    pdf.draw_text(MARGIN_X + 6.0, y + 5.0, "Rekonsiliasi Saldo Kas (Awal + Arus Bersih = Saldo Akhir)", size=8.0, bold=True, rgb=DEEP_BLUE)
+    pdf.draw_text(MARGIN_X + 6.0, y + 5.0, "Rekonsiliasi Saldo Kas", size=8.0, bold=True, rgb=DEEP_BLUE)
     pdf.draw_text(
-        MARGIN_X + 340.0,
+        MARGIN_X + 185.0,
         y + 5.0,
-        f"{_format_rupiah_id(report.opening_balance)} + ({_format_rupiah_id(report.net_cash_flow)}) =",
-        size=7.6,
-        rgb=TEXT_MUTED,
+        rec_eq_str,
+        size=8.2,
+        bold=True,
+        rgb=DEEP_BLUE,
         align="right",
-        max_width=95.0,
+        max_width=336.0,
     )
-    pdf.draw_text(MARGIN_X + 430.0, y + 5.0, _format_rupiah_id(report.closing_balance), size=8.5, bold=True, rgb=DEEP_BLUE, align="right", max_width=91.0)
-    y += 28.0
+    y += 24.0
+
+    if report.reconciliation_note:
+        note_lines = _wrap_text(report.reconciliation_note, CONTENT_W - 16.0, 7.2, False)[:4]
+        note_h = 10.0 + len(note_lines) * 9.2
+        pdf.draw_rect(MARGIN_X, y, CONTENT_W, note_h, fill_rgb=SOFT_BG, stroke_rgb=BORDER, line_width=0.5)
+        for ni, ntxt in enumerate(note_lines):
+            pdf.draw_text(MARGIN_X + 8.0, y + 5.0 + (ni * 9.2), ntxt, size=7.2, rgb=TEXT_DARK)
+        y += note_h + 10.0
+    else:
+        y += 4.0
 
     # --- GRAFIK VEKTOR ARUS KAS PER AKTIVITAS SAK ---
     chart_bars = [
@@ -848,7 +956,15 @@ def generate_cashflow_sak_a4_pdf(
     total_pages = pdf.page_count
     for p_idx in range(total_pages):
         footer_y = A4_HEIGHT_PT - 28.0
-        pdf.draw_line(MARGIN_X, footer_y - 4.0, MARGIN_X + CONTENT_W, footer_y - 4.0, stroke_rgb=BORDER, line_width=0.5)
+        pdf.draw_line(
+            MARGIN_X,
+            footer_y - 4.0,
+            MARGIN_X + CONTENT_W,
+            footer_y - 4.0,
+            stroke_rgb=BORDER,
+            line_width=0.5,
+            page_idx=p_idx,
+        )
         pdf.draw_text(
             MARGIN_X,
             footer_y,

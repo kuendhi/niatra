@@ -124,7 +124,7 @@ export function IncomesPage() {
   }
 
   return (
-    <AppShell title="Pemasukan Non-POS" subtitle="Jasa, Komisi & Modal Pemilik">
+    <AppShell title="Pemasukan Non-POS" subtitle="Jasa, Komisi & Pemasukan Non-POS">
       {!canView ? (
         <AccessGuardNotice
           badgeText="Akses Terbatas"
@@ -134,8 +134,8 @@ export function IncomesPage() {
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
           <FinancePageHeader
-            title="Pemasukan Usaha & Tambahan Modal"
-            subtitle="Catat jasa kolam, komisi lelang/kontes, penjualan non-kasir (4103..4109) & modal pemilik (3101)."
+            title="Pemasukan Usaha Non-POS"
+            subtitle="Mencatat pemasukan manual Non-POS (4103–4109). Pelunasan kuitansi tercatat di menu Tagihan/Arus Kas, sedangkan modal 3101 dicatat ke Ekuitas."
             dateMode="range"
             startDate={startDate}
             endDate={endDate}

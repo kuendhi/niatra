@@ -417,6 +417,14 @@ export function CashFlowPage() {
                       </p>
                     </div>
                   </div>
+                  {data.reconciliation_note && (
+                    <p
+                      data-testid="cashflow-reconciliation-note"
+                      className="mt-2 rounded-[10px] border border-[var(--border)] bg-[#E6F4FB] px-3 py-2 text-[11.5px] font-medium leading-snug text-[#063A5E]"
+                    >
+                      {data.reconciliation_note}
+                    </p>
+                  )}
                 </section>
               )}
 

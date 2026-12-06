@@ -32,7 +32,7 @@ class TenantSetting(Base):
     )
     is_pkp: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     npwp_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
-    umkm_final_tax_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    umkm_final_tax_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     umkm_final_tax_percent: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), nullable=False, default=Decimal("0.50")
     )

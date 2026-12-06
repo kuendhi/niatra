@@ -264,6 +264,9 @@ export interface CashFlowDto {
   accounts: CashFlowAccountSummaryDto[]
   movements: CashFlowMovementDto[]
   sak_activities?: CashFlowSakActivityDto | null
+  period_net_profit?: string | null
+  active_receivables_total?: string | null
+  reconciliation_note?: string | null
   is_cached_offline?: boolean
   cached_at?: number | null
 }
@@ -353,6 +356,7 @@ export interface TaxSummaryDto {
   total_shipping_passthrough: string
   total_ppn_keluaran: string
   estimated_umkm_final_tax: string
+  tax_rule_note?: string
   active_record?: TaxRecordDto | null
   tax_history?: TaxRecordDto[]
   is_cached_offline?: boolean

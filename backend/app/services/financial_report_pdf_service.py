@@ -158,11 +158,11 @@ def _draw_vector_bar_chart(
     pdf.draw_text(MARGIN_X + 8.0, y + 5.0, title, size=8.2, bold=True, rgb=DEEP_BLUE)
 
     max_abs = max(abs(b[1]) for b in clean_bars)
-    track_x = MARGIN_X + 145.0
-    track_w = CONTENT_W - 260.0
+    track_x = MARGIN_X + 158.0
+    track_w = CONTENT_W - 270.0
     row_y = y + 20.0
     for lbl, raw_v, disp_txt, rgb in clean_bars:
-        pdf.draw_text(MARGIN_X + 8.0, row_y + 1.0, lbl[:28], size=7.3, bold=True, rgb=TEXT_DARK)
+        pdf.draw_text(MARGIN_X + 8.0, row_y + 1.0, lbl[:32], size=7.2, bold=True, rgb=TEXT_DARK)
         pdf.draw_rect(track_x, row_y + 1.5, track_w, 8.0, fill_rgb=SOFT_BG)
         ratio = float(abs(raw_v) / max_abs) if max_abs > ZERO_MONEY else 0.0
         fill_w = max(2.0, track_w * min(1.0, ratio))
@@ -175,10 +175,10 @@ def _draw_vector_bar_chart(
             bold=True,
             rgb=rgb,
             align="right",
-            max_width=102.0,
+            max_width=98.0,
         )
         row_y += 14.0
-    return y + chart_h + 10.0
+    return y + chart_h + 14.0
 
 
 def _draw_footer_pages(pdf: _MinimalA4PdfBuilder, vendor_name: str, report_label: str) -> None:
@@ -635,7 +635,12 @@ def generate_tax_summary_a4_pdf(report: TaxSummaryResponse, *, tenant: Tenant) -
     """Bangun PDF A4 Laporan Pajak PKP / Non-PKP Final UMKM & Riwayat Pembayaran."""
     pdf = _MinimalA4PdfBuilder()
     period_str = f"Periode: {_format_date_id(report.start_date)} s/d {_format_date_id(report.end_date)}"
-    mode_lbl = f"Status: {'PKP (PPN ' + str(report.tax_percent) + '%)' if report.is_pkp else 'Non-PKP / UMKM Final (' + str(report.umkm_final_tax_percent) + '%)'} | NPWP: {report.npwp_number or '-'}"
+    if report.is_pkp:
+        mode_lbl = f"Status: PKP (PPN {report.tax_percent}%) | NPWP: {report.npwp_number or '-'}"
+    elif report.umkm_final_tax_enabled:
+        mode_lbl = f"Status: Non-PKP / UMKM Final ({report.umkm_final_tax_percent}%) | NPWP: {report.npwp_number or '-'}"
+    else:
+        mode_lbl = f"Status: Non-PKP (UMKM Nonaktif / Batas WP OP 500 Jt) | NPWP: {report.npwp_number or '-'}"
     y = _draw_kop_a4(pdf, tenant, "LAPORAN PAJAK", "Rekap DPP, PPN / PPh Final UMKM", period_str, mode_lbl)
 
     est_tax = report.total_ppn_keluaran if report.is_pkp else report.estimated_umkm_final_tax
@@ -663,6 +668,7 @@ def generate_tax_summary_a4_pdf(report: TaxSummaryResponse, *, tenant: Tenant) -
         ],
     )
 
+    y = _ensure_space(pdf, y, 42.0)
     pdf.draw_text(MARGIN_X, y, "I. RINCIAN PERHITUNGAN DASAR PENGENAAN PAJAK (DPP)", size=9.0, bold=True, rgb=DEEP_BLUE)
     y += 13.0
     pdf.draw_rect(MARGIN_X, y, CONTENT_W, 17.0, fill_rgb=POND_BLUE)
@@ -692,19 +698,32 @@ def generate_tax_summary_a4_pdf(report: TaxSummaryResponse, *, tenant: Tenant) -
         y += 16.0
 
     y += 12.0
+    rule_base = getattr(report, "tax_rule_note", "") or ""
+    ongkir_note = (
+        f"Titipan Ongkir Pass-Through ({_format_rupiah_id(report.total_shipping_passthrough)}) "
+        f"dipisahkan sepenuhnya dari DPP usaha."
+    )
+    full_tax_note = f"{rule_base} {ongkir_note}".strip()
+    note_wrapped = _wrap_text(full_tax_note, CONTENT_W - 16.0, 7.1, False)[:4]
+    note_box_h = 10.0 + len(note_wrapped) * 9.0
+    y = _ensure_space(pdf, y, note_box_h + 18.0)
+    pdf.draw_rect(MARGIN_X, y, CONTENT_W, note_box_h, fill_rgb=SOFT_BG, stroke_rgb=BORDER, line_width=0.5)
+    for ni, ntxt in enumerate(note_wrapped):
+        pdf.draw_text(MARGIN_X + 8.0, y + 5.0 + (ni * 9.0), ntxt, size=7.1, rgb=DEEP_BLUE)
+    y += note_box_h + 16.0
 
     def _draw_hist_hdr(top_y: float) -> float:
         pdf.draw_text(MARGIN_X, top_y, f"II. RIWAYAT KEWAJIBAN & PEMBAYARAN PAJAK ({len(report.tax_history)} PERIODE)", size=9.0, bold=True, rgb=DEEP_BLUE)
         hy = top_y + 13.0
         pdf.draw_rect(MARGIN_X, hy, CONTENT_W, 17.0, fill_rgb=DEEP_BLUE)
-        pdf.draw_text(MARGIN_X + 5.0, hy + 4.5, "Periode / Jenis", size=7.4, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 145.0, hy + 4.5, "Jatuh Tempo", size=7.4, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 235.0, hy + 4.5, "Omzet DPP", size=7.4, bold=True, rgb=WHITE, align="right", max_width=90.0)
-        pdf.draw_text(MARGIN_X + 332.0, hy + 4.5, "Pajak Terutang", size=7.4, bold=True, rgb=WHITE, align="right", max_width=90.0)
-        pdf.draw_text(MARGIN_X + 430.0, hy + 4.5, "Status", size=7.4, bold=True, rgb=WHITE, align="right", max_width=91.0)
+        pdf.draw_text(MARGIN_X + 5.0, hy + 4.5, "Periode / Jenis", size=7.3, bold=True, rgb=WHITE)
+        pdf.draw_text(MARGIN_X + 174.0, hy + 4.5, "Jatuh Tempo", size=7.3, bold=True, rgb=WHITE)
+        pdf.draw_text(MARGIN_X + 252.0, hy + 4.5, "Omzet DPP", size=7.3, bold=True, rgb=WHITE, align="right", max_width=86.0)
+        pdf.draw_text(MARGIN_X + 342.0, hy + 4.5, "Pajak Terutang", size=7.3, bold=True, rgb=WHITE, align="right", max_width=86.0)
+        pdf.draw_text(MARGIN_X + 432.0, hy + 4.5, "Status", size=7.3, bold=True, rgb=WHITE, align="right", max_width=89.0)
         return hy + 17.0
 
-    y = _ensure_space(pdf, y, 42.0)
+    y = _ensure_space(pdf, y, 52.0)
     y = _draw_hist_hdr(y)
     if not report.tax_history:
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 20.0, fill_rgb=WHITE, stroke_rgb=BORDER)
@@ -714,13 +733,13 @@ def generate_tax_summary_a4_pdf(report: TaxSummaryResponse, *, tenant: Tenant) -
             y = _ensure_space(pdf, y, 18.0, on_new_page=_draw_hist_hdr)
             bg = ROW_ALT if idx % 2 == 1 else WHITE
             pdf.draw_rect(MARGIN_X, y, CONTENT_W, 17.0, fill_rgb=bg, stroke_rgb=BORDER, line_width=0.35)
-            pdf.draw_text(MARGIN_X + 5.0, y + 4.5, f"{rec.period_key} ({rec.tax_type})", size=7.3, bold=True, rgb=TEXT_DARK)
-            pdf.draw_text(MARGIN_X + 145.0, y + 4.5, _format_date_id(rec.due_date), size=7.3, rgb=TEXT_DARK)
-            pdf.draw_text(MARGIN_X + 235.0, y + 4.5, _format_rupiah_id(rec.taxable_turnover), size=7.3, rgb=TEXT_DARK, align="right", max_width=90.0)
-            pdf.draw_text(MARGIN_X + 332.0, y + 4.5, _format_rupiah_id(rec.tax_due_amount), size=7.3, bold=True, rgb=DEEP_BLUE, align="right", max_width=90.0)
+            pdf.draw_text(MARGIN_X + 5.0, y + 4.5, f"{rec.period_key} ({rec.tax_type})", size=7.1, bold=True, rgb=TEXT_DARK)
+            pdf.draw_text(MARGIN_X + 174.0, y + 4.5, _format_date_id(rec.due_date), size=7.1, rgb=TEXT_DARK)
+            pdf.draw_text(MARGIN_X + 252.0, y + 4.5, _format_rupiah_id(rec.taxable_turnover), size=7.1, rgb=TEXT_DARK, align="right", max_width=86.0)
+            pdf.draw_text(MARGIN_X + 342.0, y + 4.5, _format_rupiah_id(rec.tax_due_amount), size=7.1, bold=True, rgb=DEEP_BLUE, align="right", max_width=86.0)
             status_txt = "LUNAS" if rec.is_paid else ("TELAT" if rec.is_overdue else "BELUM BAYAR")
             status_rgb = POND_BLUE if rec.is_paid else RED_ALERT
-            pdf.draw_text(MARGIN_X + 430.0, y + 4.5, status_txt, size=7.3, bold=True, rgb=status_rgb, align="right", max_width=91.0)
+            pdf.draw_text(MARGIN_X + 432.0, y + 4.5, status_txt, size=7.1, bold=True, rgb=status_rgb, align="right", max_width=89.0)
             y += 17.0
 
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Laporan Pajak SAK")
@@ -934,17 +953,31 @@ def generate_incomes_a4_pdf(
     end_date: date,
     account_code: Optional[str],
     tenant: Tenant,
+    invoice_cash_collections: Decimal = ZERO_MONEY,
+    accrual_non_pos_revenue: Decimal = ZERO_MONEY,
+    capital_inflow_total: Decimal = ZERO_MONEY,
 ) -> bytes:
-    """Bangun PDF A4 Laporan Pemasukan Non-POS & Modal Pemilik lengkap."""
+    """Bangun PDF A4 Laporan Pemasukan Non-POS lengkap (memisahkan setoran modal 3101)."""
     pdf = _MinimalA4PdfBuilder()
     period_str = f"Periode: {_format_date_id(start_date)} s/d {_format_date_id(end_date)}"
-    filter_str = f"Kategori Akun: {account_code}" if account_code else "Kategori Akun: Semua Pemasukan Non-POS"
-    y = _draw_kop_a4(pdf, tenant, "LAPORAN PEMASUKAN", "Pemasukan Jasa, Lelang & Modal", period_str, filter_str)
+    filter_str = (
+        f"Akun: {account_code}"
+        if account_code
+        else "Cakupan: Pemasukan Manual Non-POS (4103-4109, Non-Modal)"
+    )
+    y = _draw_kop_a4(
+        pdf,
+        tenant,
+        "LAPORAN PEMASUKAN",
+        "Pemasukan Non-POS (Jasa, Komisi & Lain-Lain)",
+        period_str,
+        filter_str,
+    )
 
     total_inc = _q2(sum((to_decimal(inc.amount) for inc, _ in rows), ZERO_MONEY))
     by_cat: Dict[str, Decimal] = {}
     for inc, cat_name in rows:
-        lbl = f"{inc.category_account_code} {cat_name[:18]}"
+        lbl = f"{inc.category_account_code} {cat_name}"
         by_cat[lbl] = _q2(by_cat.get(lbl, ZERO_MONEY) + to_decimal(inc.amount))
 
     y = _draw_kpi_row(
@@ -957,6 +990,25 @@ def generate_incomes_a4_pdf(
         ],
     )
 
+    total_cash_non_pos = _q2(total_inc + to_decimal(invoice_cash_collections))
+    scope_parts = [
+        f"Cakupan Laporan: Mencatat input pemasukan manual Non-POS (4103-4109) = {_format_rupiah_id(total_inc)}.",
+        f"Pelunasan tunai/transfer Tagihan Pelanggan (masuk Arus Kas) = {_format_rupiah_id(invoice_cash_collections)}, sehingga total kas masuk Non-POS = {_format_rupiah_id(total_cash_non_pos)}.",
+        f"Total Pendapatan Akrual Non-POS (4103..4109 di Laba Rugi, termasuk piutang tagihan) = {_format_rupiah_id(accrual_non_pos_revenue)}.",
+    ]
+    if capital_inflow_total > ZERO_MONEY:
+        scope_parts.append(
+            f"Setoran Modal Pemilik (3101) = {_format_rupiah_id(capital_inflow_total)} dicatat terpisah di Ekuitas (bukan pendapatan)."
+        )
+    scope_text = " ".join(scope_parts)
+    scope_lines = _wrap_text(scope_text, CONTENT_W - 16.0, 7.0, False)[:4]
+    scope_h = 10.0 + len(scope_lines) * 8.8
+    y = _ensure_space(pdf, y, scope_h + 8.0)
+    pdf.draw_rect(MARGIN_X, y, CONTENT_W, scope_h, fill_rgb=SOFT_BG, stroke_rgb=BORDER, line_width=0.5)
+    for si, stxt in enumerate(scope_lines):
+        pdf.draw_text(MARGIN_X + 8.0, y + 5.0 + si * 8.8, stxt, size=7.0, rgb=DEEP_BLUE)
+    y += scope_h + 10.0
+
     top_cats = sorted(by_cat.items(), key=lambda x: -x[1])[:6]
     y = _draw_vector_bar_chart(
         pdf,
@@ -966,40 +1018,44 @@ def generate_incomes_a4_pdf(
     )
 
     def _draw_hdr(top_y: float) -> float:
-        pdf.draw_text(MARGIN_X, top_y, f"RINCIAN PEMASUKAN ({len(rows)} ITEM)", size=9.0, bold=True, rgb=DEEP_BLUE)
+        pdf.draw_text(MARGIN_X, top_y, f"RINCIAN PEMASUKAN NON-POS ({len(rows)} ITEM)", size=9.0, bold=True, rgb=DEEP_BLUE)
         hy = top_y + 13.0
         pdf.draw_rect(MARGIN_X, hy, CONTENT_W, 17.0, fill_rgb=POND_BLUE)
         pdf.draw_text(MARGIN_X + 5.0, hy + 4.5, "Tanggal", size=7.4, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 78.0, hy + 4.5, "Kategori / Akun", size=7.4, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 195.0, hy + 4.5, "Keterangan & Sumber", size=7.4, bold=True, rgb=WHITE)
-        pdf.draw_text(MARGIN_X + 410.0, hy + 4.5, "Nominal (Rp)", size=7.4, bold=True, rgb=WHITE, align="right", max_width=110.0)
+        pdf.draw_text(MARGIN_X + 76.0, hy + 4.5, "Kategori / Akun", size=7.4, bold=True, rgb=WHITE)
+        pdf.draw_text(MARGIN_X + 220.0, hy + 4.5, "Keterangan & Sumber", size=7.4, bold=True, rgb=WHITE)
+        pdf.draw_text(MARGIN_X + 412.0, hy + 4.5, "Nominal (Rp)", size=7.4, bold=True, rgb=WHITE, align="right", max_width=108.0)
         return hy + 17.0
 
     y = _ensure_space(pdf, y, 40.0)
     y = _draw_hdr(y)
     if not rows:
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 20.0, fill_rgb=WHITE, stroke_rgb=BORDER)
-        pdf.draw_text(MARGIN_X + 8.0, y + 6.0, "Belum ada catatan pemasukan pada periode ini.", size=8.0, rgb=TEXT_MUTED)
+        pdf.draw_text(MARGIN_X + 8.0, y + 6.0, "Belum ada catatan pemasukan non-POS pada periode ini.", size=8.0, rgb=TEXT_MUTED)
     else:
         for idx, (inc, cat_name) in enumerate(rows):
             src = f" - Dari: {inc.payer_name}" if inc.payer_name else ""
             desc = f"{inc.title} ({inc.payment_method.upper()}){src}"
-            wrapped = _wrap_text(desc, 208.0, 7.2, False)[:2]
-            row_h = max(17.0, 7.0 + len(wrapped) * 8.8)
+            wrapped = _wrap_text(desc, 186.0, 7.1, False)[:3]
+            cat_wrapped = _wrap_text(f"{inc.category_account_code} {cat_name}", 138.0, 7.0, True)[:2]
+            line_cnt = max(len(wrapped), len(cat_wrapped))
+            row_h = max(18.0, 7.0 + line_cnt * 8.8)
             y = _ensure_space(pdf, y, row_h, on_new_page=_draw_hdr)
             bg = ROW_ALT if idx % 2 == 1 else WHITE
             pdf.draw_rect(MARGIN_X, y, CONTENT_W, row_h, fill_rgb=bg, stroke_rgb=BORDER, line_width=0.35)
             pdf.draw_text(MARGIN_X + 5.0, y + 4.5, _format_date_id(inc.income_date), size=7.1, rgb=TEXT_DARK)
-            pdf.draw_text(MARGIN_X + 78.0, y + 4.5, f"{inc.category_account_code} {cat_name[:18]}", size=7.1, bold=True, rgb=DEEP_BLUE)
+            for ci, ctxt in enumerate(cat_wrapped):
+                pdf.draw_text(MARGIN_X + 76.0, y + 4.0 + ci * 8.6, ctxt, size=7.0, bold=True, rgb=DEEP_BLUE)
             for wi, wtxt in enumerate(wrapped):
-                pdf.draw_text(MARGIN_X + 195.0, y + 4.0 + wi * 8.6, wtxt, size=7.2, rgb=TEXT_DARK)
-            pdf.draw_text(MARGIN_X + 410.0, y + 4.5, _format_rupiah_id(inc.amount), size=7.4, bold=True, rgb=POND_BLUE, align="right", max_width=110.0)
+                pdf.draw_text(MARGIN_X + 220.0, y + 4.0 + wi * 8.6, wtxt, size=7.1, rgb=TEXT_DARK)
+            pdf.draw_text(MARGIN_X + 412.0, y + 4.5, _format_rupiah_id(inc.amount), size=7.4, bold=True, rgb=POND_BLUE, align="right", max_width=108.0)
             y += row_h
 
-        y = _ensure_space(pdf, y, 22.0)
-        pdf.draw_rect(MARGIN_X, y, CONTENT_W, 19.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER)
-        pdf.draw_text(MARGIN_X + 6.0, y + 5.0, "TOTAL PEMASUKAN PERIODE INI", size=8.0, bold=True, rgb=DEEP_BLUE)
-        pdf.draw_text(MARGIN_X + 410.0, y + 5.0, _format_rupiah_id(total_inc), size=8.5, bold=True, rgb=POND_BLUE, align="right", max_width=110.0)
+        if len(rows) > 1:
+            y = _ensure_space(pdf, y, 22.0)
+            pdf.draw_rect(MARGIN_X, y, CONTENT_W, 19.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER)
+            pdf.draw_text(MARGIN_X + 6.0, y + 5.0, "TOTAL PEMASUKAN NON-POS PERIODE INI", size=8.0, bold=True, rgb=DEEP_BLUE)
+            pdf.draw_text(MARGIN_X + 412.0, y + 5.0, _format_rupiah_id(total_inc), size=8.5, bold=True, rgb=POND_BLUE, align="right", max_width=108.0)
 
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Laporan Pemasukan SAK")
     return pdf.build_bytes()

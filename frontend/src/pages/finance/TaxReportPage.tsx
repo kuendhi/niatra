@@ -342,13 +342,14 @@ export function TaxReportPage() {
                     )}
                   </div>
                   <p className="pond-meta mt-1 text-[var(--text-muted)]">
-                    {data.is_pkp
-                      ? data.tax_enabled
-                        ? `PPN Keluaran ${data.tax_percent}% diterapkan otomatis pada DPP (Penjualan + Packing).`
-                        : 'Status PKP aktif, tetapi pungutan PPN kasir sedang dimatikan.'
-                      : data.umkm_final_tax_enabled
-                        ? `Estimasi PPh Final UMKM dihitung ${data.umkm_final_tax_percent}% dari omzet kena pajak.`
-                        : 'Perhitungan PPh Final UMKM belum diaktifkan.'}
+                    {data.tax_rule_note ||
+                      (data.is_pkp
+                        ? data.tax_enabled
+                          ? `PPN Keluaran ${data.tax_percent}% diterapkan otomatis pada DPP (Penjualan + Packing).`
+                          : 'Status PKP aktif, tetapi pungutan PPN kasir sedang dimatikan.'
+                        : data.umkm_final_tax_enabled
+                          ? `Estimasi PPh Final UMKM dihitung ${data.umkm_final_tax_percent}% dari omzet kena pajak.`
+                          : 'Perhitungan PPh Final UMKM belum diaktifkan.')}
                   </p>
                 </div>
                 <Link

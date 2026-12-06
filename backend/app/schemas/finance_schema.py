@@ -299,6 +299,9 @@ class CashFlowResponse(BaseModel):
     accounts: List[CashFlowAccountSummary]
     movements: List[CashFlowMovementItem]
     sak_activities: Optional[CashFlowSakActivitySummary] = None
+    period_net_profit: Optional[Decimal] = None
+    active_receivables_total: Optional[Decimal] = None
+    reconciliation_note: Optional[str] = None
 
 
 class GeneralLedgerLineItem(BaseModel):
@@ -379,6 +382,7 @@ class TaxSummaryResponse(BaseModel):
     total_shipping_passthrough: Decimal
     total_ppn_keluaran: Decimal
     estimated_umkm_final_tax: Decimal
+    tax_rule_note: str = ""
     active_record: Optional[TaxRecordItemResponse] = None
     tax_history: List[TaxRecordItemResponse] = Field(default_factory=list)
 
