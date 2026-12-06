@@ -22,6 +22,14 @@ export interface DashboardOwnerSummaryDto {
   today_expense_total: string
   today_net_result: string
   today_net_status: 'profit' | 'loss' | 'breakeven'
+  today_cogs_total?: string
+  today_gross_revenue_total?: string
+  today_gross_profit?: string
+  today_gross_status?: 'profit' | 'loss' | 'breakeven'
+  all_time_revenue_total?: string
+  all_time_cogs_total?: string
+  all_time_gross_profit?: string
+  all_time_gross_status?: 'profit' | 'loss' | 'breakeven'
   total_receivables_debt: string
   receivable_customers_count: number
   overdue_customers_count: number

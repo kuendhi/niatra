@@ -25,6 +25,14 @@ class DashboardOwnerSummaryResponse(BaseModel):
     today_expense_total: Decimal
     today_net_result: Decimal
     today_net_status: Literal["profit", "loss", "breakeven"]
+    today_cogs_total: Decimal = Decimal("0.00")
+    today_gross_revenue_total: Decimal = Decimal("0.00")
+    today_gross_profit: Decimal = Decimal("0.00")
+    today_gross_status: Literal["profit", "loss", "breakeven"] = "breakeven"
+    all_time_revenue_total: Decimal = Decimal("0.00")
+    all_time_cogs_total: Decimal = Decimal("0.00")
+    all_time_gross_profit: Decimal = Decimal("0.00")
+    all_time_gross_status: Literal["profit", "loss", "breakeven"] = "breakeven"
     total_receivables_debt: Decimal
     receivable_customers_count: int
     overdue_customers_count: int

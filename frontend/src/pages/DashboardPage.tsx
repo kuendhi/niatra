@@ -110,6 +110,18 @@ export function DashboardPage() {
     }
   }, [canViewFinance, loadSummary])
 
+  const grossTodayVal = Number(summary?.today_gross_profit ?? 0)
+  const grossTodayStatus =
+    summary?.today_gross_status ??
+    (grossTodayVal > 0 ? 'profit' : grossTodayVal < 0 ? 'loss' : 'breakeven')
+  const grossTodayAbs = Math.abs(grossTodayVal)
+
+  const grossAllTimeVal = Number(summary?.all_time_gross_profit ?? 0)
+  const grossAllTimeStatus =
+    summary?.all_time_gross_status ??
+    (grossAllTimeVal > 0 ? 'profit' : grossAllTimeVal < 0 ? 'loss' : 'breakeven')
+  const grossAllTimeAbs = Math.abs(grossAllTimeVal)
+
   const netStatus = summary?.today_net_status ?? 'breakeven'
   const netAbs = Math.abs(Number(summary?.today_net_result || 0))
 
@@ -295,48 +307,110 @@ export function DashboardPage() {
               </div>
             )}
 
-            {/* Kartu Status Praktis Petani: Untung / Rugi / Impas Hari Ini */}
+            {/* Kartu Status Praktis Petani: Gross Profit / Rugi Hari Ini & Sepanjang Masa */}
             {loadingStats && !summary ? (
               <CardLoadingSkeleton
                 variant="detail"
                 rows={2}
-                label="Menghitung untung/rugi hari ini..."
+                label="Menghitung untung kotor hari ini & sepanjang masa..."
               />
             ) : (
               <section
                 data-testid="dashboard-net-card"
                 className={`pond-card border p-3 lg:p-4 ${
-                  netStatus === 'loss'
+                  grossTodayStatus === 'loss'
                     ? 'border-[#DC2626]/35 bg-[#FEE2E2]/70'
-                    : netStatus === 'profit'
+                    : grossTodayStatus === 'profit'
                       ? 'border-[#0A6EBD]/30 bg-[#E6F4FB]'
                       : 'border-[var(--border)] bg-white'
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:gap-4">
+                  {/* Gross Profit / Rugi Hari Ini (Bukan Omset) */}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold text-white ${
-                          netStatus === 'loss'
+                          grossTodayStatus === 'loss'
                             ? 'bg-[#DC2626]'
-                            : netStatus === 'profit'
+                            : grossTodayStatus === 'profit'
                               ? 'bg-[#0A6EBD]'
                               : 'bg-[#063A5E]'
                         }`}
                       >
-                        {netStatus === 'profit'
-                          ? 'UNTUNG HARI INI'
-                          : netStatus === 'loss'
-                            ? 'RUGI / MINUS HARI INI'
+                        {grossTodayStatus === 'profit'
+                          ? 'UNTUNG KOTOR HARI INI'
+                          : grossTodayStatus === 'loss'
+                            ? 'RUGI KOTOR HARI INI'
                             : 'IMPAS HARI INI'}
                       </span>
                       <span className="pond-meta font-semibold text-[#5B7A8C]">
-                        Pemasukan − Pengeluaran Hari Ini
+                        Pendapatan − HPP (Modal)
                       </span>
                     </div>
                     <p
-                      className={`mt-1 text-[20px] font-extrabold leading-tight lg:text-[24px] ${
+                      data-testid="dashboard-gross-today-amount"
+                      className={`mt-1 text-[21px] font-extrabold leading-tight lg:text-[24px] ${
+                        grossTodayStatus === 'loss' ? 'text-[#DC2626]' : 'text-[#063A5E]'
+                      }`}
+                    >
+                      {grossTodayStatus === 'profit'
+                        ? `+${formatRupiah(grossTodayAbs)}`
+                        : grossTodayStatus === 'loss'
+                          ? `-${formatRupiah(grossTodayAbs)}`
+                          : formatRupiah(0)}
+                    </p>
+                    <p className="pond-meta mt-0.5 font-semibold text-[#355E78]">
+                      Omzet: {formatRupiah(summary?.today_gross_revenue_total || '0')} &bull; HPP:{' '}
+                      {formatRupiah(summary?.today_cogs_total || '0')}
+                    </p>
+                  </div>
+
+                  {/* Gross Profit / Rugi Sepanjang Masa */}
+                  <div className="flex min-w-0 flex-col justify-between border-t border-[#063A5E]/10 pt-2.5 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold text-white ${
+                            grossAllTimeStatus === 'loss'
+                              ? 'bg-[#DC2626]'
+                              : grossAllTimeStatus === 'profit'
+                                ? 'bg-[#063A5E]'
+                                : 'bg-[#5B7A8C]'
+                          }`}
+                        >
+                          {grossAllTimeStatus === 'profit'
+                            ? 'UNTUNG KOTOR SEPANJANG MASA'
+                            : grossAllTimeStatus === 'loss'
+                              ? 'RUGI KOTOR SEPANJANG MASA'
+                              : 'IMPAS SEPANJANG MASA'}
+                        </span>
+                      </div>
+                      <p
+                        data-testid="dashboard-gross-alltime-amount"
+                        className={`mt-1 text-[19px] font-extrabold leading-tight lg:text-[22px] ${
+                          grossAllTimeStatus === 'loss' ? 'text-[#DC2626]' : 'text-[#0A6EBD]'
+                        }`}
+                      >
+                        {grossAllTimeStatus === 'profit'
+                          ? `+${formatRupiah(grossAllTimeAbs)}`
+                          : grossAllTimeStatus === 'loss'
+                            ? `-${formatRupiah(grossAllTimeAbs)}`
+                            : formatRupiah(0)}
+                      </p>
+                      <p className="pond-meta mt-0.5 font-semibold text-[#355E78]">
+                        Total Omzet: {formatRupiah(summary?.all_time_revenue_total || '0')} &bull; Total
+                        HPP: {formatRupiah(summary?.all_time_cogs_total || '0')}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#063A5E]/10 pt-2">
+                  <p className="pond-meta font-semibold text-[#355E78]">
+                    Selisih Arus Harian (Pemasukan − Pengeluaran):{' '}
+                    <span
+                      className={`font-extrabold ${
                         netStatus === 'loss' ? 'text-[#DC2626]' : 'text-[#063A5E]'
                       }`}
                     >
@@ -345,12 +419,11 @@ export function DashboardPage() {
                         : netStatus === 'loss'
                           ? `-${formatRupiah(netAbs)}`
                           : formatRupiah(0)}
-                    </p>
-                  </div>
-
+                    </span>
+                  </p>
                   <Link
                     to="/app/finance/profit-loss"
-                    className="pond-btn-secondary inline-flex min-h-[38px] items-center px-3 text-[12px]"
+                    className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
                   >
                     Lihat Laba Rugi &rarr;
                   </Link>

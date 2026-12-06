@@ -2,10 +2,11 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.core_operations import (
+    InventoryMovement,
     OperationalExpense,
     OperationalIncome,
     ReceivablePayment,
@@ -43,6 +44,14 @@ def _format_day_label(day: date) -> str:
 
 def _quantize_money(value: Decimal) -> Decimal:
     return value.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+
+
+def _classify_profit_status(value: Decimal) -> str:
+    if value > ZERO_MONEY:
+        return "profit"
+    if value < ZERO_MONEY:
+        return "loss"
+    return "breakeven"
 
 
 def compute_monthly_fixed_obligation(
@@ -123,6 +132,8 @@ def build_owner_dashboard_summary(
     today_transactions_total = ZERO_MONEY
     today_sales_paid_total = ZERO_MONEY
     today_sales_debt_total = ZERO_MONEY
+    today_sales_dpp_total = ZERO_MONEY
+    today_sales_hpp_total = ZERO_MONEY
 
     for sale in sales_rows:
         wib_day = _dt_to_wib_date(sale.sale_date)
@@ -133,6 +144,10 @@ def build_owner_dashboard_summary(
         if wib_day == today_wib:
             today_transactions_count += 1
             today_transactions_total += grand
+            today_sales_dpp_total += to_decimal(sale.dpp_amount)
+            today_sales_hpp_total += to_decimal(
+                sale.total_hpp if sale.total_hpp is not None else ZERO_MONEY
+            )
             paid_part = min(max(to_decimal(sale.paid_amount), ZERO_MONEY), grand)
             debt_part = max(to_decimal(sale.remaining_debt), ZERO_MONEY)
             today_sales_paid_total += paid_part
@@ -149,6 +164,7 @@ def build_owner_dashboard_summary(
     inc_rows = db.execute(inc_stmt).scalars().all()
 
     today_other_income = ZERO_MONEY
+    today_inc_public_ids: List[str] = []
     for inc in inc_rows:
         if inc.category_account_code == "3101":
             continue
@@ -157,6 +173,19 @@ def build_owner_dashboard_summary(
             daily_income[inc.income_date] += amt
         if inc.income_date == today_wib:
             today_other_income += amt
+            today_inc_public_ids.append(inc.public_id)
+
+    today_other_income_cogs = ZERO_MONEY
+    if today_inc_public_ids:
+        cogs_inc_row = db.execute(
+            select(func.coalesce(func.sum(InventoryMovement.total_cost), 0)).where(
+                InventoryMovement.tenant_id == tenant_id,
+                InventoryMovement.reference_type == "operational_income",
+                InventoryMovement.movement_type == "sale_out",
+                InventoryMovement.reference_id.in_(today_inc_public_ids),
+            )
+        ).scalar_one()
+        today_other_income_cogs = to_decimal(cogs_inc_row)
 
     # 3. Pengeluaran Operasional (kecualikan setor titipan ongkir pass-through 2103)
     exp_stmt = select(OperationalExpense).where(
@@ -186,10 +215,13 @@ def build_owner_dashboard_summary(
         rec_inv_stmt = rec_inv_stmt.where(RecurringInvoice.branch_id == branch_public_id)
     rec_inv_rows = db.execute(rec_inv_stmt).scalars().all()
 
+    today_rec_income = ZERO_MONEY
     for inv in rec_inv_rows:
         amt = to_decimal(inv.grand_total)
         if inv.invoice_type == "income" and inv.issue_date in daily_income:
             daily_income[inv.issue_date] += amt
+            if inv.issue_date == today_wib:
+                today_rec_income += amt
         elif inv.invoice_type == "expense" and inv.issue_date in daily_expense:
             daily_expense[inv.issue_date] += amt
 
@@ -256,12 +288,71 @@ def build_owner_dashboard_summary(
     today_expense_total = _quantize_money(daily_expense[today_wib])
     today_net_result = _quantize_money(today_income_total - today_expense_total)
 
-    if today_net_result > ZERO_MONEY:
-        today_net_status = "profit"
-    elif today_net_result < ZERO_MONEY:
-        today_net_status = "loss"
-    else:
-        today_net_status = "breakeven"
+    today_net_status = _classify_profit_status(today_net_result)
+
+    # Gross Profit / Rugi Kotor Hari Ini (Pendapatan/Penjualan Kotor - HPP Item Terjual)
+    today_gross_revenue_total = _quantize_money(
+        today_sales_dpp_total + today_other_income + today_rec_income
+    )
+    today_cogs_total = _quantize_money(today_sales_hpp_total + today_other_income_cogs)
+    today_gross_profit = _quantize_money(today_gross_revenue_total - today_cogs_total)
+    today_gross_status = _classify_profit_status(today_gross_profit)
+
+    # Gross Profit / Rugi Kotor Sepanjang Masa (Seluruh histori transaksi milik tenant_id aktif)
+    all_sales_stmt = select(
+        func.coalesce(func.sum(SalesTransaction.dpp_amount), 0),
+        func.coalesce(func.sum(SalesTransaction.total_hpp), 0),
+    ).where(SalesTransaction.tenant_id == tenant_id)
+    if branch_public_id:
+        all_sales_stmt = all_sales_stmt.where(SalesTransaction.branch_id == branch_public_id)
+    all_sales_dpp_raw, all_sales_hpp_raw = db.execute(all_sales_stmt).one()
+    all_sales_dpp = to_decimal(all_sales_dpp_raw)
+    all_sales_hpp = to_decimal(all_sales_hpp_raw)
+
+    all_inc_stmt = select(
+        func.coalesce(func.sum(OperationalIncome.amount), 0)
+    ).where(
+        OperationalIncome.tenant_id == tenant_id,
+        OperationalIncome.category_account_code != "3101",
+    )
+    if branch_public_id:
+        all_inc_stmt = all_inc_stmt.where(OperationalIncome.branch_id == branch_public_id)
+    all_other_income = to_decimal(db.execute(all_inc_stmt).scalar_one())
+
+    all_inc_cogs_stmt = select(
+        func.coalesce(func.sum(InventoryMovement.total_cost), 0)
+    ).where(
+        InventoryMovement.tenant_id == tenant_id,
+        InventoryMovement.reference_type == "operational_income",
+        InventoryMovement.movement_type == "sale_out",
+    )
+    if branch_public_id:
+        branch_inc_ids = select(OperationalIncome.public_id).where(
+            OperationalIncome.tenant_id == tenant_id,
+            OperationalIncome.branch_id == branch_public_id,
+        )
+        all_inc_cogs_stmt = all_inc_cogs_stmt.where(
+            InventoryMovement.reference_id.in_(branch_inc_ids)
+        )
+    all_other_income_cogs = to_decimal(db.execute(all_inc_cogs_stmt).scalar_one())
+
+    all_rec_stmt = select(
+        func.coalesce(func.sum(RecurringInvoice.grand_total), 0)
+    ).where(
+        RecurringInvoice.tenant_id == tenant_id,
+        RecurringInvoice.invoice_type == "income",
+        RecurringInvoice.status != "cancelled",
+    )
+    if branch_public_id:
+        all_rec_stmt = all_rec_stmt.where(RecurringInvoice.branch_id == branch_public_id)
+    all_rec_income = to_decimal(db.execute(all_rec_stmt).scalar_one())
+
+    all_time_revenue_total = _quantize_money(
+        all_sales_dpp + all_other_income + all_rec_income
+    )
+    all_time_cogs_total = _quantize_money(all_sales_hpp + all_other_income_cogs)
+    all_time_gross_profit = _quantize_money(all_time_revenue_total - all_time_cogs_total)
+    all_time_gross_status = _classify_profit_status(all_time_gross_profit)
 
     # 7. Total Piutang Pelanggan Aktif & Status Jatuh Tempo
     debt_stmt = select(SalesTransaction).where(
@@ -358,6 +449,14 @@ def build_owner_dashboard_summary(
         today_expense_total=today_expense_total,
         today_net_result=today_net_result,
         today_net_status=today_net_status,
+        today_cogs_total=today_cogs_total,
+        today_gross_revenue_total=today_gross_revenue_total,
+        today_gross_profit=today_gross_profit,
+        today_gross_status=today_gross_status,
+        all_time_revenue_total=all_time_revenue_total,
+        all_time_cogs_total=all_time_cogs_total,
+        all_time_gross_profit=all_time_gross_profit,
+        all_time_gross_status=all_time_gross_status,
         total_receivables_debt=total_receivables_debt,
         receivable_customers_count=receivable_customers_count,
         overdue_customers_count=overdue_customers_count,
