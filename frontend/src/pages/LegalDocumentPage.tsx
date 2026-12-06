@@ -177,7 +177,7 @@ export function LegalDocumentPage({ initialDoc }: LegalDocumentPageProps) {
           </div>
 
           <div className="mt-2.5 flex items-center gap-3">
-            <NiatraBrandMark sizeClass="h-11 w-[94px] px-1.5" />
+            <NiatraBrandMark sizeClass="h-11 w-11 p-1.5" />
             <h1 className="text-[20px] font-extrabold leading-tight lg:text-[26px]">
               {pageTitle}
             </h1>

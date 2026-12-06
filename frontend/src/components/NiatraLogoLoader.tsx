@@ -1,5 +1,7 @@
+import niatraIconImg from '../assets/icon-kecil.png'
 import niatraLogoImg from '../assets/logo-niatra.png'
 
+export const NIATRA_ICON_LOGO = niatraIconImg
 export const NIATRA_BRAND_LOGO = niatraLogoImg
 
 export type NiatraLogoSize = 'xs' | 'sm' | 'md' | 'lg'
@@ -39,28 +41,31 @@ interface NiatraBrandMarkProps {
   alt?: string
   className?: string
   framed?: boolean
+  variant?: 'icon' | 'full'
 }
 
 /**
- * Ikon logo utama aplikasi Niatra (`logo_tr_kecil.png`) statis yang terbundel penuh
- * untuk mode offline & header/sidebar/login/halaman publik.
+ * Ikon utama aplikasi Niatra (`icon_kecil.png` < 100 KB) atau logo lengkap (`logo_tr_kecil.png`)
+ * statis terbundel penuh untuk mode offline, welcome display screen, header, sidebar, & halaman publik.
  */
 export function NiatraBrandMark({
-  sizeClass = 'h-7 w-7',
-  alt = 'Logo Niatra',
+  sizeClass = 'h-8 w-8',
+  alt = 'Ikon Niatra',
   className = '',
   framed = true,
+  variant = 'icon',
 }: NiatraBrandMarkProps) {
+  const src = variant === 'full' ? NIATRA_BRAND_LOGO : NIATRA_ICON_LOGO
   return (
     <span
       className={`inline-flex shrink-0 items-center justify-center overflow-hidden ${
         framed
-          ? 'rounded-[10px] border border-[#2EC5E6]/45 bg-white p-0.5 shadow-xs'
+          ? 'rounded-[12px] border border-[#2EC5E6]/45 bg-white p-1 shadow-xs'
           : ''
       } ${sizeClass} ${className}`}
     >
       <img
-        src={NIATRA_BRAND_LOGO}
+        src={src}
         alt={alt}
         className="h-full w-full object-contain"
       />
@@ -101,7 +106,7 @@ export function NiatraLogoLoader({
           className={`pond-logo-ring pointer-events-none absolute rounded-full border-2 border-[#2EC5E6]/75 ${dim.ring}`}
         />
         <img
-          src={NIATRA_BRAND_LOGO}
+          src={NIATRA_ICON_LOGO}
           alt=""
           className={`pond-logo-float relative z-10 object-contain ${dim.img}`}
         />

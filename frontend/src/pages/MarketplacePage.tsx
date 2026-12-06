@@ -132,7 +132,7 @@ export function MarketplacePage() {
         <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-1.5 lg:gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
-              <NiatraBrandMark sizeClass="h-9 w-[80px] px-1.5 lg:h-11 lg:w-[96px] lg:px-2" />
+              <NiatraBrandMark sizeClass="h-9 w-9 p-1 lg:h-11 lg:w-11 lg:p-1.5" />
               <div className="min-w-0">
                 <h1 className="pond-h1 truncate text-white">Marketplace Koi Niatra</h1>
                 <p className="pond-body hidden text-[var(--aqua-soft)] lg:block">

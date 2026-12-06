@@ -128,7 +128,7 @@ export function HomePage() {
             )}
           </div>
           <div className="mt-1.5 flex items-center gap-2.5">
-            <NiatraBrandMark sizeClass="h-10 w-[88px] px-1.5 lg:h-12 lg:w-[106px] lg:px-2" />
+            <NiatraBrandMark sizeClass="h-11 w-11 p-1 lg:h-12 lg:w-12 lg:p-1.5" />
             <h1 className="pond-h1 text-white">Niatra — POS &amp; ERP Ikan Koi</h1>
           </div>
           <p className="pond-body mt-1 text-[var(--aqua-soft)]">

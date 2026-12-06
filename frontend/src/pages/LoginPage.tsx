@@ -295,7 +295,7 @@ export function LoginPage() {
       <aside className="hidden lg:flex lg:w-[45%] lg:flex-col lg:justify-between lg:p-10 pond-hero">
         <div>
           <div className="flex items-center gap-3">
-            <NiatraBrandMark sizeClass="h-11 w-[96px] px-2" />
+            <NiatraBrandMark sizeClass="h-11 w-11 p-1.5" />
             <span className="pond-chip inline-block bg-white/15 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
               Niatra — Ekosistem Koi
             </span>
@@ -341,7 +341,7 @@ export function LoginPage() {
           <div className="pond-card-lg p-3 lg:p-7">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <NiatraBrandMark sizeClass="h-9 w-[80px] px-1.5" />
+                <NiatraBrandMark sizeClass="h-9 w-9 p-1" />
                 <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2.5 py-0.5 font-extrabold text-[var(--blue-pond)]">
                   Niatra Koi ERP
                 </span>
