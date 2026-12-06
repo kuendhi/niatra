@@ -206,14 +206,14 @@ export function DashboardInvoiceSection({
   return (
     <section
       data-testid="dashboard-invoice-section"
-      aria-label="Indikator & Wizard Tagihan Pelanggan"
+      aria-label="Buat Kuitansi dan Ringkasan Tagihan Pelanggan"
       className="pond-card border-[#0A6EBD]/25 p-3 lg:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="pond-h2 text-[#063A5E]">Ringkasan Tagihan Pelanggan</h2>
+          <h2 className="pond-h2 text-[#063A5E]">Buat Kuitansi &amp; Tagihan Pelanggan</h2>
           <p className="pond-meta text-[#5B7A8C]">
-            Pantau tagihan rutin, total tagihan, &amp; status lunas secara langsung.
+            Buat kuitansi, pantau tagihan rutin, total tagihan, &amp; status lunas secara langsung.
           </p>
         </div>
 
@@ -229,14 +229,14 @@ export function DashboardInvoiceSection({
               data-testid="dashboard-invoice-wizard-toggle"
               className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center px-3.5 text-[12px] font-extrabold"
             >
-              {wizardOpen ? 'Tutup Wizard Tagihan' : '+ Wizard Tagihan'}
+              {wizardOpen ? 'Tutup Buat Kuitansi' : '+ Buat Kuitansi'}
             </button>
           )}
           <Link
             to="/app/invoices"
             className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
           >
-            Buka Tagihan &rarr;
+            Daftar Tagihan &rarr;
           </Link>
         </div>
       </div>
@@ -306,7 +306,7 @@ export function DashboardInvoiceSection({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[13px] font-extrabold text-[#063A5E]">
-              Wizard Tagihan Cepat &bull; Langkah {step} dari 3
+              Buat Kuitansi &bull; Langkah {step} dari 3
             </p>
             <div className="flex gap-1">
               {[1, 2, 3].map((num) => (
@@ -329,7 +329,7 @@ export function DashboardInvoiceSection({
           {createdInvoice && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#0A6EBD]/30 bg-white px-3 py-2 text-[12px]">
               <span className="font-bold text-[#063A5E]">
-                Tagihan {createdInvoice.invoice_no} untuk {createdInvoice.customer_name} berhasil dibuat!
+                Kuitansi {createdInvoice.invoice_no} untuk {createdInvoice.customer_name} berhasil dibuat!
               </span>
               <Link
                 to="/app/invoices"
@@ -559,7 +559,7 @@ export function DashboardInvoiceSection({
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label className="pond-meta block font-bold text-[#0B2A3F]">
-                    Catatan Tagihan
+                    Catatan Kuitansi
                   </label>
                   <input
                     type="text"
@@ -586,7 +586,7 @@ export function DashboardInvoiceSection({
                   onClick={() => void handleSaveWizardInvoice()}
                   className="pond-btn-primary min-h-[44px] px-6 text-[13px] font-extrabold disabled:opacity-55"
                 >
-                  {submitting ? 'Menyimpan...' : 'Simpan Tagihan Sekarang'}
+                  {submitting ? 'Menyimpan...' : 'Simpan Kuitansi Sekarang'}
                 </button>
               </div>
             </div>

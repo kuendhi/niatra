@@ -151,7 +151,7 @@ export function DashboardPage() {
             <div className="flex flex-wrap gap-1.5 sm:justify-end">
               {canViewFinance && (
                 <Link
-                  to="/app/finance/cash-flow"
+                  to="/app/finance"
                   data-testid="dashboard-cashflow-shortcut"
                   className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-white px-4 text-[13px] font-extrabold text-[#063A5E] shadow-sm transition hover:bg-[#D9F0FB] sm:flex-none"
                 >
@@ -169,14 +169,14 @@ export function DashboardPage() {
                       d="M4 19h16M7 15v-4m5 4V7m5 8v-6"
                     />
                   </svg>
-                  <span>Buka Arus Kas</span>
+                  <span>Laporan Keuangan</span>
                 </Link>
               )}
 
               {canViewPos && (
                 <Link
                   to="/app/pos"
-                  className="inline-flex min-h-[42px] items-center justify-center rounded-[12px] border border-white/45 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/45 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                 >
                   Kasir POS
                 </Link>
@@ -186,13 +186,13 @@ export function DashboardPage() {
                 <>
                   <Link
                     to="/app/finance/incomes/new"
-                    className="inline-flex min-h-[42px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
                     + Pemasukan
                   </Link>
                   <Link
                     to="/app/finance/expenses/new"
-                    className="inline-flex min-h-[42px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
                     + Pengeluaran
                   </Link>
@@ -202,14 +202,14 @@ export function DashboardPage() {
               {(canViewPos || canViewFinance) && (
                 <>
                   <Link
-                    to="/app/invoices"
-                    className="inline-flex min-h-[42px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    to="/app/invoices?new=1"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
-                    Tagihan
+                    Buat Kuitansi
                   </Link>
                   <Link
                     to="/app/customers/receivables"
-                    className="inline-flex min-h-[42px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
                     Piutang
                   </Link>
