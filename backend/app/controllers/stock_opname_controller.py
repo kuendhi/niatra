@@ -31,13 +31,14 @@ router = APIRouter(prefix="/api/v1/stock-opname", tags=["StockOpname"])
 
 @router.get("/sources", response_model=StockOpnameSourcesResponse)
 def get_opname_sources(
+    q: Optional[str] = Query(default=None, max_length=120),
     current_user: User = Depends(require_permission("inventory", "view")),
     db: Session = Depends(get_db),
 ) -> StockOpnameSourcesResponse:
     """Daftar sumber stok/add-on aktif dan stok sistem terkini untuk penghitungan Stock Opname."""
     tenant_id = require_user_tenant_id(current_user)
     can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
-    return list_stock_opname_sources(db, tenant_id, include_cost=can_view_cost)
+    return list_stock_opname_sources(db, tenant_id, include_cost=can_view_cost, q=q)
 
 
 @router.post("", response_model=StockOpnameSessionResponse, status_code=status.HTTP_201_CREATED)

@@ -21,6 +21,9 @@ class StockOpnameSourceStockItem(BaseModel):
     system_qty: Decimal
     unit_label: str
     unit_cost: Optional[Decimal] = None
+    has_hpp: bool = False
+    selling_price: Optional[Decimal] = None
+    het_auto_filled: bool = False
     warehouse_public_id: Optional[str] = None
     warehouse_name: Optional[str] = None
     koi_item_public_id: Optional[str] = None
@@ -48,9 +51,10 @@ class StockOpnameItemInput(BaseModel):
     koi_item_public_id: Optional[str] = Field(default=None, max_length=36)
     physical_qty: Decimal = Field(..., ge=Decimal("0.00"))
     unit_cost: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
+    selling_price: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
     reason: Optional[str] = Field(default=None, max_length=100)
 
-    @field_validator("physical_qty", "unit_cost", mode="before")
+    @field_validator("physical_qty", "unit_cost", "selling_price", mode="before")
     @classmethod
     def check_no_float(cls, value: object) -> object:
         return _reject_float_value(value)
@@ -79,7 +83,11 @@ class StockOpnameItemResponse(BaseModel):
     physical_qty: Decimal
     diff_qty: Decimal
     unit_cost: Optional[Decimal] = None
+    selling_price: Optional[Decimal] = None
     diff_value: Optional[Decimal] = None
+    estimated_profit_loss: Optional[Decimal] = None
+    hpp_missing: bool = False
+    profit_loss_note: Optional[str] = None
     reason: Optional[str] = None
 
 
@@ -92,6 +100,7 @@ class StockOpnameSessionResponse(BaseModel):
     status: str
     notes: Optional[str] = None
     total_discrepancy_value: Optional[Decimal] = None
+    has_unrecorded_hpp: bool = False
     journal_entry_id: Optional[int] = None
     item_count: int
     can_view_cost: bool

@@ -19,12 +19,15 @@ export interface StockOpnameSourceModuleMetaDto {
 
 export interface StockOpnameSourceStockItemDto {
   item_name: string
-  stock_source: 'koi_catalog' | 'warehouse_stock' | string
+  stock_source: 'koi_catalog' | 'warehouse_stock' | 'master_item' | string
   source_module: string
   source_ref_id: string | null
   system_qty: string
   unit_label: string
   unit_cost: string | null
+  has_hpp?: boolean
+  selling_price?: string | null
+  het_auto_filled?: boolean
   warehouse_public_id: string | null
   warehouse_name: string | null
   koi_item_public_id: string | null
@@ -45,6 +48,7 @@ export interface StockOpnameItemInputPayload {
   koi_item_public_id?: string | null
   physical_qty: string
   unit_cost?: string | null
+  selling_price?: string | null
   reason?: string | null
 }
 
@@ -65,7 +69,11 @@ export interface StockOpnameItemDto {
   physical_qty: string
   diff_qty: string
   unit_cost: string | null
+  selling_price?: string | null
   diff_value: string | null
+  estimated_profit_loss?: string | null
+  hpp_missing?: boolean
+  profit_loss_note?: string | null
   reason: string | null
 }
 
@@ -78,6 +86,7 @@ export interface StockOpnameSessionDto {
   status: string
   notes: string | null
   total_discrepancy_value: string | null
+  has_unrecorded_hpp?: boolean
   journal_entry_id: number | null
   item_count: number
   can_view_cost: boolean
@@ -139,8 +148,11 @@ function applyOptimisticSourceQtyUpdate(payload: StockOpnameCreatePayload): void
   })
 }
 
-export async function getStockOpnameSources(): Promise<StockOpnameSourcesResponseDto> {
-  if (isDeviceOffline()) {
+export async function getStockOpnameSources(
+  query?: string,
+): Promise<StockOpnameSourcesResponseDto> {
+  const cleanQ = (query || '').trim()
+  if (!cleanQ && isDeviceOffline()) {
     const cached = readTenantLocalCache<StockOpnameSourcesResponseDto>(
       null,
       'inventory_stock',
@@ -156,8 +168,13 @@ export async function getStockOpnameSources(): Promise<StockOpnameSourcesRespons
   }
 
   try {
-    const res = await apiRequest<StockOpnameSourcesResponseDto>('/v1/stock-opname/sources')
-    writeTenantLocalCache(null, 'inventory_stock', 'opname_sources', res)
+    const url = cleanQ
+      ? `/v1/stock-opname/sources?q=${encodeURIComponent(cleanQ)}`
+      : '/v1/stock-opname/sources'
+    const res = await apiRequest<StockOpnameSourcesResponseDto>(url)
+    if (!cleanQ) {
+      writeTenantLocalCache(null, 'inventory_stock', 'opname_sources', res)
+    }
     return { ...res, is_cached_offline: false, cached_at: Date.now() }
   } catch (err) {
     if (isNetworkDisconnectError(err)) {
@@ -167,8 +184,13 @@ export async function getStockOpnameSources(): Promise<StockOpnameSourcesRespons
         'opname_sources',
       )
       if (cached?.data) {
+        const low = cleanQ.toLowerCase()
+        const filtered = low
+          ? cached.data.items.filter((it) => it.item_name.toLowerCase().includes(low))
+          : cached.data.items
         return {
           ...cached.data,
+          items: filtered,
           is_cached_offline: true,
           cached_at: cached.updated_at || Date.now(),
         }

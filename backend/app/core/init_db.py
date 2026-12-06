@@ -663,6 +663,40 @@ def _ensure_phase27a_pin_and_biometric_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase30a_stock_opname_columns() -> None:
+    """Tambahkan kolom HET, status HPP kosong, & estimasi laba/rugi opname (TASK_30A)."""
+    inspector = inspect(engine)
+    statements: list = []
+    if inspector.has_table("stock_opname_sessions"):
+        sess_cols = {c["name"] for c in inspector.get_columns("stock_opname_sessions")}
+        if "has_unrecorded_hpp" not in sess_cols:
+            statements.append(
+                "ALTER TABLE stock_opname_sessions ADD COLUMN has_unrecorded_hpp BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+    if inspector.has_table("stock_opname_items"):
+        item_cols = {c["name"] for c in inspector.get_columns("stock_opname_items")}
+        if "selling_price" not in item_cols:
+            statements.append(
+                "ALTER TABLE stock_opname_items ADD COLUMN selling_price NUMERIC(18, 2) NOT NULL DEFAULT 0.00"
+            )
+        if "estimated_profit_loss" not in item_cols:
+            statements.append(
+                "ALTER TABLE stock_opname_items ADD COLUMN estimated_profit_loss NUMERIC(18, 2) NOT NULL DEFAULT 0.00"
+            )
+        if "hpp_missing" not in item_cols:
+            statements.append(
+                "ALTER TABLE stock_opname_items ADD COLUMN hpp_missing BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+        if "profit_loss_note" not in item_cols:
+            statements.append(
+                "ALTER TABLE stock_opname_items ADD COLUMN profit_loss_note VARCHAR(255) NULL"
+            )
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def _resolve_initial_pin(raw_pin: Optional[str], fallback_pw: Optional[str], default_pin: str) -> str:
     candidate_pin = (raw_pin or "").strip()
     if len(candidate_pin) == 6 and candidate_pin.isdigit():
@@ -725,6 +759,7 @@ def run_migrations() -> None:
     _ensure_phase20a_tables_and_columns()
     _ensure_phase24a_indexes()
     _ensure_phase27a_pin_and_biometric_columns()
+    _ensure_phase30a_stock_opname_columns()
     _ensure_all_tenants_coa()
 
 

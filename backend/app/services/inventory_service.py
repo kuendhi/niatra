@@ -76,6 +76,7 @@ def compute_warehouse_item_available_qty(
     *,
     item_name: str,
     warehouse_id: Optional[int] = None,
+    allow_negative: bool = False,
 ) -> Tuple[int, Decimal, Optional[int], Optional[str], Optional[str]]:
     """
     Hitung sisa stok gudang bersih untuk item non-katalog (`koi_item_id IS NULL`)
@@ -121,8 +122,9 @@ def compute_warehouse_item_available_qty(
 
     # Pilih gudang dengan sisa terbanyak (atau gudang yang diminta)
     best_wh_id = max(net_by_wh.keys(), key=lambda wid: net_by_wh[wid])
+    best_qty = net_by_wh[best_wh_id] if allow_negative else max(0, net_by_wh[best_wh_id])
     return (
-        max(0, net_by_wh[best_wh_id]),
+        best_qty,
         latest_cost_by_wh.get(best_wh_id, ZERO_MONEY),
         best_wh_id,
         latest_src_mod_by_wh.get(best_wh_id),

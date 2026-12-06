@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import List, Optional
 
 from sqlalchemy import (
+    Boolean,
     Date,
     ForeignKey,
     ForeignKeyConstraint,
@@ -43,6 +44,7 @@ class StockOpnameSession(TenantMixin, Base):
     journal_entry_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("journal_entries.id", ondelete="SET NULL"), nullable=True
     )
+    has_unrecorded_hpp: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -86,9 +88,17 @@ class StockOpnameItem(Base):
     unit_cost: Mapped[Decimal] = mapped_column(
         Numeric(18, 2), nullable=False, default=Decimal("0.00")
     )
+    selling_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
     diff_value: Mapped[Decimal] = mapped_column(
         Numeric(18, 2), nullable=False, default=Decimal("0.00")
     )
+    estimated_profit_loss: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    hpp_missing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    profit_loss_note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     reason: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
     session: Mapped["StockOpnameSession"] = relationship(

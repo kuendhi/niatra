@@ -30,6 +30,10 @@ interface OpnameDraftRow {
   systemQty: number
   physicalQtyInput: string
   unitCostInput: string
+  hasExistingHpp: boolean
+  showHppInput: boolean
+  sellingPrice: string | null
+  hetAutoFilled: boolean
   reason: string
 }
 
@@ -97,6 +101,8 @@ export function StockOpnamePage() {
 
   const [sources, setSources] = useState<StockOpnameSourceModuleMetaDto[]>([])
   const [sourceItems, setSourceItems] = useState<StockOpnameSourceStockItemDto[]>([])
+  const [itemSearch, setItemSearch] = useState('')
+  const [searchingItems, setSearchingItems] = useState(false)
   const [canViewCost, setCanViewCost] = useState(false)
   const [selectedSource, setSelectedSource] = useState('warehouse')
 
@@ -169,10 +175,59 @@ export function StockOpnamePage() {
     }
   }, [canView, loadAll])
 
-  const filteredSourceItems = useMemo(
-    () => sourceItems.filter((it) => it.source_module === selectedSource),
-    [selectedSource, sourceItems],
-  )
+  useEffect(() => {
+    if (!canView) return undefined
+    const cleanQ = itemSearch.trim()
+    if (!cleanQ) {
+      setSearchingItems(false)
+      return undefined
+    }
+    if (cleanQ.length < 2) {
+      return undefined
+    }
+    const timer = window.setTimeout(() => {
+      setSearchingItems(true)
+      void getStockOpnameSources(cleanQ)
+        .then((res) => {
+          setSourceItems(res.items)
+        })
+        .catch(() => undefined)
+        .finally(() => setSearchingItems(false))
+    }, 240)
+    return () => window.clearTimeout(timer)
+  }, [canView, itemSearch])
+
+  const filteredSourceItems = useMemo(() => {
+    const cleanQ = itemSearch.trim().toLowerCase()
+    return sourceItems.filter((it) => {
+      if (it.source_module !== selectedSource) return false
+      if (!cleanQ) return true
+      return it.item_name.toLowerCase().includes(cleanQ)
+    })
+  }, [itemSearch, selectedSource, sourceItems])
+
+  function buildDraftRow(item: StockOpnameSourceStockItemDto, key: string): OpnameDraftRow {
+    const sysQtyNum = Number(item.system_qty) || 0
+    const rawHppNum = item.unit_cost !== null ? Number(item.unit_cost) : 0
+    const hasHpp = Boolean(item.has_hpp) || rawHppNum > 0
+    return {
+      rowKey: key,
+      itemName: item.item_name,
+      sourceRefId: item.source_ref_id,
+      warehousePublicId: item.warehouse_public_id,
+      koiItemPublicId: item.koi_item_public_id,
+      warehouseName: item.warehouse_name || 'Gudang Farm',
+      unitLabel: item.unit_label || 'unit',
+      systemQty: sysQtyNum,
+      physicalQtyInput: formatQtyText(Math.max(0, sysQtyNum)),
+      unitCostInput: hasHpp && rawHppNum > 0 ? String(Math.round(rawHppNum)) : '',
+      hasExistingHpp: hasHpp,
+      showHppInput: false,
+      sellingPrice: item.selling_price ?? null,
+      hetAutoFilled: Boolean(item.het_auto_filled),
+      reason: sysQtyNum < 0 ? 'lebih_hitung' : 'sesuai',
+    }
+  }
 
   function handleSelectSource(code: string) {
     setSelectedSource(code)
@@ -185,23 +240,7 @@ export function StockOpnamePage() {
     if (draftRows.some((r) => r.rowKey === uniqueKey)) {
       return
     }
-    const sysQtyNum = Number(item.system_qty) || 0
-    setDraftRows((prev) => [
-      ...prev,
-      {
-        rowKey: uniqueKey,
-        itemName: item.item_name,
-        sourceRefId: item.source_ref_id,
-        warehousePublicId: item.warehouse_public_id,
-        koiItemPublicId: item.koi_item_public_id,
-        warehouseName: item.warehouse_name || 'Gudang Farm',
-        unitLabel: item.unit_label || 'unit',
-        systemQty: sysQtyNum,
-        physicalQtyInput: formatQtyText(sysQtyNum),
-        unitCostInput: item.unit_cost ? String(Math.round(Number(item.unit_cost))) : '0',
-        reason: 'sesuai',
-      },
-    ])
+    setDraftRows((prev) => [...prev, buildDraftRow(item, uniqueKey)])
   }
 
   function handleAddAllInSource() {
@@ -212,20 +251,7 @@ export function StockOpnamePage() {
       for (const item of filteredSourceItems) {
         const key = `${item.stock_source}:${item.koi_item_public_id || item.item_name}:${item.warehouse_public_id || 'default'}`
         if (existingKeys.has(key)) continue
-        const sysNum = Number(item.system_qty) || 0
-        added.push({
-          rowKey: key,
-          itemName: item.item_name,
-          sourceRefId: item.source_ref_id,
-          warehousePublicId: item.warehouse_public_id,
-          koiItemPublicId: item.koi_item_public_id,
-          warehouseName: item.warehouse_name || 'Gudang Farm',
-          unitLabel: item.unit_label || 'unit',
-          systemQty: sysNum,
-          physicalQtyInput: formatQtyText(sysNum),
-          unitCostInput: item.unit_cost ? String(Math.round(Number(item.unit_cost))) : '0',
-          reason: 'sesuai',
-        })
+        added.push(buildDraftRow(item, key))
       }
       return [...prev, ...added]
     })
@@ -239,6 +265,8 @@ export function StockOpnamePage() {
     }
     const physNum = Math.max(0, Number(customPhysicalQty) || 0)
     const rowKey = `custom:${clean.toLowerCase()}:${Date.now()}`
+    const hppTrim = customUnitCost.trim()
+    const hasCustomHpp = Number(hppTrim) > 0
     setDraftRows((prev) => [
       ...prev,
       {
@@ -251,7 +279,11 @@ export function StockOpnamePage() {
         unitLabel: 'unit',
         systemQty: 0,
         physicalQtyInput: formatQtyText(physNum),
-        unitCostInput: customUnitCost.trim() || '0',
+        unitCostInput: hasCustomHpp ? hppTrim : '',
+        hasExistingHpp: hasCustomHpp,
+        showHppInput: false,
+        sellingPrice: null,
+        hetAutoFilled: false,
         reason: physNum > 0 ? 'lebih_hitung' : 'sesuai',
       },
     ])
@@ -284,8 +316,9 @@ export function StockOpnamePage() {
     return draftRows.reduce((sum, r) => {
       const phys = Number(r.physicalQtyInput)
       if (!Number.isFinite(phys)) return sum
-      const diff = phys - r.systemQty
       const cost = Number(r.unitCostInput) || 0
+      if (cost <= 0) return sum
+      const diff = phys - r.systemQty
       return sum + diff * cost
     }, 0)
   }, [draftRows])
@@ -325,6 +358,10 @@ export function StockOpnamePage() {
             canViewCost && Number(row.unitCostInput) > 0
               ? Number(row.unitCostInput).toFixed(2)
               : null,
+          selling_price:
+            row.sellingPrice && Number(row.sellingPrice) > 0
+              ? Number(row.sellingPrice).toFixed(2)
+              : null,
           reason: row.reason,
         })),
       })
@@ -332,12 +369,17 @@ export function StockOpnamePage() {
       setSuccessMsg(
         saved.offline_queued
           ? `Stock Opname (${saved.item_count} item) disimpan offline di HP & akan otomatis disinkronkan ke stok & Jurnal SAK saat online!`
-          : saved.journal_entry_id
-            ? `Stock Opname (${saved.item_count} item) tersimpan, stok diperbarui, dan Jurnal Penyesuaian SAK otomatis tercatat!`
-            : `Stock Opname (${saved.item_count} item) berhasil disimpan & stok sistem telah diverifikasi.`,
+          : saved.journal_entry_id && saved.has_unrecorded_hpp
+            ? `Stock Opname (${saved.item_count} item) tersimpan! Stok diperbarui & jurnal SAK dicatat untuk item ber-HPP (item tanpa HPP ditandai belum tercatat laba/rugi).`
+            : saved.journal_entry_id
+              ? `Stock Opname (${saved.item_count} item) tersimpan, stok diperbarui, dan Jurnal Penyesuaian SAK otomatis tercatat!`
+              : saved.has_unrecorded_hpp
+                ? `Stock Opname (${saved.item_count} item) tersimpan & stok gudang diperbarui! Selisih keuntungan/kerugian item tanpa HPP ditandai belum dicatat di SAK.`
+                : `Stock Opname (${saved.item_count} item) berhasil disimpan & stok sistem telah diverifikasi.`,
       )
       setDraftRows([])
       setNotes('')
+      setItemSearch('')
       await loadAll()
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan hasil Stock Opname.')
@@ -566,6 +608,30 @@ export function StockOpnamePage() {
                       </div>
                     )}
 
+                    <div className="mt-2 flex flex-col gap-1.5 sm:flex-row sm:items-center">
+                      <input
+                        type="search"
+                        value={itemSearch}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setItemSearch(val)
+                          if (!val.trim()) {
+                            void getStockOpnameSources()
+                              .then((res) => setSourceItems(res.items))
+                              .catch(() => undefined)
+                          }
+                        }}
+                        data-testid="opname-item-search-input"
+                        placeholder="Cari nama barang / master item (termasuk stok 0 & minus)..."
+                        className="pond-input min-h-[44px] w-full flex-1 bg-white px-3 text-[12.5px]"
+                      />
+                      {searchingItems && (
+                        <span className="pond-meta shrink-0 font-bold text-[#0A6EBD]">
+                          Mencari...
+                        </span>
+                      )}
+                    </div>
+
                     {filteredSourceItems.length === 0 ? (
                       <p className="pond-meta mt-2 text-[var(--text-muted)]">
                         Belum ada stok tercatat pada sumber ini. Gunakan tombol &ldquo;+ Item Baru Belum Tercatat&rdquo; jika ditemukan barang fisik.
@@ -575,13 +641,22 @@ export function StockOpnamePage() {
                         {filteredSourceItems.map((item) => {
                           const key = `${item.stock_source}:${item.koi_item_public_id || item.item_name}:${item.warehouse_public_id || 'default'}`
                           const alreadyAdded = draftRows.some((r) => r.rowKey === key)
+                          const sysNum = Number(item.system_qty) || 0
+                          const hetNum = item.selling_price ? Number(item.selling_price) : 0
+                          const badgeClass =
+                            sysNum < 0
+                              ? 'bg-[#FEE2E2] text-[#DC2626]'
+                              : sysNum === 0
+                                ? 'border border-[#F59E0B]/40 bg-[#FEF3C7] text-[#B45309]'
+                                : 'bg-[#E6F4FB] text-[#0A6EBD]'
+
                           return (
                             <button
                               key={key}
                               type="button"
                               onClick={() => handleAddSystemItem(item)}
                               disabled={alreadyAdded}
-                              className={`flex min-h-[46px] items-center justify-between gap-2 rounded-[12px] border px-3 py-2 text-left transition ${
+                              className={`flex min-h-[48px] items-center justify-between gap-2 rounded-[12px] border px-3 py-2 text-left transition ${
                                 alreadyAdded
                                   ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] opacity-75'
                                   : 'border-[var(--border)] bg-white hover:border-[#0A6EBD]'
@@ -593,9 +668,16 @@ export function StockOpnamePage() {
                                 </p>
                                 <p className="pond-meta truncate text-[#5B7A8C]">
                                   {item.warehouse_name || 'Gudang'}
+                                  {hetNum > 0
+                                    ? ` · HET ${formatRupiah(hetNum)}${
+                                        item.het_auto_filled ? ' (Otomatis POS)' : ''
+                                      }`
+                                    : ''}
                                 </p>
                               </div>
-                              <span className="shrink-0 rounded-full bg-[#E6F4FB] px-2.5 py-0.5 text-[11px] font-extrabold text-[#0A6EBD]">
+                              <span
+                                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${badgeClass}`}
+                              >
                                 Stok: {formatQtyText(item.system_qty)} {item.unit_label}
                               </span>
                             </button>
@@ -616,7 +698,10 @@ export function StockOpnamePage() {
                           const physNum = Number(row.physicalQtyInput)
                           const validPhys = Number.isFinite(physNum) ? physNum : 0
                           const diff = validPhys - row.systemQty
-                          const diffValue = diff * (Number(row.unitCostInput) || 0)
+                          const effectiveHppNum = Number(row.unitCostInput) || 0
+                          const isHppEmpty = effectiveHppNum <= 0
+                          const diffValue = isHppEmpty ? 0 : diff * effectiveHppNum
+                          const hetNum = row.sellingPrice ? Number(row.sellingPrice) : 0
 
                           return (
                             <div
@@ -631,9 +716,25 @@ export function StockOpnamePage() {
                                   </p>
                                   <p className="pond-meta text-[#5B7A8C]">
                                     {row.warehouseName} · Stok Aplikasi:{' '}
-                                    <strong className="text-[#0B2A3F]">
+                                    <strong
+                                      className={
+                                        row.systemQty < 0
+                                          ? 'text-[#DC2626]'
+                                          : 'text-[#0B2A3F]'
+                                      }
+                                    >
                                       {formatQtyText(row.systemQty)} {row.unitLabel}
                                     </strong>
+                                    {hetNum > 0 && (
+                                      <span>
+                                        {' '}
+                                        · HET:{' '}
+                                        <strong className="text-[#063A5E]">
+                                          {formatRupiah(hetNum)}
+                                        </strong>
+                                        {row.hetAutoFilled ? ' (Otomatis POS)' : ''}
+                                      </span>
+                                    )}
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-1.5">
@@ -736,21 +837,70 @@ export function StockOpnamePage() {
                                     </label>
                                     <div className="mt-0.5 flex min-h-[44px] items-center justify-between rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3">
                                       <span className="pond-meta text-[#5B7A8C]">Dampak SAK:</span>
-                                      <span
-                                        className={`text-[13px] font-extrabold ${
-                                          diffValue < 0 ? 'text-[#DC2626]' : 'text-[#0A6EBD]'
-                                        }`}
-                                      >
-                                        {diffValue === 0
-                                          ? 'Rp 0'
-                                          : diffValue > 0
-                                            ? `+${formatRupiah(diffValue)}`
-                                            : `-${formatRupiah(Math.abs(diffValue))}`}
-                                      </span>
+                                      {isHppEmpty ? (
+                                        <span className="text-[12px] font-extrabold text-[#DC2626]">
+                                          Belum Dihitung (HPP Kosong)
+                                        </span>
+                                      ) : (
+                                        <span
+                                          className={`text-[13px] font-extrabold ${
+                                            diffValue < 0 ? 'text-[#DC2626]' : 'text-[#0A6EBD]'
+                                          }`}
+                                        >
+                                          {diffValue === 0
+                                            ? 'Rp 0'
+                                            : diffValue > 0
+                                              ? `+${formatRupiah(diffValue)}`
+                                              : `-${formatRupiah(Math.abs(diffValue))}`}
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
                                 )}
                               </div>
+
+                              {canViewCost && isHppEmpty && (
+                                <div
+                                  data-testid={`opname-hpp-alert-${row.itemName}`}
+                                  className="mt-2.5 flex flex-col gap-2 rounded-[12px] border border-[#DC2626]/35 bg-[#FEE2E2] px-3 py-2 text-[#DC2626] sm:flex-row sm:items-center sm:justify-between"
+                                >
+                                  <p className="text-[11.5px] font-bold leading-snug">
+                                    HPP belum diinput: selisih keuntungan &amp; kerugian item ini belum bisa dicatat ke laporan keuangan.
+                                  </p>
+                                  <button
+                                    type="button"
+                                    data-testid={`toggle-hpp-input-${row.itemName}`}
+                                    onClick={() =>
+                                      updateRow(row.rowKey, { showHppInput: !row.showHppInput })
+                                    }
+                                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border border-[#DC2626]/40 bg-white px-3 text-[12px] font-extrabold text-[#DC2626] transition hover:bg-[#FEF2F2]"
+                                  >
+                                    {row.showHppInput ? 'Tutup Input HPP' : 'Input HPP'}
+                                  </button>
+                                </div>
+                              )}
+
+                              {canViewCost && row.showHppInput && (
+                                <div className="mt-2 rounded-[12px] border border-[#2EC5E6]/50 bg-[#EFF8FD] p-2.5">
+                                  <label className="pond-meta font-bold text-[#063A5E]">
+                                    Input HPP per Unit (Rp, Opsional)
+                                  </label>
+                                  <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center">
+                                    <RupiahInput
+                                      value={row.unitCostInput}
+                                      onChange={(val) =>
+                                        updateRow(row.rowKey, { unitCostInput: val })
+                                      }
+                                      placeholder="Contoh: 35.000"
+                                      testId={`opname-hpp-input-${row.itemName}`}
+                                      className="min-h-[44px] flex-1"
+                                    />
+                                    <span className="pond-meta text-[#5B7A8C]">
+                                      Kosongkan jika belum tahu; stok tetap tersimpan.
+                                    </span>
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           )
                         })}
@@ -931,6 +1081,12 @@ export function StockOpnamePage() {
                                                     {formatQtyText(it.physical_qty)}
                                                     {it.reason ? ` · Alasan: ${it.reason}` : ''}
                                                   </p>
+                                                  {canViewCost && it.hpp_missing && (
+                                                    <p className="mt-0.5 text-[10.5px] font-bold text-[#DC2626]">
+                                                      {it.profit_loss_note ||
+                                                        'Selisih keuntungan/kerugian belum dicatat (HPP kosong).'}
+                                                    </p>
+                                                  )}
                                                 </div>
                                                 <div className="text-right">
                                                   <p

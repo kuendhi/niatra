@@ -1108,7 +1108,12 @@ def post_stock_opname_journal(
     """
     total_surplus = ZERO_MONEY
     total_shortage = ZERO_MONEY
+    unrecorded_names: List[str] = []
     for item in items:
+        unit_cost_val = to_decimal(item.unit_cost)
+        if getattr(item, "hpp_missing", False) or unit_cost_val <= ZERO_MONEY:
+            unrecorded_names.append(item.item_name)
+            continue
         dv = to_decimal(item.diff_value)
         if dv > ZERO_MONEY:
             total_surplus += dv
@@ -1159,6 +1164,10 @@ def post_stock_opname_journal(
             }
         )
 
+    desc_text = f"Penyesuaian Stock Opname ({session.source_module}) tgl {session.opname_date.isoformat()}"
+    if unrecorded_names:
+        desc_text = f"{desc_text} [Sebagian item HPP kosong belum dijurnal]"
+
     return create_balanced_journal(
         db,
         tenant_id=session.tenant_id,
@@ -1166,7 +1175,7 @@ def post_stock_opname_journal(
         entry_date=session.opname_date,
         reference_type="stock_opname",
         reference_id=session.public_id,
-        description=f"Penyesuaian Stock Opname ({session.source_module}) tgl {session.opname_date.isoformat()}",
+        description=desc_text[:255],
         lines=lines,
         created_by=created_by if created_by is not None else session.created_by,
     )
