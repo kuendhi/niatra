@@ -30,8 +30,11 @@ class Settings(BaseSettings):
     RATE_LIMIT_DEFAULT: str = "60/minute"
     SUPERADMIN_IDENTIFIER: Optional[str] = None
     SUPERADMIN_PASSWORD: Optional[str] = None
+    SUPERADMIN_PIN: Optional[str] = None
     DEMO_OWNER_IDENTIFIER: Optional[str] = None
     DEMO_OWNER_PASSWORD: Optional[str] = None
+    DEMO_OWNER_PIN: Optional[str] = None
+    DEFAULT_MIGRATION_PIN: str = "123456"
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -1,6 +1,7 @@
 import sys
 from datetime import timedelta
 from pathlib import Path
+from typing import Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -49,6 +50,7 @@ from app.models import (
     TenantShippingRate,
     TenantWhatsappGateway,
     User,
+    UserBiometricCredential,
 )
 from app.services.accounting_service import ensure_tenant_coa
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
@@ -635,6 +637,72 @@ def _ensure_phase24a_indexes() -> None:
             )
 
 
+def _ensure_phase27a_pin_and_biometric_columns() -> None:
+    """Tambahkan kolom pin_hash (users) & biometric_login_enabled (tenants/branches) secara idempoten."""
+    inspector = inspect(engine)
+    statements = []
+    if inspector.has_table("users"):
+        user_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "pin_hash" not in user_cols:
+            statements.append("ALTER TABLE users ADD COLUMN pin_hash VARCHAR(255) NULL")
+    if inspector.has_table("tenants"):
+        tenant_cols = {c["name"] for c in inspector.get_columns("tenants")}
+        if "biometric_login_enabled" not in tenant_cols:
+            statements.append(
+                "ALTER TABLE tenants ADD COLUMN biometric_login_enabled BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+    if inspector.has_table("branches"):
+        branch_cols = {c["name"] for c in inspector.get_columns("branches")}
+        if "biometric_login_enabled" not in branch_cols:
+            statements.append(
+                "ALTER TABLE branches ADD COLUMN biometric_login_enabled BOOLEAN NULL"
+            )
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
+def _resolve_initial_pin(raw_pin: Optional[str], fallback_pw: Optional[str], default_pin: str) -> str:
+    candidate_pin = (raw_pin or "").strip()
+    if len(candidate_pin) == 6 and candidate_pin.isdigit():
+        return candidate_pin
+    candidate_pw = (fallback_pw or "").strip()
+    if len(candidate_pw) == 6 and candidate_pw.isdigit():
+        return candidate_pw
+    clean_def = (default_pin or "123456").strip()
+    if len(clean_def) == 6 and clean_def.isdigit():
+        return clean_def
+    return "123456"
+
+
+def _migrate_legacy_users_pin(db: Session, settings_obj: object) -> None:
+    """Berikan pin_hash Argon2id 6 angka untuk akun lama yang belum memiliki PIN."""
+    super_ident = getattr(settings_obj, "SUPERADMIN_IDENTIFIER", None)
+    demo_ident = getattr(settings_obj, "DEMO_OWNER_IDENTIFIER", None)
+    def_mig_pin = getattr(settings_obj, "DEFAULT_MIGRATION_PIN", "123456")
+
+    users_without_pin = (
+        db.execute(select(User).where(User.pin_hash.is_(None))).scalars().all()
+    )
+    for usr in users_without_pin:
+        if super_ident and usr.identifier == super_ident:
+            raw_pin = _resolve_initial_pin(
+                getattr(settings_obj, "SUPERADMIN_PIN", None),
+                getattr(settings_obj, "SUPERADMIN_PASSWORD", None),
+                def_mig_pin,
+            )
+        elif demo_ident and usr.identifier == demo_ident:
+            raw_pin = _resolve_initial_pin(
+                getattr(settings_obj, "DEMO_OWNER_PIN", None),
+                getattr(settings_obj, "DEMO_OWNER_PASSWORD", None),
+                def_mig_pin,
+            )
+        else:
+            raw_pin = _resolve_initial_pin(None, None, def_mig_pin)
+        usr.pin_hash = hash_password(raw_pin)
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -656,6 +724,7 @@ def run_migrations() -> None:
     _ensure_phase15c_columns()
     _ensure_phase20a_tables_and_columns()
     _ensure_phase24a_indexes()
+    _ensure_phase27a_pin_and_biometric_columns()
     _ensure_all_tenants_coa()
 
 
@@ -668,13 +737,20 @@ def seed_initial_data(db: Session) -> None:
             select(User).where(User.identifier == settings.SUPERADMIN_IDENTIFIER)
         ).scalar_one_or_none()
         if not existing_sa:
+            super_pin = _resolve_initial_pin(
+                settings.SUPERADMIN_PIN,
+                settings.SUPERADMIN_PASSWORD,
+                settings.DEFAULT_MIGRATION_PIN,
+            )
+            super_hash = hash_password(super_pin)
             db.add(
                 User(
                     tenant_id=None,
                     branch_id=None,
                     full_name="Super Admin Niatra",
                     identifier=settings.SUPERADMIN_IDENTIFIER,
-                    password_hash=hash_password(settings.SUPERADMIN_PASSWORD),
+                    password_hash=super_hash,
+                    pin_hash=super_hash,
                     role="superadmin",
                     is_active=True,
                 )
@@ -719,13 +795,20 @@ def seed_initial_data(db: Session) -> None:
             db.add(main_branch)
             db.flush()
 
+            demo_pin = _resolve_initial_pin(
+                settings.DEMO_OWNER_PIN,
+                settings.DEMO_OWNER_PASSWORD,
+                settings.DEFAULT_MIGRATION_PIN,
+            )
+            demo_hash = hash_password(demo_pin)
             db.add(
                 User(
                     tenant_id=demo_tenant.public_id,
                     branch_id=main_branch.public_id,
                     full_name="Pemilik Farm Demo",
                     identifier=settings.DEMO_OWNER_IDENTIFIER,
-                    password_hash=hash_password(settings.DEMO_OWNER_PASSWORD),
+                    password_hash=demo_hash,
+                    pin_hash=demo_hash,
                     role="owner",
                     is_active=True,
                 )
@@ -767,6 +850,7 @@ def seed_initial_data(db: Session) -> None:
         if main_branch is not None:
             get_or_create_default_warehouse(db, tenant.public_id, main_branch.public_id)
 
+    _migrate_legacy_users_pin(db, settings)
     db.commit()
 
 
@@ -801,6 +885,7 @@ if __name__ == "__main__":
         StockOpnameSession,
         TaxRecord,
         TenantSetting,
+        UserBiometricCredential,
     )
     init_db()
     print("Migrasi dan seeder Niatra selesai.")

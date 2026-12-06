@@ -5,8 +5,46 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class LoginRequest(BaseModel):
     identifier: str = Field(..., min_length=3, max_length=150)
-    password: str = Field(..., min_length=1, max_length=128)
+    pin: Optional[str] = Field(default=None, min_length=1, max_length=32)
+    password: Optional[str] = Field(default=None, min_length=1, max_length=128)
     remember_me: bool = False
+
+
+class ChangePinRequest(BaseModel):
+    current_pin: Optional[str] = Field(default=None, min_length=6, max_length=6)
+    new_pin: str = Field(..., min_length=6, max_length=6)
+    confirm_pin: str = Field(..., min_length=6, max_length=6)
+
+
+class ChangePinResponse(BaseModel):
+    status: str
+    message: str
+
+
+class BiometricStatusRequest(BaseModel):
+    identifier: str = Field(..., min_length=3, max_length=150)
+
+
+class BiometricStatusResponse(BaseModel):
+    biometric_login_enabled: bool
+
+
+class BiometricRegisterRequest(BaseModel):
+    device_id: str = Field(..., min_length=6, max_length=120)
+    device_label: Optional[str] = Field(default=None, max_length=120)
+
+
+class BiometricRegisterResponse(BaseModel):
+    biometric_login_enabled: bool
+    biometric_token: str
+    device_id: str
+
+
+class BiometricLoginRequest(BaseModel):
+    identifier: str = Field(..., min_length=3, max_length=150)
+    device_id: str = Field(..., min_length=6, max_length=120)
+    biometric_token: str = Field(..., min_length=16, max_length=256)
+    remember_me: bool = True
 
 
 class TenantSummary(BaseModel):
@@ -19,6 +57,7 @@ class TenantSummary(BaseModel):
     days_remaining: int
     max_branches: int
     is_public_marketplace: bool
+    biometric_login_enabled: bool = False
     logo_url: Optional[str] = None
 
 
@@ -42,3 +81,6 @@ class UserProfileResponse(BaseModel):
     custom_role_id: Optional[int] = None
     custom_role_name: Optional[str] = None
     effective_permissions: Dict[str, Dict[str, bool]] = Field(default_factory=dict)
+    biometric_login_enabled: bool = False
+    tenant_biometric_enabled: bool = False
+    branch_biometric_enabled: Optional[bool] = None

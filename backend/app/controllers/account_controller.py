@@ -39,6 +39,7 @@ from app.services.security_utils import (
     generate_opaque_token,
     hash_password,
     hash_token,
+    is_valid_pin_6,
     normalize_phone_id,
     phone_lookup_variants,
     utcnow,
@@ -101,10 +102,11 @@ def update_account_profile(
     phone_changed = (phone_clean or None) != (curr_phone or None)
 
     if (email_changed or phone_changed) and payload.current_password:
-        if not verify_password(current_user.password_hash, payload.current_password):
+        cred_hash = current_user.pin_hash or current_user.password_hash
+        if not verify_password(cred_hash, payload.current_password):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Kata sandi saat ini tidak sesuai.",
+                detail="PIN 6 angka saat ini tidak sesuai.",
             )
 
     existing_email_owner = db.execute(
@@ -236,30 +238,51 @@ def delete_account_avatar(
     return AvatarUploadResponse(avatar_url=None)
 
 
-@router.put("/password", response_model=AccountPasswordResponse)
+@router.put("/pin", response_model=AccountPasswordResponse)
 @limiter.limit("15/minute")
-def update_account_password(
+def update_account_pin(
     payload: AccountPasswordUpdateRequest,
     request: Request,
     response: Response,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AccountPasswordResponse:
-    """Ubah password milik current_user di dalam sesi JWT aktif + CSRF guard."""
-    if payload.new_password != payload.confirm_password:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Konfirmasi kata sandi baru tidak cocok.",
-        )
+    """Ubah PIN 6 angka milik current_user di dalam sesi JWT aktif + CSRF guard."""
+    new_pin = (payload.new_pin if payload.new_pin is not None else payload.new_password or "").strip()
+    confirm_pin = (
+        payload.confirm_pin if payload.confirm_pin is not None else payload.confirm_password or ""
+    ).strip()
+    current_pin = (
+        payload.current_pin if payload.current_pin is not None else payload.current_password
+    )
 
-    if len(payload.new_password) < 8 or len(payload.new_password) > 128:
+    if not is_valid_pin_6(new_pin) or not is_valid_pin_6(confirm_pin):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Kata sandi baru minimal 8 karakter.",
+            detail="PIN baru wajib berupa tepat 6 angka (0-9).",
         )
+    if new_pin != confirm_pin:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Konfirmasi PIN 6 angka baru tidak cocok.",
+        )
+    if current_pin is not None:
+        if not is_valid_pin_6(current_pin):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="PIN saat ini wajib berupa 6 angka.",
+            )
+        cred_hash = current_user.pin_hash or current_user.password_hash
+        if not verify_password(cred_hash, current_pin.strip()):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="PIN saat ini tidak sesuai.",
+            )
 
     now = utcnow()
-    current_user.password_hash = hash_password(payload.new_password)
+    hashed = hash_password(new_pin)
+    current_user.pin_hash = hashed
+    current_user.password_hash = hashed
 
     # Rotasi refresh token aktif agar sesi berjalan tetap valid dengan cookie baru
     raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
@@ -298,10 +321,10 @@ def update_account_password(
         db,
         user_id=current_user.id,
         tenant_id=current_user.tenant_id,
-        action="account_password_changed",
+        action="account_pin_changed",
         entity_type="user",
         entity_public_id=current_user.public_id,
-        after_data={"password_changed": True},
+        after_data={"pin_changed": True},
         ip_address=_client_ip(request),
     )
     db.commit()
@@ -320,5 +343,24 @@ def update_account_password(
     )
     return AccountPasswordResponse(
         status="ok",
-        message="Kata sandi baru berhasil disimpan.",
+        message="PIN 6 angka baru berhasil disimpan.",
+    )
+
+
+@router.put("/password", response_model=AccountPasswordResponse)
+@limiter.limit("15/minute")
+def update_account_password(
+    payload: AccountPasswordUpdateRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AccountPasswordResponse:
+    """Alias kompatibilitas untuk memperbarui PIN 6 angka akun."""
+    return update_account_pin(
+        payload=payload,
+        request=request,
+        response=response,
+        current_user=current_user,
+        db=db,
     )

@@ -11,7 +11,8 @@ class CreateVendorRequest(BaseModel):
     main_branch_name: str = Field(default="Cabang Utama", min_length=2, max_length=150)
     owner_name: str = Field(..., min_length=2, max_length=150)
     owner_identifier: str = Field(..., min_length=3, max_length=150)
-    owner_password: str = Field(..., min_length=8, max_length=128)
+    owner_pin: Optional[str] = Field(default=None, min_length=6, max_length=6)
+    owner_password: Optional[str] = Field(default=None, min_length=6, max_length=128)
     subscription_plan: str = Field(default="BASIC", min_length=2, max_length=50)
     duration_days: int = Field(default=30, ge=1, le=3650)
     max_branches: int = Field(default=1, ge=1, le=100)
@@ -29,7 +30,8 @@ class UpdateVendorSubscriptionRequest(BaseModel):
 
 
 class ResetOwnerPasswordRequest(BaseModel):
-    new_password: str = Field(..., min_length=8, max_length=128)
+    new_pin: Optional[str] = Field(default=None, min_length=6, max_length=6)
+    new_password: Optional[str] = Field(default=None, min_length=6, max_length=128)
 
 
 class SuperAdminTenantResponse(BaseModel):

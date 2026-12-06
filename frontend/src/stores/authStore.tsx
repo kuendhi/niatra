@@ -10,10 +10,14 @@ import {
 import { ApiError, apiRequest } from '../services/api'
 import type { UserProfile } from '../types/niatra'
 import {
+  canUseAndroidBiometric,
   clearAndroidOfflineSessionOnLogout,
+  getAndroidBiometricDeviceId,
   isDeviceOffline,
   isNetworkDisconnectError,
   notifyAndroidOnlineSessionReady,
+  saveAndroidBiometricBinding,
+  syncAndroidBiometricPolicy,
   updateAndroidOfflineSessionSnapshot,
 } from '../utils/androidBridge'
 import { warmTenantOfflineCache } from '../utils/localOfflineStore'
@@ -102,7 +106,13 @@ interface AuthContextValue {
   isOfflineSession: boolean
   sessionNeedsReauth: boolean
   refreshUser: (silent?: boolean) => Promise<UserProfile | null>
-  login: (identifier: string, password: string, rememberMe?: boolean) => Promise<UserProfile>
+  login: (identifier: string, pin: string, rememberMe?: boolean) => Promise<UserProfile>
+  biometricLogin: (
+    identifier: string,
+    deviceId: string,
+    biometricToken: string,
+    rememberMe?: boolean,
+  ) => Promise<UserProfile>
   restoreOfflineSession: (session: unknown) => UserProfile | null
   logout: () => Promise<void>
 }
@@ -147,6 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(profile)
       notifyAndroidOnlineSessionReady()
       void warmTenantOfflineCache(profile)
+      void syncBiometricDeviceBinding(profile)
       return profile
     } catch (err) {
       if (!(err instanceof ApiError) && (isDeviceOffline() || isNetworkDisconnectError(err))) {
@@ -207,12 +218,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshUser])
 
-  const login = useCallback(async (identifier: string, password: string, rememberMe = false) => {
+  const syncBiometricDeviceBinding = useCallback(
+    async (profile: UserProfile, explicitIdentifier?: string) => {
+      const targetIdent = (explicitIdentifier || profile.identifier || profile.email || profile.phone || '').trim()
+      if (!targetIdent || !canUseAndroidBiometric()) return
+      const policyEnabled = Boolean(profile.biometric_login_enabled)
+      syncAndroidBiometricPolicy(targetIdent, policyEnabled)
+      if (!policyEnabled) return
+
+      const deviceId = getAndroidBiometricDeviceId()
+      if (!deviceId) return
+      try {
+        const reg = await apiRequest<{
+          biometric_login_enabled: boolean
+          biometric_token: string
+          device_id: string
+        }>(
+          '/v1/auth/biometric/register',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              device_id: deviceId,
+              device_label: 'Niatra Android',
+            }),
+          },
+          false,
+        )
+        if (reg.biometric_login_enabled && reg.biometric_token) {
+          saveAndroidBiometricBinding(targetIdent, reg.biometric_token, true)
+        }
+      } catch {
+        // Non-blocking bila perangkat belum sinkron
+      }
+    },
+    [],
+  )
+
+  const login = useCallback(async (identifier: string, pin: string, rememberMe = false) => {
     const profile = await apiRequest<UserProfile>(
-      '/auth/login',
+      '/v1/auth/login',
       {
         method: 'POST',
-        body: JSON.stringify({ identifier, password, remember_me: Boolean(rememberMe) }),
+        body: JSON.stringify({ identifier, pin, remember_me: Boolean(rememberMe) }),
       },
       false,
     )
@@ -222,8 +269,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(profile)
     notifyAndroidOnlineSessionReady()
     void warmTenantOfflineCache(profile)
+    void syncBiometricDeviceBinding(profile, identifier)
     return profile
-  }, [updateOfflineSession])
+  }, [syncBiometricDeviceBinding, updateOfflineSession])
+
+  const biometricLogin = useCallback(
+    async (
+      identifier: string,
+      deviceId: string,
+      biometricToken: string,
+      rememberMe = true,
+    ) => {
+      const profile = await apiRequest<UserProfile>(
+        '/v1/auth/biometric-login',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            identifier,
+            device_id: deviceId,
+            biometric_token: biometricToken,
+            remember_me: Boolean(rememberMe),
+          }),
+        },
+        false,
+      )
+      persistNonSensitiveSessionSnapshot(profile, false)
+      updateOfflineSession(false)
+      setSessionNeedsReauth(false)
+      setUser(profile)
+      notifyAndroidOnlineSessionReady()
+      void warmTenantOfflineCache(profile)
+      void syncBiometricDeviceBinding(profile, identifier)
+      return profile
+    },
+    [syncBiometricDeviceBinding, updateOfflineSession],
+  )
 
   const restoreOfflineSession = useCallback((session: unknown): UserProfile | null => {
     const restored = extractUserProfileFromSession(session)
@@ -261,6 +341,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sessionNeedsReauth,
         refreshUser,
         login,
+        biometricLogin,
         restoreOfflineSession,
         logout,
       }}

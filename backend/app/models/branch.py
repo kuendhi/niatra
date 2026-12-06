@@ -20,3 +20,4 @@ class Branch(TenantMixin, Base):
     phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     is_main: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    biometric_login_enabled: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=None)

@@ -29,13 +29,21 @@ SUBSCRIPTION_BLOCKED_MSG = (
 
 
 class CSRFMiddleware(BaseHTTPMiddleware):
-    """Proteksi CSRF double-submit cookie untuk seluruh mutasi kecuali /api/auth/login."""
+    """Proteksi CSRF double-submit cookie untuk seluruh mutasi kecuali endpoint login."""
 
     MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+    CSRF_EXEMPT_SUFFIXES = (
+        "/api/auth/login",
+        "/api/v1/auth/login",
+        "/api/auth/biometric-login",
+        "/api/v1/auth/biometric-login",
+        "/api/auth/biometric-status",
+        "/api/v1/auth/biometric-status",
+    )
 
     async def dispatch(self, request: Request, call_next):
         if request.method in self.MUTATING_METHODS and not request.url.path.endswith(
-            "/api/auth/login"
+            self.CSRF_EXEMPT_SUFFIXES
         ):
             cookie_token = request.cookies.get(CSRF_COOKIE_NAME)
             header_token = request.headers.get(CSRF_HEADER_NAME)

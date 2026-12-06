@@ -27,6 +27,7 @@ class User(Base):
     phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True, index=True)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    pin_hash: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     role: Mapped[str] = mapped_column(
         Enum("superadmin", "owner", "branch_admin", "staff", name="user_role_enum"),
         nullable=False,

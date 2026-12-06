@@ -1,15 +1,20 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { NiatraBrandMark, NiatraLogoLoader } from '../components/NiatraLogoLoader'
-import { ApiError } from '../services/api'
+import { ApiError, apiRequest } from '../services/api'
 import { buildOfflineSessionSnapshot, useAuth } from '../stores/authStore'
 import type { UserRole } from '../types/niatra'
 import {
+  authenticateWithAndroidBiometric,
+  canUseAndroidBiometric,
+  getAndroidBiometricAccountStatus,
+  getAndroidBiometricDeviceId,
   isAndroidHybridApp,
   isDeviceOffline,
   isNetworkDisconnectError,
   saveAndroidOfflineLoginProfile,
   showNiatraToast,
+  syncAndroidBiometricPolicy,
   verifyAndroidOfflineLogin,
 } from '../utils/androidBridge'
 import {
@@ -20,6 +25,8 @@ import {
 
 const LAST_LOGIN_STORAGE_KEY = 'niatra_last_login_identity'
 const REMEMBER_PREF_STORAGE_KEY = 'niatra_remember_pref'
+const PIN_LENGTH = 6
+const EMPTY_DIGITS = ['', '', '', '', '', '']
 
 function readRememberPref(): boolean {
   try {
@@ -57,7 +64,6 @@ function readLastLoginIdentity(): string {
 
 function saveLastLoginIdentity(identifier: string): void {
   try {
-    // Simpan hanya identifier non-sensitif; dilarang menyimpan password di storage browser
     localStorage.setItem(
       LAST_LOGIN_STORAGE_KEY,
       JSON.stringify({ identifier, remember_me: true }),
@@ -115,7 +121,7 @@ function resolveSafeRedirect(
 }
 
 export function LoginPage() {
-  const { user, login, restoreOfflineSession, sessionNeedsReauth } = useAuth()
+  const { user, login, biometricLogin, restoreOfflineSession, sessionNeedsReauth } = useAuth()
   const [savedOfflineVaultCount] = useState<number>(
     () => getTenantLocalStorageSummary().vault_accounts_count,
   )
@@ -126,13 +132,21 @@ export function LoginPage() {
   const initialSavedIdentifier = readLastLoginIdentity()
   const [identifier, setIdentifier] = useState(initialSavedIdentifier)
   const [hasSavedIdentity, setHasSavedIdentity] = useState(Boolean(initialSavedIdentifier))
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
+  const [pinDigits, setPinDigits] = useState<string[]>(EMPTY_DIGITS)
+  const [showPinDigits, setShowPinDigits] = useState(false)
   const [rememberMe, setRememberMe] = useState<boolean>(() => readRememberPref())
   const [submitting, setSubmitting] = useState(false)
+  const [biometricBusy, setBiometricBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [isHybrid] = useState<boolean>(() => isAndroidHybridApp())
+  const [deviceCanBiometric] = useState<boolean>(() => canUseAndroidBiometric())
+  const [biometricPolicyEnabled, setBiometricPolicyEnabled] = useState<boolean>(false)
+  const [hasDeviceBiometricBinding, setHasDeviceBiometricBinding] = useState<boolean>(false)
   const [isOffline, setIsOffline] = useState<boolean>(() => isDeviceOffline())
+
+  const pinInputRefs = useRef<Array<HTMLInputElement | null>>([])
+  const identifierInputRef = useRef<HTMLInputElement | null>(null)
+  const submitLockRef = useRef(false)
 
   const redirectParam = searchParams.get('redirect')
   const stateFrom = extractLocationFrom(location.state)
@@ -163,36 +177,94 @@ export function LoginPage() {
     }
   }, [user, sessionNeedsReauth, navigate, redirectParam, stateFrom])
 
+  // Cek kesiapan sidik jari Android sesuai pengaturan owner/vendor/outlet
+  useEffect(() => {
+    const cleanId = identifier.trim()
+    if (!isHybrid || !deviceCanBiometric || cleanId.length < 3) {
+      setBiometricPolicyEnabled(false)
+      setHasDeviceBiometricBinding(false)
+      return
+    }
+
+    const vaultStatus = getAndroidBiometricAccountStatus(cleanId)
+    setHasDeviceBiometricBinding(vaultStatus.has_token || vaultStatus.has_session)
+
+    if (isOffline) {
+      setBiometricPolicyEnabled(vaultStatus.enabled && vaultStatus.has_session)
+      return
+    }
+
+    let active = true
+    const timer = window.setTimeout(() => {
+      void apiRequest<{ biometric_login_enabled: boolean }>(
+        '/v1/auth/biometric-status',
+        {
+          method: 'POST',
+          body: JSON.stringify({ identifier: cleanId }),
+        },
+        false,
+      )
+        .then((res) => {
+          if (!active) return
+          const enabled = Boolean(res.biometric_login_enabled)
+          setBiometricPolicyEnabled(enabled)
+          syncAndroidBiometricPolicy(cleanId, enabled)
+        })
+        .catch(() => {
+          if (!active) return
+          setBiometricPolicyEnabled(vaultStatus.enabled)
+        })
+    }, 240)
+
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [deviceCanBiometric, identifier, isHybrid, isOffline])
+
   function handleRememberChange(checked: boolean) {
     setRememberMe(checked)
     writeRememberPref(checked)
   }
 
+  function resetPinBoxes(focusFirst = true) {
+    setPinDigits(EMPTY_DIGITS)
+    if (focusFirst) {
+      window.setTimeout(() => {
+        pinInputRefs.current[0]?.focus()
+      }, 30)
+    }
+  }
+
   function handleClearSavedIdentity() {
     removeLastLoginIdentity()
     setIdentifier('')
-    setPassword('')
+    setPinDigits(EMPTY_DIGITS)
     setHasSavedIdentity(false)
+    setBiometricPolicyEnabled(false)
+    setHasDeviceBiometricBinding(false)
+    window.setTimeout(() => identifierInputRef.current?.focus(), 30)
   }
 
   async function tryOfflineDeviceLogin(
     cleanIdentifier: string,
-    passwordAttempt: string,
+    pinAttempt: string,
   ): Promise<boolean> {
     let hybridError = ''
     if (isAndroidHybridApp()) {
-      const bridgeResult = verifyAndroidOfflineLogin(cleanIdentifier, passwordAttempt)
+      const bridgeResult = verifyAndroidOfflineLogin(cleanIdentifier, pinAttempt)
       if (bridgeResult.success) {
         const restored = restoreOfflineSession(bridgeResult.session)
         if (!restored) {
           setErrorMessage('Data sesi offline di HP belum lengkap. Hubungkan internet lalu masuk ulang.')
+          resetPinBoxes(true)
           return true
         }
         if (rememberMe && cleanIdentifier) {
           saveLastLoginIdentity(cleanIdentifier)
           setHasSavedIdentity(true)
         }
-        setPassword('')
+        setPinDigits(EMPTY_DIGITS)
         showNiatraToast(
           'Masuk dalam Mode Offline — transaksi disimpan di HP dan otomatis dikirim saat online.',
           'info',
@@ -203,25 +275,27 @@ export function LoginPage() {
       hybridError = bridgeResult.message || ''
     }
 
-    const webResult = await verifyWebOfflineLogin(cleanIdentifier, passwordAttempt)
+    const webResult = await verifyWebOfflineLogin(cleanIdentifier, pinAttempt)
     if (!webResult.success) {
       setErrorMessage(
         webResult.message ||
           hybridError ||
-          'Akun ini belum pernah masuk online atau kata sandi offline tidak cocok.',
+          'Akun ini belum pernah masuk online atau PIN 6 angka offline tidak cocok.',
       )
+      resetPinBoxes(true)
       return true
     }
     const restored = restoreOfflineSession(webResult.session)
     if (!restored) {
       setErrorMessage('Data sesi offline belum lengkap. Hubungkan ke internet.')
+      resetPinBoxes(true)
       return true
     }
     if (rememberMe && cleanIdentifier) {
       saveLastLoginIdentity(cleanIdentifier)
       setHasSavedIdentity(true)
     }
-    setPassword('')
+    setPinDigits(EMPTY_DIGITS)
     showNiatraToast(
       'Masuk dalam Mode Offline — akan disinkronkan otomatis saat internet kembali aktif.',
       'info',
@@ -230,21 +304,30 @@ export function LoginPage() {
     return true
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (submitting) return
-
+  async function submitPinLogin(pinCode: string) {
+    if (submitLockRef.current || submitting) return
     const cleanIdentifier = identifier.trim()
-    const passwordAttempt = password
+    if (cleanIdentifier.length < 3) {
+      setErrorMessage('Isi No. HP / WA atau Email terlebih dahulu sebelum memasukkan PIN.')
+      resetPinBoxes(false)
+      identifierInputRef.current?.focus()
+      return
+    }
+    if (!/^\d{6}$/.test(pinCode)) {
+      setErrorMessage('PIN harus tepat 6 angka.')
+      return
+    }
+
+    submitLockRef.current = true
     setErrorMessage('')
     setSubmitting(true)
     try {
       if (isDeviceOffline()) {
-        await tryOfflineDeviceLogin(cleanIdentifier, passwordAttempt)
+        await tryOfflineDeviceLogin(cleanIdentifier, pinCode)
         return
       }
 
-      const profile = await login(cleanIdentifier, passwordAttempt, rememberMe)
+      const profile = await login(cleanIdentifier, pinCode, rememberMe)
       const snapshot = buildOfflineSessionSnapshot(profile)
       const snapshotJson = JSON.stringify(snapshot)
       const resolvedTenantId =
@@ -253,11 +336,11 @@ export function LoginPage() {
         (profile.role === 'superadmin' ? 'superadmin' : 'default')
 
       if (isAndroidHybridApp()) {
-        saveAndroidOfflineLoginProfile(cleanIdentifier, passwordAttempt, snapshotJson)
+        saveAndroidOfflineLoginProfile(cleanIdentifier, pinCode, snapshotJson)
       }
       await saveWebOfflineLoginProfile(
         cleanIdentifier,
-        passwordAttempt,
+        pinCode,
         snapshotJson,
         resolvedTenantId,
       )
@@ -269,14 +352,14 @@ export function LoginPage() {
         removeLastLoginIdentity(false)
         setHasSavedIdentity(false)
       }
-      setPassword('')
+      setPinDigits(EMPTY_DIGITS)
       navigate(resolveSafeRedirect(redirectParam, stateFrom, profile.role), { replace: true })
     } catch (err) {
       if (
         !(err instanceof ApiError) &&
         (isDeviceOffline() || isNetworkDisconnectError(err))
       ) {
-        await tryOfflineDeviceLogin(cleanIdentifier, passwordAttempt)
+        await tryOfflineDeviceLogin(cleanIdentifier, pinCode)
         return
       }
       if (err instanceof ApiError) {
@@ -284,14 +367,168 @@ export function LoginPage() {
       } else {
         setErrorMessage('Gagal menghubungi server. Coba lagi.')
       }
+      resetPinBoxes(true)
     } finally {
+      submitLockRef.current = false
       setSubmitting(false)
     }
   }
 
+  function handlePinDigitChange(index: number, rawValue: string) {
+    if (submitting || biometricBusy) return
+    const digitsOnly = rawValue.replace(/\D/g, '')
+
+    if (!digitsOnly) {
+      const next = [...pinDigits]
+      next[index] = ''
+      setPinDigits(next)
+      return
+    }
+
+    // Jika user menempel/mengisi beberapa angka sekaligus (mis. autofill/paste 6 digit)
+    if (digitsOnly.length > 1) {
+      const next = [...pinDigits]
+      let cursor = index
+      for (const ch of digitsOnly) {
+        if (cursor >= PIN_LENGTH) break
+        next[cursor] = ch
+        cursor += 1
+      }
+      setPinDigits(next)
+      const joined = next.join('')
+      if (/^\d{6}$/.test(joined)) {
+        pinInputRefs.current[PIN_LENGTH - 1]?.focus()
+        void submitPinLogin(joined)
+      } else if (cursor < PIN_LENGTH) {
+        pinInputRefs.current[cursor]?.focus()
+      }
+      return
+    }
+
+    const next = [...pinDigits]
+    next[index] = digitsOnly
+    setPinDigits(next)
+    setErrorMessage('')
+
+    if (index < PIN_LENGTH - 1) {
+      pinInputRefs.current[index + 1]?.focus()
+    } else {
+      const fullPin = next.join('')
+      if (/^\d{6}$/.test(fullPin)) {
+        void submitPinLogin(fullPin)
+      }
+    }
+  }
+
+  function handlePinKeyDown(index: number, ev: KeyboardEvent<HTMLInputElement>) {
+    if (ev.key === 'Backspace') {
+      if (pinDigits[index]) {
+        const next = [...pinDigits]
+        next[index] = ''
+        setPinDigits(next)
+        return
+      }
+      if (index > 0) {
+        ev.preventDefault()
+        const next = [...pinDigits]
+        next[index - 1] = ''
+        setPinDigits(next)
+        pinInputRefs.current[index - 1]?.focus()
+      }
+    } else if (ev.key === 'ArrowLeft' && index > 0) {
+      ev.preventDefault()
+      pinInputRefs.current[index - 1]?.focus()
+    } else if (ev.key === 'ArrowRight' && index < PIN_LENGTH - 1) {
+      ev.preventDefault()
+      pinInputRefs.current[index + 1]?.focus()
+    }
+  }
+
+  function handlePinPaste(index: number, ev: ClipboardEvent<HTMLInputElement>) {
+    const pasted = ev.clipboardData.getData('text').replace(/\D/g, '')
+    if (!pasted) return
+    ev.preventDefault()
+    handlePinDigitChange(index, pasted)
+  }
+
+  async function handleBiometricLoginClick() {
+    if (biometricBusy || submitting) return
+    const cleanIdentifier = identifier.trim()
+    if (cleanIdentifier.length < 3) {
+      setErrorMessage('Isi No. HP / WA atau Email terlebih dahulu.')
+      return
+    }
+    setErrorMessage('')
+    setBiometricBusy(true)
+    try {
+      const result = await authenticateWithAndroidBiometric(
+        cleanIdentifier,
+        'Masuk Niatra dengan Sidik Jari',
+        `Akun: ${cleanIdentifier}`,
+      )
+      if (!result.success) {
+        if (result.error) {
+          setErrorMessage(result.error)
+        }
+        return
+      }
+
+      if (isDeviceOffline()) {
+        const restored = restoreOfflineSession(result.session)
+        if (!restored || !restored.biometric_login_enabled) {
+          setErrorMessage('Login sidik jari belum aktif atau data offline belum tersimpan. Gunakan PIN 6 angka.')
+          return
+        }
+        showNiatraToast('Masuk Mode Offline dengan Sidik Jari berhasil.', 'info')
+        navigate(resolveSafeRedirect(redirectParam, stateFrom, restored.role), { replace: true })
+        return
+      }
+
+      const deviceId = getAndroidBiometricDeviceId()
+      if (!deviceId || !result.biometricToken) {
+        setErrorMessage('Token sidik jari belum terdaftar di perangkat ini. Masuk 1x memakai PIN 6 angka terlebih dahulu.')
+        return
+      }
+      const profile = await biometricLogin(cleanIdentifier, deviceId, result.biometricToken, rememberMe)
+      if (rememberMe && cleanIdentifier) {
+        saveLastLoginIdentity(cleanIdentifier)
+        setHasSavedIdentity(true)
+      }
+      navigate(resolveSafeRedirect(redirectParam, stateFrom, profile.role), { replace: true })
+    } catch (err) {
+      if (
+        !(err instanceof ApiError) &&
+        (isDeviceOffline() || isNetworkDisconnectError(err))
+      ) {
+        const vaultStatus = getAndroidBiometricAccountStatus(cleanIdentifier)
+        if (vaultStatus.enabled && vaultStatus.has_session) {
+          const fallbackPrompt = verifyAndroidOfflineLogin(cleanIdentifier, '')
+          void fallbackPrompt
+        }
+      }
+      if (err instanceof ApiError) {
+        if (err.status === 403) {
+          setBiometricPolicyEnabled(false)
+          syncAndroidBiometricPolicy(cleanIdentifier, false)
+        }
+        setErrorMessage(err.message)
+      } else {
+        setErrorMessage('Gagal masuk dengan sidik jari. Silakan ketik PIN 6 angka.')
+      }
+    } finally {
+      setBiometricBusy(false)
+    }
+  }
+
+  const showFingerprintOption =
+    isHybrid &&
+    deviceCanBiometric &&
+    biometricPolicyEnabled &&
+    hasDeviceBiometricBinding &&
+    identifier.trim().length >= 3
+
   return (
     <main className="min-h-dvh bg-[var(--blue-water-bg)] lg:flex">
-      {/* Panel Kiri PC (45%) — Tersembunyi di HP agar tanpa ilustrasi besar */}
       <aside className="hidden lg:flex lg:w-[45%] lg:flex-col lg:justify-between lg:p-10 pond-hero">
         <div>
           <div className="flex items-center gap-3">
@@ -304,21 +541,20 @@ export function LoginPage() {
             Kelola Kolam, Kasir, dan Pembukuan Koi dalam Satu Layar Biru yang Jernih
           </h2>
           <p className="mt-3 text-[14px] text-[var(--aqua-soft)]">
-            Dirancang khusus untuk petani koi: tombol besar, mudah dibaca di pinggir kolam, dan aman untuk setiap cabang farm.
+            Masuk super cepat memakai 6 angka PIN pribadi tanpa perlu mengetik kata sandi panjang di pinggir kolam.
           </p>
         </div>
 
         <div className="space-y-2 rounded-[16px] bg-white/10 p-5">
           <p className="text-[13.5px] font-bold text-white">Siap langsung dipakai:</p>
           <ul className="space-y-1 text-[13px] text-[var(--aqua-soft)]">
+            <li>• Login cepat 6 angka PIN otomatis masuk di kotak terakhir</li>
+            <li>• Opsional login Sidik Jari Android diatur per Owner &amp; Outlet</li>
             <li>• Isolasi data antar farm terjamin aman</li>
-            <li>• Manajemen cabang, kolam/gudang, &amp; katalog WebP</li>
-            <li>• Kontrol privasi Marketplace 2 Lapis</li>
           </ul>
         </div>
       </aside>
 
-      {/* Panel Kanan PC (55%) / Kolom Penuh HP Ultra-Compact */}
       <section className="flex flex-1 flex-col justify-center px-[8px] py-[8px] lg:w-[55%] lg:px-14 lg:py-10">
         <div className="mx-auto flex w-full max-w-md flex-col gap-[8px]">
           <div className="flex flex-wrap items-center justify-between gap-[6px]">
@@ -338,7 +574,7 @@ export function LoginPage() {
             </Link>
           </div>
 
-          <div className="pond-card-lg p-3 lg:p-7">
+          <div className="pond-card-lg p-3.5 lg:p-7">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <NiatraBrandMark sizeClass="h-9 w-9 p-1" />
@@ -351,16 +587,16 @@ export function LoginPage() {
                   type="button"
                   data-testid="login-clear-saved"
                   onClick={handleClearSavedIdentity}
-                  className="inline-flex min-h-[32px] items-center rounded-[10px] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+                  className="inline-flex min-h-[36px] items-center rounded-[10px] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
                 >
-                  Ganti akun / Hapus tersimpan
+                  Ganti akun
                 </button>
               )}
             </div>
 
-            <h1 className="pond-h1 mt-2 text-[var(--blue-navy-text)]">Masuk ke Niatra</h1>
+            <h1 className="pond-h1 mt-2 text-[var(--blue-navy-text)]">Masuk dengan PIN 6 Angka</h1>
             <p className="pond-body mt-0.5 text-[var(--text-muted)]">
-              Gunakan akun yang sudah didaftarkan oleh Admin Niatra.
+              Masukkan No. HP / WA atau Email lalu ketik 6 angka PIN untuk otomatis masuk.
             </p>
 
             {sessionNeedsReauth && (
@@ -370,7 +606,7 @@ export function LoginPage() {
               >
                 <p className="font-extrabold">Perbarui Sesi Login Online</p>
                 <p className="mt-0.5 text-[11.5px] font-medium">
-                  Anda sebelumnya masuk dalam mode offline. Masuk ulang secara online agar antrean data di HP bisa dikirim ke server.
+                  Anda sebelumnya masuk dalam mode offline. Ketik PIN 6 angka secara online agar antrean data dikirim ke server.
                 </p>
               </div>
             )}
@@ -383,23 +619,19 @@ export function LoginPage() {
                 <p className="font-extrabold">Sedang Tidak Ada Internet (Mode Offline)</p>
                 <p className="mt-0.5 text-[11.5px] font-medium">
                   {isHybrid || savedOfflineVaultCount > 0
-                    ? `Akun yang sudah pernah login online di perangkat ini tetap bisa masuk offline${savedOfflineVaultCount > 0 ? ` (${savedOfflineVaultCount} akun siap offline)` : ''}. Login pertama kali butuh internet.`
-                    : 'Login pertama kali wajib tersambung internet agar akun tersimpan aman untuk mode offline.'}
+                    ? `Akun yang sudah pernah masuk di perangkat ini tetap bisa login offline${savedOfflineVaultCount > 0 ? ` (${savedOfflineVaultCount} akun siap offline)` : ''}.`
+                    : 'Login pertama kali wajib tersambung internet agar PIN tersimpan aman untuk mode offline.'}
                 </p>
               </div>
             )}
 
-            <form
-              onSubmit={(e) => void handleSubmit(e)}
-              method="post"
-              autoComplete="on"
-              className="mt-3.5 space-y-3"
-            >
+            <div className="mt-3.5 space-y-3">
               <div className="flex flex-col gap-1">
                 <label htmlFor="username" className="pond-body font-bold text-[var(--blue-navy-text)]">
                   No. HP / WA atau Email
                 </label>
                 <input
+                  ref={identifierInputRef}
                   id="username"
                   name="username"
                   type="text"
@@ -412,36 +644,59 @@ export function LoginPage() {
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="Contoh: 081234567890 atau email"
-                  className="pond-input min-h-[44px] w-full px-3 py-2"
+                  className="pond-input min-h-[46px] w-full px-3 py-2"
                 />
               </div>
 
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="password" className="pond-body font-bold text-[var(--blue-navy-text)]">
-                    Kata Sandi
-                  </label>
+                  <span className="pond-body font-bold text-[var(--blue-navy-text)]">
+                    PIN Masuk (6 Angka)
+                  </span>
                   <button
                     type="button"
-                    data-testid="login-toggle-password"
-                    aria-pressed={showPassword}
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="inline-flex min-h-[38px] items-center rounded-lg px-2.5 text-[11.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+                    data-testid="login-toggle-pin"
+                    aria-pressed={showPinDigits}
+                    onClick={() => setShowPinDigits((prev) => !prev)}
+                    className="inline-flex min-h-[36px] items-center rounded-lg px-2.5 text-[11.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
                   >
-                    {showPassword ? 'Sembunyikan' : 'Lihat Sandi'}
+                    {showPinDigits ? 'Sembunyikan PIN' : 'Lihat PIN'}
                   </button>
                 </div>
-                <input
-                  id="password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  enterKeyHint="done"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="pond-input min-h-[44px] w-full px-3 py-2"
-                />
+
+                <div
+                  data-testid="login-pin-grid"
+                  className="grid grid-cols-6 gap-1.5 sm:gap-2"
+                >
+                  {pinDigits.map((digit, idx) => (
+                    <input
+                      key={idx}
+                      ref={(el) => {
+                        pinInputRefs.current[idx] = el
+                      }}
+                      type={showPinDigits ? 'text' : 'password'}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                      aria-label={`Digit PIN ke-${idx + 1}`}
+                      data-testid={`login-pin-box-${idx + 1}`}
+                      disabled={submitting || biometricBusy}
+                      value={digit}
+                      onChange={(e) => handlePinDigitChange(idx, e.target.value)}
+                      onKeyDown={(e) => handlePinKeyDown(idx, e)}
+                      onPaste={(e) => handlePinPaste(idx, e)}
+                      className={`min-h-[48px] w-full rounded-[12px] border-[1.5px] bg-white text-center text-[20px] font-extrabold text-[var(--blue-navy-text)] outline-none transition ${
+                        digit
+                          ? 'border-[var(--blue-pond)] bg-[#EFF8FD]'
+                          : 'border-[var(--border)] focus:border-[var(--blue-pond)]'
+                      } disabled:opacity-60`}
+                    />
+                  ))}
+                </div>
+                <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                  Otomatis masuk begitu angka ke-6 terisi.
+                </p>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -461,6 +716,12 @@ export function LoginPage() {
                 </label>
               </div>
 
+              {submitting && (
+                <div className="flex items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] py-2.5">
+                  <NiatraLogoLoader size="sm" label="Memeriksa PIN Anda..." />
+                </div>
+              )}
+
               {errorMessage && (
                 <div
                   role="alert"
@@ -472,19 +733,34 @@ export function LoginPage() {
                 </div>
               )}
 
-              <button
-                type="submit"
-                data-testid="login-submit-btn"
-                disabled={submitting}
-                className="pond-btn-primary flex min-h-[44px] w-full items-center justify-center gap-2 px-4 text-[14px] disabled:opacity-60 lg:text-[15px]"
-              >
-                {submitting && <NiatraLogoLoader size="xs" showLabel={false} label="Sedang memeriksa akun..." />}
-                <span>{submitting ? 'Memeriksa...' : 'Masuk Sekarang'}</span>
-              </button>
-            </form>
+              {showFingerprintOption && (
+                <button
+                  type="button"
+                  data-testid="login-biometric-btn"
+                  disabled={biometricBusy || submitting}
+                  onClick={() => void handleBiometricLoginClick()}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-[#0A6EBD] bg-[#E6F4FB] px-4 text-[13.5px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA] disabled:opacity-60"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-5 w-5 text-[#0A6EBD]"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04.054-.09A13.916 13.916 0 0 0 8 11a4 4 0 1 1 8 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0 0 15.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 0 0 8 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"
+                    />
+                  </svg>
+                  <span>{biometricBusy ? 'Membuka Sidik Jari...' : 'Masuk dengan Sidik Jari'}</span>
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Tautan Legal Publik Pra-Login (Google Play Compliance) */}
           <footer
             aria-label="Tautan Legal & Dukungan Publik"
             className="pond-card flex flex-col items-center justify-center gap-2.5 px-4 py-3 text-center lg:px-5"

@@ -107,7 +107,7 @@ export function SettingsTeamPage() {
             custom_role_id: customRoleId ? Number(customRoleId) : 0,
             branch_id: branchId || '',
             is_active: isActive,
-            ...(password.trim() ? { password: password.trim() } : {}),
+            ...(password.trim() ? { pin: password.trim() } : {}),
           }),
         })
         setFeedback({ type: 'ok', text: `Akun "${fullName.trim()}" berhasil diperbarui.` })
@@ -117,7 +117,7 @@ export function SettingsTeamPage() {
           body: JSON.stringify({
             full_name: fullName.trim(),
             identifier: identifier.trim(),
-            password,
+            pin: password.trim(),
             role,
             custom_role_id: customRoleId ? Number(customRoleId) : null,
             branch_id: branchId || null,
@@ -289,18 +289,19 @@ export function SettingsTeamPage() {
                 <div>
                   <label className="mb-1 block text-[12px] font-bold">
                     {editingMember
-                      ? 'Sandi Baru (Kosongkan jika tetap)'
-                      : 'Password Awal (Min. 8 karakter)'}
+                      ? 'PIN Baru 6 Angka (Kosongkan jika tetap)'
+                      : 'PIN Masuk Awal (6 Angka)'}
                   </label>
                   <input
                     type="password"
+                    inputMode="numeric"
+                    pattern="\d{6}"
                     required={!editingMember}
-                    minLength={8}
-                    maxLength={128}
+                    maxLength={6}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimal 8 karakter"
-                    className="pond-input w-full px-3"
+                    onChange={(e) => setPassword(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Contoh: 123456"
+                    className="pond-input w-full px-3 text-[15px] font-bold tracking-[0.2em]"
                   />
                 </div>
               </div>
@@ -384,7 +385,7 @@ export function SettingsTeamPage() {
                     onClick={() => openEditMember(m)}
                     className="mt-2.5 h-[34px] w-full rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
                   >
-                    Edit / Reset Sandi
+                    Ubah / Reset PIN
                   </button>
                 </article>
               ))}

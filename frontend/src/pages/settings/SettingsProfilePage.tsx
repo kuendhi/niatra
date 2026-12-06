@@ -35,6 +35,7 @@ export function SettingsProfilePage() {
   const [storeWhatsapp, setStoreWhatsapp] = useState('')
   const [farmAddress, setFarmAddress] = useState('')
   const [isPublicMarketplace, setIsPublicMarketplace] = useState(false)
+  const [biometricLoginEnabled, setBiometricLoginEnabled] = useState(false)
   const [storeSlug, setStoreSlug] = useState('')
   const [saving, setSaving] = useState(false)
   const [uploadingLogo, setUploadingLogo] = useState(false)
@@ -67,6 +68,7 @@ export function SettingsProfilePage() {
         setStoreWhatsapp(res.store_whatsapp || '')
         setFarmAddress(res.farm_address || '')
         setIsPublicMarketplace(res.is_public_marketplace)
+        setBiometricLoginEnabled(Boolean(res.biometric_login_enabled))
         setStoreSlug(res.store_slug || '')
         if (aiRes) {
           setAiConfig(aiRes)
@@ -134,6 +136,7 @@ export function SettingsProfilePage() {
           store_whatsapp: storeWhatsapp.trim() || null,
           farm_address: farmAddress.trim() || null,
           is_public_marketplace: isPublicMarketplace,
+          biometric_login_enabled: biometricLoginEnabled,
           store_slug: storeSlug.trim() || null,
         }),
       })
@@ -386,6 +389,46 @@ export function SettingsProfilePage() {
                       </Link>
                     </div>
                   </div>
+                </div>
+              </section>
+
+              {/* Pengaturan Login Sidik Jari Android (Per Owner / Vendor) */}
+              <section
+                data-testid="settings-biometric-vendor-card"
+                className="pond-card border-[var(--blue-pond)]/25 p-3 lg:p-5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                      Keamanan Aplikasi Android
+                    </span>
+                    <h2 className="pond-h2 mt-1 text-[var(--blue-navy-text)]">
+                      Izinkan Login Sidik Jari (Biometrik)
+                    </h2>
+                    <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                      Jika aktif (ON), Owner dan staf pada farm ini bisa masuk di Aplikasi Android Niatra memakai sidik jari selain PIN 6 angka. Pengaturan khusus per outlet juga bisa diatur di menu Cabang &amp; Kolam.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={biometricLoginEnabled}
+                    aria-label="Saklar Login Sidik Jari Vendor"
+                    data-testid="settings-biometric-vendor-switch"
+                    disabled={!isOwner}
+                    onClick={() => setBiometricLoginEnabled((prev) => !prev)}
+                    className={`relative mt-1 inline-flex h-[32px] w-[58px] shrink-0 items-center rounded-full border p-0.5 transition disabled:opacity-60 ${
+                      biometricLoginEnabled
+                        ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)]'
+                        : 'border-[var(--border)] bg-[var(--blue-water-bg)]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-[24px] w-[24px] rounded-full bg-white shadow transition-transform ${
+                        biometricLoginEnabled ? 'translate-x-[26px]' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
                 </div>
               </section>
 

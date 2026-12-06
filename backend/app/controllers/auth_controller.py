@@ -1,4 +1,5 @@
 from datetime import timedelta
+import hmac
 import math
 import threading
 import time
@@ -19,10 +20,23 @@ from app.middlewares.auth_guard import (
     set_auth_cookies,
 )
 from app.middlewares.security import limiter
+from app.models.biometric_credential import UserBiometricCredential
+from app.models.branch import Branch
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.schemas.auth_schema import LoginRequest, TenantSummary, UserProfileResponse
+from app.schemas.auth_schema import (
+    BiometricLoginRequest,
+    BiometricRegisterRequest,
+    BiometricRegisterResponse,
+    BiometricStatusRequest,
+    BiometricStatusResponse,
+    ChangePinRequest,
+    ChangePinResponse,
+    LoginRequest,
+    TenantSummary,
+    UserProfileResponse,
+)
 from app.services.audit_service import log_audit
 from app.services.entitlement_service import get_active_addons_summary, get_effective_permissions
 from app.services.security_utils import (
@@ -31,6 +45,7 @@ from app.services.security_utils import (
     generate_opaque_token,
     hash_password,
     hash_token,
+    is_valid_pin_6,
     normalize_phone_id,
     phone_lookup_variants,
     utcnow,
@@ -44,9 +59,9 @@ REMEMBER_ME_REFRESH_DAYS = 30
 DEFAULT_REFRESH_DAYS = 1
 LOGIN_LOCKOUT_MAX_FAILS = 5
 LOGIN_LOCKOUT_WINDOW_SECONDS = 15 * 60
-GENERIC_LOGIN_FAILED_MSG = "Email/No. WA atau kata sandi salah."
+GENERIC_LOGIN_FAILED_MSG = "Email/No. WA atau PIN 6 angka salah."
 
-_DUMMY_PASSWORD_HASH: str = hash_password("NiatraDummyTimingGuard#2026!")
+_DUMMY_PASSWORD_HASH: str = hash_password("948271")
 _login_fail_lock = threading.Lock()
 _login_failures: Dict[Tuple[str, str], List[float]] = {}
 
@@ -95,10 +110,45 @@ def _client_ip(request: Request) -> Optional[str]:
     return request.client.host[:45] if request.client else None
 
 
+def resolve_user_biometric_policy(
+    db: Session, user: User
+) -> Tuple[bool, bool, Optional[bool]]:
+    """
+    Hitung status aktif login sidik jari efektif (diatur per Vendor/Owner atau Outlet/Cabang).
+    Mengembalikan `(effective_enabled, tenant_enabled, branch_override)`.
+    """
+    if user.role == "superadmin" or not user.tenant_id:
+        return False, False, None
+
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == user.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        return False, False, None
+
+    tenant_enabled = bool(getattr(tenant, "biometric_login_enabled", False))
+    branch_override: Optional[bool] = None
+    if user.branch_id:
+        branch = db.execute(
+            select(Branch).where(
+                Branch.tenant_id == user.tenant_id,
+                Branch.public_id == user.branch_id,
+            )
+        ).scalar_one_or_none()
+        if branch is not None:
+            raw_override = getattr(branch, "biometric_login_enabled", None)
+            if raw_override is not None:
+                branch_override = bool(raw_override)
+
+    effective_enabled = branch_override if branch_override is not None else tenant_enabled
+    return effective_enabled, tenant_enabled, branch_override
+
+
 def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
     tenant_summary: Optional[TenantSummary] = None
     active_addons = ["core_erp"]
     effective_max_branches = 1
+    effective_bio, tenant_bio, branch_bio = resolve_user_biometric_policy(db, user)
     if user.tenant_id:
         tenant = db.execute(
             select(Tenant).where(Tenant.public_id == user.tenant_id)
@@ -115,6 +165,7 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
                 days_remaining=compute_days_remaining(tenant.subscription_expires_at),
                 max_branches=effective_max_branches,
                 is_public_marketplace=tenant.is_public_marketplace,
+                biometric_login_enabled=bool(getattr(tenant, "biometric_login_enabled", False)),
                 logo_url=f"/{tenant.logo_path.lstrip('/')}" if tenant.logo_path else None,
             )
 
@@ -146,6 +197,9 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
         custom_role_id=user.custom_role_id,
         custom_role_name=custom_role_name,
         effective_permissions=effective_permissions,
+        biometric_login_enabled=effective_bio,
+        tenant_biometric_enabled=tenant_bio,
+        branch_biometric_enabled=branch_bio,
     )
 
 
@@ -228,15 +282,23 @@ def login(
             headers={"Retry-After": str(retry_after)},
         )
 
+    raw_pin = (payload.pin if payload.pin is not None else payload.password) or ""
+    clean_pin = raw_pin.strip()
+    if not is_valid_pin_6(clean_pin):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="PIN masuk harus berupa 6 angka (0-9).",
+        )
+
     user = _find_user_by_login_identifier(db, identifier_raw)
 
-    if user is None:
-        verify_password(_DUMMY_PASSWORD_HASH, payload.password)
-        password_ok = False
+    if user is None or not user.pin_hash:
+        verify_password(_DUMMY_PASSWORD_HASH, clean_pin)
+        pin_ok = False
     else:
-        password_ok = verify_password(user.password_hash, payload.password)
+        pin_ok = verify_password(user.pin_hash, clean_pin)
 
-    if not password_ok:
+    if not pin_ok:
         _record_login_failure(ip_key, lockout_ident)
         log_audit(
             db,
@@ -463,6 +525,311 @@ def logout(
     return {"status": "ok"}
 
 
+@router.post("/change-pin", response_model=ChangePinResponse)
+@limiter.limit("15/minute")
+def change_pin(
+    payload: ChangePinRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChangePinResponse:
+    """Ubah PIN 6 angka milik akun aktif dengan hash Argon2id + rotasi refresh token."""
+    if not is_valid_pin_6(payload.new_pin) or not is_valid_pin_6(payload.confirm_pin):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="PIN baru wajib berupa tepat 6 angka (0-9).",
+        )
+    if payload.new_pin.strip() != payload.confirm_pin.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Konfirmasi PIN 6 angka tidak cocok.",
+        )
+
+    if payload.current_pin is not None:
+        if not is_valid_pin_6(payload.current_pin):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="PIN saat ini wajib berupa 6 angka.",
+            )
+        target_hash = current_user.pin_hash or current_user.password_hash
+        if not verify_password(target_hash, payload.current_pin.strip()):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="PIN saat ini tidak sesuai.",
+            )
+
+    now = utcnow()
+    hashed = hash_password(payload.new_pin.strip())
+    current_user.pin_hash = hashed
+    current_user.password_hash = hashed
+
+    raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+    remember_me = False
+    token_family = generate_uuid()
+    if raw_refresh:
+        token_row = db.execute(
+            select(RefreshToken).where(RefreshToken.token_hash == hash_token(raw_refresh))
+        ).scalar_one_or_none()
+        if (
+            token_row is not None
+            and token_row.user_id == current_user.id
+            and token_row.revoked_at is None
+        ):
+            remember_me = bool(getattr(token_row, "remember_me", False))
+            token_family = token_row.token_family
+            token_row.revoked_at = now
+
+    refresh_days = REMEMBER_ME_REFRESH_DAYS if remember_me else DEFAULT_REFRESH_DAYS
+    refresh_max_age = refresh_days * 86400
+    new_raw_refresh = generate_opaque_token()
+    db.add(
+        RefreshToken(
+            token_hash=hash_token(new_raw_refresh),
+            token_family=token_family,
+            user_id=current_user.id,
+            tenant_id=current_user.tenant_id,
+            expires_at=now + timedelta(days=refresh_days),
+            remember_me=remember_me,
+            ip_address=_client_ip(request),
+            user_agent=(request.headers.get("User-Agent") or "")[:255] or None,
+        )
+    )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="account_pin_changed",
+        entity_type="user",
+        entity_public_id=current_user.public_id,
+        after_data={"pin_changed": True},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+
+    access_token = create_access_token(
+        user_public_id=current_user.public_id,
+        role=current_user.role,
+        tenant_id=current_user.tenant_id,
+        branch_id=current_user.branch_id,
+    )
+    set_auth_cookies(
+        response,
+        access_token=access_token,
+        refresh_token=new_raw_refresh,
+        refresh_max_age_seconds=refresh_max_age,
+    )
+    return ChangePinResponse(
+        status="ok",
+        message="PIN 6 angka baru berhasil disimpan.",
+    )
+
+
+@router.post("/biometric-status", response_model=BiometricStatusResponse)
+@limiter.limit("60/minute")
+def check_biometric_login_status(
+    payload: BiometricStatusRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> BiometricStatusResponse:
+    """Cek apakah login sidik jari aktif untuk owner/vendor/outlet milik akun tersimpan."""
+    _ = request
+    user = _find_user_by_login_identifier(db, payload.identifier.strip())
+    if user is None or not user.is_active:
+        return BiometricStatusResponse(biometric_login_enabled=False)
+    effective_bio, _, _ = resolve_user_biometric_policy(db, user)
+    return BiometricStatusResponse(biometric_login_enabled=effective_bio)
+
+
+@router.post("/biometric/register", response_model=BiometricRegisterResponse)
+@limiter.limit("20/minute")
+def register_biometric_device(
+    payload: BiometricRegisterRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BiometricRegisterResponse:
+    """Ikat token perangkat sidik jari Android ke akun & tenant_id yang sah."""
+    effective_bio, _, _ = resolve_user_biometric_policy(db, current_user)
+    if not effective_bio:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Login sidik jari belum diaktifkan oleh Owner / Outlet.",
+        )
+
+    clean_device = payload.device_id.strip()[:120]
+    raw_bio_token = generate_opaque_token()
+    bio_hash = hash_token(raw_bio_token)
+    now = utcnow()
+
+    cred = db.execute(
+        select(UserBiometricCredential).where(
+            UserBiometricCredential.user_id == current_user.id,
+            UserBiometricCredential.device_id == clean_device,
+        )
+    ).scalar_one_or_none()
+    if cred is None:
+        cred = UserBiometricCredential(
+            user_id=current_user.id,
+            tenant_id=current_user.tenant_id,
+            device_id=clean_device,
+            device_label=(payload.device_label or "Android Niatra").strip()[:120],
+            token_hash=bio_hash,
+            is_active=True,
+            last_used_at=now,
+        )
+        db.add(cred)
+    else:
+        cred.tenant_id = current_user.tenant_id
+        cred.device_label = (payload.device_label or cred.device_label or "Android Niatra")[:120]
+        cred.token_hash = bio_hash
+        cred.is_active = True
+        cred.last_used_at = now
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="biometric_device_registered",
+        entity_type="user",
+        entity_public_id=current_user.public_id,
+        after_data={"device_id": clean_device},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return BiometricRegisterResponse(
+        biometric_login_enabled=True,
+        biometric_token=raw_bio_token,
+        device_id=clean_device,
+    )
+
+
+@router.post("/biometric-login", response_model=UserProfileResponse)
+@limiter.limit("30/minute")
+def biometric_login(
+    payload: BiometricLoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    """Masuk via sidik jari Android dengan verifikasi token perangkat & kebijakan owner/outlet."""
+    identifier_raw = payload.identifier.strip()
+    identifier_norm = identifier_raw.lower()
+    if "@" not in identifier_norm and any(ch.isdigit() for ch in identifier_norm):
+        lockout_ident = normalize_phone_id(identifier_raw) or identifier_norm
+    else:
+        lockout_ident = identifier_norm
+    ip_addr = _client_ip(request)
+    ip_key = ip_addr or "unknown"
+    user_agent = (request.headers.get("User-Agent") or "")[:255] or None
+
+    retry_after = _check_login_lockout(ip_key, lockout_ident)
+    if retry_after is not None:
+        wait_minutes = max(1, int(math.ceil(retry_after / 60)))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Terlalu banyak percobaan masuk. Tunggu {wait_minutes} menit lagi.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    user = _find_user_by_login_identifier(db, identifier_raw)
+    if user is None or not user.is_active:
+        _record_login_failure(ip_key, lockout_ident)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Kredensial sidik jari tidak valid atau akun belum aktif.",
+        )
+
+    if user.role != "superadmin":
+        assert_tenant_subscription_active(db, user.tenant_id)
+
+    effective_bio, _, _ = resolve_user_biometric_policy(db, user)
+    if not effective_bio:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Login sidik jari sedang dinonaktifkan oleh Owner / Outlet. Silakan masuk memakai PIN 6 angka.",
+        )
+
+    clean_device = payload.device_id.strip()[:120]
+    cred = db.execute(
+        select(UserBiometricCredential).where(
+            UserBiometricCredential.user_id == user.id,
+            UserBiometricCredential.tenant_id == user.tenant_id,
+            UserBiometricCredential.device_id == clean_device,
+            UserBiometricCredential.is_active.is_(True),
+        )
+    ).scalar_one_or_none()
+
+    presented_hash = hash_token(payload.biometric_token.strip())
+    if cred is None or not hmac.compare_digest(cred.token_hash, presented_hash):
+        _record_login_failure(ip_key, lockout_ident)
+        log_audit(
+            db,
+            user_id=user.id,
+            tenant_id=user.tenant_id,
+            action="login_biometric_failed",
+            entity_type="user",
+            entity_public_id=user.public_id,
+            after_data={"device_id": clean_device},
+            ip_address=ip_addr,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesi sidik jari perangkat tidak valid. Silakan masuk memakai PIN 6 angka.",
+        )
+
+    _reset_login_failures(ip_key, lockout_ident)
+    now = utcnow()
+    cred.last_used_at = now
+    remember_me = bool(payload.remember_me)
+    refresh_days = REMEMBER_ME_REFRESH_DAYS if remember_me else DEFAULT_REFRESH_DAYS
+    refresh_max_age = refresh_days * 86400
+    raw_refresh = generate_opaque_token()
+    token_family = generate_uuid()
+
+    db.add(
+        RefreshToken(
+            token_hash=hash_token(raw_refresh),
+            token_family=token_family,
+            user_id=user.id,
+            tenant_id=user.tenant_id,
+            expires_at=now + timedelta(days=refresh_days),
+            remember_me=remember_me,
+            ip_address=ip_addr,
+            user_agent=user_agent,
+        )
+    )
+    user.last_login_at = now
+    log_audit(
+        db,
+        user_id=user.id,
+        tenant_id=user.tenant_id,
+        action="login_biometric_success",
+        entity_type="user",
+        entity_public_id=user.public_id,
+        after_data={"device_id": clean_device, "role": user.role},
+        ip_address=ip_addr,
+    )
+    db.commit()
+    db.refresh(user)
+
+    access_token = create_access_token(
+        user_public_id=user.public_id,
+        role=user.role,
+        tenant_id=user.tenant_id,
+        branch_id=user.branch_id,
+    )
+    set_auth_cookies(
+        response,
+        access_token=access_token,
+        refresh_token=raw_refresh,
+        refresh_max_age_seconds=refresh_max_age,
+    )
+    return _build_user_profile(db, user)
+
+
 @router.get("/me", response_model=UserProfileResponse)
 def get_me(
     current_user: User = Depends(get_current_user),
@@ -472,6 +839,69 @@ def get_me(
 
 
 v1_auth_router = APIRouter(prefix="/api/v1/auth", tags=["AuthV1"])
+
+
+@v1_auth_router.post("/login", response_model=UserProfileResponse)
+@limiter.limit("60/minute")
+def login_v1(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    return login(payload=payload, request=request, response=response, db=db)
+
+
+@v1_auth_router.post("/change-pin", response_model=ChangePinResponse)
+@limiter.limit("15/minute")
+def change_pin_v1(
+    payload: ChangePinRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChangePinResponse:
+    return change_pin(
+        payload=payload,
+        request=request,
+        response=response,
+        current_user=current_user,
+        db=db,
+    )
+
+
+@v1_auth_router.post("/biometric-status", response_model=BiometricStatusResponse)
+@limiter.limit("60/minute")
+def check_biometric_login_status_v1(
+    payload: BiometricStatusRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> BiometricStatusResponse:
+    return check_biometric_login_status(payload=payload, request=request, db=db)
+
+
+@v1_auth_router.post("/biometric/register", response_model=BiometricRegisterResponse)
+@limiter.limit("20/minute")
+def register_biometric_device_v1(
+    payload: BiometricRegisterRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BiometricRegisterResponse:
+    return register_biometric_device(
+        payload=payload, request=request, current_user=current_user, db=db
+    )
+
+
+@v1_auth_router.post("/biometric-login", response_model=UserProfileResponse)
+@limiter.limit("30/minute")
+def biometric_login_v1(
+    payload: BiometricLoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    return biometric_login(payload=payload, request=request, response=response, db=db)
 
 
 @v1_auth_router.get("/me", response_model=UserProfileResponse)

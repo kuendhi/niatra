@@ -22,7 +22,7 @@ from app.services.accounting_service import ensure_tenant_coa
 from app.services.audit_service import log_audit
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
 from app.services.inventory_service import get_or_create_default_warehouse
-from app.services.security_utils import ensure_utc, hash_password, slugify_name, utcnow
+from app.services.security_utils import ensure_utc, hash_password, is_valid_pin_6, slugify_name, utcnow
 
 router = APIRouter(prefix="/api/superadmin", tags=["SuperAdmin"])
 
@@ -139,12 +139,24 @@ def create_vendor_tenant(
     db.add(main_branch)
     db.flush()
 
+    raw_owner_pin = (
+        payload.owner_pin if payload.owner_pin is not None else payload.owner_password
+    ) or ""
+    clean_owner_pin = raw_owner_pin.strip()
+    if not is_valid_pin_6(clean_owner_pin):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="PIN awal owner wajib berupa tepat 6 angka (0-9).",
+        )
+    owner_pin_hash = hash_password(clean_owner_pin)
+
     owner = User(
         tenant_id=tenant.public_id,
         branch_id=main_branch.public_id,
         full_name=payload.owner_name.strip(),
         identifier=owner_identifier,
-        password_hash=hash_password(payload.owner_password),
+        password_hash=owner_pin_hash,
+        pin_hash=owner_pin_hash,
         role="owner",
         is_active=True,
     )
@@ -300,7 +312,18 @@ def reset_owner_password(
             detail="Akun owner vendor tidak ditemukan.",
         )
 
-    owner.password_hash = hash_password(payload.new_password)
+    raw_new_pin = (
+        payload.new_pin if payload.new_pin is not None else payload.new_password
+    ) or ""
+    clean_new_pin = raw_new_pin.strip()
+    if not is_valid_pin_6(clean_new_pin):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="PIN baru owner wajib berupa tepat 6 angka (0-9).",
+        )
+    hashed_pin = hash_password(clean_new_pin)
+    owner.password_hash = hashed_pin
+    owner.pin_hash = hashed_pin
     db.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == owner.id, RefreshToken.revoked_at.is_(None))

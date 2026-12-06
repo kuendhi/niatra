@@ -3,12 +3,17 @@ import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import {
   deleteAccountAvatar,
-  updateAccountPassword,
+  updateAccountPin,
   updateAccountProfile,
   uploadAccountAvatar,
 } from '../services/accountService'
 import { ApiError } from '../services/api'
-import { useAuth } from '../stores/authStore'
+import { buildOfflineSessionSnapshot, useAuth } from '../stores/authStore'
+import {
+  isAndroidHybridApp,
+  saveAndroidOfflineLoginProfile,
+} from '../utils/androidBridge'
+import { saveWebOfflineLoginProfile } from '../utils/localOfflineStore'
 import { resolveMediaUrl } from '../utils/media'
 
 const LAST_LOGIN_STORAGE_KEY = 'niatra_last_login_identity'
@@ -48,26 +53,6 @@ function syncLastLoginIdentifier(newIdentifier: string): void {
   }
 }
 
-function evaluatePasswordStrength(pw: string): {
-  level: number
-  label: string
-} {
-  if (!pw) return { level: 0, label: 'Belum diisi' }
-  let score = 0
-  if (pw.length >= 8) score += 1
-  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1
-  if (/\d/.test(pw)) score += 1
-  if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 12) score += 1
-
-  if (pw.length < 8 || score <= 1) {
-    return { level: 1, label: 'Lemah' }
-  }
-  if (score <= 2) {
-    return { level: 2, label: 'Cukup' }
-  }
-  return { level: 3, label: 'Kuat' }
-}
-
 export function AccountProfilePage() {
   const { user, refreshUser } = useAuth()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -87,10 +72,10 @@ export function AccountProfilePage() {
   const [email, setEmail] = useState(initialEmail)
   const [phone, setPhone] = useState(initialPhone)
 
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [showNewPw, setShowNewPw] = useState(false)
-  const [showConfirmPw, setShowConfirmPw] = useState(false)
+  const [newPin, setNewPin] = useState('')
+  const [confirmPin, setConfirmPin] = useState('')
+  const [showNewPin, setShowNewPin] = useState(false)
+  const [showConfirmPin, setShowConfirmPin] = useState(false)
 
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarBroken, setAvatarBroken] = useState(false)
@@ -121,7 +106,7 @@ export function AccountProfilePage() {
   const avatarSrc = resolveMediaUrl(user?.avatar_url)
   const showAvatarImage = Boolean(avatarSrc) && !avatarBroken
 
-  const pwStrength = evaluatePasswordStrength(newPassword)
+  const pinValid = /^\d{6}$/.test(newPin)
 
   function showSuccessToast(message: string) {
     setErrorMsg('')
@@ -197,33 +182,44 @@ export function AccountProfilePage() {
     }
   }
 
-  async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
+  async function handleChangePin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (passwordBusy) return
 
     setErrorMsg('')
     setToastMsg('')
-    if (newPassword.length < 8) {
-      setErrorMsg('Kata sandi baru minimal 8 karakter.')
+    if (!/^\d{6}$/.test(newPin)) {
+      setErrorMsg('PIN baru wajib berupa tepat 6 angka (0-9).')
       return
     }
-    if (newPassword !== confirmPassword) {
-      setErrorMsg('Ulangi kata sandi baru harus sama persis.')
+    if (newPin !== confirmPin) {
+      setErrorMsg('Ulangi PIN 6 angka baru harus sama persis.')
       return
     }
 
     setPasswordBusy(true)
     try {
-      const res = await updateAccountPassword({
-        new_password: newPassword,
-        confirm_password: confirmPassword,
+      const res = await updateAccountPin({
+        new_pin: newPin,
+        confirm_pin: confirmPin,
       })
-      setNewPassword('')
-      setConfirmPassword('')
-      showSuccessToast(res.message || 'Kata sandi baru berhasil disimpan.')
+      if (user) {
+        const snapshotJson = JSON.stringify(buildOfflineSessionSnapshot(user))
+        const targetId = (user.email || user.identifier || user.phone || '').trim()
+        const tid = user.tenant?.public_id || user.tenant_id || (user.role === 'superadmin' ? 'superadmin' : 'default')
+        if (targetId) {
+          if (isAndroidHybridApp()) {
+            saveAndroidOfflineLoginProfile(targetId, newPin, snapshotJson)
+          }
+          await saveWebOfflineLoginProfile(targetId, newPin, snapshotJson, tid)
+        }
+      }
+      setNewPin('')
+      setConfirmPin('')
+      showSuccessToast(res.message || 'PIN 6 angka baru berhasil disimpan.')
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiError ? err.message : 'Gagal memperbarui kata sandi.',
+        err instanceof ApiError ? err.message : 'Gagal memperbarui PIN 6 angka.',
       )
     } finally {
       setPasswordBusy(false)
@@ -232,8 +228,8 @@ export function AccountProfilePage() {
 
   return (
     <AppShell
-      title="Akun & Keamanan Login"
-      subtitle="Foto profil, email, No. HP/WA & kata sandi pribadi"
+      title="Akun & PIN Login"
+      subtitle="Foto profil, email, No. HP/WA & PIN 6 angka pribadi"
     >
       <div className="flex flex-col gap-[6px] lg:gap-3">
         {/* Header Halaman Ringkas */}
@@ -421,88 +417,75 @@ export function AccountProfilePage() {
           </form>
         </section>
 
-        {/* Kartu 3 — Ubah Kata Sandi (Custom Password) */}
+        {/* Kartu 3 — Ubah PIN Masuk 6 Angka */}
         <section className="pond-card p-3 lg:p-5">
-          <h2 className="pond-h2 text-[var(--blue-navy-text)]">Ubah Kata Sandi</h2>
+          <h2 className="pond-h2 text-[var(--blue-navy-text)]">Ubah PIN Masuk (6 Angka)</h2>
           <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-            Gunakan minimal 8 karakter campuran huruf dan angka agar akun kolam aman.
+            Gunakan tepat 6 digit angka yang mudah Anda ingat untuk masuk ke Niatra.
           </p>
 
-          <form onSubmit={(e) => void handleChangePassword(e)} className="mt-3 space-y-2.5">
+          <form onSubmit={(e) => void handleChangePin(e)} className="mt-3 space-y-2.5">
             <div className="grid gap-2.5 lg:grid-cols-2">
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="pw_new" className="pond-body font-bold text-[var(--blue-navy-text)]">
-                    Kata Sandi Baru
+                    PIN Baru (6 Angka)
                   </label>
                   <button
                     type="button"
-                    onClick={() => setShowNewPw((prev) => !prev)}
+                    onClick={() => setShowNewPin((prev) => !prev)}
                     className="text-[11px] font-bold text-[var(--blue-pond)]"
                   >
-                    {showNewPw ? 'Sembunyikan' : 'Lihat'}
+                    {showNewPin ? 'Sembunyikan' : 'Lihat'}
                   </button>
                 </div>
                 <input
                   id="pw_new"
                   data-testid="account-pw-new"
-                  type={showNewPw ? 'text' : 'password'}
+                  type={showNewPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
                   autoComplete="new-password"
                   required
-                  minLength={8}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="pond-input min-h-[40px] w-full px-3 py-2"
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Contoh: 123456"
+                  className="pond-input min-h-[44px] w-full px-3 py-2 text-[16px] font-bold tracking-[0.25em]"
                 />
-                {newPassword.length > 0 && (
-                  <div className="mt-1 flex items-center gap-1.5">
-                    <div className="flex flex-1 gap-1">
-                      <span
-                        className={`h-1.5 flex-1 rounded-full ${
-                          pwStrength.level >= 1 ? 'bg-[#F59E0B]' : 'bg-[#D6EBF7]'
-                        }`}
-                      />
-                      <span
-                        className={`h-1.5 flex-1 rounded-full ${
-                          pwStrength.level >= 2 ? 'bg-[#2EC5E6]' : 'bg-[#D6EBF7]'
-                        }`}
-                      />
-                      <span
-                        className={`h-1.5 flex-1 rounded-full ${
-                          pwStrength.level >= 3 ? 'bg-[#0A6EBD]' : 'bg-[#D6EBF7]'
-                        }`}
-                      />
-                    </div>
-                    <span className="text-[10.5px] font-bold text-[var(--blue-deep)]">
-                      {pwStrength.label}
-                    </span>
-                  </div>
+                {newPin.length > 0 && (
+                  <p className={`text-[11px] font-bold ${pinValid ? 'text-[#0A6EBD]' : 'text-[#B45309]'}`}>
+                    {pinValid ? 'Format PIN 6 angka siap disimpan' : `${newPin.length}/6 angka`}
+                  </p>
                 )}
               </div>
 
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="pw_confirm" className="pond-body font-bold text-[var(--blue-navy-text)]">
-                    Ulangi Kata Sandi Baru
+                    Ulangi PIN Baru (6 Angka)
                   </label>
                   <button
                     type="button"
-                    onClick={() => setShowConfirmPw((prev) => !prev)}
+                    onClick={() => setShowConfirmPin((prev) => !prev)}
                     className="text-[11px] font-bold text-[var(--blue-pond)]"
                   >
-                    {showConfirmPw ? 'Sembunyikan' : 'Lihat'}
+                    {showConfirmPin ? 'Sembunyikan' : 'Lihat'}
                   </button>
                 </div>
                 <input
                   id="pw_confirm"
                   data-testid="account-pw-confirm"
-                  type={showConfirmPw ? 'text' : 'password'}
+                  type={showConfirmPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
                   autoComplete="new-password"
                   required
-                  minLength={8}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="pond-input min-h-[40px] w-full px-3 py-2"
+                  value={confirmPin}
+                  onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Ketik ulang 6 angka"
+                  className="pond-input min-h-[44px] w-full px-3 py-2 text-[16px] font-bold tracking-[0.25em]"
                 />
               </div>
             </div>
@@ -513,7 +496,7 @@ export function AccountProfilePage() {
               disabled={passwordBusy}
               className="flex min-h-[44px] w-full items-center justify-center rounded-[14px] bg-gradient-to-r from-[#063A5E] to-[#0A6EBD] px-4 text-[13.5px] font-bold text-white shadow-[var(--shadow-card)] hover:brightness-105 disabled:opacity-60 lg:w-auto lg:min-w-[220px]"
             >
-              {passwordBusy ? 'Menyimpan...' : 'Simpan Kata Sandi Baru'}
+              {passwordBusy ? 'Menyimpan...' : 'Simpan PIN 6 Angka'}
             </button>
           </form>
         </section>

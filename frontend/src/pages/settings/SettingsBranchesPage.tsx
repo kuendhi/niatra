@@ -19,7 +19,7 @@ import type {
 import { useAccess } from '../../utils/access'
 
 export function SettingsBranchesPage() {
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const { canAccess, hasAddon, maxBranches: accessMaxBranches } = useAccess()
   const canViewSettings = canAccess('settings', 'view')
   const isOwner = user?.role === 'owner'
@@ -41,6 +41,7 @@ export function SettingsBranchesPage() {
   const [branchPhone, setBranchPhone] = useState('')
   const [branchAddress, setBranchAddress] = useState('')
   const [branchActive, setBranchActive] = useState(true)
+  const [branchBiometricMode, setBranchBiometricMode] = useState<'inherit' | 'enabled' | 'disabled'>('inherit')
   const [savingBranch, setSavingBranch] = useState(false)
 
   // Form Inline Kolam/Gudang
@@ -88,6 +89,7 @@ export function SettingsBranchesPage() {
     setBranchPhone('')
     setBranchAddress('')
     setBranchActive(true)
+    setBranchBiometricMode('inherit')
     setBranchFormOpen(true)
   }
 
@@ -97,6 +99,13 @@ export function SettingsBranchesPage() {
     setBranchPhone(branch.phone || '')
     setBranchAddress(branch.address || '')
     setBranchActive(branch.is_active)
+    setBranchBiometricMode(
+      branch.biometric_login_enabled === true
+        ? 'enabled'
+        : branch.biometric_login_enabled === false
+          ? 'disabled'
+          : 'inherit',
+    )
     setBranchFormOpen(true)
   }
 
@@ -107,6 +116,12 @@ export function SettingsBranchesPage() {
     setFeedback(null)
     try {
       if (editingBranch) {
+        const bioVal =
+          branchBiometricMode === 'enabled'
+            ? true
+            : branchBiometricMode === 'disabled'
+              ? false
+              : null
         await apiRequest<BranchItem>(`/branches/${editingBranch.public_id}`, {
           method: 'PATCH',
           body: JSON.stringify({
@@ -114,8 +129,10 @@ export function SettingsBranchesPage() {
             phone: branchPhone.trim() || null,
             address: branchAddress.trim() || null,
             is_active: branchActive,
+            biometric_login_enabled: bioVal,
           }),
         })
+        await refreshUser(true)
         setFeedback({ type: 'ok', text: `Cabang "${branchName.trim()}" berhasil diperbarui.` })
       } else {
         await apiRequest<BranchItem>('/branches', {
@@ -354,6 +371,30 @@ export function SettingsBranchesPage() {
                         />
                       </div>
                     </div>
+                    {editingBranch && (
+                      <div className="rounded-[10px] border border-[var(--border)] bg-white p-2.5">
+                        <label
+                          htmlFor="branch-biometric-select"
+                          className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]"
+                        >
+                          Login Sidik Jari Android (Outlet Ini)
+                        </label>
+                        <select
+                          id="branch-biometric-select"
+                          value={branchBiometricMode}
+                          onChange={(e) =>
+                            setBranchBiometricMode(
+                              e.target.value as 'inherit' | 'enabled' | 'disabled',
+                            )
+                          }
+                          className="pond-input min-h-[42px] w-full px-2.5 text-[12.5px] font-semibold"
+                        >
+                          <option value="inherit">Ikut Pengaturan Farm Utama (Owner)</option>
+                          <option value="enabled">Aktifkan Sidik Jari di Outlet Ini</option>
+                          <option value="disabled">Nonaktifkan Sidik Jari di Outlet Ini</option>
+                        </select>
+                      </div>
+                    )}
                     {editingBranch && !editingBranch.is_main && (
                       <label className="flex items-center justify-between rounded-[10px] border border-[var(--border)] bg-white px-3 py-2">
                         <span className="text-[12.5px] font-bold">Status Cabang Aktif</span>
@@ -403,6 +444,14 @@ export function SettingsBranchesPage() {
                         </p>
                         <p className="pond-meta mt-0.5 line-clamp-1 text-[var(--text-muted)]">
                           {branch.phone || 'Tanpa telepon'}
+                        </p>
+                        <p className="pond-meta mt-0.5 text-[var(--blue-pond)]">
+                          Sidik Jari:{' '}
+                          {branch.biometric_login_enabled === true
+                            ? 'Aktif Khusus Outlet'
+                            : branch.biometric_login_enabled === false
+                              ? 'Nonaktif di Outlet'
+                              : 'Ikut Pengaturan Farm'}
                         </p>
                       </div>
 

@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
@@ -24,11 +24,11 @@ def _client_ip(request: Request) -> Optional[str]:
     return request.client.host[:45] if request.client else None
 
 
-@router.get("", response_model=list[BranchResponse])
+@router.get("", response_model=List[BranchResponse])
 def list_branches(
     current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
     db: Session = Depends(get_db),
-) -> list[BranchResponse]:
+) -> List[BranchResponse]:
     repo = TenantScopedRepository(db, Branch, current_user.tenant_id)
     stmt = repo.base_query().order_by(Branch.is_main.desc(), Branch.created_at.asc())
     rows = db.execute(stmt).scalars().all()
@@ -109,6 +109,7 @@ def update_branch(
         "address": branch.address,
         "phone": branch.phone,
         "is_active": branch.is_active,
+        "biometric_login_enabled": branch.biometric_login_enabled,
     }
 
     if payload.name is not None:
@@ -117,6 +118,8 @@ def update_branch(
         branch.address = payload.address.strip() or None
     if payload.phone is not None:
         branch.phone = payload.phone.strip() or None
+    if "biometric_login_enabled" in payload.model_fields_set:
+        branch.biometric_login_enabled = payload.biometric_login_enabled
     if payload.is_active is not None:
         if branch.is_main and not payload.is_active:
             raise HTTPException(

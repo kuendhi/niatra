@@ -57,8 +57,8 @@ export function SettingsHubPage() {
     {
       to: '/app/account',
       badge: 'Akun',
-      title: 'Akun & Password Login',
-      desc: 'Foto profil, email, No. HP/WA & sandi masuk',
+      title: 'Akun & PIN Login',
+      desc: 'Foto profil, email, No. HP/WA & PIN 6 angka',
       iconPath: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0',
     },
     {

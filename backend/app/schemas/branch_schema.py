@@ -14,6 +14,7 @@ class BranchUpdateRequest(BaseModel):
     address: Optional[str] = Field(default=None, max_length=500)
     phone: Optional[str] = Field(default=None, max_length=30)
     is_active: Optional[bool] = None
+    biometric_login_enabled: Optional[bool] = None
 
 
 class BranchResponse(BaseModel):
@@ -25,5 +26,6 @@ class BranchResponse(BaseModel):
     phone: Optional[str]
     is_main: bool
     is_active: bool
+    biometric_login_enabled: Optional[bool] = None
     created_at: datetime
     updated_at: datetime

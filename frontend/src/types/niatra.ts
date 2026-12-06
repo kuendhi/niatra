@@ -15,6 +15,7 @@ export interface TenantSummary {
   days_remaining: number
   max_branches: number
   is_public_marketplace: boolean
+  biometric_login_enabled?: boolean
   logo_url?: string | null
 }
 
@@ -45,6 +46,9 @@ export interface UserProfile {
   custom_role_id?: number | null
   custom_role_name?: string | null
   effective_permissions?: EffectivePermissionsMap
+  biometric_login_enabled?: boolean
+  tenant_biometric_enabled?: boolean
+  branch_biometric_enabled?: boolean | null
 }
 
 export interface SuperAdminTenant {
@@ -82,6 +86,7 @@ export interface TenantSettings {
   days_remaining: number
   max_branches: number
   is_public_marketplace: boolean
+  biometric_login_enabled?: boolean
   logo_url?: string | null
 }
 
@@ -92,6 +97,7 @@ export interface BranchItem {
   phone: string | null
   is_main: boolean
   is_active: boolean
+  biometric_login_enabled?: boolean | null
   created_at: string
   updated_at: string
 }
@@ -144,6 +150,7 @@ export interface KoiPrivateItem {
 
 export interface MarketplaceSettings {
   is_public_marketplace: boolean
+  biometric_login_enabled?: boolean
   store_slug: string | null
   store_city: string | null
   store_whatsapp: string | null
@@ -197,6 +204,7 @@ export interface ProfileSettings {
   logo_path: string | null
   logo_url: string | null
   is_public_marketplace: boolean
+  biometric_login_enabled?: boolean
   store_slug: string | null
   store_city: string | null
   store_whatsapp: string | null

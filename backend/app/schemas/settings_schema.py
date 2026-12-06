@@ -12,6 +12,7 @@ class ProfileSettingsResponse(BaseModel):
     logo_path: Optional[str]
     logo_url: Optional[str]
     is_public_marketplace: bool
+    biometric_login_enabled: bool = False
     store_slug: Optional[str]
     store_city: Optional[str]
     store_whatsapp: Optional[str]
@@ -21,6 +22,7 @@ class ProfileSettingsUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=150)
     farm_address: Optional[str] = Field(default=None, max_length=500)
     is_public_marketplace: Optional[bool] = None
+    biometric_login_enabled: Optional[bool] = None
     store_slug: Optional[str] = Field(default=None, min_length=3, max_length=100)
     store_city: Optional[str] = Field(default=None, max_length=100)
     store_whatsapp: Optional[str] = Field(default=None, max_length=30)
@@ -104,7 +106,8 @@ TeamRole = Literal["branch_admin", "staff"]
 class TeamMemberCreateRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=150)
     identifier: str = Field(..., min_length=3, max_length=150)
-    password: str = Field(..., min_length=8, max_length=128)
+    pin: Optional[str] = Field(default=None, min_length=6, max_length=6)
+    password: Optional[str] = Field(default=None, min_length=6, max_length=128)
     role: TeamRole = "staff"
     branch_id: Optional[str] = Field(default=None, min_length=36, max_length=36)
     custom_role_id: Optional[int] = Field(default=None, ge=1)
@@ -115,7 +118,8 @@ class TeamMemberUpdateRequest(BaseModel):
     role: Optional[TeamRole] = None
     branch_id: Optional[str] = Field(default=None, max_length=36)
     custom_role_id: Optional[int] = Field(default=None, ge=0)
-    password: Optional[str] = Field(default=None, min_length=8, max_length=128)
+    pin: Optional[str] = Field(default=None, min_length=6, max_length=6)
+    password: Optional[str] = Field(default=None, min_length=6, max_length=128)
     is_active: Optional[bool] = None
 
 

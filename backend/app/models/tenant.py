@@ -35,6 +35,7 @@ class Tenant(Base):
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     is_public_marketplace: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    biometric_login_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     store_slug: Mapped[Optional[str]] = mapped_column(
         String(100), unique=True, nullable=True, index=True
     )

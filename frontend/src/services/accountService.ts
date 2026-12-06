@@ -8,6 +8,12 @@ export interface UpdateAccountProfilePayload {
   current_password?: string
 }
 
+export interface UpdateAccountPinPayload {
+  current_pin?: string
+  new_pin: string
+  confirm_pin: string
+}
+
 export interface UpdateAccountPasswordPayload {
   current_password?: string
   new_password: string
@@ -40,11 +46,21 @@ export async function deleteAccountAvatar(): Promise<{ avatar_url: string | null
   })
 }
 
+export async function updateAccountPin(
+  payload: UpdateAccountPinPayload,
+): Promise<{ status: string; message: string }> {
+  return apiRequest<{ status: string; message: string }>('/v1/account/pin', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
 export async function updateAccountPassword(
   payload: UpdateAccountPasswordPayload,
 ): Promise<{ status: string; message: string }> {
-  return apiRequest<{ status: string; message: string }>('/v1/account/password', {
-    method: 'PUT',
-    body: JSON.stringify(payload),
+  return updateAccountPin({
+    current_pin: payload.current_password,
+    new_pin: payload.new_password,
+    confirm_pin: payload.confirm_password,
   })
 }

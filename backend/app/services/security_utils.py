@@ -112,3 +112,21 @@ def slugify_name(text: str) -> str:
     """Buat slug URL-safe dari nama farm."""
     cleaned = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return cleaned or "farm-koi"
+
+
+PIN_6_REGEX = re.compile(r"^\d{6}$")
+
+
+def is_valid_pin_6(raw_pin: Optional[str]) -> bool:
+    """Pastikan PIN tepat terdiri dari 6 digit angka."""
+    if raw_pin is None:
+        return False
+    return bool(PIN_6_REGEX.match(raw_pin.strip()))
+
+
+def normalize_pin_6(raw_pin: Optional[str]) -> Optional[str]:
+    """Kembalikan PIN 6 digit yang bersih atau None jika tidak valid."""
+    if raw_pin is None:
+        return None
+    cleaned = raw_pin.strip()
+    return cleaned if PIN_6_REGEX.match(cleaned) else None

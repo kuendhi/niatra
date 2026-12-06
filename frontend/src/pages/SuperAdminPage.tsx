@@ -83,7 +83,7 @@ export function SuperAdminPage() {
           main_branch_name: mainBranchName,
           owner_name: ownerName,
           owner_identifier: ownerIdentifier,
-          owner_password: ownerPassword,
+          owner_pin: ownerPassword,
           subscription_plan: subscriptionPlan,
           duration_days: Number(durationDays) || 30,
           max_branches: Number(maxBranches) || 1,
@@ -162,14 +162,14 @@ export function SuperAdminPage() {
         `/superadmin/tenants/${resetTarget.public_id}/reset-owner-password`,
         {
           method: 'POST',
-          body: JSON.stringify({ new_password: newOwnerPassword }),
+          body: JSON.stringify({ new_pin: newOwnerPassword }),
         },
       )
-      setFeedback({ type: 'ok', text: `Kata sandi owner "${resetTarget.name}" berhasil direset.` })
+      setFeedback({ type: 'ok', text: `PIN 6 angka owner "${resetTarget.name}" berhasil direset.` })
       setResetTarget(null)
       setNewOwnerPassword('')
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Gagal mereset sandi.'
+      const msg = err instanceof ApiError ? err.message : 'Gagal mereset PIN.'
       setFeedback({ type: 'err', text: msg })
     } finally {
       setSubmitting(false)
@@ -395,7 +395,7 @@ export function SuperAdminPage() {
                         }}
                         className="pond-btn-secondary min-h-[38px] px-2 py-1.5 text-[11px] lg:text-[12.5px]"
                       >
-                        Reset Sandi
+                        Reset PIN
                       </button>
                     </div>
                   </article>
@@ -501,18 +501,21 @@ export function SuperAdminPage() {
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="owner_password" className="text-xs font-bold text-[var(--blue-navy-text)]">
-                Kata Sandi Awal (min 8) *
+                PIN Owner Awal (6 Angka) *
               </label>
               <input
                 id="owner_password"
-                name="owner_password"
+                name="owner_pin"
                 type="password"
-                minLength={8}
+                inputMode="numeric"
+                pattern="\d{6}"
+                maxLength={6}
                 required
                 autoComplete="new-password"
                 value={ownerPassword}
-                onChange={(e) => setOwnerPassword(e.target.value)}
-                className="pond-input px-3 py-2"
+                onChange={(e) => setOwnerPassword(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="Contoh: 123456"
+                className="pond-input px-3 py-2 text-[15px] font-bold tracking-[0.2em]"
               />
             </div>
             <div className="flex flex-col gap-1">
@@ -573,27 +576,30 @@ export function SuperAdminPage() {
         </form>
       </BottomSheetModal>
 
-      {/* Bottom-Sheet / Modal Reset Sandi Owner */}
+      {/* Bottom-Sheet / Modal Reset PIN Owner */}
       <BottomSheetModal
         open={Boolean(resetTarget)}
-        title={`Reset Sandi — ${resetTarget?.name || ''}`}
+        title={`Reset PIN — ${resetTarget?.name || ''}`}
         onClose={() => setResetTarget(null)}
       >
         <form onSubmit={(e) => void handleResetPassword(e)} method="POST" className="space-y-4">
           <div className="flex flex-col gap-1">
             <label htmlFor="reset-owner-pass" className="text-sm font-bold text-[var(--blue-navy-text)]">
-              Kata Sandi Baru Owner (min 8 karakter) *
+              PIN Baru Owner (6 Angka) *
             </label>
             <input
               id="reset-owner-pass"
-              name="new_password"
+              name="new_pin"
               type="password"
-              minLength={8}
+              inputMode="numeric"
+              pattern="\d{6}"
+              maxLength={6}
               required
               autoComplete="new-password"
               value={newOwnerPassword}
-              onChange={(e) => setNewOwnerPassword(e.target.value)}
-              className="pond-input w-full px-3.5 py-2.5"
+              onChange={(e) => setNewOwnerPassword(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="Contoh: 123456"
+              className="pond-input w-full px-3.5 py-2.5 text-[16px] font-bold tracking-[0.25em]"
             />
           </div>
           <button
@@ -601,7 +607,7 @@ export function SuperAdminPage() {
             disabled={submitting}
             className="pond-btn-primary flex w-full items-center justify-center px-5 py-3 text-base disabled:opacity-60"
           >
-            {submitting ? 'Menyimpan...' : 'Simpan Sandi Baru'}
+            {submitting ? 'Menyimpan...' : 'Simpan PIN Baru'}
           </button>
         </form>
       </BottomSheetModal>

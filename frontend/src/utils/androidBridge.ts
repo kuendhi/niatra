@@ -209,6 +209,20 @@ declare global {
       captureGpsAddress?: () => string | boolean | void
       requestGpsLocation?: (timeoutMs?: number) => string | boolean | void
       getCurrentGpsLocation?: () => string
+      canUseBiometric?: () => boolean
+      getBiometricDeviceId?: () => string
+      saveBiometricBinding?: (
+        identifier: string,
+        biometricToken: string,
+        enabled: boolean,
+      ) => boolean
+      syncBiometricPolicy?: (identifier: string, enabled: boolean) => boolean
+      getBiometricAccountStatus?: (identifier: string) => string
+      authenticateWithBiometric?: (
+        identifier: string,
+        title: string,
+        subtitle: string,
+      ) => void
     }
     onNiatraPrinterResult?: (result: RawAndroidPrinterResult) => void
     onNiatraSpeechResult?: (detail: NativeSpeechResultDetail | string) => void
@@ -552,6 +566,170 @@ export function clearAndroidOfflineSessionOnLogout(): void {
   } catch {
     // Abaikan error bridge saat logout
   }
+}
+
+export interface AndroidBiometricStatusResult {
+  enabled: boolean
+  has_token: boolean
+  has_session: boolean
+}
+
+export interface AndroidBiometricPromptResult {
+  success: boolean
+  identifier: string
+  biometricToken: string | null
+  session: unknown | null
+  error?: string
+}
+
+export function canUseAndroidBiometric(): boolean {
+  if (!isAndroidHybridApp()) return false
+  try {
+    return Boolean(window.NiatraBridge?.canUseBiometric?.())
+  } catch {
+    return false
+  }
+}
+
+export function getAndroidBiometricDeviceId(): string {
+  if (!isAndroidHybridApp()) return ''
+  try {
+    return String(window.NiatraBridge?.getBiometricDeviceId?.() || '').trim()
+  } catch {
+    return ''
+  }
+}
+
+export function saveAndroidBiometricBinding(
+  identifier: string,
+  biometricToken: string,
+  enabled: boolean,
+): boolean {
+  if (
+    !isAndroidHybridApp() ||
+    typeof window.NiatraBridge?.saveBiometricBinding !== 'function'
+  ) {
+    return false
+  }
+  try {
+    return Boolean(
+      window.NiatraBridge.saveBiometricBinding(identifier, biometricToken, enabled),
+    )
+  } catch {
+    return false
+  }
+}
+
+export function syncAndroidBiometricPolicy(
+  identifier: string,
+  enabled: boolean,
+): boolean {
+  if (
+    !isAndroidHybridApp() ||
+    typeof window.NiatraBridge?.syncBiometricPolicy !== 'function'
+  ) {
+    return false
+  }
+  try {
+    return Boolean(window.NiatraBridge.syncBiometricPolicy(identifier, enabled))
+  } catch {
+    return false
+  }
+}
+
+export function getAndroidBiometricAccountStatus(
+  identifier: string,
+): AndroidBiometricStatusResult {
+  if (
+    !isAndroidHybridApp() ||
+    typeof window.NiatraBridge?.getBiometricAccountStatus !== 'function'
+  ) {
+    return { enabled: false, has_token: false, has_session: false }
+  }
+  try {
+    const raw = window.NiatraBridge.getBiometricAccountStatus(identifier)
+    if (!raw) return { enabled: false, has_token: false, has_session: false }
+    const parsed = JSON.parse(raw) as Partial<AndroidBiometricStatusResult>
+    return {
+      enabled: Boolean(parsed.enabled),
+      has_token: Boolean(parsed.has_token),
+      has_session: Boolean(parsed.has_session),
+    }
+  } catch {
+    return { enabled: false, has_token: false, has_session: false }
+  }
+}
+
+export function authenticateWithAndroidBiometric(
+  identifier: string,
+  title = 'Masuk dengan Sidik Jari',
+  subtitle = 'Tempelkan sidik jari Anda untuk masuk ke Niatra',
+  timeoutMs = 30000,
+): Promise<AndroidBiometricPromptResult> {
+  if (
+    !isAndroidHybridApp() ||
+    typeof window.NiatraBridge?.authenticateWithBiometric !== 'function'
+  ) {
+    return Promise.resolve({
+      success: false,
+      identifier,
+      biometricToken: null,
+      session: null,
+      error: 'Sidik jari hanya tersedia di Aplikasi Android Niatra.',
+    })
+  }
+
+  return new Promise<AndroidBiometricPromptResult>((resolve) => {
+    let settled = false
+    const timer = window.setTimeout(() => {
+      if (settled) return
+      settled = true
+      window.removeEventListener('niatra-biometric-result', handleEvent)
+      resolve({
+        success: false,
+        identifier,
+        biometricToken: null,
+        session: null,
+        error: 'Waktu verifikasi sidik jari habis. Coba lagi atau masukkan PIN 6 angka.',
+      })
+    }, timeoutMs)
+
+    const handleEvent = (ev: Event) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      window.removeEventListener('niatra-biometric-result', handleEvent)
+      const detail = (ev as CustomEvent<Record<string, unknown>>).detail || {}
+      resolve({
+        success: Boolean(detail.success),
+        identifier: typeof detail.identifier === 'string' ? detail.identifier : identifier,
+        biometricToken:
+          typeof detail.biometric_token === 'string' && detail.biometric_token.trim()
+            ? detail.biometric_token.trim()
+            : null,
+        session: detail.session ?? null,
+        error: typeof detail.error === 'string' ? detail.error : undefined,
+      })
+    }
+
+    window.addEventListener('niatra-biometric-result', handleEvent)
+    try {
+      window.NiatraBridge!.authenticateWithBiometric!(identifier, title, subtitle)
+    } catch {
+      if (!settled) {
+        settled = true
+        window.clearTimeout(timer)
+        window.removeEventListener('niatra-biometric-result', handleEvent)
+        resolve({
+          success: false,
+          identifier,
+          biometricToken: null,
+          session: null,
+          error: 'Gagal membuka pemindai sidik jari perangkat.',
+        })
+      }
+    }
+  })
 }
 
 function normalizePrinterResult(

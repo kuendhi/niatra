@@ -38,7 +38,13 @@ from app.services.media_service import (
     delete_uploaded_media_file,
     validate_and_save_branding_webp,
 )
-from app.services.security_utils import ensure_utc, hash_password, slugify_name, utcnow
+from app.services.security_utils import (
+    ensure_utc,
+    hash_password,
+    is_valid_pin_6,
+    slugify_name,
+    utcnow,
+)
 
 router = APIRouter(prefix="/api/v1/settings", tags=["Settings"])
 
@@ -64,6 +70,7 @@ def _to_profile_response(tenant: Tenant) -> ProfileSettingsResponse:
         logo_path=tenant.logo_path,
         logo_url=_media_url(tenant.logo_path),
         is_public_marketplace=tenant.is_public_marketplace,
+        biometric_login_enabled=bool(getattr(tenant, "biometric_login_enabled", False)),
         store_slug=tenant.store_slug or tenant.slug,
         store_city=tenant.store_city or tenant.city,
         store_whatsapp=tenant.store_whatsapp or tenant.phone_wa,
@@ -211,6 +218,7 @@ def update_profile_settings(
         "name": tenant.name,
         "farm_address": tenant.farm_address or tenant.address,
         "is_public_marketplace": tenant.is_public_marketplace,
+        "biometric_login_enabled": bool(getattr(tenant, "biometric_login_enabled", False)),
         "store_slug": tenant.store_slug,
         "store_city": tenant.store_city,
         "store_whatsapp": tenant.store_whatsapp,
@@ -224,6 +232,8 @@ def update_profile_settings(
         tenant.address = cleaned_addr
     if payload.is_public_marketplace is not None:
         tenant.is_public_marketplace = payload.is_public_marketplace
+    if payload.biometric_login_enabled is not None:
+        tenant.biometric_login_enabled = payload.biometric_login_enabled
     if payload.store_slug is not None:
         clean_slug = slugify_name(payload.store_slug)[:100]
         conflict = db.execute(
@@ -251,6 +261,7 @@ def update_profile_settings(
         "name": tenant.name,
         "farm_address": tenant.farm_address,
         "is_public_marketplace": tenant.is_public_marketplace,
+        "biometric_login_enabled": bool(getattr(tenant, "biometric_login_enabled", False)),
         "store_slug": tenant.store_slug,
         "store_city": tenant.store_city,
         "store_whatsapp": tenant.store_whatsapp,
@@ -651,12 +662,22 @@ def create_team_member(
         crole = _validate_custom_role(db, target_tenant_id, payload.custom_role_id)
         custom_role_name = crole.name
 
+    raw_member_pin = (payload.pin if payload.pin is not None else payload.password) or ""
+    clean_member_pin = raw_member_pin.strip()
+    if not is_valid_pin_6(clean_member_pin):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="PIN masuk staf wajib berupa tepat 6 angka (0-9).",
+        )
+    member_pin_hash = hash_password(clean_member_pin)
+
     member = User(
         tenant_id=target_tenant_id,
         branch_id=payload.branch_id,
         full_name=payload.full_name.strip(),
         identifier=identifier_clean,
-        password_hash=hash_password(payload.password),
+        password_hash=member_pin_hash,
+        pin_hash=member_pin_hash,
         role=payload.role,
         custom_role_id=payload.custom_role_id,
         is_active=True,
@@ -755,8 +776,17 @@ def update_team_member(
             member.branch_id = cleaned_branch
 
     revoke_sessions = False
-    if payload.password is not None:
-        member.password_hash = hash_password(payload.password)
+    raw_update_pin = payload.pin if payload.pin is not None else payload.password
+    if raw_update_pin is not None and raw_update_pin.strip():
+        clean_update_pin = raw_update_pin.strip()
+        if not is_valid_pin_6(clean_update_pin):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="PIN baru staf wajib berupa tepat 6 angka (0-9).",
+            )
+        hashed_update = hash_password(clean_update_pin)
+        member.password_hash = hashed_update
+        member.pin_hash = hashed_update
         revoke_sessions = True
     if payload.is_active is not None:
         member.is_active = payload.is_active
@@ -775,7 +805,7 @@ def update_team_member(
         "role": member.role,
         "branch_id": member.branch_id,
         "is_active": member.is_active,
-        "password_reset": payload.password is not None,
+        "pin_reset": raw_update_pin is not None and bool(raw_update_pin.strip()),
     }
     log_audit(
         db,
