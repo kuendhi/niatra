@@ -113,7 +113,7 @@ export function InvoiceA4PrintModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Cetak Tagihan ${invoice.invoice_no}`}
-      className="fixed inset-0 z-50 flex flex-col bg-[#063A5E]/75 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[70] flex flex-col bg-[#063A5E]/75 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <style>{`

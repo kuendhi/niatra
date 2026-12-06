@@ -620,7 +620,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
 
       {/* Konten Utama */}
       <div className="niatra-main-wrap lg:pl-[248px]">
-        <main className="mx-auto w-full max-w-[1440px] px-[8px] pt-[8px] pb-[68px] lg:px-[24px] lg:py-[24px]">
+        <main className="mx-auto w-full max-w-[1440px] px-[8px] pt-[8px] pb-[calc(96px+env(safe-area-inset-bottom,0px))] lg:px-[24px] lg:py-[24px]">
           {sessionNeedsReauth ? (
             <div
               data-testid="shell-reauth-banner"

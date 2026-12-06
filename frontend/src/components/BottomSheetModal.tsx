@@ -23,7 +23,7 @@ export function BottomSheetModal({ open, title, onClose, children }: BottomSheet
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#063A5E]/45 md:items-center md:p-4"
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-[#063A5E]/45 md:items-center md:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -53,7 +53,7 @@ export function BottomSheetModal({ open, title, onClose, children }: BottomSheet
             </button>
           </div>
         </div>
-        <div className="overflow-y-auto overscroll-contain px-2.5 py-2.5 md:px-6 md:py-5">{children}</div>
+        <div className="overflow-y-auto overscroll-contain px-2.5 pt-2.5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] md:px-6 md:py-5">{children}</div>
       </div>
     </div>
   )

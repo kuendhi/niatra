@@ -46,7 +46,7 @@
 
 html {
   font-family: "Barlow", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
   background-color: var(--blue-water-bg);
   color: var(--blue-navy-text);
 }
