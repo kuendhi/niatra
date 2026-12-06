@@ -108,6 +108,7 @@ class CustomerInvoiceItem(Base):
         index=True,
     )
     item_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    item_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     item_type: Mapped[str] = mapped_column(String(20), nullable=False, default="goods")
     qty: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     unit: Mapped[str] = mapped_column(String(30), nullable=False, default="unit")

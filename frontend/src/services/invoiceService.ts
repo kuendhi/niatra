@@ -35,6 +35,7 @@ export const RECURRING_FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
 export interface CustomerInvoiceItemInputPayload {
   koi_item_public_id?: string | null
   item_name: string
+  item_notes?: string | null
   item_type: InvoiceItemType
   qty: string
   unit: string
@@ -74,6 +75,7 @@ export interface CustomerInvoicePayPayload {
 export interface CustomerInvoiceItemDto {
   id: number
   item_name: string
+  item_notes?: string | null
   item_type: InvoiceItemType
   qty: string
   unit: string
@@ -130,6 +132,11 @@ export interface CustomerInvoiceSummaryDto {
   unpaid_invoices_amount: string
   collected_amount: string
   outstanding_amount: string
+  month_label?: string | null
+  unbilled_month_count?: number
+  unbilled_month_amount?: string
+  paid_customers_this_month_count?: number
+  paid_amount_this_month?: string
   is_cached_offline?: boolean
 }
 
@@ -291,10 +298,12 @@ export function buildInvoiceWhatsappText(
   const safeVendorContact = (vendorWhatsapp || '').trim()
 
   const itemLines = invoice.items
-    .map(
-      (it, idx) =>
-        `${idx + 1}. ${it.item_name} (${Number(it.qty)} ${it.unit} x ${formatRupiah(it.unit_price)}) = ${formatRupiah(it.subtotal)}`,
-    )
+    .map((it, idx) => {
+      const base = `${idx + 1}. ${it.item_name} (${Number(it.qty)} ${it.unit} x ${formatRupiah(it.unit_price)}) = ${formatRupiah(it.subtotal)}`
+      return it.item_notes && it.item_notes.trim()
+        ? `${base}\n   Ket: ${it.item_notes.trim()}`
+        : base
+    })
     .join('\n')
 
   const isPaid = invoice.status === 'paid' || Number(invoice.remaining_amount) <= 0
@@ -366,7 +375,7 @@ export function buildInvoiceThermalReceiptPayload(
     source_mode: 'direct',
     koi_item_id: null,
     warehouse_id: null,
-    item_name: `${it.item_name} (${Number(it.qty)} ${it.unit})`,
+    item_name: `${it.item_name}${it.item_notes && it.item_notes.trim() ? ` [${it.item_notes.trim()}]` : ''} (${Number(it.qty)} ${it.unit})`,
     qty: Math.max(1, Math.round(Number(it.qty) || 1)),
     unit_hpp: null,
     unit_price: it.unit_price,

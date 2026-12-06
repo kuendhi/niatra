@@ -7,13 +7,17 @@ import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { GpsAddressCaptureButton } from '../../components/GpsAddressCaptureButton'
 import { RupiahInput } from '../../components/RupiahInput'
 import { SmartCustomerNameInput } from '../../components/SmartCustomerNameInput'
-import { SmartItemNameInput, type StockChoiceResult } from '../../components/SmartItemNameInput'
 import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import {
   InvoiceA4PrintModal,
   type InvoicePrintMode,
 } from '../../components/invoices/InvoiceA4PrintModal'
+import {
+  InvoiceItemsEditor,
+  createEmptyInvoiceDraftRow,
+  type InvoiceDraftItemRow,
+} from '../../components/invoices/InvoiceItemsEditor'
 import {
   readCachedCustomerSuggestions,
   refreshCustomerSuggestionsCache,
@@ -32,7 +36,6 @@ import {
   type BillingMode,
   type CustomerInvoiceDto,
   type CustomerInvoiceSummaryDto,
-  type InvoiceItemType,
   type InvoicePaymentMethod,
   type InvoiceStatus,
   type RecurringFrequency,
@@ -48,38 +51,12 @@ import { useAccess } from '../../utils/access'
 import { isAndroidHybridApp } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
 
-interface InvoiceDraftItemRow {
-  rowKey: string
-  koiItemPublicId: string | null
-  itemName: string
-  itemType: InvoiceItemType
-  qtyInput: string
-  unit: string
-  unitPriceInput: string
-  unitCostInput: string
-  stockBadge: string | null
-}
-
 function getTodayIso(): string {
   const now = new Date()
   const y = now.getFullYear()
   const m = String(now.getMonth() + 1).padStart(2, '0')
   const d = String(now.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
-}
-
-function createEmptyItemRow(): InvoiceDraftItemRow {
-  return {
-    rowKey: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    koiItemPublicId: null,
-    itemName: '',
-    itemType: 'goods',
-    qtyInput: '1',
-    unit: 'unit',
-    unitPriceInput: '0',
-    unitCostInput: '0',
-    stockBadge: null,
-  }
 }
 
 function formatDayHeading(isoDate: string): string {
@@ -133,7 +110,7 @@ export function CustomerInvoicesPage() {
   const [invoiceDate, setInvoiceDate] = useState(getTodayIso)
   const [dueDate, setDueDate] = useState('')
   const [draftItems, setDraftItems] = useState<InvoiceDraftItemRow[]>(() => [
-    createEmptyItemRow(),
+    createEmptyInvoiceDraftRow(),
   ])
   const [initialPaidInput, setInitialPaidInput] = useState('0')
   const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('transfer')
@@ -252,12 +229,6 @@ export function CustomerInvoicesPage() {
     }
   }
 
-  function updateDraftRow(rowKey: string, patch: Partial<InvoiceDraftItemRow>) {
-    setDraftItems((prev) =>
-      prev.map((row) => (row.rowKey === rowKey ? { ...row, ...patch } : row)),
-    )
-  }
-
   function handleCustomerPick(
     name: string,
     pubId: string | null,
@@ -272,27 +243,6 @@ export function CustomerInvoicesPage() {
       if (picked.address) {
         setCustomerAddress(picked.address)
       }
-    }
-  }
-
-  function handleItemStockChoice(rowKey: string, choice: StockChoiceResult) {
-    if (choice.action === 'use_stock' && choice.stockItem) {
-      const stock = choice.stockItem
-      updateDraftRow(rowKey, {
-        itemName: choice.itemName,
-        itemType: 'goods',
-        koiItemPublicId: stock.koi_item_public_id,
-        unit: stock.unit_label || 'unit',
-        unitPriceInput: stock.sell_price ? String(Math.round(Number(stock.sell_price))) : '0',
-        unitCostInput: stock.unit_cost ? String(Math.round(Number(stock.unit_cost))) : '0',
-        stockBadge: `Ambil stok ${stock.source_badge} (sisa ${stock.available_qty} ${stock.unit_label})`,
-      })
-    } else {
-      updateDraftRow(rowKey, {
-        itemName: choice.itemName,
-        koiItemPublicId: null,
-        stockBadge: 'Belum ada di gudang -> otomatis dibuatkan aset gudang baru (jika Barang)',
-      })
     }
   }
 
@@ -345,6 +295,7 @@ export function CustomerInvoicesPage() {
         items: validItems.map((it) => ({
           koi_item_public_id: it.koiItemPublicId,
           item_name: it.itemName.trim(),
+          item_notes: it.itemNotes.trim() || null,
           item_type: it.itemType,
           qty: String(Math.max(0.01, Number(it.qtyInput) || 1)),
           unit: it.unit.trim() || 'unit',
@@ -357,7 +308,7 @@ export function CustomerInvoicesPage() {
         ? ` Pelanggan "${created.customer_name}" otomatis didaftarkan sebagai Member baru.`
         : ''
       setNoticeMsg(
-        `Tagihan ${created.invoice_no} berhasil dibuat & tersambung ke laporan keuangan!${extraMemberMsg}`,
+        `Kuitansi ${created.invoice_no} berhasil dibuat & tersambung ke laporan keuangan!${extraMemberMsg}`,
       )
 
       // Reset form & refresh daftar
@@ -367,7 +318,7 @@ export function CustomerInvoicesPage() {
       setCustomerAddress('')
       setBillingMode('one_time')
       setDueDate('')
-      setDraftItems([createEmptyItemRow()])
+      setDraftItems([createEmptyInvoiceDraftRow()])
       setInitialPaidInput('0')
       setNotes('')
       setFormOpen(false)
@@ -594,6 +545,51 @@ export function CustomerInvoicesPage() {
             </section>
           )}
 
+          {/* Indikator Tagihan Khusus Bulan Ini (TASK_23A) */}
+          {!loading && summary && (
+            <section
+              aria-label="Indikator Tagihan Bulan Ini"
+              data-testid="invoice-monthly-indicators"
+              className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-3"
+            >
+              <div className="pond-card border-[#2EC5E6]/45 bg-[#EFF8FD] p-2.5 lg:p-3.5">
+                <p className="pond-meta font-bold text-[#063A5E]">Belum Tertagih Bulan Ini</p>
+                <p className="mt-1 text-[16px] font-extrabold text-[#0A6EBD] tabular-nums lg:text-[18px]">
+                  {summary.unbilled_month_count ?? 0} Jadwal
+                </p>
+                <p className="pond-meta font-bold text-[#5B7A8C] tabular-nums">
+                  {formatRupiah(summary.unbilled_month_amount || '0')}
+                </p>
+              </div>
+
+              <div className="pond-card border-[#0A6EBD]/25 bg-white p-2.5 lg:p-3.5">
+                <p className="pond-meta font-bold text-[#5B7A8C]">Sudah Membayar Bulan Ini</p>
+                <p className="mt-1 text-[16px] font-extrabold text-[#063A5E] tabular-nums lg:text-[18px]">
+                  {summary.paid_customers_this_month_count ?? 0} Orang
+                </p>
+                <p className="pond-meta text-[#5B7A8C]">Pelanggan bayar bulan ini</p>
+              </div>
+
+              <div className="pond-card border-[#0A6EBD]/30 bg-[#E6F4FB] p-2.5 lg:p-3.5">
+                <p className="pond-meta font-bold text-[#0A6EBD]">Nilai Sudah Dibayar Bulan Ini</p>
+                <p className="mt-1 text-[15px] font-extrabold text-[#063A5E] tabular-nums lg:text-[17px]">
+                  {formatRupiah(summary.paid_amount_this_month || '0')}
+                </p>
+                <p className="pond-meta font-semibold text-[#0A6EBD]">Uang masuk bulan ini</p>
+              </div>
+
+              <div className="pond-card border-[#F59E0B]/45 bg-[#FFFBEB] p-2.5 lg:p-3.5">
+                <p className="pond-meta font-bold text-[#B45309]">Total Nilai Belum Membayar</p>
+                <p className="mt-1 text-[15px] font-extrabold text-[#DC2626] tabular-nums lg:text-[17px]">
+                  {formatRupiah(summary.unpaid_invoices_amount || '0')}
+                </p>
+                <p className="pond-meta font-bold text-[#B45309]">
+                  {summary.unpaid_invoices_count ?? 0} kuitansi belum lunas
+                </p>
+              </div>
+            </section>
+          )}
+
           {/* Form Pembuatan Tagihan Pelanggan (Satu Kali & Rutin) */}
           {formOpen && canCreateEdit && (
             <form
@@ -763,164 +759,13 @@ export function CustomerInvoicesPage() {
                 )}
               </div>
 
-              {/* Rincian Item Barang / Jasa */}
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="pond-h2 text-[#063A5E]">Rincian Barang &amp; Jasa</h3>
-                  <button
-                    type="button"
-                    onClick={() => setDraftItems((prev) => [...prev, createEmptyItemRow()])}
-                    className="inline-flex min-h-[44px] items-center rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA]"
-                  >
-                    + Tambah Baris Item
-                  </button>
-                </div>
-
-                {draftItems.map((row, idx) => (
-                  <div
-                    key={row.rowKey}
-                    className="rounded-[14px] border border-[var(--border)] bg-[#EFF8FD]/60 p-3"
-                  >
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11.5px] font-extrabold text-[#063A5E]">
-                        Item #{idx + 1}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(['goods', 'service', 'other'] as InvoiceItemType[]).map((kind) => (
-                          <button
-                            key={kind}
-                            type="button"
-                            onClick={() =>
-                              updateDraftRow(row.rowKey, {
-                                itemType: kind,
-                                koiItemPublicId: kind === 'goods' ? row.koiItemPublicId : null,
-                                stockBadge:
-                                  kind === 'goods'
-                                    ? row.stockBadge
-                                    : 'Tagihan jasa / layanan (tanpa potong stok fisik)',
-                              })
-                            }
-                            className={`min-h-[34px] rounded-full border px-3 text-[11px] font-bold ${
-                              row.itemType === kind
-                                ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
-                                : 'border-[#D6EBF7] bg-white text-[#063A5E]'
-                            }`}
-                          >
-                            {kind === 'goods' ? 'Barang (Gudang)' : kind === 'service' ? 'Jasa' : 'Lainnya'}
-                          </button>
-                        ))}
-                        {draftItems.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftItems((prev) =>
-                                prev.filter((item) => item.rowKey !== row.rowKey),
-                              )
-                            }
-                            className="min-h-[34px] rounded-[10px] border border-[#EF4444]/35 bg-[#FEE2E2] px-2.5 text-[11px] font-bold text-[#DC2626]"
-                          >
-                            Hapus
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                      <div className="sm:col-span-5">
-                        <label className="pond-meta mb-0.5 block font-bold text-[#0B2A3F]">
-                          Nama Item / Jasa * (ketik min. 2 huruf)
-                        </label>
-                        <SmartItemNameInput
-                          value={row.itemName}
-                          suggestions={itemSuggestions}
-                          enableStockDetection={row.itemType === 'goods'}
-                          stockContextLabel="tagihan"
-                          activeStockBadge={row.stockBadge}
-                          onClearStockLink={() =>
-                            updateDraftRow(row.rowKey, {
-                              koiItemPublicId: null,
-                              stockBadge: null,
-                            })
-                          }
-                          onSelectStockAction={(choice) =>
-                            handleItemStockChoice(row.rowKey, choice)
-                          }
-                          onChange={(val) =>
-                            updateDraftRow(row.rowKey, {
-                              itemName: val,
-                              koiItemPublicId: null,
-                              stockBadge:
-                                row.itemType !== 'goods'
-                                  ? 'Tagihan jasa / layanan (tanpa potong stok fisik)'
-                                  : val.trim().length >= 2
-                                    ? 'Bila belum ada di gudang, otomatis jadi aset gudang baru'
-                                    : null,
-                            })
-                          }
-                          placeholder="Ketik nama pakan, koi, pompa, atau jasa"
-                          className="pond-input min-h-[44px] w-full px-3"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 sm:col-span-3">
-                        <div>
-                          <label className="pond-meta mb-0.5 block font-bold text-[#0B2A3F]">
-                            Jumlah
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            step="any"
-                            value={row.qtyInput}
-                            onChange={(e) => updateDraftRow(row.rowKey, { qtyInput: e.target.value })}
-                            className="pond-input min-h-[44px] w-full px-2.5 tabular-nums"
-                          />
-                        </div>
-                        <div>
-                          <label className="pond-meta mb-0.5 block font-bold text-[#0B2A3F]">
-                            Satuan
-                          </label>
-                          <input
-                            type="text"
-                            value={row.unit}
-                            onChange={(e) => updateDraftRow(row.rowKey, { unit: e.target.value })}
-                            placeholder="unit / ekor / bulan"
-                            className="pond-input min-h-[44px] w-full px-2.5"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="sm:col-span-4">
-                        <label className="pond-meta mb-0.5 block font-bold text-[#0B2A3F]">
-                          Harga Satuan (Rp) *
-                        </label>
-                        <RupiahInput
-                          value={row.unitPriceInput}
-                          onChange={(val) =>
-                            updateDraftRow(row.rowKey, { unitPriceInput: val })
-                          }
-                          className="pond-input min-h-[44px] w-full px-3 font-extrabold text-[#063A5E]"
-                        />
-                      </div>
-                    </div>
-
-                    {canViewCost && row.itemType === 'goods' && !row.koiItemPublicId && (
-                      <div className="mt-2 max-w-[260px]">
-                        <label className="pond-meta mb-0.5 block font-bold text-[#5B7A8C]">
-                          Harga Modal / Nilai Aset Satuan (Opsional, Rp)
-                        </label>
-                        <RupiahInput
-                          value={row.unitCostInput}
-                          onChange={(val) =>
-                            updateDraftRow(row.rowKey, { unitCostInput: val })
-                          }
-                          className="pond-input min-h-[40px] w-full px-2.5"
-                        />
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
+              {/* Rincian Multiple Item Barang Gudang / Jasa / Lainnya + Keterangan Opsional */}
+              <InvoiceItemsEditor
+                rows={draftItems}
+                itemSuggestions={itemSuggestions}
+                canViewCost={canViewCost}
+                onChangeRows={setDraftItems}
+              />
 
               {/* Pembayaran Awal / DP & Catatan Suara */}
               <div className="grid grid-cols-1 gap-3 border-t border-[var(--border-soft)] pt-3 sm:grid-cols-3">
@@ -1159,15 +1004,22 @@ export function CustomerInvoicesPage() {
                                     </div>
                                   </div>
 
-                                  <ul className="space-y-1 rounded-[10px] border border-[#D6EBF7] bg-white p-2">
+                                  <ul className="space-y-1.5 rounded-[10px] border border-[#D6EBF7] bg-white p-2.5">
                                     {inv.items.map((it) => (
                                       <li
                                         key={it.id}
-                                        className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
+                                        className="flex flex-wrap items-start justify-between gap-2 text-[11.5px]"
                                       >
-                                        <span className="font-semibold text-[#0B2A3F]">
-                                          {it.item_name} ({Number(it.qty)} {it.unit})
-                                        </span>
+                                        <div className="min-w-0 flex-1">
+                                          <p className="font-semibold text-[#0B2A3F]">
+                                            {it.item_name} ({Number(it.qty)} {it.unit})
+                                          </p>
+                                          {it.item_notes && (
+                                            <p className="text-[11px] text-[#5B7A8C]">
+                                              Ket: {it.item_notes}
+                                            </p>
+                                          )}
+                                        </div>
                                         <span className="font-extrabold text-[#063A5E] tabular-nums">
                                           {formatRupiah(it.subtotal)}
                                         </span>

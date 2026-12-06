@@ -2,14 +2,14 @@ import calendar
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.models.accounting import JournalEntry
+from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
 from app.models.core_operations import InventoryMovement
 from app.models.customer_invoice import CustomerInvoice, CustomerInvoiceItem
 from app.models.customer_recurring import Customer
@@ -239,6 +239,7 @@ def _resolve_warehouse_and_process_item(
     Mengembalikan `(CustomerInvoiceItem, auto_in_cost_total, cogs_out_total)`.
     """
     clean_name = item_input.item_name.strip()[:150]
+    clean_item_notes = (item_input.item_notes or "").strip()[:500] or None
     qty = _q2(to_decimal(item_input.qty))
     unit_price = _q2(to_decimal(item_input.unit_price))
     unit_cost = _q2(to_decimal(item_input.unit_cost))
@@ -249,6 +250,7 @@ def _resolve_warehouse_and_process_item(
             tenant_id=tenant_id,
             item_id=None,
             item_name=clean_name,
+            item_notes=clean_item_notes,
             item_type=item_input.item_type,
             qty=qty,
             unit=item_input.unit.strip()[:30] or "unit",
@@ -331,6 +333,7 @@ def _resolve_warehouse_and_process_item(
             tenant_id=tenant_id,
             item_id=matched_koi.id,
             item_name=matched_koi.name,
+            item_notes=clean_item_notes,
             item_type="goods",
             qty=qty,
             unit=item_input.unit.strip()[:30] or "ekor",
@@ -374,6 +377,7 @@ def _resolve_warehouse_and_process_item(
             tenant_id=tenant_id,
             item_id=None,
             item_name=clean_name,
+            item_notes=clean_item_notes,
             item_type="goods",
             qty=qty,
             unit=item_input.unit.strip()[:30] or "unit",
@@ -428,6 +432,7 @@ def _resolve_warehouse_and_process_item(
         tenant_id=tenant_id,
         item_id=None,
         item_name=clean_name,
+        item_notes=clean_item_notes,
         item_type="goods",
         qty=qty,
         unit=item_input.unit.strip()[:30] or "unit",
@@ -612,6 +617,7 @@ def serialize_customer_invoice(
         CustomerInvoiceItemResponse(
             id=it.id,
             item_name=it.item_name,
+            item_notes=it.item_notes,
             item_type=it.item_type,  # type: ignore[arg-type]
             qty=_q2(to_decimal(it.qty)),
             unit=it.unit,
@@ -1050,6 +1056,7 @@ def process_due_recurring_invoices(
             for tpl_item in tpl.items:
                 item_in = CustomerInvoiceItemInput(
                     item_name=tpl_item.item_name,
+                    item_notes=tpl_item.item_notes,
                     item_type=tpl_item.item_type,  # type: ignore[arg-type]
                     qty=to_decimal(tpl_item.qty),
                     unit=tpl_item.unit,
@@ -1148,10 +1155,15 @@ def get_customer_invoice_summary(
     *,
     tenant_id: str,
 ) -> CustomerInvoiceSummaryResponse:
-    """Hitung indikator ringkasan tagihan terisolasi `tenant_id` memakai Decimal(18,2)."""
+    """Hitung indikator ringkasan & bulanan tagihan terisolasi `tenant_id` memakai Decimal(18,2)."""
     rows = db.execute(
         select(CustomerInvoice).where(CustomerInvoice.tenant_id == tenant_id)
     ).scalars().all()
+
+    today = utcnow().date()
+    month_start = date(today.year, today.month, 1)
+    month_end = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
+    month_label = today.strftime("%Y-%m")
 
     active_recurring_count = 0
     total_invoices_count = 0
@@ -1163,7 +1175,17 @@ def get_customer_invoice_summary(
     collected_amount = ZERO_MONEY
     outstanding_amount = ZERO_MONEY
 
+    unbilled_month_count = 0
+    unbilled_month_amount = ZERO_MONEY
+
+    inv_by_pub: Dict[str, CustomerInvoice] = {}
+    generated_cycles: Set[Tuple[int, date]] = set()
+
     for row in rows:
+        inv_by_pub[row.public_id] = row
+        if row.parent_recurring_id is not None and row.recurring_cycle_date is not None:
+            generated_cycles.add((int(row.parent_recurring_id), row.recurring_cycle_date))
+
         total_invoices_count += 1
         row_total = _q2(to_decimal(row.total_amount))
         row_paid = _q2(to_decimal(row.paid_amount))
@@ -1179,6 +1201,13 @@ def get_customer_invoice_summary(
             and row.parent_recurring_id is None
         ):
             active_recurring_count += 1
+            if (
+                row.next_run_date is not None
+                and month_start <= row.next_run_date <= month_end
+                and (row.id, row.next_run_date) not in generated_cycles
+            ):
+                unbilled_month_count += 1
+                unbilled_month_amount += row_total
 
         if row.status == "paid":
             paid_invoices_count += 1
@@ -1186,6 +1215,50 @@ def get_customer_invoice_summary(
         else:
             unpaid_invoices_count += 1
             unpaid_invoices_amount += row_rem
+
+    paid_customer_ids_month: Set[int] = set()
+    paid_amount_this_month = ZERO_MONEY
+    journaled_issue_pubs: Set[str] = set()
+
+    pay_rows = db.execute(
+        select(
+            JournalEntry.reference_type,
+            JournalEntry.reference_id,
+            JournalLine.debit,
+        )
+        .join(JournalLine, JournalLine.journal_entry_id == JournalEntry.id)
+        .join(ChartOfAccount, ChartOfAccount.id == JournalLine.account_id)
+        .where(
+            JournalEntry.tenant_id == tenant_id,
+            JournalEntry.reference_type.in_(["customer_invoice", "customer_invoice_payment"]),
+            JournalEntry.entry_date >= month_start,
+            JournalEntry.entry_date <= month_end,
+            ChartOfAccount.code.in_(["1101", "1102"]),
+            JournalLine.debit > ZERO_MONEY,
+        )
+    ).all()
+
+    for ref_type, ref_id, debit_val in pay_rows:
+        paid_amount_this_month += _q2(to_decimal(debit_val))
+        pub_key = (
+            str(ref_id or "").split(":", 1)[0]
+            if ref_type == "customer_invoice_payment"
+            else str(ref_id or "")
+        )
+        if pub_key:
+            journaled_issue_pubs.add(pub_key)
+        matched_inv = inv_by_pub.get(pub_key)
+        if matched_inv is not None:
+            paid_customer_ids_month.add(matched_inv.customer_id)
+
+    for row in rows:
+        if (
+            row.public_id not in journaled_issue_pubs
+            and month_start <= row.invoice_date <= month_end
+            and _q2(to_decimal(row.paid_amount)) > ZERO_MONEY
+        ):
+            paid_amount_this_month += _q2(to_decimal(row.paid_amount))
+            paid_customer_ids_month.add(row.customer_id)
 
     return CustomerInvoiceSummaryResponse(
         active_recurring_count=active_recurring_count,
@@ -1197,4 +1270,9 @@ def get_customer_invoice_summary(
         unpaid_invoices_amount=_q2(unpaid_invoices_amount),
         collected_amount=_q2(collected_amount),
         outstanding_amount=_q2(outstanding_amount),
+        month_label=month_label,
+        unbilled_month_count=unbilled_month_count,
+        unbilled_month_amount=_q2(unbilled_month_amount),
+        paid_customers_this_month_count=len(paid_customer_ids_month),
+        paid_amount_this_month=_q2(paid_amount_this_month),
     )

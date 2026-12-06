@@ -38,6 +38,7 @@ def _parse_strict_decimal(value: Any, *, field_name: str, allow_zero: bool = Tru
 class CustomerInvoiceItemInput(BaseModel):
     koi_item_public_id: Optional[str] = Field(default=None, max_length=36)
     item_name: str = Field(min_length=2, max_length=150)
+    item_notes: Optional[str] = Field(default=None, max_length=500)
     item_type: InvoiceItemType = "goods"
     qty: Decimal
     unit: str = Field(default="unit", min_length=1, max_length=30)
@@ -133,6 +134,7 @@ class CustomerInvoiceProcessRecurringPayload(BaseModel):
 class CustomerInvoiceItemResponse(BaseModel):
     id: int
     item_name: str
+    item_notes: Optional[str] = None
     item_type: InvoiceItemType
     qty: Decimal
     unit: str
@@ -189,3 +191,8 @@ class CustomerInvoiceSummaryResponse(BaseModel):
     unpaid_invoices_amount: Decimal
     collected_amount: Decimal
     outstanding_amount: Decimal
+    month_label: Optional[str] = None
+    unbilled_month_count: int = 0
+    unbilled_month_amount: Decimal = Decimal("0.00")
+    paid_customers_this_month_count: int = 0
+    paid_amount_this_month: Decimal = Decimal("0.00")

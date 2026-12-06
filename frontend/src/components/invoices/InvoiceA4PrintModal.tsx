@@ -311,6 +311,9 @@ export function InvoiceA4PrintModal({
               {invoice.items.map((it) => (
                 <div key={it.id}>
                   <p className="font-bold">{it.item_name}</p>
+                  {it.item_notes && (
+                    <p className="text-[10px] italic text-[#5B7A8C]">Ket: {it.item_notes}</p>
+                  )}
                   <div className="flex justify-between tabular-nums">
                     <span>
                       {Number(it.qty)} {it.unit} x {formatRupiah(it.unit_price)}
@@ -493,7 +496,12 @@ export function InvoiceA4PrintModal({
                         {idx + 1}
                       </td>
                       <td className="px-2.5 py-2 font-bold text-[#0B2A3F]">
-                        {item.item_name}
+                        <span>{item.item_name}</span>
+                        {item.item_notes && (
+                          <p className="mt-0.5 text-[10.5px] font-normal text-[#5B7A8C]">
+                            Ket: {item.item_notes}
+                          </p>
+                        )}
                       </td>
                       <td className="px-2.5 py-2 text-[11px] font-bold text-[#0A6EBD]">
                         {stockBadgeLabel(item.stock_action)}

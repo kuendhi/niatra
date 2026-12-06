@@ -593,7 +593,7 @@ def _ensure_phase15c_columns() -> None:
 
 
 def _ensure_phase20a_tables_and_columns() -> None:
-    """Pastikan indeks dan lebar kolom tagihan pelanggan (TASK_20A) idempoten."""
+    """Pastikan indeks dan lebar kolom tagihan pelanggan (TASK_20A/23A) idempoten."""
     inspector = inspect(engine)
     statements: list = []
     if inspector.has_table("customer_invoices"):
@@ -605,6 +605,12 @@ def _ensure_phase20a_tables_and_columns() -> None:
         if "client_request_id" not in ci_cols:
             statements.append(
                 "ALTER TABLE customer_invoices ADD COLUMN client_request_id VARCHAR(64) NULL"
+            )
+    if inspector.has_table("customer_invoice_items"):
+        ci_item_cols = {c["name"] for c in inspector.get_columns("customer_invoice_items")}
+        if "item_notes" not in ci_item_cols:
+            statements.append(
+                "ALTER TABLE customer_invoice_items ADD COLUMN item_notes TEXT NULL"
             )
     if statements:
         with engine.begin() as conn:
