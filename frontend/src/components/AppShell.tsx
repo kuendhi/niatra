@@ -207,11 +207,11 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
     : [
         ...(canViewFinance
           ? [
+              { to: '/app/finance/cash-flow', label: 'Arus Kas' },
               { to: '/app/finance/profit-loss', label: 'Laba Rugi' },
               { to: '/app/finance/balance-sheet', label: 'Neraca' },
-              { to: '/app/finance/cash-flow', label: 'Arus Kas' },
               { to: '/app/finance/general-ledger', label: 'Buku Besar' },
-              { to: '/app/finance/receivables', label: 'Piutang / Kasbon' },
+              { to: '/app/finance/receivables', label: 'Terima Cicilan' },
               { to: '/app/finance/incomes', label: 'Pemasukan' },
               { to: '/app/finance/expenses', label: 'Biaya Harian' },
               { to: '/app/finance/recurring-incomes', label: 'Pemasukan Tetap' },
@@ -225,9 +225,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
     isSuperAdmin || !canViewSettings
       ? []
       : [
-          { to: '/app/settings', label: 'Semua Pengaturan' },
           { to: '/app/settings/profile', label: 'Profil Farm & Toko' },
-          { to: '/app/account', label: 'Akun & Password Login' },
           { to: '/app/settings/branches', label: 'Cabang & Kolam' },
           { to: '/app/settings/pos-tax', label: 'Kasir, Struk & Pajak' },
           { to: '/app/settings/payment-methods', label: 'Pembayaran & Kas' },

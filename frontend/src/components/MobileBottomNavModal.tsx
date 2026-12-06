@@ -178,38 +178,10 @@ function StoreSvg() {
   )
 }
 
-function TruckSvg() {
-  return (
-    <IconSvg>
-      <rect x="2" y="6" width="13" height="10" rx="1.5" />
-      <path d="M15 9h4l3 3v4h-7V9Z" />
-      <circle cx="6.5" cy="17.5" r="1.5" />
-      <circle cx="18.5" cy="17.5" r="1.5" />
-    </IconSvg>
-  )
-}
-
-function ChatSvg() {
-  return (
-    <IconSvg>
-      <path d="M4 5h16v11H8l-4 4V5Z" />
-      <path d="M8 9h8M8 12h5" />
-    </IconSvg>
-  )
-}
-
 function CloudSvg() {
   return (
     <IconSvg>
       <path d="M7 17h9.5a3.5 3.5 0 0 0 .5-6.96A5.5 5.5 0 0 0 6.12 9.1 4 4 0 0 0 7 17Z" />
-    </IconSvg>
-  )
-}
-
-function SparkSvg() {
-  return (
-    <IconSvg>
-      <path d="m12 3 1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z" />
     </IconSvg>
   )
 }
@@ -279,7 +251,6 @@ export function MobileBottomNavModal() {
   const [menuOpen, setMenuOpen] = useState(false)
 
   const isSuperAdmin = user?.role === 'superadmin'
-  const isOwner = user?.role === 'owner'
   const canViewFinance = canAccess('finance_sak', 'view')
   const canViewTax = canAccess('tax_report', 'view')
   const canViewSettings = canAccess('settings', 'view')
@@ -314,11 +285,13 @@ export function MobileBottomNavModal() {
     if (canAccess('pos', 'view')) {
       items.push({ to: '/app/pos', label: 'Kasir POS', icon: <PosSvg /> })
     }
+    if (canViewFinance) {
+      items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
+    } else if (canViewTax) {
+      items.push({ to: '/app/finance', label: 'Keuangan', icon: <FinanceSvg /> })
+    }
     if (canAccess('inventory', 'view')) {
       items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })
-    }
-    if (canViewFinance || canViewTax) {
-      items.push({ to: '/app/finance', label: 'Keuangan', icon: <FinanceSvg /> })
     }
     if (canViewSettings) {
       items.push({ to: '/app/settings', label: 'Pengaturan', icon: <SettingsSvg /> })
@@ -357,13 +330,12 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/finance', label: 'Keuangan', icon: <FinanceSvg /> })
     }
     if (canViewFinance) {
+      items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
       items.push({ to: '/app/finance/profit-loss', label: 'Laba Rugi', icon: <DocSvg /> })
       items.push({ to: '/app/finance/balance-sheet', label: 'Neraca', icon: <ScaleSvg /> })
-      items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
       items.push({ to: '/app/finance/general-ledger', label: 'Buku Besar', icon: <BookSvg /> })
-      items.push({ to: '/app/finance/receivables', label: 'Piutang', icon: <ReceiptSvg /> })
       items.push({ to: '/app/finance/incomes', label: 'Pemasukan', icon: <IncomeSvg /> })
-      items.push({ to: '/app/finance/expenses', label: 'Biaya', icon: <WalletSvg /> })
+      items.push({ to: '/app/finance/expenses', label: 'Biaya Harian', icon: <WalletSvg /> })
       items.push({ to: '/app/finance/recurring-incomes', label: 'Msk Tetap', icon: <CalendarSvg /> })
       items.push({ to: '/app/finance/recurring-expenses', label: 'Klr Tetap', icon: <CalendarSvg /> })
     }
@@ -383,22 +355,6 @@ export function MobileBottomNavModal() {
 
     if (canViewSettings) {
       items.push({ to: '/app/settings', label: 'Pengaturan', icon: <SettingsSvg /> })
-      items.push({ to: '/app/settings/profile', label: 'Profil Farm', icon: <StoreSvg /> })
-      items.push({ to: '/app/settings/pos-tax', label: 'Struk & PKP', icon: <ReceiptSvg /> })
-      items.push({ to: '/app/settings/payment-methods', label: 'Pembayaran', icon: <WalletSvg /> })
-      items.push({ to: '/app/settings/templates', label: 'Template', icon: <ChatSvg /> })
-      items.push({ to: '/app/settings/shipping-packing', label: 'Ongkir', icon: <TruckSvg /> })
-
-      if (isOwner) {
-        items.push({ to: '/app/settings/team', label: 'Tim', icon: <UsersSvg /> })
-        items.push({ to: '/app/settings/rbac', label: 'RBAC', icon: <ShieldSvg /> })
-        items.push({ to: '/app/settings/addons', label: 'Add-On', icon: <SparkSvg /> })
-        items.push({ to: '/app/settings/backup', label: 'Backup', icon: <DocSvg /> })
-        items.push({ to: '/app/settings/integrations/ai', label: 'AI LLM', icon: <SparkSvg /> })
-        items.push({ to: '/app/settings/integrations/email', label: 'Email', icon: <DocSvg /> })
-        items.push({ to: '/app/settings/integrations/payment', label: 'Gateway', icon: <WalletSvg /> })
-        items.push({ to: '/app/settings/integrations/whatsapp', label: 'WA Gateway', icon: <ChatSvg /> })
-      }
     }
 
     if (isHybrid || pendingCount > 0) {
@@ -415,7 +371,6 @@ export function MobileBottomNavModal() {
     canViewTax,
     hasAddon,
     isHybrid,
-    isOwner,
     isSuperAdmin,
     pendingCount,
   ])

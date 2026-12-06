@@ -1,0 +1,34 @@
+from datetime import date
+from decimal import Decimal
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel
+
+
+class DashboardDailySeriesPoint(BaseModel):
+    date: date
+    label: str
+    income: Decimal
+    expense: Decimal
+    net: Decimal
+
+
+class DashboardOwnerSummaryResponse(BaseModel):
+    today_date: date
+    branch_public_id: Optional[str] = None
+    today_transactions_count: int
+    today_transactions_total: Decimal
+    today_cash_inflow: Decimal
+    today_sales_paid_total: Decimal
+    today_sales_debt_total: Decimal
+    today_income_total: Decimal
+    today_expense_total: Decimal
+    today_net_result: Decimal
+    today_net_status: Literal["profit", "loss", "breakeven"]
+    total_receivables_debt: Decimal
+    receivable_customers_count: int
+    overdue_customers_count: int
+    monthly_fixed_obligations_total: Decimal
+    active_fixed_expense_count: int
+    attention_notes: List[str]
+    last_7_days_series: List[DashboardDailySeriesPoint]

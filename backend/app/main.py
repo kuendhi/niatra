@@ -9,6 +9,7 @@ from app.controllers.account_controller import router as account_router
 from app.controllers.auth_controller import router as auth_router, v1_auth_router
 from app.controllers.branch_controller import router as branch_router
 from app.controllers.customer_controller import router as customer_router
+from app.controllers.dashboard_controller import router as dashboard_router
 from app.controllers.finance_controller import router as finance_router
 from app.controllers.health_controller import router as health_router
 from app.controllers.integrations_controller import router as integrations_router
@@ -65,6 +66,7 @@ app.include_router(integrations_router)
 app.include_router(operations_router)
 app.include_router(pos_router)
 app.include_router(customer_router)
+app.include_router(dashboard_router)
 app.include_router(finance_router)
 app.include_router(recurring_router)
 app.include_router(reports_router)
