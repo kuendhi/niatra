@@ -464,17 +464,17 @@ export function CustomerInvoicesPage() {
   const vendorName = bootstrap?.settings?.farm_name || user?.tenant?.name || 'Niatra Farm'
 
   return (
-    <AppShell title="Tagihan Pelanggan" subtitle="Satu Kali & Rutin">
+    <AppShell title="Buat Kuitansi" subtitle="Kuitansi & Tagihan Pelanggan">
       {!canView ? (
         <AccessGuardNotice
-          title="Akses Tagihan Terbatas"
-          message="Peran Anda belum memiliki izin melihat daftar tagihan pelanggan."
+          title="Akses Kuitansi Terbatas"
+          message="Peran Anda belum memiliki izin melihat daftar kuitansi & tagihan pelanggan."
         />
       ) : (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-[8px] lg:gap-4">
           <FinancePageHeader
-            title="Tagihan Pelanggan"
-            subtitle="Tagihan satu kali & rutin otomatis tanpa cron, terhubung ke member, gudang, cetak A4/thermal, WA, dan laporan keuangan."
+            title="Buat Kuitansi & Tagihan"
+            subtitle="Buat kuitansi & tagihan satu kali / rutin otomatis tanpa cron, terhubung ke member, gudang, cetak A4/thermal, WA, dan laporan keuangan."
             primaryAction={
               <div className="flex flex-wrap items-center gap-2">
                 {canCreateEdit && (
@@ -494,7 +494,7 @@ export function CustomerInvoicesPage() {
                       data-testid="invoice-toggle-form-btn"
                       className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center px-4 text-[12.5px] font-extrabold"
                     >
-                      {formOpen ? 'Tutup Form' : '+ Buat Tagihan Baru'}
+                      {formOpen ? 'Tutup Form' : '+ Buat Kuitansi Baru'}
                     </button>
                   </>
                 )}
@@ -594,9 +594,9 @@ export function CustomerInvoicesPage() {
             >
               <div className="flex items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-2">
                 <div>
-                  <h2 className="pond-h2 text-[#063A5E]">Buat Tagihan Pelanggan Baru</h2>
+                  <h2 className="pond-h2 text-[#063A5E]">Buat Kuitansi Baru</h2>
                   <p className="pond-meta text-[#5B7A8C]">
-                    Otomatis membuat member baru, memotong/membuat aset gudang, &amp; mencatat ke keuangan SAK.
+                    Otomatis membuat member baru, memotong/membuat aset gudang, &amp; mencatat ke laporan keuangan SAK.
                   </p>
                 </div>
                 <button
@@ -1047,10 +1047,10 @@ export function CustomerInvoicesPage() {
           ) : groupedByDay.length === 0 ? (
             <div className="pond-card p-6 text-center">
               <p className="text-[14px] font-bold text-[#063A5E]">
-                Belum ada tagihan pelanggan yang cocok.
+                Belum ada kuitansi / tagihan pelanggan yang cocok.
               </p>
               <p className="mt-1 text-[12px] text-[#5B7A8C]">
-                Tekan tombol &ldquo;+ Buat Tagihan Baru&rdquo; untuk membuat tagihan pertama.
+                Tekan tombol &ldquo;+ Buat Kuitansi Baru&rdquo; untuk membuat kuitansi pertama.
               </p>
             </div>
           ) : (

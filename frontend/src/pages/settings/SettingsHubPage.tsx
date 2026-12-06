@@ -56,9 +56,9 @@ export function SettingsHubPage() {
     },
     {
       to: '/app/invoices',
-      badge: 'Penagihan',
-      title: 'Tagihan Pelanggan',
-      desc: 'Tagihan 1x & rutin, A4/thermal, WA, & otomatis stok gudang',
+      badge: 'Kuitansi',
+      title: 'Buat Kuitansi',
+      desc: 'Buat kuitansi/tagihan 1x & rutin, A4/thermal, WA, & otomatis stok gudang',
     },
     {
       to: '/app/customers',

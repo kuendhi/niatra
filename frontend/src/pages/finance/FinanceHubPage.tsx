@@ -143,12 +143,12 @@ export function FinanceHubPage() {
   ].filter((c) => c.visible)
 
   return (
-    <AppShell title="Keuangan & SAK" subtitle="Laporan, Piutang, Biaya & Pajak">
+    <AppShell title="Laporan Keuangan" subtitle="Laporan SAK, Arus Kas, Piutang & Pajak">
       {!canViewFinance && !canViewTax ? (
         <AccessGuardNotice
           badgeText="Akses Terbatas"
-          title="Menu Keuangan Tidak Dibuka"
-          message="Peran akun Anda belum memiliki izin melihat Keuangan & SAK maupun Laporan Pajak."
+          title="Menu Laporan Keuangan Tidak Dibuka"
+          message="Peran akun Anda belum memiliki izin melihat Laporan Keuangan & SAK maupun Laporan Pajak."
         />
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
@@ -156,9 +156,9 @@ export function FinanceHubPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
-                  Pusat Keuangan SAK Niatra
+                  Pusat Laporan Keuangan Niatra
                 </p>
-                <h1 className="pond-h1 mt-0.5 text-white">Laporan &amp; Pembukuan Farm</h1>
+                <h1 className="pond-h1 mt-0.5 text-white">Laporan Keuangan &amp; Pembukuan Farm</h1>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {canAccess('finance_sak', 'create_edit') && (

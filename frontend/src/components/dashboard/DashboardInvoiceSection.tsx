@@ -236,7 +236,7 @@ export function DashboardInvoiceSection({
             to="/app/invoices"
             className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
           >
-            Daftar Tagihan &rarr;
+            Daftar Kuitansi &rarr;
           </Link>
         </div>
       </div>

@@ -312,7 +312,7 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/pos', label: 'Kasir POS', icon: <PosSvg /> })
     }
     if (canViewFinance) {
-      items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
+      items.push({ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceSvg /> })
       items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
       items.push({
         to: '/app/finance/analytics-report',
@@ -320,7 +320,7 @@ export function MobileBottomNavModal() {
         icon: <AnalyticsSvg />,
       })
     } else if (canViewTax) {
-      items.push({ to: '/app/finance', label: 'Keuangan', icon: <FinanceSvg /> })
+      items.push({ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceSvg /> })
     }
     if (canAccess('inventory', 'view')) {
       items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })
@@ -350,7 +350,7 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/pos', label: 'POS Kasir', icon: <PosSvg /> })
     }
     if (canAccess('pos', 'view') || canViewFinance) {
-      items.push({ to: '/app/invoices', label: 'Tagihan', icon: <ReceiptSvg /> })
+      items.push({ to: '/app/invoices', label: 'Buat Kuitansi', icon: <ReceiptSvg /> })
       items.push({ to: '/app/customers', label: 'Data Pelanggan', icon: <UsersSvg /> })
       items.push({ to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceiptSvg /> })
     }
@@ -361,7 +361,7 @@ export function MobileBottomNavModal() {
     }
 
     if (canViewFinance || canViewTax) {
-      items.push({ to: '/app/finance', label: 'Keuangan', icon: <FinanceSvg /> })
+      items.push({ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceSvg /> })
     }
     if (canViewFinance) {
       items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
