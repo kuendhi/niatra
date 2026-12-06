@@ -6,6 +6,7 @@ import { checkCanAccess, checkHasAddon } from '../utils/access'
 import { resolveMediaUrl } from '../utils/media'
 import { MobileBottomNavModal } from './MobileBottomNavModal'
 import { NIATRA_ICON_LOGO, NiatraBrandMark, NiatraLogoLoader } from './NiatraLogoLoader'
+import { PublicLegalFooter } from './PublicLegalFooter'
 
 interface NavItem {
   to: string
@@ -664,25 +665,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           {children}
 
           {/* Footer Legal Ringkas Dalam Aplikasi (Ramah HP & Non-Print) */}
-          <footer className="no-print mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
-            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-              Niatra &bull; AI Lab Blitar
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <Link
-                to="/terms-and-conditions"
-                className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/25 bg-white px-3 text-[11.5px] font-bold text-[#063A5E] hover:bg-[#E6F4FB]"
-              >
-                Terms &amp; Conditions
-              </Link>
-              <Link
-                to="/terms-of-service"
-                className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/25 bg-white px-3 text-[11.5px] font-bold text-[#063A5E] hover:bg-[#E6F4FB]"
-              >
-                Terms of Service
-              </Link>
-            </div>
-          </footer>
+          <PublicLegalFooter variant="inline" ariaLabel="Informasi Legal Niatra" />
         </main>
       </div>
     </div>

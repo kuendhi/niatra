@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { NiatraBrandMark, NiatraLogoLoader } from '../components/NiatraLogoLoader'
+import { PublicLegalFooter } from '../components/PublicLegalFooter'
 import { ApiError, apiRequest } from '../services/api'
 import { buildOfflineSessionSnapshot, useAuth } from '../stores/authStore'
 import type { UserRole } from '../types/niatra'
@@ -761,50 +762,11 @@ export function LoginPage() {
             </div>
           </div>
 
-          <footer
-            aria-label="Tautan Legal & Dukungan Publik"
-            className="pond-card flex flex-col items-center justify-center gap-2.5 px-4 py-3 text-center lg:px-5"
-          >
-            <div className="space-y-1 text-center">
-              <p className="text-[12px] font-extrabold text-[#063A5E] lg:text-[13px]">
-                Ketentuan Resmi &amp; Dukungan Niatra
-              </p>
-              <p className="text-[11px] leading-relaxed font-medium text-[var(--text-muted)] lg:text-[12px]">
-                Dikembangkan oleh AI Lab Blitar / Abadi Innovation Lab Blitar &bull; Support:{' '}
-                <a
-                  href="mailto:quendhi@gmail.com"
-                  className="font-bold text-[#0A6EBD] underline hover:text-[#063A5E]"
-                >
-                  quendhi@gmail.com
-                </a>{' '}
-                &bull; Website:{' '}
-                <a
-                  href="https://www.aplikasi.cv"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-bold text-[#0A6EBD] underline hover:text-[#063A5E]"
-                >
-                  www.aplikasi.cv
-                </a>
-              </p>
-            </div>
-            <div className="flex w-full flex-wrap items-center justify-center gap-2">
-              <Link
-                to="/terms-and-conditions"
-                data-testid="login-link-tc"
-                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-4 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
-              >
-                Terms &amp; Conditions
-              </Link>
-              <Link
-                to="/terms-of-service"
-                data-testid="login-link-tos"
-                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-4 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA]"
-              >
-                Terms of Service
-              </Link>
-            </div>
-          </footer>
+          <PublicLegalFooter
+            ariaLabel="Tautan Legal & Dukungan Publik"
+            tcTestId="login-link-tc"
+            tosTestId="login-link-tos"
+          />
         </div>
       </section>
     </main>

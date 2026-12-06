@@ -103,7 +103,7 @@ export function AiRecapDashboardCard() {
               AI REKAP
             </span>
             <h2 className="text-[14.5px] font-extrabold text-[#063A5E] lg:text-[16px]">
-              Insight AI Harian, Belanja Aman &amp; Ekspansi
+              Insight AI Harian
             </h2>
             {statusData && (
               <span
