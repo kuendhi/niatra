@@ -194,6 +194,15 @@ function SparkSvg() {
   )
 }
 
+function AnalyticsSvg() {
+  return (
+    <IconSvg>
+      <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+      <path d="M22 12A10 10 0 0 0 12 2v10z" />
+    </IconSvg>
+  )
+}
+
 function IncomeSvg() {
   return (
     <IconSvg>
@@ -296,6 +305,11 @@ export function MobileBottomNavModal() {
     if (canViewFinance) {
       items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
       items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
+      items.push({
+        to: '/app/finance/analytics-report',
+        label: 'Analitik Item & Pelanggan',
+        icon: <AnalyticsSvg />,
+      })
     } else if (canViewTax) {
       items.push({ to: '/app/finance', label: 'Keuangan', icon: <FinanceSvg /> })
     }
@@ -341,6 +355,11 @@ export function MobileBottomNavModal() {
     if (canViewFinance) {
       items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
       items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
+      items.push({
+        to: '/app/finance/analytics-report',
+        label: 'Analitik Item & Pelanggan',
+        icon: <AnalyticsSvg />,
+      })
       items.push({ to: '/app/finance/profit-loss', label: 'Laba Rugi', icon: <DocSvg /> })
       items.push({ to: '/app/finance/balance-sheet', label: 'Neraca', icon: <ScaleSvg /> })
       items.push({ to: '/app/finance/general-ledger', label: 'Buku Besar', icon: <BookSvg /> })

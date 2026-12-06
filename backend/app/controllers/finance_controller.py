@@ -44,7 +44,13 @@ from app.services.accounting_service import (
     post_receivable_payment_journal,
     to_decimal,
 )
+from app.schemas.analytics_schema import FinanceAnalyticsReportResponse
 from app.services.audit_service import log_audit
+from app.services.entitlement_service import get_effective_permissions
+from app.services.finance_analytics_service import (
+    MAX_ANALYTICS_PAGE_SIZE,
+    build_finance_analytics_report,
+)
 from app.services.tax_record_service import (
     confirm_tax_payment,
     list_tenant_tax_records,
@@ -766,3 +772,38 @@ def pay_tax_record(
         ip_address=client_ip(request),
     )
     return serialize_tax_record(record)
+
+
+@router.get("/analytics-report", response_model=FinanceAnalyticsReportResponse)
+def get_finance_analytics_report(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=MAX_ANALYTICS_PAGE_SIZE, ge=1, le=MAX_ANALYTICS_PAGE_SIZE),
+    q: Optional[str] = Query(default=None, max_length=100),
+    days: Optional[str] = Query(default=None, max_length=16),
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    current_user: User = Depends(require_permission("finance_sak", "view")),
+    db: Session = Depends(get_db),
+) -> FinanceAnalyticsReportResponse:
+    """Laporan analitik item (terlaris, paling menguntungkan, paginasi 20) & pelanggan loyal/bermasalah."""
+    tenant_id = require_user_tenant_id(current_user)
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = branch.public_id
+
+    if current_user.role in ("owner", "superadmin"):
+        can_view_cost = True
+    else:
+        perms, _ = get_effective_permissions(db, current_user)
+        can_view_cost = bool(perms.get("finance_sak", {}).get("can_view_cost", False))
+
+    return build_finance_analytics_report(
+        db,
+        tenant_id,
+        can_view_cost=can_view_cost,
+        page=page,
+        page_size=page_size,
+        q=q,
+        days=days,
+        branch_public_id=scoped_branch_id,
+    )

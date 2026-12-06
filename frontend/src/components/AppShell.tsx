@@ -125,6 +125,15 @@ function AiSparkIcon() {
   )
 }
 
+function AnalyticsPieIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M22 12A10 10 0 0 0 12 2v10z" />
+    </svg>
+  )
+}
+
 function getAccountInitials(name?: string): string {
   const clean = (name || 'NP').trim()
   if (!clean) return 'NP'
@@ -188,7 +197,14 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           ? [{ to: '/app/finance', label: 'Keuangan', icon: <FinanceIcon /> }]
           : []),
         ...(canViewFinance
-          ? [{ to: '/app/ai-recaps', label: 'Rekap AI', icon: <AiSparkIcon /> }]
+          ? [
+              { to: '/app/ai-recaps', label: 'Rekap AI', icon: <AiSparkIcon /> },
+              {
+                to: '/app/finance/analytics-report',
+                label: 'Analitik Item & Pelanggan',
+                icon: <AnalyticsPieIcon />,
+              },
+            ]
           : []),
         { to: '/app/inventory', label: 'Gudang', icon: <WarehouseIcon />, moduleCode: 'inventory' },
         { to: '/app/koi', label: 'Koi', icon: <KoiIcon />, moduleCode: 'inventory' },
@@ -409,7 +425,9 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           {mainNavItems.map((item) => {
             const isActive =
               item.to === '/app/finance'
-                ? location.pathname.startsWith('/app/finance')
+                ? location.pathname === '/app/finance' ||
+                  (location.pathname.startsWith('/app/finance/') &&
+                    !location.pathname.startsWith('/app/finance/analytics-report'))
                 : item.to === '/app/settings'
                   ? location.pathname.startsWith('/app/settings')
                   : item.to === '/app'

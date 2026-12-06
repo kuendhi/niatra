@@ -133,6 +133,13 @@ export function FinanceHubPage() {
       desc: 'Omzet DPP PKP / Non-PKP Final UMKM',
       visible: canViewTax,
     },
+    {
+      to: '/app/finance/analytics-report',
+      badge: 'Analitik',
+      title: 'Analitik Item & Pelanggan',
+      desc: 'Item terlaris, laba bersih, semua item & rapor pelanggan',
+      visible: canViewFinance,
+    },
   ].filter((c) => c.visible)
 
   return (

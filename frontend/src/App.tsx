@@ -33,6 +33,7 @@ import { IntegrationAiPage } from './pages/settings/integrations/IntegrationAiPa
 import { IntegrationEmailPage } from './pages/settings/integrations/IntegrationEmailPage'
 import { IntegrationPaymentPage } from './pages/settings/integrations/IntegrationPaymentPage'
 import { IntegrationWhatsappPage } from './pages/settings/integrations/IntegrationWhatsappPage'
+import { AnalyticsReportPage } from './pages/finance/AnalyticsReportPage'
 import { BalanceSheetPage } from './pages/finance/BalanceSheetPage'
 import { CashFlowPage } from './pages/finance/CashFlowPage'
 import { ExpenseCreatePage } from './pages/finance/ExpenseCreatePage'
@@ -126,6 +127,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <BalanceSheetPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/analytics-report"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <AnalyticsReportPage />
               </ProtectedRoute>
             }
           />

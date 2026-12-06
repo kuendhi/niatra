@@ -61,6 +61,12 @@ export function SettingsHubPage() {
       desc: 'Auto-member pembeli, kontak WA, toko, & riwayat belanja',
     },
     {
+      to: '/app/finance/analytics-report',
+      badge: 'Analitik',
+      title: 'Analitik Item & Pelanggan',
+      desc: 'Item terlaris, margin laba, & pelanggan loyal/bermasalah',
+    },
+    {
       to: '/app/settings/branches',
       badge: 'Lokasi',
       title: 'Cabang & Kolam',

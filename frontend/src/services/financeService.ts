@@ -734,3 +734,92 @@ export async function downloadReportCsv(
     `niatra_${reportType}.csv`,
   )
 }
+
+export interface AnalyticsItemRowDto {
+  item_key: string
+  item_name: string
+  source_type: 'catalog' | 'direct' | string
+  sku?: string | null
+  stock_qty?: number | null
+  status_label: string
+  total_qty: number
+  total_revenue: string
+  total_profit?: string | null
+  profit_margin_percent?: string | null
+  cost_unavailable: boolean
+}
+
+export interface PaginatedAnalyticsItemsDto {
+  items: AnalyticsItemRowDto[]
+  page: number
+  page_size: number
+  total_items: number
+  total_pages: number
+}
+
+export interface AnalyticsCustomerRowDto {
+  customer_public_id?: string | null
+  customer_name: string
+  whatsapp?: string | null
+  orders_count: number
+  total_spent: string
+  total_paid: string
+  total_profit?: string | null
+  total_debt: string
+  unpaid_orders_count: number
+  nearest_due_date?: string | null
+  max_overdue_days: number
+  credit_status: string
+  credit_badge: string
+  reason_summary?: string | null
+  cost_unavailable: boolean
+}
+
+export interface AnalyticsChartPointDto {
+  label: string
+  value: string
+  secondary_value: string
+  tag?: string | null
+}
+
+export interface AllItemsSummarySeriesDto {
+  total_unique_items: number
+  catalog_items_count: number
+  direct_items_count: number
+  sold_items_count: number
+  total_qty_sold: number
+  total_items_revenue: string
+}
+
+export interface AnalyticsChartSeriesDto {
+  top_selling: AnalyticsChartPointDto[]
+  most_profitable: AnalyticsChartPointDto[]
+  all_items_summary: AllItemsSummarySeriesDto
+  loyal_customers: AnalyticsChartPointDto[]
+  worst_customers: AnalyticsChartPointDto[]
+}
+
+export interface FinanceAnalyticsReportDto {
+  period_label: string
+  days_filter: string
+  search_query?: string | null
+  can_view_cost: boolean
+  top_selling_items: AnalyticsItemRowDto[]
+  most_profitable_items: AnalyticsItemRowDto[]
+  all_items_paginated: PaginatedAnalyticsItemsDto
+  top_loyal_profitable_customers: AnalyticsCustomerRowDto[]
+  worst_financial_customers: AnalyticsCustomerRowDto[]
+  chart_series: AnalyticsChartSeriesDto
+}
+
+export async function getFinanceAnalyticsReport(params?: {
+  page?: number
+  page_size?: number
+  q?: string
+  days?: string
+  branch_public_id?: string
+}): Promise<FinanceAnalyticsReportDto> {
+  return apiRequest<FinanceAnalyticsReportDto>(
+    `/v1/finance/analytics-report${buildQuery(params || {})}`,
+  )
+}
