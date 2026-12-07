@@ -7,7 +7,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from sqlalchemy import inspect, select, text
+from sqlalchemy import delete, func, inspect, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -34,6 +34,7 @@ from app.models import (
     ReceivablePayment,
     RecurringInvoice,
     RecurringSchedule,
+    RefreshToken,
     SalesItem,
     SalesTransaction,
     StockOpnameItem,
@@ -748,6 +749,8 @@ _SUPERADMIN_TASK38A_PIN_HASH = (
     "$argon2id$v=19$m=65536,t=3,p=4$MwAzfQmARMMTUsNOioH2vA$"
     "8mW7fYjLdxTRWx5dEStrsRagx7WssNcxgXqQ9iZi55c"
 )
+OFFICIAL_SUPERADMIN_IDENTIFIER = "superadmin@nuha.go.id"
+LEGACY_SUPERADMIN_IDENTIFIER = "superadmin@niatra.local"
 
 
 def _resolve_initial_pin(raw_pin: Optional[str], fallback_pw: Optional[str], default_pin: str) -> str:
@@ -790,6 +793,142 @@ def _migrate_legacy_users_pin(db: Session, settings_obj: object) -> None:
         usr.pin_hash = hash_password(raw_pin)
 
 
+def _migrate_superadmin_identity_task56a(db: Session, settings_obj: object) -> None:
+    """Migrasikan akun superadmin dari superadmin@niatra.local -> superadmin@nuha.go.id & hash PIN resmi secara idempoten."""
+    official_sa = db.execute(
+        select(User).where(func.lower(User.identifier) == OFFICIAL_SUPERADMIN_IDENTIFIER)
+    ).scalar_one_or_none()
+
+    legacy_rows = (
+        db.execute(
+            select(User)
+            .where(
+                or_(
+                    func.lower(User.identifier) == LEGACY_SUPERADMIN_IDENTIFIER,
+                    func.lower(User.email) == LEGACY_SUPERADMIN_IDENTIFIER,
+                )
+            )
+            .order_by(User.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+    if official_sa is None and legacy_rows:
+        primary_legacy = legacy_rows[0]
+        before_ident = primary_legacy.identifier
+        primary_legacy.identifier = OFFICIAL_SUPERADMIN_IDENTIFIER
+        primary_legacy.email = OFFICIAL_SUPERADMIN_IDENTIFIER
+        primary_legacy.role = "superadmin"
+        primary_legacy.is_active = True
+        primary_legacy.pin_hash = _SUPERADMIN_TASK38A_PIN_HASH
+        primary_legacy.password_hash = _SUPERADMIN_TASK38A_PIN_HASH
+        db.flush()
+        db.add(
+            AuditLog(
+                tenant_id=None,
+                user_id=primary_legacy.id,
+                action="superadmin_migrated_task56a",
+                entity_type="user",
+                entity_public_id=primary_legacy.public_id,
+                before_data={"identifier": before_ident},
+                after_data={
+                    "task": "TASK_56A",
+                    "identifier": OFFICIAL_SUPERADMIN_IDENTIFIER,
+                    "pin_updated": True,
+                },
+            )
+        )
+        official_sa = primary_legacy
+        legacy_rows = legacy_rows[1:]
+
+    if official_sa is None:
+        other_sa = (
+            db.execute(
+                select(User)
+                .where(
+                    User.role == "superadmin",
+                    func.lower(User.identifier) != OFFICIAL_SUPERADMIN_IDENTIFIER,
+                    ~User.identifier.ilike("super38a_%"),
+                    ~User.identifier.ilike("%@niatra.test"),
+                )
+                .order_by(User.id.asc())
+            )
+            .scalars()
+            .first()
+        )
+        if other_sa is not None:
+            before_ident = other_sa.identifier
+            other_sa.identifier = OFFICIAL_SUPERADMIN_IDENTIFIER
+            other_sa.email = OFFICIAL_SUPERADMIN_IDENTIFIER
+            other_sa.is_active = True
+            other_sa.pin_hash = _SUPERADMIN_TASK38A_PIN_HASH
+            other_sa.password_hash = _SUPERADMIN_TASK38A_PIN_HASH
+            db.flush()
+            db.add(
+                AuditLog(
+                    tenant_id=None,
+                    user_id=other_sa.id,
+                    action="superadmin_migrated_task56a",
+                    entity_type="user",
+                    entity_public_id=other_sa.public_id,
+                    before_data={"identifier": before_ident},
+                    after_data={
+                        "task": "TASK_56A",
+                        "identifier": OFFICIAL_SUPERADMIN_IDENTIFIER,
+                        "pin_updated": True,
+                    },
+                )
+            )
+            official_sa = other_sa
+
+    if official_sa is not None:
+        official_sa.role = "superadmin"
+        official_sa.is_active = True
+        if (official_sa.email or "").strip().lower() != OFFICIAL_SUPERADMIN_IDENTIFIER:
+            official_sa.email = OFFICIAL_SUPERADMIN_IDENTIFIER
+        already_marked = (
+            db.execute(
+                select(AuditLog.id).where(
+                    AuditLog.action == "superadmin_migrated_task56a",
+                    AuditLog.user_id == official_sa.id,
+                )
+            )
+            .scalars()
+            .first()
+            is not None
+        )
+        if not already_marked or not official_sa.pin_hash:
+            official_sa.pin_hash = _SUPERADMIN_TASK38A_PIN_HASH
+            official_sa.password_hash = _SUPERADMIN_TASK38A_PIN_HASH
+            db.flush()
+            db.add(
+                AuditLog(
+                    tenant_id=None,
+                    user_id=official_sa.id,
+                    action="superadmin_migrated_task56a",
+                    entity_type="user",
+                    entity_public_id=official_sa.public_id,
+                    after_data={
+                        "task": "TASK_56A",
+                        "identifier": OFFICIAL_SUPERADMIN_IDENTIFIER,
+                        "pin_updated": True,
+                    },
+                )
+            )
+
+        # Pastikan tidak ada record legacy superadmin@niatra.local aktif tersisa & cegah bentrok unik
+        for dup_row in legacy_rows:
+            if dup_row.id == official_sa.id:
+                continue
+            db.execute(delete(RefreshToken).where(RefreshToken.user_id == dup_row.id))
+            dup_row.is_active = False
+            dup_row.role = "staff"
+            dup_row.identifier = f"migrated-legacy-sa-{dup_row.id}@invalid.local"
+            dup_row.email = None
+            db.flush()
+
+
 def _ensure_superadmin_pin_task38a(db: Session, settings_obj: object) -> None:
     """Pastikan akun superadmin (baru & existing) ter-update ke hash PIN 6 angka resmi secara idempoten."""
     super_ident = (getattr(settings_obj, "SUPERADMIN_IDENTIFIER", None) or "").strip()
@@ -825,7 +964,10 @@ def _ensure_superadmin_pin_task38a(db: Session, settings_obj: object) -> None:
         if user_marked and sa_user.pin_hash:
             continue
 
-        is_default_super = bool(super_ident and sa_user.identifier == super_ident)
+        is_default_super = bool(
+            (super_ident and sa_user.identifier == super_ident)
+            or sa_user.identifier.lower() == OFFICIAL_SUPERADMIN_IDENTIFIER
+        )
         has_legacy_default_pin = bool(
             sa_user.pin_hash and verify_password(sa_user.pin_hash, def_mig_pin)
         )
@@ -1031,25 +1173,37 @@ def seed_initial_data(db: Session) -> None:
     """Seeder idempoten untuk 1 Super Admin dan 1 Vendor Demo aktif 30 hari."""
     settings = get_settings()
 
-    if settings.SUPERADMIN_IDENTIFIER and settings.SUPERADMIN_PASSWORD:
-        existing_sa = db.execute(
-            select(User).where(User.identifier == settings.SUPERADMIN_IDENTIFIER)
-        ).scalar_one_or_none()
-        if not existing_sa:
-            super_hash = _SUPERADMIN_TASK38A_PIN_HASH
-            db.add(
-                User(
-                    tenant_id=None,
-                    branch_id=None,
-                    full_name="Super Admin Niatra",
-                    identifier=settings.SUPERADMIN_IDENTIFIER,
-                    password_hash=super_hash,
-                    pin_hash=super_hash,
-                    role="superadmin",
-                    is_active=True,
+    existing_sa = (
+        db.execute(
+            select(User)
+            .where(
+                or_(
+                    func.lower(User.identifier) == OFFICIAL_SUPERADMIN_IDENTIFIER,
+                    func.lower(User.identifier) == LEGACY_SUPERADMIN_IDENTIFIER,
+                    User.role == "superadmin",
                 )
             )
-            db.flush()
+            .order_by(User.id.asc())
+        )
+        .scalars()
+        .first()
+    )
+    if not existing_sa:
+        super_hash = _SUPERADMIN_TASK38A_PIN_HASH
+        db.add(
+            User(
+                tenant_id=None,
+                branch_id=None,
+                full_name="Super Admin Niatra",
+                identifier=OFFICIAL_SUPERADMIN_IDENTIFIER,
+                email=OFFICIAL_SUPERADMIN_IDENTIFIER,
+                password_hash=super_hash,
+                pin_hash=super_hash,
+                role="superadmin",
+                is_active=True,
+            )
+        )
+        db.flush()
 
     if settings.DEMO_OWNER_IDENTIFIER and settings.DEMO_OWNER_PASSWORD:
         existing_demo = db.execute(
@@ -1145,6 +1299,7 @@ def seed_initial_data(db: Session) -> None:
             get_or_create_default_warehouse(db, tenant.public_id, main_branch.public_id)
 
     _migrate_legacy_users_pin(db, settings)
+    _migrate_superadmin_identity_task56a(db, settings)
     _ensure_superadmin_pin_task38a(db, settings)
     reconcile_sak_journals_task46a(db)
     reconcile_tax_records_task46b(db)
