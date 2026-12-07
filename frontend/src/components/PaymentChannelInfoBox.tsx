@@ -102,7 +102,7 @@ export function PaymentChannelInfoBox({
     return (
       <div
         data-testid="payment-channel-gateway-box"
-        className={`rounded-[14px] border border-[#0A6EBD]/30 bg-[#E6F4FB] ${
+        className={`anim-panel-enter rounded-[14px] border border-[#0A6EBD]/30 bg-[#E6F4FB] ${
           compact ? 'p-2.5' : 'p-3'
         } space-y-2`}
       >
@@ -119,7 +119,7 @@ export function PaymentChannelInfoBox({
               </p>
               <Link
                 to="/app/settings/integrations/payment"
-                className="inline-flex min-h-[40px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
+                className="anim-bounce-btn inline-flex min-h-[40px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
               >
                 Aktifkan Payment Gateway &rarr;
               </Link>
@@ -130,7 +130,7 @@ export function PaymentChannelInfoBox({
           href={waHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#063A5E]"
+          className="anim-bounce-btn inline-flex min-h-[44px] w-full items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3 text-[12.5px] font-extrabold text-white shadow-sm hover:bg-[#063A5E]"
         >
           Kirim Info Pembayaran ke WhatsApp
         </a>
@@ -156,7 +156,7 @@ export function PaymentChannelInfoBox({
     return (
       <div
         data-testid="payment-channel-qris-box"
-        className={`flex flex-col items-center gap-2 rounded-[14px] border border-[#2EC5E6]/75 bg-[#E6F4FB] ${
+        className={`anim-panel-enter flex flex-col items-center gap-2 rounded-[14px] border border-[#2EC5E6]/75 bg-[#E6F4FB] ${
           compact ? 'p-2.5' : 'p-3'
         } text-center`}
       >
@@ -168,7 +168,7 @@ export function PaymentChannelInfoBox({
             <button
               type="button"
               onClick={onZoomQris}
-              className="inline-flex min-h-[36px] items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-2.5 text-[11px] font-extrabold text-[#0A6EBD] hover:bg-[#EFF8FD]"
+              className="anim-bounce-btn inline-flex min-h-[36px] items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-2.5 text-[11px] font-extrabold text-[#0A6EBD] hover:bg-[#EFF8FD]"
             >
               Perbesar Layar
             </button>
@@ -198,7 +198,7 @@ export function PaymentChannelInfoBox({
             </p>
             <Link
               to={settingsProfilePath}
-              className="mt-2 inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
+              className="anim-bounce-btn mt-2 inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
             >
               Upload QRIS Sekarang &rarr;
             </Link>
@@ -300,7 +300,7 @@ export function PaymentChannelInfoBox({
   return (
     <div
       data-testid="payment-channel-transfer-box"
-      className={`rounded-[14px] border border-[#0A6EBD]/30 bg-[#E6F4FB] ${
+      className={`anim-panel-enter rounded-[14px] border border-[#0A6EBD]/30 bg-[#E6F4FB] ${
         compact ? 'p-2.5' : 'p-3'
       }`}
     >
@@ -339,7 +339,7 @@ export function PaymentChannelInfoBox({
               type="button"
               data-testid="payment-channel-copy-account-btn"
               onClick={() => void handleCopyAccountNumber()}
-              className="pond-btn-secondary inline-flex min-h-[44px] w-full items-center justify-center border border-[#0A6EBD]/30 bg-white px-3 text-[12.5px] font-extrabold text-[#063A5E]"
+              className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] w-full items-center justify-center border border-[#0A6EBD]/30 bg-white px-3 text-[12.5px] font-extrabold text-[#063A5E]"
             >
               {copiedAccount ? 'No. Rekening Tersalin ✓' : 'Salin No. Rekening'}
             </button>
@@ -349,7 +349,7 @@ export function PaymentChannelInfoBox({
               target="_blank"
               rel="noopener noreferrer"
               data-testid="payment-channel-whatsapp-btn"
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#063A5E]"
+              className="anim-bounce-btn inline-flex min-h-[44px] w-full items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3 text-[12.5px] font-extrabold text-white shadow-sm hover:bg-[#063A5E]"
             >
               Kirim Info ke WhatsApp
             </a>
@@ -366,7 +366,7 @@ export function PaymentChannelInfoBox({
             </p>
             <Link
               to={settingsProfilePath}
-              className="mt-2 inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
+              className="anim-bounce-btn mt-2 inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
             >
               Atur Rekening Sekarang &rarr;
             </Link>

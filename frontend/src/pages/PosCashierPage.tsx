@@ -1259,7 +1259,7 @@ export function PosCashierPage() {
                   key={method}
                   type="button"
                   onClick={() => setPaymentMethod(method)}
-                  className={`min-h-[38px] rounded-[10px] border px-2 text-[12px] font-bold transition ${
+                  className={`anim-bounce-btn min-h-[38px] rounded-[10px] border px-2 text-[12px] font-bold ${
                     selected
                       ? 'border-[var(--blue-pond)] bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                       : 'border-[var(--border)] bg-white text-[var(--text-muted)]'
@@ -1427,7 +1427,7 @@ export function PosCashierPage() {
               paymentProofBusy
             }
             onClick={() => void handleSubmitSale()}
-            className="pond-btn-primary w-full min-h-[44px] px-4 text-[13.5px] disabled:cursor-not-allowed disabled:opacity-55"
+            className="pond-btn-primary anim-bounce-btn w-full min-h-[44px] px-4 text-[13.5px] disabled:cursor-not-allowed disabled:opacity-55"
           >
             {submittingSale
               ? 'Menyimpan & Menjurnal SAK...'
@@ -1440,7 +1440,7 @@ export function PosCashierPage() {
             <button
               type="button"
               onClick={() => setMobilePaySheetOpen(false)}
-              className="pond-btn-secondary w-full min-h-[40px] text-[12px]"
+              className="pond-btn-secondary anim-bounce-btn w-full min-h-[40px] text-[12px]"
             >
               Kembali Edit Nota
             </button>
@@ -1486,7 +1486,7 @@ export function PosCashierPage() {
             </div>
           )}
 
-          <div className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
+          <div className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
             <div className="min-w-0">
               <h1 className="pond-h1 text-[var(--blue-navy-text)]">Kasir POS Penjualan</h1>
               <p className="pond-meta text-[var(--text-muted)]">
@@ -1497,7 +1497,7 @@ export function PosCashierPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('cashier')}
-                className={`min-h-[36px] rounded-[10px] px-3 text-[12px] font-bold transition ${
+                className={`anim-bounce-btn min-h-[36px] rounded-[10px] px-3 text-[12px] font-bold ${
                   activeTab === 'cashier'
                     ? 'bg-[var(--blue-pond)] text-white shadow-sm'
                     : 'text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
@@ -1508,7 +1508,7 @@ export function PosCashierPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('history')}
-                className={`min-h-[36px] rounded-[10px] px-3 text-[12px] font-bold transition ${
+                className={`anim-bounce-btn min-h-[36px] rounded-[10px] px-3 text-[12px] font-bold ${
                   activeTab === 'history'
                     ? 'bg-[var(--blue-pond)] text-white shadow-sm'
                     : 'text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
@@ -1547,12 +1547,12 @@ export function PosCashierPage() {
               {/* KOLOM KIRI: Mode Input + Keranjang Pembeli/Ongkir/Packing */}
               <div className="flex min-w-0 flex-col gap-[8px] lg:gap-3">
                 {/* Toggle Mode Input + Form Cepat / Katalog */}
-                <section className="pond-card p-2.5 lg:p-4">
+                <section className="pond-card anim-panel-enter p-2.5 lg:p-4">
                   <div className="mb-2.5 grid grid-cols-2 gap-1 rounded-[12px] bg-[var(--blue-water-bg)] p-1">
                     <button
                       type="button"
                       onClick={() => setInputMode('direct')}
-                      className={`min-h-[38px] rounded-[10px] px-2 text-[12px] font-bold transition ${
+                      className={`anim-bounce-btn min-h-[38px] rounded-[10px] px-2 text-[12px] font-bold ${
                         inputMode === 'direct'
                           ? 'bg-white text-[var(--blue-pond)] shadow-sm'
                           : 'text-[var(--text-muted)]'
@@ -1563,7 +1563,7 @@ export function PosCashierPage() {
                     <button
                       type="button"
                       onClick={() => setInputMode('catalog')}
-                      className={`min-h-[38px] rounded-[10px] px-2 text-[12px] font-bold transition ${
+                      className={`anim-bounce-btn min-h-[38px] rounded-[10px] px-2 text-[12px] font-bold ${
                         inputMode === 'catalog'
                           ? 'bg-white text-[var(--blue-pond)] shadow-sm'
                           : 'text-[var(--text-muted)]'
@@ -1829,7 +1829,7 @@ export function PosCashierPage() {
                           type="submit"
                           data-testid="pos-add-direct-btn"
                           disabled={!canCreateSale || directImageBusy || hasDirectAntiLoss}
-                          className="pond-btn-primary w-full min-h-[42px] px-4 text-[13px] disabled:cursor-not-allowed disabled:opacity-50"
+                          className="pond-btn-primary anim-bounce-btn w-full min-h-[42px] px-4 text-[13px] disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {directImageBusy ? 'Memproses Gambar...' : '+ Tambah ke Nota'}
                         </button>
@@ -2004,11 +2004,11 @@ export function PosCashierPage() {
                           : `${customerName}${customerWhatsapp ? ` · ${customerWhatsapp}` : ''}`}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowBuyerEditor((prev) => !prev)}
-                      className="pond-btn-secondary min-h-[34px] shrink-0 px-3 text-[11.5px]"
-                    >
+                      <button
+                        type="button"
+                        onClick={() => setShowBuyerEditor((prev) => !prev)}
+                        className="pond-btn-secondary anim-bounce-btn min-h-[34px] shrink-0 px-3 text-[11.5px]"
+                      >
                       {showBuyerEditor ? 'Selesai' : 'Ubah'}
                     </button>
                   </div>
@@ -2144,7 +2144,7 @@ export function PosCashierPage() {
               </div>
 
               {/* KOLOM KANAN PC (390px): Panel Keranjang & Pembayaran Tetap */}
-              <aside className="pond-card sticky top-4 hidden p-4 lg:block">
+              <aside className="pond-card anim-panel-enter sticky top-4 hidden p-4 lg:block">
                 {renderCartAndPaymentPanel(false)}
               </aside>
 
@@ -2179,7 +2179,7 @@ export function PosCashierPage() {
                       hasInvalidShippingDate ||
                       shippingImageBusy
                     }
-                    className="pond-btn-primary min-h-[42px] shrink-0 px-4 text-[13px] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="pond-btn-primary anim-bounce-btn min-h-[42px] shrink-0 px-4 text-[13px] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Bayar Sekarang
                   </button>
@@ -2189,7 +2189,7 @@ export function PosCashierPage() {
           ) : (
             /* TAB RIWAYAT NOTA */
             <div className="flex flex-col gap-[8px] lg:gap-3">
-              <section className="pond-card grid grid-cols-1 gap-2 p-2.5 sm:grid-cols-4 lg:p-4">
+              <section className="pond-card anim-panel-enter grid grid-cols-1 gap-2 p-2.5 sm:grid-cols-4 lg:p-4">
                 <input
                   type="search"
                   value={historySearch}

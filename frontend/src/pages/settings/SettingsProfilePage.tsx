@@ -285,7 +285,7 @@ export function SettingsProfilePage() {
                       Rasio 1:1 otomatis dikompresi WebP (&lt;150 KB), tampil di header &amp; struk.
                     </p>
                     {isOwner && (
-                      <label className="mt-2 inline-flex min-h-[36px] cursor-pointer items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-pond)] transition hover:bg-[var(--aqua-soft)]">
+                      <label className="anim-bounce-btn mt-2 inline-flex min-h-[36px] cursor-pointer items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]">
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
@@ -424,7 +424,7 @@ export function SettingsProfilePage() {
                         Otomatis dikompresi WebP &amp; langsung tampil saat metode QRIS dipilih.
                       </p>
                       {canEditQris && (
-                        <label className="mt-2 inline-flex min-h-[44px] cursor-pointer items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#E6F4FB]">
+                        <label className="anim-bounce-btn mt-2 inline-flex min-h-[44px] cursor-pointer items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#E6F4FB]">
                           <input
                             type="file"
                             accept="image/png,image/jpeg,image/webp,image/*"
@@ -515,7 +515,7 @@ export function SettingsProfilePage() {
                   {isOwner && (
                     <Link
                       to="/app/settings/integrations/payment"
-                      className="inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                      className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
                     >
                       Atur Payment Gateway &rarr;
                     </Link>
@@ -586,7 +586,7 @@ export function SettingsProfilePage() {
                       <button
                         type="button"
                         onClick={() => void handleCopyMarketplaceUrl()}
-                        className="h-[40px] shrink-0 rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 text-[12.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]/80"
+                        className="anim-bounce-btn h-[40px] shrink-0 rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 text-[12.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]/80"
                       >
                         {copiedLink ? 'Tersalin' : 'Salin'}
                       </button>
@@ -623,7 +623,7 @@ export function SettingsProfilePage() {
                   {isOwner && (
                     <Link
                       to="/app/settings/integrations/payment"
-                      className="inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                      className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
                     >
                       Atur Payment Gateway &rarr;
                     </Link>
@@ -685,7 +685,7 @@ export function SettingsProfilePage() {
             {/* Pengaturan API AI Vendor untuk Rekapitulasi Harian */}
             <section
               data-testid="settings-ai-config-card"
-              className="pond-card flex flex-col gap-3 border border-[#0A6EBD]/30 bg-white p-3 lg:p-4"
+              className="pond-card anim-panel-enter flex flex-col gap-3 border border-[#0A6EBD]/30 bg-white p-3 lg:p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -710,7 +710,7 @@ export function SettingsProfilePage() {
                 </div>
                 <Link
                   to="/app/ai-recaps"
-                  className="pond-btn-secondary inline-flex min-h-[36px] items-center px-3 text-[11.5px] font-bold text-[#0A6EBD]"
+                  className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[36px] items-center px-3 text-[11.5px] font-bold text-[#0A6EBD]"
                 >
                   Buka Log Rekap AI &rarr;
                 </Link>

@@ -186,7 +186,7 @@ export function PaymentGatewaysPanel({ onFeedback }: PaymentGatewaysPanelProps) 
               type="button"
               onClick={() => setExpandedCode(isOpen ? '' : item.provider_code)}
               aria-expanded={isOpen}
-              className="flex w-full items-center justify-between gap-2 p-3 text-left transition hover:bg-[var(--blue-water-bg-2)] lg:p-4"
+              className="anim-bounce-btn flex w-full items-center justify-between gap-2 p-3 text-left hover:bg-[var(--blue-water-bg-2)] lg:p-4"
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -222,7 +222,7 @@ export function PaymentGatewaysPanel({ onFeedback }: PaymentGatewaysPanelProps) 
             </button>
 
             {isOpen && (
-              <div className="space-y-2.5 border-t border-[var(--border-soft)] p-3 lg:p-4">
+              <div className="anim-panel-enter space-y-2.5 border-t border-[var(--border-soft)] p-3 lg:p-4">
                 {/* Mode Sandbox / Production */}
                 <div>
                   <span className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
@@ -236,7 +236,7 @@ export function PaymentGatewaysPanel({ onFeedback }: PaymentGatewaysPanelProps) 
                           key={env}
                           type="button"
                           onClick={() => updateDraft(item.provider_code, { environment: env })}
-                          className={`h-[36px] rounded-[10px] border text-[12.5px] font-bold capitalize ${
+                          className={`anim-bounce-btn h-[36px] rounded-[10px] border text-[12.5px] font-bold capitalize ${
                             active
                               ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
                               : 'border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--blue-navy-text)]'
@@ -309,7 +309,7 @@ export function PaymentGatewaysPanel({ onFeedback }: PaymentGatewaysPanelProps) 
                       onClick={() =>
                         void handleCopyCallback(item.provider_code, item.callback_url)
                       }
-                      className="h-[38px] shrink-0 rounded-[10px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 text-[12px] font-bold text-[var(--blue-pond)]"
+                      className="anim-bounce-btn h-[38px] shrink-0 rounded-[10px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 text-[12px] font-bold text-[var(--blue-pond)]"
                     >
                       {copiedCode === item.provider_code ? 'Tersalin' : 'Salin'}
                     </button>
@@ -354,7 +354,7 @@ export function PaymentGatewaysPanel({ onFeedback }: PaymentGatewaysPanelProps) 
                     type="button"
                     disabled={isSaving}
                     onClick={() => void handleSave(item)}
-                    className="pond-btn-primary h-[40px] w-full text-[13px] disabled:opacity-60"
+                    className="pond-btn-primary anim-bounce-btn h-[40px] w-full text-[13px] disabled:opacity-60"
                   >
                     {isSaving ? 'Menyimpan...' : 'Simpan'}
                   </button>
@@ -362,7 +362,7 @@ export function PaymentGatewaysPanel({ onFeedback }: PaymentGatewaysPanelProps) 
                     type="button"
                     disabled={isTesting || !item.has_api_key}
                     onClick={() => void handleTest(item)}
-                    className="flex h-[40px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-[var(--blue-pond)]/35 bg-white px-2 text-[12.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--blue-water-bg-2)] disabled:opacity-50"
+                    className="anim-bounce-btn flex h-[40px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-[var(--blue-pond)]/35 bg-white px-2 text-[12.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--blue-water-bg-2)] disabled:opacity-50"
                   >
                     {isTesting ? (
                       <>

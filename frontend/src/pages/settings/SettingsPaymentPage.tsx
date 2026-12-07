@@ -265,7 +265,7 @@ export function SettingsPaymentPage() {
             </div>
           ) : (
             <>
-              <section className="pond-card p-3 lg:p-5">
+              <section className="pond-card anim-panel-enter p-3 lg:p-5">
                 <h2 className="pond-h2 text-[var(--blue-navy-text)]">Metode Pembayaran Kasir</h2>
                 <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
                   Pilih cara bayar yang boleh dipilih saat transaksi penjualan koi atau pakan.
@@ -279,7 +279,7 @@ export function SettingsPaymentPage() {
                       disabled={!canEditPos}
                       onClick={m.onChange}
                       aria-pressed={m.checked}
-                      className={`flex flex-col justify-between rounded-[14px] border p-2.5 text-left transition disabled:opacity-65 lg:p-3 ${
+                      className={`anim-bounce-card flex flex-col justify-between rounded-[14px] border p-2.5 text-left disabled:opacity-65 lg:p-3 ${
                         m.checked
                           ? 'border-[var(--blue-pond)] bg-[var(--aqua-soft)]/60'
                           : 'border-[var(--border)] bg-white'
@@ -309,14 +309,14 @@ export function SettingsPaymentPage() {
                     type="button"
                     disabled={savingMethods}
                     onClick={() => void handleSaveMethods()}
-                    className="pond-btn-primary mt-3 w-full text-[13.5px] disabled:opacity-60 lg:w-auto lg:px-5"
+                    className="pond-btn-primary anim-bounce-btn mt-3 w-full text-[13.5px] disabled:opacity-60 lg:w-auto lg:px-5"
                   >
                     {savingMethods ? 'Menyimpan...' : 'Simpan Metode Bayar'}
                   </button>
                 )}
               </section>
 
-              <section className="pond-card p-3 lg:p-5">
+              <section className="pond-card anim-panel-enter p-3 lg:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="pond-h2 text-[var(--blue-navy-text)]">Daftar Rekening Bank Farm</h2>
@@ -328,7 +328,7 @@ export function SettingsPaymentPage() {
                     <button
                       type="button"
                       onClick={openAddBank}
-                      className="pond-btn-primary px-3 text-[12.5px]"
+                      className="pond-btn-primary anim-bounce-btn px-3 text-[12.5px]"
                     >
                       + Tambah Rekening
                     </button>
@@ -338,7 +338,7 @@ export function SettingsPaymentPage() {
                 {bankFormOpen && (
                   <form
                     onSubmit={(e) => void handleSaveBank(e)}
-                    className="mt-3 rounded-[14px] border border-[var(--blue-pond)]/35 bg-[var(--blue-water-bg-2)] p-3 space-y-2.5"
+                    className="anim-panel-enter mt-3 rounded-[14px] border border-[var(--blue-pond)]/35 bg-[var(--blue-water-bg-2)] p-3 space-y-2.5"
                   >
                     <div className="flex items-center justify-between">
                       <h3 className="pond-h2 text-[var(--blue-deep)]">
@@ -405,7 +405,7 @@ export function SettingsPaymentPage() {
                     <button
                       type="submit"
                       disabled={savingBank}
-                      className="pond-btn-primary w-full min-h-[42px] text-[13px] disabled:opacity-60 sm:w-auto sm:px-5"
+                      className="pond-btn-primary anim-bounce-btn w-full min-h-[42px] text-[13px] disabled:opacity-60 sm:w-auto sm:px-5"
                     >
                       {savingBank ? 'Menyimpan...' : editingBank ? 'Simpan Perubahan' : 'Simpan Rekening'}
                     </button>
@@ -453,14 +453,14 @@ export function SettingsPaymentPage() {
                             <button
                               type="button"
                               onClick={() => openEditBank(acc)}
-                              className="h-[32px] flex-1 rounded-[8px] border border-[var(--border)] bg-white text-[12px] font-bold text-[var(--blue-pond)]"
+                              className="anim-bounce-btn h-[32px] flex-1 rounded-[8px] border border-[var(--border)] bg-white text-[12px] font-bold text-[var(--blue-pond)]"
                             >
                               Edit
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleDeleteBank(acc)}
-                              className="h-[32px] rounded-[8px] border border-[var(--danger)]/25 bg-[var(--danger-bg)] px-2 text-[12px] font-bold text-[var(--danger)]"
+                              className="anim-bounce-btn h-[32px] rounded-[8px] border border-[var(--danger)]/25 bg-[var(--danger-bg)] px-2 text-[12px] font-bold text-[var(--danger)]"
                             >
                               Hapus
                             </button>
@@ -472,7 +472,7 @@ export function SettingsPaymentPage() {
                 )}
               </section>
 
-              <section className="pond-card p-3 lg:p-5">
+              <section className="pond-card anim-panel-enter p-3 lg:p-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                   <div className="flex h-[116px] w-[116px] shrink-0 items-center justify-center overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg)]">
                     {qrisSrc ? (
@@ -493,7 +493,7 @@ export function SettingsPaymentPage() {
                       Unggah foto QRIS toko Anda (otomatis dikompresi WebP aman) untuk ditampilkan di kasir.
                     </p>
                     {canEditPos && (
-                      <label className="mt-2.5 inline-flex min-h-[44px] cursor-pointer items-center rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3.5 text-[13px] font-bold text-[var(--blue-pond)] transition hover:bg-[var(--aqua-soft)]/80">
+                      <label className="anim-bounce-btn mt-2.5 inline-flex min-h-[44px] cursor-pointer items-center rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3.5 text-[13px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]/80">
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp,image/*"

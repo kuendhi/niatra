@@ -70,7 +70,7 @@ export function SettingsAddonsPage() {
         ) : (
         <div className="space-y-4">
           {/* Status Paket Aktif */}
-          <div className="rounded-[16px] border border-[var(--blue-pond)]/25 bg-[var(--aqua-soft)] p-3.5 text-[var(--blue-deep)]">
+          <div className="anim-panel-enter rounded-[16px] border border-[var(--blue-pond)]/25 bg-[var(--aqua-soft)] p-3.5 text-[var(--blue-deep)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--blue-pond)]">
@@ -103,7 +103,7 @@ export function SettingsAddonsPage() {
                   return (
                     <article
                       key={plan.plan_code}
-                      className={`rounded-[16px] border p-3.5 transition-colors ${
+                      className={`anim-bounce-card rounded-[16px] border p-3.5 ${
                         isCurrent
                           ? 'border-[var(--blue-pond)] bg-[var(--blue-water-bg-2)] ring-1 ring-[var(--blue-pond)]/30'
                           : 'border-[var(--border)] bg-white'
@@ -144,7 +144,7 @@ export function SettingsAddonsPage() {
                         onClick={() =>
                           setExpandedPlanCode(isExpanded ? null : plan.plan_code)
                         }
-                        className="mt-3 flex min-h-[44px] w-full items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12.5px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+                        className="anim-bounce-btn mt-3 flex min-h-[44px] w-full items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12.5px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
                       >
                         {isExpanded
                           ? 'Tutup Rincian Fitur'
@@ -152,7 +152,7 @@ export function SettingsAddonsPage() {
                       </button>
 
                       {isExpanded && (
-                        <ul className="mt-2.5 space-y-1.5 border-t border-[var(--border)] pt-2.5">
+                        <ul className="anim-panel-enter mt-2.5 space-y-1.5 border-t border-[var(--border)] pt-2.5">
                           {plan.features.map((feat) => {
                             const isReady = feat.availability_status === 'tersedia'
                             return (
@@ -256,7 +256,7 @@ export function SettingsAddonsPage() {
                   <button
                     type="button"
                     onClick={() => setShowPlannedCatalog((prev) => !prev)}
-                    className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left text-[13px] font-extrabold text-[var(--blue-deep)]"
+                    className="anim-bounce-btn flex min-h-[44px] w-full items-center justify-between gap-2 text-left text-[13px] font-extrabold text-[var(--blue-deep)]"
                   >
                     <span>
                       Rencana Add-On Pengembangan ({plannedCatalog.length} Modul Baru)
@@ -267,7 +267,7 @@ export function SettingsAddonsPage() {
                   </button>
 
                   {showPlannedCatalog && (
-                    <div className="mt-2.5 grid grid-cols-1 gap-2 border-t border-[var(--border)] pt-2.5 sm:grid-cols-2">
+                    <div className="anim-panel-enter mt-2.5 grid grid-cols-1 gap-2 border-t border-[var(--border)] pt-2.5 sm:grid-cols-2">
                       {plannedCatalog.map((item) => (
                         <div
                           key={item.addon_code}

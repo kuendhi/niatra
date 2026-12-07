@@ -156,7 +156,7 @@ export function CustomerReceivablesPage() {
         />
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
-          <section className="pond-card flex flex-wrap items-center justify-between gap-2 p-[8px] sm:p-3 lg:p-4">
+          <section className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-[8px] sm:p-3 lg:p-4">
             <div className="min-w-0">
               <h1 className="text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[22px]">
                 Detail Piutang Pelanggan ({data?.total ?? 0})
@@ -167,7 +167,7 @@ export function CustomerReceivablesPage() {
             </div>
             <Link
               to="/app/customers"
-              className="pond-btn-secondary inline-flex min-h-[40px] items-center justify-center px-3 text-[12px]"
+              className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[40px] items-center justify-center px-3 text-[12px]"
             >
               &larr; Data Pelanggan
             </Link>
@@ -195,7 +195,7 @@ export function CustomerReceivablesPage() {
               <button
                 type="button"
                 onClick={() => void loadReceivables()}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+                className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
               >
                 Segarkan
               </button>
@@ -239,7 +239,7 @@ export function CustomerReceivablesPage() {
                     type="button"
                     data-testid={`receivables-filter-${chip.key}`}
                     onClick={() => setStatusFilter(chip.key)}
-                    className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
+                    className={`pond-chip anim-bounce-btn min-h-[36px] border px-3 text-[11px] font-bold ${
                       isSelected ? chip.active : chip.style
                     }`}
                   >

@@ -777,7 +777,7 @@ export function CustomerInvoicesPage() {
                       onClick={() => void handleTriggerRecurringNow()}
                       disabled={processingRecurring}
                       data-testid="invoice-process-recurring-btn"
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA] disabled:opacity-55"
+                      className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA] disabled:opacity-55"
                     >
                       {processingRecurring ? 'Memeriksa Rutin...' : 'Cek Tagihan Rutin'}
                     </button>
@@ -790,7 +790,7 @@ export function CustomerInvoicesPage() {
                         setImportOpen(false)
                       }}
                       data-testid="invoice-toggle-form-btn"
-                      className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center px-4 text-[12.5px] font-extrabold"
+                      className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] items-center justify-center px-4 text-[12.5px] font-extrabold"
                     >
                       {formOpen && docMode === 'invoice' ? 'Tutup Form' : '+ Buat Kuitansi Baru'}
                     </button>
@@ -803,7 +803,7 @@ export function CustomerInvoicesPage() {
                         setImportOpen(false)
                       }}
                       data-testid="invoice-toggle-estimate-btn"
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD] bg-[#E6F4FB] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA]"
+                      className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD] bg-[#E6F4FB] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA]"
                     >
                       {formOpen && docMode === 'estimate'
                         ? 'Tutup Perkiraan'
@@ -816,7 +816,7 @@ export function CustomerInvoicesPage() {
                         setFormOpen(false)
                       }}
                       data-testid="invoice-toggle-import-btn"
-                      className="pond-btn-secondary inline-flex min-h-[44px] items-center justify-center px-3.5 text-[12px] font-extrabold"
+                      className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center justify-center px-3.5 text-[12px] font-extrabold"
                     >
                       {importOpen ? 'Tutup Impor' : 'Impor Tagihan (CSV/Excel)'}
                     </button>
@@ -824,7 +824,7 @@ export function CustomerInvoicesPage() {
                 )}
                 <Link
                   to="/app/customers"
-                  className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
+                  className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
                 >
                   Data Member
                 </Link>
@@ -836,7 +836,7 @@ export function CustomerInvoicesPage() {
             <div
               role="status"
               data-testid="invoice-notice-banner"
-              className="rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 py-2.5 text-[12.5px] font-bold text-[#063A5E]"
+              className="anim-panel-enter rounded-[12px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 py-2.5 text-[12.5px] font-bold text-[#063A5E]"
             >
               {noticeMsg}
             </div>
@@ -1735,7 +1735,7 @@ export function CustomerInvoicesPage() {
                   key={opt.val || 'all'}
                   type="button"
                   onClick={() => setStatusFilter(opt.val)}
-                  className={`min-h-[40px] rounded-full border px-3 text-[11.5px] font-bold ${
+                  className={`anim-bounce-btn min-h-[40px] rounded-full border px-3 text-[11.5px] font-bold ${
                     statusFilter === opt.val
                       ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                       : 'border-[#D6EBF7] bg-white text-[#063A5E]'
@@ -2179,7 +2179,7 @@ export function CustomerInvoicesPage() {
                               type="button"
                               data-testid={`invoice-pay-method-${method}`}
                               onClick={() => setPayMethod(method)}
-                              className={`min-h-[44px] rounded-[12px] border px-3 text-[12.5px] font-extrabold transition ${
+                              className={`anim-bounce-btn min-h-[44px] rounded-[12px] border px-3 text-[12.5px] font-extrabold ${
                                 active
                                   ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                                   : 'border-[#D6EBF7] bg-white text-[#063A5E] hover:bg-[#EFF8FD]'
@@ -2311,7 +2311,7 @@ export function CustomerInvoicesPage() {
                     type="submit"
                     disabled={paying || payProofBusy || enteredNum <= 0}
                     data-testid="invoice-confirm-pay-btn"
-                    className="pond-btn-primary min-h-[48px] w-full px-4 text-[13.5px] font-extrabold disabled:opacity-55"
+                    className="pond-btn-primary anim-bounce-btn min-h-[48px] w-full px-4 text-[13.5px] font-extrabold disabled:opacity-55"
                   >
                     {paying ? 'Menyimpan Pembayaran...' : 'Konfirmasi Pembayaran'}
                   </button>

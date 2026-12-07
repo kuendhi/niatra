@@ -158,7 +158,7 @@ export function PriceEstimatePrintModal({
               <button
                 type="button"
                 onClick={() => onModeChange('a4')}
-                className={`min-h-[40px] rounded-[8px] px-3 text-[12px] font-bold transition ${
+                className={`anim-bounce-btn min-h-[40px] rounded-[8px] px-3 text-[12px] font-bold ${
                   mode === 'a4' ? 'bg-white text-[#063A5E]' : 'text-white hover:bg-white/10'
                 }`}
               >
@@ -167,7 +167,7 @@ export function PriceEstimatePrintModal({
               <button
                 type="button"
                 onClick={() => onModeChange('thermal')}
-                className={`min-h-[40px] rounded-[8px] px-3 text-[12px] font-bold transition ${
+                className={`anim-bounce-btn min-h-[40px] rounded-[8px] px-3 text-[12px] font-bold ${
                   mode === 'thermal' ? 'bg-white text-[#063A5E]' : 'text-white hover:bg-white/10'
                 }`}
               >
@@ -181,7 +181,7 @@ export function PriceEstimatePrintModal({
               type="button"
               onClick={() => onConvertToInvoice(estimate)}
               data-testid="estimate-modal-convert-btn"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#2EC5E6] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-white"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#2EC5E6] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-white"
             >
               Lanjut Jadi Kuitansi &rarr;
             </button>
@@ -192,7 +192,7 @@ export function PriceEstimatePrintModal({
               type="button"
               onClick={() => window.print()}
               data-testid="estimate-a4-print-btn"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#2EC5E6] hover:text-[#063A5E]"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#2EC5E6] hover:text-[#063A5E]"
             >
               Cetak / Simpan PDF (A4)
             </button>
@@ -201,7 +201,7 @@ export function PriceEstimatePrintModal({
               type="button"
               onClick={handleThermalPrintClick}
               data-testid="estimate-thermal-print-btn"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#2EC5E6] hover:text-[#063A5E]"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#2EC5E6] hover:text-[#063A5E]"
             >
               Cetak Thermal
             </button>
@@ -212,7 +212,7 @@ export function PriceEstimatePrintModal({
             target="_blank"
             rel="noopener noreferrer"
             data-testid="estimate-modal-wa-btn"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+            className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
           >
             Kirim WA
           </a>
@@ -220,7 +220,7 @@ export function PriceEstimatePrintModal({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/30 bg-white/10 px-4 text-[13px] font-bold text-white hover:bg-white/20"
+            className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/30 bg-white/10 px-4 text-[13px] font-bold text-white hover:bg-white/20"
           >
             Tutup
           </button>

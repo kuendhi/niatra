@@ -173,7 +173,7 @@ export function ReceivablePayPage() {
           {loading ? (
             <CardLoadingSkeleton variant="detail" label="Menyiapkan detail tagihan piutang..." />
           ) : !item ? null : (
-            <form onSubmit={(e) => void handleSubmit(e)} className="pond-card flex flex-col gap-3 p-3 lg:p-5">
+            <form onSubmit={(e) => void handleSubmit(e)} className="pond-card anim-panel-enter flex flex-col gap-3 p-3 lg:p-5">
               {/* Ringkasan Nota */}
               <div className="rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -209,7 +209,7 @@ export function ReceivablePayPage() {
                   <button
                     type="button"
                     onClick={() => setAmountInput(String(Math.round(Number(item.remaining_debt))))}
-                    className="pond-chip bg-[var(--aqua-soft)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--blue-pond)]"
+                    className="pond-chip anim-bounce-btn bg-[var(--aqua-soft)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--blue-pond)]"
                   >
                     Lunas Semua
                   </button>
@@ -237,7 +237,7 @@ export function ReceivablePayPage() {
                       key={method}
                       type="button"
                       onClick={() => setPaymentMethod(method)}
-                      className={`min-h-[44px] rounded-[10px] border px-2 text-[12px] font-bold transition ${
+                      className={`anim-bounce-btn min-h-[44px] rounded-[10px] border px-2 text-[12px] font-bold ${
                         paymentMethod === method
                           ? 'border-[var(--blue-pond)] bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                           : 'border-[var(--border)] bg-white text-[var(--text-muted)]'
@@ -345,7 +345,7 @@ export function ReceivablePayPage() {
               <button
                 type="submit"
                 disabled={submitting || proofBusy || Number(item.remaining_debt) <= 0}
-                className="pond-btn-primary mt-1 min-h-[44px] w-full px-4 text-[13.5px] disabled:opacity-55"
+                className="pond-btn-primary anim-bounce-btn mt-1 min-h-[44px] w-full px-4 text-[13.5px] disabled:opacity-55"
               >
                 {submitting ? 'Menyimpan Pembayaran...' : 'Simpan Pembayaran'}
               </button>

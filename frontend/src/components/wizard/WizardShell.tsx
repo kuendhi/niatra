@@ -36,20 +36,20 @@ export function WizardShell({
     <AppShell title={title} subtitle={subtitle}>
       <div className="mx-auto flex w-full max-w-xl flex-col gap-[8px] lg:gap-4">
         {/* Bar Atas Wizard + Progres Langkah */}
-        <section className="pond-card flex flex-col gap-2 p-[8px] sm:p-3 lg:p-4">
+        <section className="pond-card anim-panel-enter flex flex-col gap-2 p-[8px] sm:p-3 lg:p-4">
           <div className="flex items-center justify-between gap-2">
             {onBack && !isCompleted && safeStep > 1 ? (
               <button
                 type="button"
                 onClick={onBack}
-                className="inline-flex min-h-[38px] items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+                className="anim-bounce-btn inline-flex min-h-[38px] items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
               >
                 &larr; Sebelumnya
               </button>
             ) : (
               <Link
                 to={backTo}
-                className="inline-flex min-h-[38px] items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+                className="anim-bounce-btn inline-flex min-h-[38px] items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
               >
                 &larr; Kembali
               </Link>
@@ -57,7 +57,7 @@ export function WizardShell({
 
             <Link
               to={fullModeTo}
-              className="inline-flex min-h-[36px] items-center rounded-[10px] px-2.5 text-[11.5px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+              className="anim-bounce-btn inline-flex min-h-[36px] items-center rounded-[10px] px-2.5 text-[11.5px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
             >
               {fullModeLabel}
             </Link>

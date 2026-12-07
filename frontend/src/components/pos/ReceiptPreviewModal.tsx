@@ -144,7 +144,7 @@ export function ReceiptPreviewModal({
     >
       <div className="flex flex-col gap-3">
         {sale.offline_queued && (
-          <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#063A5E] px-3 py-2 text-white">
+          <div className="anim-panel-enter flex items-center justify-between gap-2 rounded-[12px] bg-[#063A5E] px-3 py-2 text-white">
             <span className="pond-meta font-bold">
               Tersimpan Offline — Menunggu Sinkron
             </span>
@@ -439,7 +439,7 @@ export function ReceiptPreviewModal({
             type="button"
             data-testid="receipt-print-shipping-a5-btn"
             onClick={() => onOpenShippingLabel(sale)}
-            className="flex min-h-[44px] w-full items-center justify-center rounded-[14px] border-2 border-[#063A5E] bg-[#EFF8FD] px-3 text-[13px] font-extrabold text-[#063A5E] shadow-sm transition hover:bg-[#D9F0FB] print:hidden"
+            className="anim-bounce-btn flex min-h-[44px] w-full items-center justify-center rounded-[14px] border-2 border-[#063A5E] bg-[#EFF8FD] px-3 text-[13px] font-extrabold text-[#063A5E] shadow-sm hover:bg-[#D9F0FB] print:hidden"
           >
             Cetak Resi Pengiriman (A5 Landscape)
           </button>
@@ -450,21 +450,21 @@ export function ReceiptPreviewModal({
           <button
             type="button"
             onClick={handlePrint}
-            className="pond-btn-secondary flex min-h-[42px] items-center justify-center px-3 text-[12.5px]"
+            className="pond-btn-secondary anim-bounce-btn flex min-h-[42px] items-center justify-center px-3 text-[12.5px]"
           >
             Cetak Struk
           </button>
           <button
             type="button"
             onClick={() => void handleSendWa()}
-            className="pond-btn-primary flex min-h-[42px] items-center justify-center px-3 text-[12.5px]"
+            className="pond-btn-primary anim-bounce-btn flex min-h-[42px] items-center justify-center px-3 text-[12.5px]"
           >
             Kirim Nota WA
           </button>
           <button
             type="button"
             onClick={() => (onPrimaryAction ? onPrimaryAction() : onClose())}
-            className="flex min-h-[42px] items-center justify-center rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12.5px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+            className="anim-bounce-btn flex min-h-[42px] items-center justify-center rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12.5px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
           >
             {primaryActionLabel}
           </button>
@@ -524,7 +524,7 @@ export function QrisDisplayModal({
         <button
           type="button"
           onClick={onClose}
-          className="pond-btn-primary w-full min-h-[44px] px-4 text-[13px]"
+          className="pond-btn-primary anim-bounce-btn w-full min-h-[44px] px-4 text-[13px]"
         >
           Selesai Tampilkan QRIS
         </button>

@@ -208,7 +208,7 @@ export function SettingsHubPage() {
             <Link
               key={card.to}
               to={card.to}
-              className="pond-card flex min-h-[96px] flex-col justify-between p-2.5 transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[116px] lg:p-4"
+              className="pond-card anim-bounce-card flex min-h-[96px] flex-col justify-between p-2.5 hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[116px] lg:p-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <SettingCardIcon d={card.iconPath} />
@@ -240,7 +240,7 @@ export function SettingsHubPage() {
         />
       ) : (
         <div className="flex flex-col gap-3 lg:gap-5">
-          <section className="pond-hero rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
+          <section className="pond-hero anim-panel-enter rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
             <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
               Pusat Pengaturan Farm
             </p>

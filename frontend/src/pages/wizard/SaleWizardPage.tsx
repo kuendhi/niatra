@@ -728,7 +728,7 @@ export function SaleWizardPage() {
       {createdSale ? (
         <section
           data-testid="wizard-sale-success"
-          className="pond-card flex flex-col items-center gap-3 p-4 text-center lg:p-6"
+          className="pond-card anim-panel-enter flex flex-col items-center gap-3 p-4 text-center lg:p-6"
         >
           <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#0A6EBD] text-white shadow-sm">
             <svg
@@ -773,21 +773,21 @@ export function SaleWizardPage() {
             <button
               type="button"
               onClick={handlePrintThermal}
-              className="pond-btn-primary min-h-[48px] px-4 text-[13.5px]"
+              className="pond-btn-primary anim-bounce-btn min-h-[48px] px-4 text-[13.5px]"
             >
               Cetak Struk Thermal
             </button>
             <button
               type="button"
               onClick={() => void handleSendWa()}
-              className="pond-btn-secondary min-h-[48px] px-4 text-[13.5px]"
+              className="pond-btn-secondary anim-bounce-btn min-h-[48px] px-4 text-[13.5px]"
             >
               Kirim Nota ke WA
             </button>
             <button
               type="button"
               onClick={() => setReceiptModalOpen(true)}
-              className="min-h-[44px] rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-4 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB] sm:col-span-2"
+              className="anim-bounce-btn min-h-[44px] rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-4 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB] sm:col-span-2"
             >
               Lihat / Cetak Data Lengkap Nota
             </button>
@@ -796,7 +796,7 @@ export function SaleWizardPage() {
                 type="button"
                 data-testid="wizard-print-shipping-a5-btn"
                 onClick={() => setShippingLabelSale(createdSale)}
-                className="min-h-[48px] rounded-[14px] border-2 border-[#063A5E] bg-[#0A6EBD] px-4 text-[13.5px] font-extrabold text-white shadow-sm hover:bg-[#085A9C] sm:col-span-2"
+                className="anim-bounce-btn min-h-[48px] rounded-[14px] border-2 border-[#063A5E] bg-[#0A6EBD] px-4 text-[13.5px] font-extrabold text-white shadow-sm hover:bg-[#085A9C] sm:col-span-2"
               >
                 Cetak Resi Pengiriman (A5 Landscape)
               </button>
@@ -807,13 +807,13 @@ export function SaleWizardPage() {
             <button
               type="button"
               onClick={handleResetWizard}
-              className="min-h-[44px] rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3 text-[12.5px] font-extrabold text-[#0A6EBD]"
+              className="anim-bounce-btn min-h-[44px] rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3 text-[12.5px] font-extrabold text-[#0A6EBD]"
             >
               Catat Penjualan Lagi
             </button>
             <Link
               to="/app/dashboard"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12.5px] font-bold text-[#063A5E]"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12.5px] font-bold text-[#063A5E]"
             >
               Kembali ke Dashboard
             </Link>
@@ -828,7 +828,7 @@ export function SaleWizardPage() {
                 type="button"
                 data-testid="wizard-scan-mode-direct-btn"
                 onClick={() => setDirectScanNoWarehouse(true)}
-                className={`min-h-[36px] rounded-[999px] border px-2.5 text-[11px] font-bold transition ${
+                className={`anim-bounce-btn min-h-[36px] rounded-[999px] border px-2.5 text-[11px] font-bold ${
                   directScanNoWarehouse
                     ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                     : 'border-[var(--border)] bg-white text-[#5B7A8C]'
@@ -840,7 +840,7 @@ export function SaleWizardPage() {
                 type="button"
                 data-testid="wizard-scan-mode-warehouse-btn"
                 onClick={() => setDirectScanNoWarehouse(false)}
-                className={`min-h-[36px] rounded-[999px] border px-2.5 text-[11px] font-bold transition ${
+                className={`anim-bounce-btn min-h-[36px] rounded-[999px] border px-2.5 text-[11px] font-bold ${
                   !directScanNoWarehouse
                     ? 'border-[#0A6EBD] bg-[#D9F0FB] text-[#063A5E]'
                     : 'border-[var(--border)] bg-white text-[#5B7A8C]'
@@ -853,7 +853,7 @@ export function SaleWizardPage() {
               <button
                 type="button"
                 onClick={() => focusWizardRowSearch()}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-[999px] border border-[#0A6EBD]/30 bg-[#EFF8FD] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                className="anim-bounce-btn inline-flex min-h-[32px] items-center gap-1 rounded-[999px] border border-[#0A6EBD]/30 bg-[#EFF8FD] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
               >
                 <kbd className="rounded bg-white px-1 font-mono text-[9.5px] font-extrabold text-[#0A6EBD]">
                   Alt+S
@@ -866,7 +866,7 @@ export function SaleWizardPage() {
                   const target = activeRowId || rows[0]?.rowId
                   if (target) setScannerTargetRowId(target)
                 }}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-[999px] border border-[#2EC5E6]/55 bg-[#D9F0FB] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#BAE6FD]"
+                className="anim-bounce-btn inline-flex min-h-[32px] items-center gap-1 rounded-[999px] border border-[#2EC5E6]/55 bg-[#D9F0FB] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#BAE6FD]"
               >
                 <kbd className="rounded bg-white px-1 font-mono text-[9.5px] font-extrabold text-[#0A6EBD]">
                   Alt+B
@@ -1246,7 +1246,7 @@ export function SaleWizardPage() {
             data-testid="wizard-sale-add-row-btn"
             disabled={hasAnyRowAntiLoss}
             onClick={() => setRows((prev) => [...prev, makeEmptyRow()])}
-            className="pond-btn-secondary min-h-[42px] w-full border-dashed text-[12.5px] disabled:cursor-not-allowed disabled:opacity-50"
+            className="pond-btn-secondary anim-bounce-btn min-h-[42px] w-full border-dashed text-[12.5px] disabled:cursor-not-allowed disabled:opacity-50"
           >
             + Tambah Barang Lain
           </button>
@@ -1256,7 +1256,7 @@ export function SaleWizardPage() {
             data-testid="wizard-sale-next-1-btn"
             disabled={imageBusyCount > 0 || hasAnyRowAntiLoss}
             onClick={handleNextFromStep1}
-            className="pond-btn-primary min-h-[48px] w-full px-4 text-[14.5px] disabled:cursor-not-allowed disabled:opacity-55"
+            className="pond-btn-primary anim-bounce-btn min-h-[48px] w-full px-4 text-[14.5px] disabled:cursor-not-allowed disabled:opacity-55"
           >
             {imageBusyCount > 0
               ? 'Memproses Gambar...'
@@ -1264,7 +1264,7 @@ export function SaleWizardPage() {
           </button>
         </section>
       ) : step === 2 ? (
-        <section className="pond-card flex flex-col gap-3 p-[8px] sm:p-3 lg:p-4">
+        <section className="pond-card anim-panel-enter flex flex-col gap-3 p-[8px] sm:p-3 lg:p-4">
           <div>
             <label className="pond-meta font-bold text-[#0B2A3F]">
               Nama Pembeli {deliveryMode === 'pickup' ? '(Opsional)' : ''}
@@ -1335,7 +1335,7 @@ export function SaleWizardPage() {
             data-testid="wizard-sale-next-2-btn"
             disabled={hasInvalidShippingDate || shippingImageBusy}
             onClick={() => setStep(3)}
-            className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[14.5px] disabled:cursor-not-allowed disabled:opacity-55"
+            className="pond-btn-primary anim-bounce-btn mt-1 min-h-[48px] w-full px-4 text-[14.5px] disabled:cursor-not-allowed disabled:opacity-55"
           >
             {shippingImageBusy
               ? 'Memproses Foto Resi...'
@@ -1343,7 +1343,7 @@ export function SaleWizardPage() {
           </button>
         </section>
       ) : (
-        <section className="pond-card flex flex-col gap-3 p-[8px] sm:p-3 lg:p-4">
+        <section className="pond-card anim-panel-enter flex flex-col gap-3 p-[8px] sm:p-3 lg:p-4">
           <CustomerCreditBanner
             credit={matchedCustomerCredit}
             customerName={matchedCustomerCredit?.name || customerName}
@@ -1420,7 +1420,7 @@ export function SaleWizardPage() {
                     key={method}
                     type="button"
                     onClick={() => setPaymentMethod(method)}
-                    className={`min-h-[48px] rounded-[12px] border px-3 text-[13.5px] font-extrabold transition ${
+                    className={`anim-bounce-btn min-h-[48px] rounded-[12px] border px-3 text-[13.5px] font-extrabold ${
                       selected
                         ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white shadow-sm'
                         : 'border-[var(--border)] bg-white text-[#063A5E] hover:bg-[#EFF8FD]'
@@ -1611,7 +1611,7 @@ export function SaleWizardPage() {
               paymentProofBusy
             }
             onClick={() => void handleSaveSale()}
-            className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[15px] disabled:cursor-not-allowed disabled:opacity-55"
+            className="pond-btn-primary anim-bounce-btn mt-1 min-h-[48px] w-full px-4 text-[15px] disabled:cursor-not-allowed disabled:opacity-55"
           >
             {submitting ? 'Menyimpan Penjualan...' : 'Simpan Penjualan'}
           </button>

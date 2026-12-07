@@ -99,7 +99,7 @@ export function ReceivablesPage() {
           )}
 
           {/* Banner Total Piutang Belum Lunas */}
-          <section className="pond-card flex flex-wrap items-center justify-between gap-2 bg-[var(--blue-water-bg-2)] p-3 lg:p-4">
+          <section className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 bg-[var(--blue-water-bg-2)] p-3 lg:p-4">
             <div>
               <p className="pond-meta font-bold uppercase text-[var(--text-muted)]">
                 Total Piutang Belum Lunas
@@ -228,7 +228,7 @@ export function ReceivablesPage() {
                     {canEdit && isUnpaid && (
                       <Link
                         to={`/app/finance/receivables/${encodeURIComponent(item.sale_public_id)}/pay`}
-                        className="pond-btn-primary flex min-h-[42px] items-center justify-center px-3 text-[12.5px]"
+                        className="pond-btn-primary anim-bounce-btn flex min-h-[42px] items-center justify-center px-3 text-[12.5px]"
                       >
                         Catat Bayar
                       </Link>
