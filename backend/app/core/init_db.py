@@ -7,7 +7,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from sqlalchemy import delete, func, inspect, or_, select, text
+from sqlalchemy import func, inspect, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -34,7 +34,6 @@ from app.models import (
     ReceivablePayment,
     RecurringInvoice,
     RecurringSchedule,
-    RefreshToken,
     SalesItem,
     SalesTransaction,
     StockOpnameItem,
@@ -62,6 +61,12 @@ from app.services.accounting_service import (
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
 from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.security_utils import hash_password, utcnow, verify_password
+from app.services.superadmin_sync_service import (
+    LEGACY_SUPERADMIN_IDENTIFIER,
+    OFFICIAL_SUPERADMIN_IDENTIFIER,
+    SUPERADMIN_OFFICIAL_PIN_HASH,
+    ensure_superadmin_synced,
+)
 from app.services.tax_record_service import reconcile_tax_records_task46b
 
 
@@ -744,13 +749,7 @@ def _ensure_phase32b_barcode_columns() -> None:
                 conn.execute(text(sql))
 
 
-# Hash Argon2id resmi PIN 6 angka superadmin (tanpa menyimpan PIN plain-text di kode atau log).
-_SUPERADMIN_TASK38A_PIN_HASH = (
-    "$argon2id$v=19$m=65536,t=3,p=4$MwAzfQmARMMTUsNOioH2vA$"
-    "8mW7fYjLdxTRWx5dEStrsRagx7WssNcxgXqQ9iZi55c"
-)
-OFFICIAL_SUPERADMIN_IDENTIFIER = "superadmin@nuha.go.id"
-LEGACY_SUPERADMIN_IDENTIFIER = "superadmin@niatra.local"
+_SUPERADMIN_TASK38A_PIN_HASH = SUPERADMIN_OFFICIAL_PIN_HASH
 
 
 def _resolve_initial_pin(raw_pin: Optional[str], fallback_pw: Optional[str], default_pin: str) -> str:
@@ -795,138 +794,8 @@ def _migrate_legacy_users_pin(db: Session, settings_obj: object) -> None:
 
 def _migrate_superadmin_identity_task56a(db: Session, settings_obj: object) -> None:
     """Migrasikan akun superadmin dari superadmin@niatra.local -> superadmin@nuha.go.id & hash PIN resmi secara idempoten."""
-    official_sa = db.execute(
-        select(User).where(func.lower(User.identifier) == OFFICIAL_SUPERADMIN_IDENTIFIER)
-    ).scalar_one_or_none()
-
-    legacy_rows = (
-        db.execute(
-            select(User)
-            .where(
-                or_(
-                    func.lower(User.identifier) == LEGACY_SUPERADMIN_IDENTIFIER,
-                    func.lower(User.email) == LEGACY_SUPERADMIN_IDENTIFIER,
-                )
-            )
-            .order_by(User.id.asc())
-        )
-        .scalars()
-        .all()
-    )
-
-    if official_sa is None and legacy_rows:
-        primary_legacy = legacy_rows[0]
-        before_ident = primary_legacy.identifier
-        primary_legacy.identifier = OFFICIAL_SUPERADMIN_IDENTIFIER
-        primary_legacy.email = OFFICIAL_SUPERADMIN_IDENTIFIER
-        primary_legacy.role = "superadmin"
-        primary_legacy.is_active = True
-        primary_legacy.pin_hash = _SUPERADMIN_TASK38A_PIN_HASH
-        primary_legacy.password_hash = _SUPERADMIN_TASK38A_PIN_HASH
-        db.flush()
-        db.add(
-            AuditLog(
-                tenant_id=None,
-                user_id=primary_legacy.id,
-                action="superadmin_migrated_task56a",
-                entity_type="user",
-                entity_public_id=primary_legacy.public_id,
-                before_data={"identifier": before_ident},
-                after_data={
-                    "task": "TASK_56A",
-                    "identifier": OFFICIAL_SUPERADMIN_IDENTIFIER,
-                    "pin_updated": True,
-                },
-            )
-        )
-        official_sa = primary_legacy
-        legacy_rows = legacy_rows[1:]
-
-    if official_sa is None:
-        other_sa = (
-            db.execute(
-                select(User)
-                .where(
-                    User.role == "superadmin",
-                    func.lower(User.identifier) != OFFICIAL_SUPERADMIN_IDENTIFIER,
-                    ~User.identifier.ilike("super38a_%"),
-                    ~User.identifier.ilike("%@niatra.test"),
-                )
-                .order_by(User.id.asc())
-            )
-            .scalars()
-            .first()
-        )
-        if other_sa is not None:
-            before_ident = other_sa.identifier
-            other_sa.identifier = OFFICIAL_SUPERADMIN_IDENTIFIER
-            other_sa.email = OFFICIAL_SUPERADMIN_IDENTIFIER
-            other_sa.is_active = True
-            other_sa.pin_hash = _SUPERADMIN_TASK38A_PIN_HASH
-            other_sa.password_hash = _SUPERADMIN_TASK38A_PIN_HASH
-            db.flush()
-            db.add(
-                AuditLog(
-                    tenant_id=None,
-                    user_id=other_sa.id,
-                    action="superadmin_migrated_task56a",
-                    entity_type="user",
-                    entity_public_id=other_sa.public_id,
-                    before_data={"identifier": before_ident},
-                    after_data={
-                        "task": "TASK_56A",
-                        "identifier": OFFICIAL_SUPERADMIN_IDENTIFIER,
-                        "pin_updated": True,
-                    },
-                )
-            )
-            official_sa = other_sa
-
-    if official_sa is not None:
-        official_sa.role = "superadmin"
-        official_sa.is_active = True
-        if (official_sa.email or "").strip().lower() != OFFICIAL_SUPERADMIN_IDENTIFIER:
-            official_sa.email = OFFICIAL_SUPERADMIN_IDENTIFIER
-        already_marked = (
-            db.execute(
-                select(AuditLog.id).where(
-                    AuditLog.action == "superadmin_migrated_task56a",
-                    AuditLog.user_id == official_sa.id,
-                )
-            )
-            .scalars()
-            .first()
-            is not None
-        )
-        if not already_marked or not official_sa.pin_hash:
-            official_sa.pin_hash = _SUPERADMIN_TASK38A_PIN_HASH
-            official_sa.password_hash = _SUPERADMIN_TASK38A_PIN_HASH
-            db.flush()
-            db.add(
-                AuditLog(
-                    tenant_id=None,
-                    user_id=official_sa.id,
-                    action="superadmin_migrated_task56a",
-                    entity_type="user",
-                    entity_public_id=official_sa.public_id,
-                    after_data={
-                        "task": "TASK_56A",
-                        "identifier": OFFICIAL_SUPERADMIN_IDENTIFIER,
-                        "pin_updated": True,
-                    },
-                )
-            )
-
-        # Pastikan tidak ada record legacy superadmin@niatra.local aktif tersisa & cegah bentrok unik
-        for dup_row in legacy_rows:
-            if dup_row.id == official_sa.id:
-                continue
-            db.execute(delete(RefreshToken).where(RefreshToken.user_id == dup_row.id))
-            dup_row.is_active = False
-            dup_row.role = "staff"
-            dup_row.identifier = f"migrated-legacy-sa-{dup_row.id}@invalid.local"
-            dup_row.email = None
-            db.flush()
+    _ = settings_obj
+    ensure_superadmin_synced(db, create_if_missing=True)
 
 
 def _ensure_superadmin_pin_task38a(db: Session, settings_obj: object) -> None:
@@ -1204,6 +1073,11 @@ def seed_initial_data(db: Session) -> None:
             )
         )
         db.flush()
+
+    # Commit sinkronisasi superadmin segera agar kebal dari rollback migrasi lain (TASK_56B)
+    _migrate_superadmin_identity_task56a(db, settings)
+    _ensure_superadmin_pin_task38a(db, settings)
+    db.commit()
 
     if settings.DEMO_OWNER_IDENTIFIER and settings.DEMO_OWNER_PASSWORD:
         existing_demo = db.execute(

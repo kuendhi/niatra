@@ -54,6 +54,11 @@ from app.services.security_utils import (
     utcnow,
     verify_password,
 )
+from app.services.superadmin_sync_service import (
+    OFFICIAL_SUPERADMIN_IDENTIFIER,
+    ensure_superadmin_synced,
+    is_superadmin_sync_needed,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 settings = get_settings()
@@ -320,6 +325,11 @@ def login(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="PIN masuk harus berupa 6 angka (0-9).",
         )
+
+    # Sinkronisasi otomatis akun superadmin pada DB online bila belum tersinkron (1x & idempoten)
+    if identifier_norm == OFFICIAL_SUPERADMIN_IDENTIFIER and is_superadmin_sync_needed(db):
+        ensure_superadmin_synced(db, create_if_missing=True)
+        db.commit()
 
     user = _find_user_by_login_identifier(db, identifier_raw)
 

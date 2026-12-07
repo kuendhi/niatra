@@ -7,6 +7,7 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.database import engine
 from app.core.init_db import init_db
+from app.services.superadmin_sync_service import sync_superadmin_on_startup
 
 logger = logging.getLogger("niatra.auto_migrate")
 if not logger.handlers:
@@ -35,12 +36,15 @@ def run_safe_startup_migration(*, force: bool = False) -> None:
     global _startup_executed
 
     if not _is_auto_migrate_enabled():
-        logger.info("[Niatra Auto-Migrate] AUTO_MIGRATE_ON_STARTUP=false, migrasi startup dilewati.")
+        sync_superadmin_on_startup()
+        logger.info("[Niatra Auto-Migrate] AUTO_MIGRATE_ON_STARTUP=false, migrasi panjang dilewati (superadmin tetap disinkronkan).")
         return
 
     with _startup_lock:
         if _startup_executed and not force:
             return
+
+        sync_superadmin_on_startup()
 
         acquired = False
         try:
@@ -57,6 +61,7 @@ def run_safe_startup_migration(*, force: bool = False) -> None:
                             "[Niatra Auto-Migrate] Advisory lock '%s' sedang dipakai worker lain; migrasi dilewati.",
                             STARTUP_LOCK_NAME,
                         )
+                        sync_superadmin_on_startup()
                         _startup_executed = True
                         return
 
