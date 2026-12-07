@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../../stores/authStore'
+import { getBusinessModeConfig } from '../../utils/businessModeConfig'
 import {
   generateAiRecap,
   getAiRecapStatus,
@@ -32,6 +34,9 @@ function AccordionChevron({ open }: { open: boolean }) {
 }
 
 export function AiRecapDashboardCard() {
+  const { user } = useAuth()
+  const aiAdviceHeading = getBusinessModeConfig(user?.tenant?.business_mode).menuLabels
+    .aiAdviceHeading
   const [statusData, setStatusData] = useState<AiRecapStatusDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [generatingType, setGeneratingType] = useState<AiRecapType | null>(null)
@@ -423,7 +428,7 @@ export function AiRecapDashboardCard() {
 
                     <div className="rounded-[12px] border border-[#063A5E]/25 bg-[#D9F0FB]/55 p-2.5">
                       <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#063A5E]">
-                        4. Saran Praktis untuk Petani
+                        {aiAdviceHeading}
                       </p>
                       <p className="mt-1 text-[12px] leading-snug text-[#063A5E]">
                         {latestDaily.insights_json.farmer_advice}

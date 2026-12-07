@@ -35,6 +35,7 @@ export type BusinessModeModuleKey =
 
 export interface BusinessMenuLabels {
   entitySingular: string
+  appBrandSubtitle: string
   posMenu: string
   catalogMenu: string
   pondMenu: string
@@ -47,6 +48,10 @@ export interface BusinessMenuLabels {
   saleItemPlaceholder: string
   dashboardGreetingDefault: string
   saleWizardDesc: string
+  incomeWizardDesc: string
+  expenseWizardDesc: string
+  expenseMetricHint: string
+  aiAdviceHeading: string
   catalogDesc: string
 }
 
@@ -102,6 +107,7 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
     description: 'Fokus pembudidayaan ikan koi, keeping, karantina, kolam, & katalog koi.',
     menuLabels: {
       entitySingular: 'Farm Koi',
+      appBrandSubtitle: 'Niatra Koi ERP',
       posMenu: 'Kasir POS',
       catalogMenu: 'Koi',
       pondMenu: 'Kolam',
@@ -114,6 +120,10 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       saleItemPlaceholder: 'Nama koi, pakan, atau jasa...',
       dashboardGreetingDefault: 'Petani',
       saleWizardDesc: 'Catat ikan koi / pakan terjual, ongkir & cetak struk',
+      incomeWizardDesc: 'Jasa kolam, komisi, lelang, atau tambah modal',
+      expenseWizardDesc: 'Pakan, packing, ongkir, listrik, gaji, dll.',
+      expenseMetricHint: 'Biaya pakan, operasional & pajak',
+      aiAdviceHeading: '4. Saran Praktis untuk Petani',
       catalogDesc: 'Cek stok koi & gudang',
     },
     hiddenModuleKeys: ['land_orchard', 'palawija_cultivation'],
@@ -126,6 +136,7 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
     description: 'Fokus budidaya ikan nila, tebar bibit, pakan kolam, & penjualan hasil panen.',
     menuLabels: {
       entitySingular: 'Kolam Budidaya Nila',
+      appBrandSubtitle: 'Niatra Budidaya ERP',
       posMenu: 'Kasir Panen & Ecer',
       catalogMenu: 'Stok Ikan Nila',
       pondMenu: 'Kolam Nila',
@@ -138,6 +149,10 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       saleItemPlaceholder: 'Nila segar, bibit, atau pakan...',
       dashboardGreetingDefault: 'Pembudidaya',
       saleWizardDesc: 'Catat hasil panen nila / pakan terjual & cetak struk',
+      incomeWizardDesc: 'Hasil panen, bibit, sewa kolam, atau tambah modal',
+      expenseWizardDesc: 'Pakan pelet, benih, probiotik, listrik, gaji, dll.',
+      expenseMetricHint: 'Biaya pakan, bibit, operasional & pajak',
+      aiAdviceHeading: '4. Saran Praktis untuk Pembudidaya',
       catalogDesc: 'Cek stok nila & pakan',
     },
     hiddenModuleKeys: ['land_orchard', 'palawija_cultivation'],
@@ -150,6 +165,7 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
     description: 'Fokus budidaya tanaman palawija, pengelolaan kebun/lahan, pupuk, & panen.',
     menuLabels: {
       entitySingular: 'Lahan Palawija',
+      appBrandSubtitle: 'Niatra Tani ERP',
       posMenu: 'Kasir Hasil Panen',
       catalogMenu: 'Hasil Panen',
       pondMenu: 'Lahan & Kebun',
@@ -162,6 +178,10 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       saleItemPlaceholder: 'Jagung, kedelai, pupuk, atau benih...',
       dashboardGreetingDefault: 'Petani',
       saleWizardDesc: 'Catat hasil panen palawija terjual, ongkir & cetak struk',
+      incomeWizardDesc: 'Penjualan panen kebun, sewa lahan, atau tambah modal',
+      expenseWizardDesc: 'Pupuk, benih, sewa traktor, ongkir, upah, dll.',
+      expenseMetricHint: 'Biaya pupuk, benih, operasional & pajak',
+      aiAdviceHeading: '4. Saran Praktis untuk Petani',
       catalogDesc: 'Cek stok hasil panen & pupuk',
     },
     hiddenModuleKeys: [
@@ -188,6 +208,7 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
     description: 'Fokus kasir toko kelontong/sembako, daftar barang ritel, & stok gudang.',
     menuLabels: {
       entitySingular: 'Toko Kelontong',
+      appBrandSubtitle: 'Niatra Kasir & Toko',
       posMenu: 'Kasir Toko',
       catalogMenu: 'Produk Toko',
       pondMenu: 'Rak / Area',
@@ -200,6 +221,10 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       saleItemPlaceholder: 'Nama sembako, minuman, atau barang...',
       dashboardGreetingDefault: 'Pemilik Toko',
       saleWizardDesc: 'Catat penjualan barang toko, ongkir & cetak struk',
+      incomeWizardDesc: 'Komisi agen, sewa etalase, atau tambah modal toko',
+      expenseWizardDesc: 'Kulakan stok, kantong plastik, listrik, sewa, gaji, dll.',
+      expenseMetricHint: 'Kulakan stok, operasional & pajak',
+      aiAdviceHeading: '4. Saran Praktis untuk Pemilik Toko',
       catalogDesc: 'Cek barang & stok gudang',
     },
     hiddenModuleKeys: [
@@ -230,6 +255,7 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
     description: 'Mode serbaguna untuk jual beli produk/jasa, stok gudang, & akuntansi SAK.',
     menuLabels: {
       entitySingular: 'Usaha',
+      appBrandSubtitle: 'Niatra ERP',
       posMenu: 'Kasir POS',
       catalogMenu: 'Produk & Katalog',
       pondMenu: 'Unit / Area',
@@ -242,6 +268,10 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       saleItemPlaceholder: 'Nama barang atau jasa...',
       dashboardGreetingDefault: 'Pengelola',
       saleWizardDesc: 'Catat barang / jasa terjual, ongkir & cetak struk',
+      incomeWizardDesc: 'Pendapatan jasa, komisi, lain-lain, atau tambah modal',
+      expenseWizardDesc: 'Stok bahan, ongkir, listrik, operasional, gaji, dll.',
+      expenseMetricHint: 'Biaya stok, operasional & pajak',
+      aiAdviceHeading: '4. Saran Praktis untuk Usaha',
       catalogDesc: 'Cek produk & stok gudang',
     },
     hiddenModuleKeys: [],
@@ -268,7 +298,7 @@ export function normalizeBusinessMode(raw?: string | null): BusinessMode {
   ) {
     return clean
   }
-  return 'koi_farm'
+  return 'general'
 }
 
 export function getBusinessModeConfig(mode?: string | null): BusinessModeConfigEntry {

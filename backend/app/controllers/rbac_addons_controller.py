@@ -507,24 +507,6 @@ def superadmin_update_tenant_addons(
     return _update_tenant_addons_impl(public_id, payload, request, admin, db)
 
 
-@superadmin_addons_router.get(
-    "/api/v1/addons/registry",
-    response_model=AddonRegistryResponse,
-)
-def get_tenant_addon_bridge_registry(
-    current_user: User = Depends(require_tenant_user()),
-    db: Session = Depends(get_db),
-) -> AddonRegistryResponse:
-    """Daftar kontrak modul Add-On standar (`core`, `warehouse`, `pond_cultivation`, `land_orchard`) milik tenant."""
-    tenant_id = str(current_user.tenant_id)
-    active_modules = get_active_bridge_modules(db, tenant_id)
-    modules_raw = get_tenant_addon_registry(db, tenant_id)
-    return AddonRegistryResponse(
-        active_modules=active_modules,
-        modules=[BridgeAddonItemResponse(**item) for item in modules_raw],
-    )
-
-
 @superadmin_addons_router.put(
     "/api/v1/superadmin/tenants/{public_id}/addons",
     response_model=TenantAddonsSummaryResponse,

@@ -334,7 +334,7 @@ export function MobileBottomNavModal() {
       return [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldSvg /> },
         { to: '/', label: 'Status', icon: <HomeSvg /> },
-        { to: '/marketplace', label: 'Pasar Koi', icon: <StoreSvg /> },
+        { to: '/marketplace', label: 'Etalase Publik', icon: <StoreSvg /> },
       ]
     }
     const items: MobileMenuItem[] = []
@@ -370,7 +370,7 @@ export function MobileBottomNavModal() {
         { to: '/superadmin', label: 'Vendor', icon: <ShieldSvg /> },
         { to: '/app/account', label: 'Akun Saya', icon: <UsersSvg /> },
         { to: '/', label: 'Status', icon: <HomeSvg /> },
-        { to: '/marketplace', label: 'Pasar Koi', icon: <StoreSvg /> },
+        { to: '/marketplace', label: 'Etalase Publik', icon: <StoreSvg /> },
       ]
     }
 
@@ -390,7 +390,7 @@ export function MobileBottomNavModal() {
     if (canAccess('inventory', 'view')) {
       items.push({ to: '/app/inventory', label: modeLabels.warehouseMenu, icon: <WarehouseSvg /> })
       items.push({ to: '/app/master-items', label: modeLabels.masterItemsMenu, icon: <WarehouseSvg /> })
-      items.push({ to: '/app/stock-opname', label: 'Cek Stok', icon: <StockOpnameSvg /> })
+      items.push({ to: '/app/stock-opname', label: 'Stock Opname', icon: <StockOpnameSvg /> })
       if (isModuleVisibleForBusinessMode(businessMode, 'koi_catalog')) {
         items.push({ to: '/app/koi', label: modeLabels.catalogMenu, icon: <KoiSvg /> })
       }
@@ -419,7 +419,11 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/finance/tax', label: 'Pajak', icon: <TaxSvg /> })
     }
 
-    if (canAccess('branches', 'view') && hasAddon('multi_branch')) {
+    if (
+      canAccess('branches', 'view') &&
+      hasAddon('multi_branch') &&
+      isModuleVisibleForBusinessMode(businessMode, 'branches')
+    ) {
       items.push({ to: '/app/branches', label: 'Cabang', icon: <BranchSvg /> })
     }
     if (

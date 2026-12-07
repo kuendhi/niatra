@@ -199,7 +199,7 @@ export function DailyWizardCard() {
                   Ada Pemasukan Hari Ini?
                 </p>
                 <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
-                  Jasa kolam, komisi, lelang, atau tambah modal
+                  {modeLabels.incomeWizardDesc}
                 </p>
               </div>
             </Link>
@@ -235,7 +235,7 @@ export function DailyWizardCard() {
                   Mau Catat Pengeluaran?
                 </p>
                 <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
-                  Pakan, packing, ongkir, listrik, gaji, dll.
+                  {modeLabels.expenseWizardDesc}
                 </p>
               </div>
             </Link>

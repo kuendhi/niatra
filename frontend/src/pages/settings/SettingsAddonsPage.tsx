@@ -53,7 +53,10 @@ export function SettingsAddonsPage() {
     (c) => c.addon_code === 'core_erp' || isModuleVisibleForBusinessMode(businessMode, c.addon_code),
   )
   const visibleAddons = (summary?.addons || []).filter(
-    (a) => a.is_core || isModuleVisibleForBusinessMode(businessMode, a.addon_code),
+    (a) =>
+      a.is_core ||
+      (a.is_relevant_for_mode !== false &&
+        isModuleVisibleForBusinessMode(businessMode, a.addon_code)),
   )
   const readyCatalog = catalogAddons.filter((c) => c.availability_status === 'tersedia')
   const plannedCatalog = catalogAddons.filter((c) => c.availability_status === 'rencana_addon')

@@ -35,6 +35,7 @@ import {
 } from '../../services/posService'
 import { useAccess } from '../../utils/access'
 import { useAuth } from '../../stores/authStore'
+import { getBusinessModeConfig } from '../../utils/businessModeConfig'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
@@ -733,7 +734,9 @@ export function DashboardInvoiceSection({
             }
             const waHref = buildInvoiceWhatsappUrl(
               createdInvoice,
-              bootstrap?.settings.farm_name || user?.tenant?.name || 'Niatra Farm',
+              bootstrap?.settings.farm_name ||
+                user?.tenant?.name ||
+                getBusinessModeConfig(user?.tenant?.business_mode).menuLabels.entitySingular,
               bootstrap?.settings.store_whatsapp ?? null,
               shareInfo,
             )

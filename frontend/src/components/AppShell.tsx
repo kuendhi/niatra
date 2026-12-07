@@ -356,7 +356,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         <div className="flex min-w-0 items-center gap-1.5">
           <img
             src={effectiveLogoSrc}
-            alt={logoSrc ? 'Logo Farm' : 'Logo Niatra'}
+            alt={logoSrc ? `Logo ${modeLabels.entitySingular}` : 'Logo Niatra'}
             className="h-[30px] w-[30px] shrink-0 rounded-[8px] border border-[var(--border)] bg-white object-contain p-0.5"
           />
           <div className="flex min-w-0 items-baseline gap-1.5">
@@ -441,16 +441,16 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             <div className="flex items-center gap-2.5">
               <img
                 src={effectiveLogoSrc}
-                alt={logoSrc ? 'Logo Farm' : 'Logo Niatra'}
+                alt={logoSrc ? `Logo ${modeLabels.entitySingular}` : 'Logo Niatra'}
                 className="h-[40px] w-[40px] shrink-0 rounded-[10px] border border-white/25 bg-white object-contain p-1"
               />
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
                   {logoSrc && <NiatraBrandMark sizeClass="h-4 w-4" framed={false} alt="" />}
-                  <span>Niatra Koi ERP</span>
+                  <span>{isSuperAdmin ? 'Niatra Cloud Platform' : modeLabels.appBrandSubtitle}</span>
                 </p>
                 <p className="mt-0.5 truncate text-[16px] font-extrabold">
-                  {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || 'Farm Koi'}
+                  {isSuperAdmin ? 'Panel Super Admin' : user?.tenant?.name || modeLabels.entitySingular}
                 </p>
               </div>
             </div>

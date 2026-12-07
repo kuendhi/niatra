@@ -553,7 +553,7 @@ export function DashboardPage() {
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#B45309] lg:text-[19px]">
                     {formatRupiah(summary?.today_expense_total || '0')}
                   </p>
-                  <p className="pond-meta mt-0.5 text-[#5B7A8C]">Biaya pakan, operasional &amp; pajak</p>
+                  <p className="pond-meta mt-0.5 text-[#5B7A8C]">{modeLabels.expenseMetricHint}</p>
                 </Link>
               )}
 
