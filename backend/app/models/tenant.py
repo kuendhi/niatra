@@ -22,6 +22,7 @@ class Tenant(Base):
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     farm_address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     logo_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    owner_signature_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     subscription_plan: Mapped[str] = mapped_column(String(50), nullable=False, default="BASIC")
     subscription_status: Mapped[str] = mapped_column(

@@ -46,6 +46,19 @@ export async function deleteAccountAvatar(): Promise<{ avatar_url: string | null
   })
 }
 
+export async function drawAccountSignature(imageDataUrl: string): Promise<UserProfile> {
+  return apiRequest<UserProfile>('/v1/account/signature/draw', {
+    method: 'POST',
+    body: JSON.stringify({ image_data_url: imageDataUrl }),
+  })
+}
+
+export async function deleteAccountSignature(): Promise<UserProfile> {
+  return apiRequest<UserProfile>('/v1/account/signature', {
+    method: 'DELETE',
+  })
+}
+
 export async function updateAccountPin(
   payload: UpdateAccountPinPayload,
 ): Promise<{ status: string; message: string }> {

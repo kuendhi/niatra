@@ -5,6 +5,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.finance_schema import CashPaymentMethod
 from app.services.media_service import sanitize_internal_attachment_url
 from app.services.payment_method_service import normalize_payment_method
@@ -205,6 +206,7 @@ class CustomerPosSaleHistoryItem(BaseModel):
     shipping_receipt_url: Optional[str] = None
     items: List[CustomerPosSaleItemDetail] = []
     vendor_info: Optional[CustomerPosVendorInfo] = None
+    signer_info: Optional[SignerInfoResponse] = None
 
 
 class RecurringScheduleCreate(BaseModel):
@@ -348,6 +350,7 @@ class RecurringInvoiceDocumentResponse(BaseModel):
     company: DocumentCompanyInfo
     customer: Optional[CustomerResponse] = None
     payment_accounts: List[DocumentPaymentAccountItem]
+    signer_info: Optional[SignerInfoResponse] = None
 
 
 class RecurringInvoicePayPayload(BaseModel):
@@ -441,5 +444,6 @@ class CustomerReceivableDetailRow(BaseModel):
 class CustomerReceivablesResponse(BaseModel):
     summary: CustomerReceivablesSummary
     vendor_info: Optional[CustomerPosVendorInfo] = None
+    signer_info: Optional[SignerInfoResponse] = None
     items: List[CustomerReceivableDetailRow] = []
     total: int = 0

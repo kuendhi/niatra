@@ -1021,6 +1021,26 @@ def _ensure_phase64a_branch_logo_column() -> None:
             conn.execute(text("ALTER TABLE branches ADD COLUMN logo_path VARCHAR(255) NULL"))
 
 
+def _ensure_phase65a_signature_columns() -> None:
+    """Tambahkan kolom signature_path (users) & owner_signature_path (tenants) secara idempoten."""
+    inspector = inspect(engine)
+    statements = []
+    if inspector.has_table("users"):
+        u_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "signature_path" not in u_cols:
+            statements.append("ALTER TABLE users ADD COLUMN signature_path VARCHAR(255) NULL")
+    if inspector.has_table("tenants"):
+        t_cols = {c["name"] for c in inspector.get_columns("tenants")}
+        if "owner_signature_path" not in t_cols:
+            statements.append(
+                "ALTER TABLE tenants ADD COLUMN owner_signature_path VARCHAR(255) NULL"
+            )
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1051,6 +1071,7 @@ def run_migrations() -> None:
     _ensure_phase53a_payment_method_columns()
     _ensure_phase55a_attachment_columns()
     _ensure_phase64a_branch_logo_column()
+    _ensure_phase65a_signature_columns()
     _ensure_all_tenants_coa()
 
 

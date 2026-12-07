@@ -1,4 +1,5 @@
 import { apiRequest } from './api'
+import type { SignerInfoDto } from '../types/niatra'
 import type { CustomerDto } from './customerService'
 import type { CashPaymentMethod } from './financeService'
 import { generateClientRequestId } from './posService'
@@ -134,6 +135,7 @@ export interface RecurringInvoiceDocumentDto {
   company: DocumentCompanyInfoDto
   customer: CustomerDto | null
   payment_accounts: DocumentPaymentAccountDto[]
+  signer_info?: SignerInfoDto | null
 }
 
 export interface RecurringInvoicePayPayload {

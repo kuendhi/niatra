@@ -30,6 +30,7 @@ from app.services.cashflow_pdf_service import (
     _format_rupiah_id,
     _q2,
     _wrap_text,
+    draw_formal_signature_footer,
 )
 from app.services.date_utils import format_tanggal_jam_wib
 from app.services.pos_finance_helpers import resolve_effective_logo_path
@@ -330,7 +331,11 @@ def _draw_sak_subtotal_bar(
 
 
 def generate_profit_loss_a4_pdf(
-    report: ProfitLossResponse, *, tenant: Tenant, branch: Optional[Branch] = None
+    report: ProfitLossResponse,
+    *,
+    tenant: Tenant,
+    branch: Optional[Branch] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun PDF A4 Laporan Laba Rugi (SAK EMKM / Entitas Privat) dengan pemisahan 4109 & 6109."""
     pdf = _MinimalA4PdfBuilder()
@@ -486,13 +491,21 @@ def generate_profit_loss_a4_pdf(
         align="right",
         max_width=198.0,
     )
+    y += 30.0
 
+    draw_formal_signature_footer(
+        pdf, y, tenant=tenant, branch=branch, signer_info=signer_info
+    )
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Laporan Laba Rugi SAK")
     return pdf.build_bytes()
 
 
 def generate_balance_sheet_a4_pdf(
-    report: BalanceSheetResponse, *, tenant: Tenant, branch: Optional[Branch] = None
+    report: BalanceSheetResponse,
+    *,
+    tenant: Tenant,
+    branch: Optional[Branch] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun PDF A4 Neraca Keuangan (Balance Sheet SAK EMKM / Entitas Privat) lengkap."""
     pdf = _MinimalA4PdfBuilder()
@@ -588,7 +601,11 @@ def generate_balance_sheet_a4_pdf(
         align="right",
         max_width=188.0,
     )
+    y += 28.0
 
+    draw_formal_signature_footer(
+        pdf, y, tenant=tenant, branch=branch, signer_info=signer_info
+    )
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Neraca Keuangan SAK")
     return pdf.build_bytes()
 
@@ -601,6 +618,7 @@ def generate_general_ledger_a4_pdf(
     account_code: Optional[str],
     tenant: Tenant,
     branch: Optional[Branch] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun PDF A4 Buku Besar & Jurnal Umum lengkap tanpa terpotong paginasi."""
     pdf = _MinimalA4PdfBuilder()
@@ -644,6 +662,7 @@ def generate_general_ledger_a4_pdf(
     if not entries:
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 22.0, fill_rgb=WHITE, stroke_rgb=BORDER)
         pdf.draw_text(MARGIN_X + 10.0, y + 7.0, "Belum ada mutasi jurnal pada periode & akun yang dipilih.", size=8.0, rgb=TEXT_MUTED)
+        y += 22.0
     else:
         row_idx = 0
         for entry in entries:
@@ -694,13 +713,21 @@ def generate_general_ledger_a4_pdf(
         pdf.draw_text(MARGIN_X + 6.0, y + 5.5, "TOTAL DEBIT & KREDIT BUKU BESAR", size=8.0, bold=True, rgb=DEEP_BLUE)
         pdf.draw_text(MARGIN_X + 370.0, y + 5.5, _format_rupiah_id(grand_debit), size=8.0, bold=True, rgb=POND_BLUE, align="right", max_width=75.0)
         pdf.draw_text(MARGIN_X + 448.0, y + 5.5, _format_rupiah_id(grand_credit), size=8.0, bold=True, rgb=DEEP_BLUE, align="right", max_width=75.0)
+        y += 20.0
 
+    draw_formal_signature_footer(
+        pdf, y, tenant=tenant, branch=branch, signer_info=signer_info
+    )
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Buku Besar SAK")
     return pdf.build_bytes()
 
 
 def generate_tax_summary_a4_pdf(
-    report: TaxSummaryResponse, *, tenant: Tenant, branch: Optional[Branch] = None
+    report: TaxSummaryResponse,
+    *,
+    tenant: Tenant,
+    branch: Optional[Branch] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun PDF A4 Laporan Pajak PKP / Non-PKP Final UMKM & Riwayat Pembayaran."""
     pdf = _MinimalA4PdfBuilder()
@@ -798,6 +825,7 @@ def generate_tax_summary_a4_pdf(
     if not report.tax_history:
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 20.0, fill_rgb=WHITE, stroke_rgb=BORDER)
         pdf.draw_text(MARGIN_X + 8.0, y + 6.0, "Belum ada catatan riwayat tagihan pajak.", size=7.8, rgb=TEXT_MUTED)
+        y += 20.0
     else:
         for idx, rec in enumerate(report.tax_history):
             y = _ensure_space(pdf, y, 18.0, on_new_page=_draw_hist_hdr)
@@ -812,12 +840,19 @@ def generate_tax_summary_a4_pdf(
             pdf.draw_text(MARGIN_X + 432.0, y + 4.5, status_txt, size=7.1, bold=True, rgb=status_rgb, align="right", max_width=89.0)
             y += 17.0
 
+    draw_formal_signature_footer(
+        pdf, y, tenant=tenant, branch=branch, signer_info=signer_info
+    )
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Laporan Pajak SAK")
     return pdf.build_bytes()
 
 
 def generate_analytics_report_a4_pdf(
-    report: FinanceAnalyticsReportResponse, *, tenant: Tenant, branch: Optional[Branch] = None
+    report: FinanceAnalyticsReportResponse,
+    *,
+    tenant: Tenant,
+    branch: Optional[Branch] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun PDF A4 Analitik Item & Pelanggan beserta grafik batang vektor & daftar item penuh."""
     pdf = _MinimalA4PdfBuilder()
@@ -935,6 +970,9 @@ def generate_analytics_report_a4_pdf(
             pdf.draw_text(MARGIN_X + 378.0, y + 4.0, _format_rupiah_id(cust.total_debt), size=7.3, bold=True, rgb=RED_ALERT, align="right", max_width=143.0)
             y += 16.0
 
+    draw_formal_signature_footer(
+        pdf, y, tenant=tenant, branch=branch, signer_info=signer_info
+    )
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Analitik Item & Pelanggan")
     return pdf.build_bytes()
 
@@ -947,6 +985,7 @@ def generate_expenses_a4_pdf(
     account_code: Optional[str],
     tenant: Tenant,
     branch: Optional[Branch] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun PDF A4 Laporan Biaya / Pengeluaran Operasional lengkap."""
     pdf = _MinimalA4PdfBuilder()
@@ -993,6 +1032,7 @@ def generate_expenses_a4_pdf(
     if not rows:
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 20.0, fill_rgb=WHITE, stroke_rgb=BORDER)
         pdf.draw_text(MARGIN_X + 8.0, y + 6.0, "Belum ada catatan pengeluaran pada periode ini.", size=8.0, rgb=TEXT_MUTED)
+        y += 20.0
     else:
         for idx, (exp, cat_name) in enumerate(rows):
             desc = f"{exp.title} ({format_payment_method_label(exp.payment_method)})"
@@ -1014,7 +1054,11 @@ def generate_expenses_a4_pdf(
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 19.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER)
         pdf.draw_text(MARGIN_X + 6.0, y + 5.0, "TOTAL PENGELUARAN PERIODE INI", size=8.0, bold=True, rgb=DEEP_BLUE)
         pdf.draw_text(MARGIN_X + 410.0, y + 5.0, _format_rupiah_id(total_exp), size=8.5, bold=True, rgb=RED_ALERT, align="right", max_width=110.0)
+        y += 19.0
 
+    draw_formal_signature_footer(
+        pdf, y, tenant=tenant, branch=branch, signer_info=signer_info
+    )
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Laporan Pengeluaran SAK")
     return pdf.build_bytes()
 
@@ -1030,6 +1074,7 @@ def generate_incomes_a4_pdf(
     invoice_cash_collections: Decimal = ZERO_MONEY,
     accrual_non_pos_revenue: Decimal = ZERO_MONEY,
     capital_inflow_total: Decimal = ZERO_MONEY,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun PDF A4 Laporan Pemasukan Non-POS lengkap (memisahkan setoran modal 3101)."""
     pdf = _MinimalA4PdfBuilder()
@@ -1107,6 +1152,7 @@ def generate_incomes_a4_pdf(
     if not rows:
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 20.0, fill_rgb=WHITE, stroke_rgb=BORDER)
         pdf.draw_text(MARGIN_X + 8.0, y + 6.0, "Belum ada catatan pemasukan non-POS pada periode ini.", size=8.0, rgb=TEXT_MUTED)
+        y += 20.0
     else:
         for idx, (inc, cat_name) in enumerate(rows):
             src = f" - Dari: {inc.payer_name}" if inc.payer_name else ""
@@ -1131,7 +1177,11 @@ def generate_incomes_a4_pdf(
             pdf.draw_rect(MARGIN_X, y, CONTENT_W, 19.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER)
             pdf.draw_text(MARGIN_X + 6.0, y + 5.0, "TOTAL PEMASUKAN NON-POS PERIODE INI", size=8.0, bold=True, rgb=DEEP_BLUE)
             pdf.draw_text(MARGIN_X + 412.0, y + 5.0, _format_rupiah_id(total_inc), size=8.5, bold=True, rgb=POND_BLUE, align="right", max_width=108.0)
+            y += 19.0
 
+    draw_formal_signature_footer(
+        pdf, y, tenant=tenant, branch=branch, signer_info=signer_info
+    )
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Laporan Pemasukan SAK")
     return pdf.build_bytes()
 
@@ -1144,6 +1194,7 @@ def generate_receivables_a4_pdf(
     search: Optional[str],
     tenant: Tenant,
     branch: Optional[Branch] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun PDF A4 Laporan Piutang / Kasbon Pelanggan lengkap."""
     pdf = _MinimalA4PdfBuilder()
@@ -1203,6 +1254,7 @@ def generate_receivables_a4_pdf(
     if not sales:
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 20.0, fill_rgb=WHITE, stroke_rgb=BORDER)
         pdf.draw_text(MARGIN_X + 8.0, y + 6.0, "Tidak ada data piutang pada filter yang dipilih.", size=8.0, rgb=TEXT_MUTED)
+        y += 20.0
     else:
         for idx, s in enumerate(sales):
             rec_items = format_compact_items_summary(
@@ -1233,7 +1285,11 @@ def generate_receivables_a4_pdf(
         pdf.draw_text(MARGIN_X + 312.0, y + 5.0, _format_rupiah_id(total_grand), size=7.4, bold=True, rgb=TEXT_DARK, align="right", max_width=70.0)
         pdf.draw_text(MARGIN_X + 388.0, y + 5.0, _format_rupiah_id(total_paid), size=7.4, bold=True, rgb=POND_BLUE, align="right", max_width=64.0)
         pdf.draw_text(MARGIN_X + 458.0, y + 5.0, _format_rupiah_id(total_debt), size=7.8, bold=True, rgb=RED_ALERT, align="right", max_width=64.0)
+        y += 19.0
 
+    draw_formal_signature_footer(
+        pdf, y, tenant=tenant, branch=branch, signer_info=signer_info
+    )
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", "Laporan Piutang SAK")
     return pdf.build_bytes()
 
@@ -1248,6 +1304,7 @@ def generate_recurring_ledger_a4_pdf(
     status_filter: Optional[str],
     tenant: Tenant,
     branch: Optional[Branch] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun PDF A4 Pemasukan / Pengeluaran Tetap Berulang beserta jadwal & daftar tagihan."""
     pdf = _MinimalA4PdfBuilder()
@@ -1294,6 +1351,7 @@ def generate_recurring_ledger_a4_pdf(
     if not invoices:
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 20.0, fill_rgb=WHITE, stroke_rgb=BORDER)
         pdf.draw_text(MARGIN_X + 8.0, y + 6.0, "Belum ada tagihan rutin untuk filter ini.", size=8.0, rgb=TEXT_MUTED)
+        y += 20.0
     else:
         for idx, inv in enumerate(invoices):
             y = _ensure_space(pdf, y, 18.0, on_new_page=_draw_inv_hdr)
@@ -1308,5 +1366,8 @@ def generate_recurring_ledger_a4_pdf(
             pdf.draw_text(MARGIN_X + 468.0, y + 4.5, st_txt, size=7.2, bold=True, rgb=st_rgb, align="right", max_width=54.0)
             y += 17.0
 
+    draw_formal_signature_footer(
+        pdf, y, tenant=tenant, branch=branch, signer_info=signer_info
+    )
     _draw_footer_pages(pdf, tenant.name or "Vendor Niatra", f"Laporan {title.title()}")
     return pdf.build_bytes()

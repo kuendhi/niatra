@@ -1,7 +1,7 @@
 import zlib
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
 from PIL import Image, ImageOps
@@ -228,35 +228,47 @@ class _MinimalA4PdfBuilder:
         )
         self._emit(cmd, page_idx=page_idx)
 
-    def embed_logo_from_path(
-        self, rel_path: Optional[str], size_px: int = 96
+    def embed_image_from_path(
+        self,
+        rel_path: Optional[str],
+        *,
+        w_px: int = 96,
+        h_px: int = 96,
+        pad: int = 6,
     ) -> Optional[str]:
-        """Muat gambar logo outlet/vendor dari disk menjadi RGB XObject proporsional tanpa distorsi."""
-        clean_rel = (rel_path or "").strip()
+        """Muat gambar logo/tanda tangan dari disk menjadi RGB XObject proporsional tanpa distorsi."""
+        clean_rel = (rel_path or "").strip().lstrip("/")
         if not clean_rel:
             return None
-        if clean_rel in self._logo_cache:
-            return self._logo_cache[clean_rel]
+        cache_key = f"{clean_rel}|{w_px}x{h_px}|{pad}"
+        if cache_key in self._logo_cache:
+            return self._logo_cache[cache_key]
         try:
             target = resolve_upload_file(clean_rel)
             with Image.open(target) as raw_img:
                 rgba = ImageOps.exif_transpose(raw_img).convert("RGBA")
-                pad = 6
-                inner = max(24, size_px - pad * 2)
-                contained = ImageOps.contain(rgba, (inner, inner), Image.Resampling.LANCZOS)
-                canvas_img = Image.new("RGBA", (size_px, size_px), (255, 255, 255, 255))
-                ox = (size_px - contained.width) // 2
-                oy = (size_px - contained.height) // 2
+                inner_w = max(24, w_px - pad * 2)
+                inner_h = max(24, h_px - pad * 2)
+                contained = ImageOps.contain(rgba, (inner_w, inner_h), Image.Resampling.LANCZOS)
+                canvas_img = Image.new("RGBA", (w_px, h_px), (255, 255, 255, 255))
+                ox = (w_px - contained.width) // 2
+                oy = (h_px - contained.height) // 2
                 canvas_img.paste(contained, (ox, oy), contained)
                 rgb_img = canvas_img.convert("RGB")
                 compressed = zlib.compress(rgb_img.tobytes(), level=6)
-                self._images.append((size_px, size_px, compressed))
+                self._images.append((w_px, h_px, compressed))
                 ref = f"/Im{len(self._images)}"
-                self._logo_cache[clean_rel] = ref
+                self._logo_cache[cache_key] = ref
                 return ref
         except Exception:
-            self._logo_cache[clean_rel] = None
+            self._logo_cache[cache_key] = None
             return None
+
+    def embed_logo_from_path(
+        self, rel_path: Optional[str], size_px: int = 96
+    ) -> Optional[str]:
+        """Muat gambar logo outlet/vendor dari disk menjadi RGB XObject proporsional tanpa distorsi."""
+        return self.embed_image_from_path(rel_path, w_px=size_px, h_px=size_px, pad=6)
 
     def draw_image(
         self,
@@ -765,6 +777,116 @@ def compute_sak_cash_flow(
     )
 
 
+def draw_formal_signature_footer(
+    pdf: _MinimalA4PdfBuilder,
+    y_pos: float,
+    *,
+    tenant: Tenant,
+    branch: Optional[Branch] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
+    page_bottom_limit: float = A4_HEIGHT_PT - 42.0,
+) -> float:
+    """Gambar blok pengesahan tanda tangan basah resmi (anti-terpotong halaman) pada kanan bawah A4."""
+    block_h = 104.0
+    y = y_pos + 12.0
+    if y + block_h > page_bottom_limit:
+        pdf.new_page()
+        y = 32.0
+
+    box_w = 204.0
+    box_x = MARGIN_X + CONTENT_W - box_w
+    city = (
+        (branch.city if branch and getattr(branch, "city", None) else None)
+        or getattr(tenant, "city", None)
+        or getattr(tenant, "store_city", None)
+        or "Indonesia"
+    )
+    today_id = _format_date_id(datetime.now(WIB_TZ).date())
+    info = signer_info or {}
+    sig_rel = str(info.get("signature_path") or "").strip().lstrip("/")
+    if not sig_rel and info.get("signature_url"):
+        sig_rel = str(info.get("signature_url")).strip().lstrip("/")
+
+    signer_name = (str(info.get("signer_name") or "").strip()) or (tenant.name or "Pemilik / Owner")
+    role_label = (str(info.get("signer_role_label") or "").strip()) or "Pemilik / Owner"
+    if info.get("is_fallback_owner") and "Owner" not in role_label:
+        role_label = f"{role_label} (Owner)"
+
+    pdf.draw_rect(
+        box_x,
+        y,
+        box_w,
+        block_h,
+        fill_rgb=(0.985, 0.994, 0.998),
+        stroke_rgb=(0.76, 0.87, 0.94),
+        line_width=0.6,
+    )
+    pdf.draw_text(
+        box_x + 8.0,
+        y + 6.0,
+        f"{city[:22]}, {today_id}",
+        size=7.1,
+        rgb=(0.357, 0.478, 0.549),
+        align="center",
+        max_width=box_w - 16.0,
+    )
+    pdf.draw_text(
+        box_x + 8.0,
+        y + 16.5,
+        "Mengetahui / Disahkan oleh,",
+        size=7.4,
+        bold=True,
+        rgb=(0.024, 0.227, 0.369),
+        align="center",
+        max_width=box_w - 16.0,
+    )
+
+    img_ref = pdf.embed_image_from_path(sig_rel, w_px=180, h_px=72, pad=2) if sig_rel else None
+    sig_area_y = y + 27.0
+    if img_ref is not None:
+        pdf.draw_image(img_ref, box_x + 36.0, sig_area_y, 132.0, 44.0)
+    else:
+        pdf.draw_text(
+            box_x + 8.0,
+            sig_area_y + 16.0,
+            "(Tanda Tangan Basah Belum Diatur)",
+            size=6.5,
+            rgb=(0.55, 0.64, 0.70),
+            align="center",
+            max_width=box_w - 16.0,
+        )
+
+    pdf.draw_line(
+        box_x + 22.0,
+        y + 73.0,
+        box_x + box_w - 22.0,
+        y + 73.0,
+        stroke_rgb=(0.039, 0.431, 0.741),
+        line_width=0.8,
+    )
+    pdf.draw_text(
+        box_x + 8.0,
+        y + 77.0,
+        signer_name[:34],
+        size=8.0,
+        bold=True,
+        rgb=(0.043, 0.165, 0.247),
+        align="center",
+        max_width=box_w - 16.0,
+    )
+    pdf.draw_text(
+        box_x + 8.0,
+        y + 89.0,
+        role_label[:36],
+        size=6.8,
+        bold=True,
+        rgb=(0.039, 0.431, 0.741),
+        align="center",
+        max_width=box_w - 16.0,
+    )
+    return y + block_h
+
+
 def generate_cashflow_sak_a4_pdf(
     report: CashFlowResponse,
     *,
@@ -773,6 +895,7 @@ def generate_cashflow_sak_a4_pdf(
     flow_type: Optional[str] = None,
     account_code: Optional[str] = None,
     search_query: Optional[str] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> bytes:
     """Bangun file PDF binary asli ukuran A4 (210mm x 297mm) berstandar SAK dengan Kop Vendor."""
     DEEP_BLUE = (0.024, 0.227, 0.369)   # #063A5E
@@ -1073,6 +1196,7 @@ def generate_cashflow_sak_a4_pdf(
             size=8.2,
             rgb=TEXT_MUTED,
         )
+        y += 24.0
     else:
         for idx, mov in enumerate(report.movements):
             mov_items = getattr(mov, "items_summary", None)
@@ -1128,6 +1252,15 @@ def generate_cashflow_sak_a4_pdf(
                 max_width=78.0,
             )
             y += row_h
+
+    # --- BLOK TANDA TANGAN RESMI ---
+    draw_formal_signature_footer(
+        pdf,
+        y,
+        tenant=tenant,
+        branch=branch,
+        signer_info=signer_info,
+    )
 
     # --- FOOTER SETIAP HALAMAN ---
     total_pages = pdf.page_count

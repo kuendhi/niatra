@@ -15,6 +15,7 @@ from app.models.customer_recurring import Customer, RecurringInvoice, RecurringS
 from app.models.payment_account import PaymentAccount
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.customer_recurring_schema import (
     DocumentCompanyInfo,
     DocumentPaymentAccountItem,
@@ -47,6 +48,7 @@ from app.services.pos_finance_helpers import (
     resolve_payment_account,
     resolve_tenant_branch,
     resolve_tenant_branch_optional,
+    resolve_tenant_signer,
 )
 from app.services.recurring_service import (
     generate_due_recurring_invoices,
@@ -735,6 +737,15 @@ def get_recurring_invoice_document(
             )
             for b in bank_rows
         ],
+        signer_info=SignerInfoResponse(
+            **resolve_tenant_signer(
+                db,
+                tenant_id,
+                staff_user_id=inv.created_by,
+                staff_user=None if inv.created_by is not None else current_user,
+                tenant=tenant,
+            )
+        ),
     )
 
 

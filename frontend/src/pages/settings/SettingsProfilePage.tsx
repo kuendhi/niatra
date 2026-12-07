@@ -19,6 +19,7 @@ import type { ActivePaymentGatewaySummary, ProfileSettings } from '../../types/n
 import { useAccess } from '../../utils/access'
 import { resolveMediaUrl } from '../../utils/media'
 import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
+import { WetSignaturePadCard } from '../../components/WetSignaturePadCard'
 
 const MARKETPLACE_PUBLIC_URL = 'https://nuhago.id/niatra/marketplace'
 
@@ -35,6 +36,8 @@ export function SettingsProfilePage() {
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [logoUrl, setLogoUrl] = useState<string | null>(null)
   const [qrisImageUrl, setQrisImageUrl] = useState<string | null>(null)
+  const [ownerSignatureUrl, setOwnerSignatureUrl] = useState<string | null>(null)
+  const [ownerSignerName, setOwnerSignerName] = useState<string | null>(null)
   const [bankName, setBankName] = useState('')
   const [bankAccountNumber, setBankAccountNumber] = useState('')
   const [bankAccountHolder, setBankAccountHolder] = useState('')
@@ -74,6 +77,8 @@ export function SettingsProfilePage() {
         if (!active) return
         setLogoUrl(res.logo_url)
         setQrisImageUrl(res.qris_image_url ?? null)
+        setOwnerSignatureUrl(res.owner_signature_url ?? null)
+        setOwnerSignerName(res.owner_signer_name ?? null)
         setBankName(res.bank_name || '')
         setBankAccountNumber(res.bank_account_number || '')
         setBankAccountHolder(res.bank_account_holder || '')
@@ -203,6 +208,8 @@ export function SettingsProfilePage() {
       setBankAccountHolder(updated.bank_account_holder || '')
       setActiveGateways(updated.active_payment_gateways || activeGateways)
       setStoreSlug(updated.store_slug || '')
+      setOwnerSignatureUrl(updated.owner_signature_url ?? ownerSignatureUrl)
+      setOwnerSignerName(updated.owner_signer_name ?? ownerSignerName)
       await refreshUser()
       setFeedback({
         type: 'ok',
@@ -681,6 +688,45 @@ export function SettingsProfilePage() {
                 </button>
               )}
             </form>
+
+            {/* Tanda Tangan Basah Owner / Outlet (Fallback Otomatis Dokumen Resmi) */}
+            <WetSignaturePadCard
+              dataTestId="owner-wet-signature-card"
+              title="Tanda Tangan Basah Pemilik (Owner / Outlet)"
+              subtitle="Otomatis dipakai pada kuitansi & laporan A4 bila petugas belum punya tanda tangan sendiri."
+              signatureUrl={ownerSignatureUrl}
+              signerName={ownerSignerName || name || user?.full_name || 'Pemilik / Owner'}
+              signerRoleLabel="Pemilik / Owner"
+              canEdit={isOwner}
+              onSaveDrawn={async (dataUrl) => {
+                const updated = await apiRequest<ProfileSettings>('/v1/settings/signature/draw', {
+                  method: 'POST',
+                  body: JSON.stringify({ image_data_url: dataUrl }),
+                })
+                setOwnerSignatureUrl(updated.owner_signature_url ?? null)
+                setOwnerSignerName(updated.owner_signer_name ?? null)
+                await refreshUser()
+              }}
+              onUploadFile={async (file) => {
+                const formData = new FormData()
+                formData.append('file', file)
+                const updated = await apiRequest<ProfileSettings>('/v1/settings/signature', {
+                  method: 'POST',
+                  body: formData,
+                })
+                setOwnerSignatureUrl(updated.owner_signature_url ?? null)
+                setOwnerSignerName(updated.owner_signer_name ?? null)
+                await refreshUser()
+              }}
+              onDelete={async () => {
+                const updated = await apiRequest<ProfileSettings>('/v1/settings/signature', {
+                  method: 'DELETE',
+                })
+                setOwnerSignatureUrl(updated.owner_signature_url ?? null)
+                setOwnerSignerName(updated.owner_signer_name ?? null)
+                await refreshUser()
+              }}
+            />
 
             {/* Pengaturan API AI Vendor untuk Rekapitulasi Harian */}
             <section

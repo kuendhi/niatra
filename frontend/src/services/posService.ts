@@ -14,7 +14,7 @@ import {
 } from '../utils/androidBridge'
 import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
-import type { ActivePaymentGatewaySummary } from '../types/niatra'
+import type { ActivePaymentGatewaySummary, SignerInfoDto } from '../types/niatra'
 import {
   readTenantLocalCache,
   searchOfflineStockLookupCache,
@@ -151,6 +151,7 @@ export interface PosSaleDto {
   items_summary?: string | null
   items: PosSaleItemDto[]
   created_at: string
+  signer_info?: SignerInfoDto | null
   offline_queued?: boolean
 }
 

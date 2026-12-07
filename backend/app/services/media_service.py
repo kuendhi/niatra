@@ -17,25 +17,29 @@ KOI_UPLOADS_DIR = UPLOADS_ROOT / "koi"
 BRANDING_UPLOADS_DIR = UPLOADS_ROOT / "branding"
 AVATAR_UPLOADS_DIR = UPLOADS_ROOT / "avatars"
 TRANSACTION_UPLOADS_DIR = UPLOADS_ROOT / "transactions"
+SIGNATURE_UPLOADS_DIR = UPLOADS_ROOT / "signatures"
 KOI_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 BRANDING_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 AVATAR_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 TRANSACTION_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+SIGNATURE_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_IMAGE_FORMATS = {"JPEG", "MPO", "PNG", "WEBP", "BMP", "GIF"}
 MAX_RAW_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_AVATAR_RAW_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_TRANSACTION_RAW_BYTES = 20 * 1024 * 1024  # 20 MB
 MAX_QRIS_RAW_BYTES = 20 * 1024 * 1024  # 20 MB
+MAX_SIGNATURE_RAW_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_WEBP_BYTES = 150 * 1024  # < 150 KB
 MAX_TRANSACTION_WEBP_BYTES = 199_680  # < 200.000 bytes (195 KB <= 200 KB)
 MAX_QRIS_WEBP_BYTES = 200 * 1024  # <= 200 KB agar garis QR tetap tajam
 MAX_DIMENSION_PX = 1080
 MAX_AVATAR_DIMENSION_PX = 512
+MAX_SIGNATURE_DIMENSION_PX = 720
 MAX_TRANSACTION_DIMENSION_PX = 1280
 
 INTERNAL_ATTACHMENT_REGEX = re.compile(
-    r"^/(?:api/)?uploads/(?:transactions|koi|branding)/[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+\.(?:webp|jpg|jpeg|png)$",
+    r"^/(?:api/)?uploads/(?:transactions|koi|branding|signatures)/[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+\.(?:webp|jpg|jpeg|png)$",
     re.IGNORECASE,
 )
 
@@ -277,6 +281,44 @@ def validate_and_save_avatar_webp(raw_bytes: bytes, owner_folder: str) -> str:
     )
 
 
+def validate_and_save_signature_webp(raw_bytes: bytes, tenant_public_id: str) -> str:
+    """Validasi magic bytes & simpan gambar tanda tangan basah ke WebP (< 150 KB) terisolasi per tenant."""
+    return _save_webp_image(
+        raw_bytes,
+        SIGNATURE_UPLOADS_DIR,
+        tenant_public_id,
+        "uploads/signatures",
+        max_raw_bytes=MAX_SIGNATURE_RAW_BYTES,
+        max_dimension=MAX_SIGNATURE_DIMENSION_PX,
+        oversize_status=status.HTTP_400_BAD_REQUEST,
+        oversize_detail="Ukuran file tanda tangan maksimal 5 MB.",
+    )
+
+
+def save_signature_base64(data_url: str, tenant_public_id: str) -> str:
+    """Validasi data URL tanda tangan basah kanvas (PNG/WebP/JPG) dan simpan aman per tenant_id."""
+    cleaned = (data_url or "").strip()
+    match = re.match(
+        r"^data:(?:image/(?:webp|jpeg|jpg|png|bmp|gif)|application/octet-stream);base64,([A-Za-z0-9+/=\s]+)$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if not match:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Format gambar tanda tangan tidak valid. Gunakan goresan kanvas atau JPG/PNG/WebP.",
+        )
+    b64_body = re.sub(r"\s+", "", match.group(1))
+    try:
+        raw_bytes = base64.b64decode(b64_body, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Data gambar tanda tangan rusak. Silakan tanda ulang lalu simpan.",
+        ) from exc
+    return validate_and_save_signature_webp(raw_bytes, tenant_public_id)
+
+
 def validate_and_save_transaction_webp(raw_bytes: bytes, tenant_public_id: str) -> Tuple[str, int]:
     """Simpan lampiran gambar transaksi terkompresi WebP (<= 200 KB, maks 1280px) per tenant."""
     return _save_webp_image_with_size(
@@ -364,6 +406,7 @@ def delete_uploaded_media_file(file_path: Optional[str]) -> None:
         BRANDING_UPLOADS_DIR.resolve(),
         AVATAR_UPLOADS_DIR.resolve(),
         TRANSACTION_UPLOADS_DIR.resolve(),
+        SIGNATURE_UPLOADS_DIR.resolve(),
     )
     if any(root in candidate.parents for root in allowed_roots) and candidate.is_file():
         candidate.unlink(missing_ok=True)

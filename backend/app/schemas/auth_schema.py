@@ -49,6 +49,14 @@ class BiometricLoginRequest(BaseModel):
     remember_me: bool = True
 
 
+class SignerInfoResponse(BaseModel):
+    signature_url: Optional[str] = None
+    signer_name: str
+    signer_role_label: str = "Pemilik / Owner"
+    signer_user_public_id: Optional[str] = None
+    is_fallback_owner: bool = True
+
+
 class TenantSummary(BaseModel):
     public_id: str
     name: str
@@ -82,6 +90,9 @@ class UserProfileResponse(BaseModel):
     branch_id: Optional[str] = None
     branch_name: Optional[str] = None
     branch_logo_url: Optional[str] = None
+    signature_url: Optional[str] = None
+    owner_signature_url: Optional[str] = None
+    owner_signer_name: Optional[str] = None
     is_active: bool
     last_login_at: Optional[datetime] = None
     tenant: Optional[TenantSummary] = None

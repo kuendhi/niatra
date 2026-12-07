@@ -20,6 +20,7 @@ from app.models.pond_warehouse import PondWarehouse
 from app.models.tenant import Tenant
 from app.models.tenant_operation import TenantPackingFee, TenantShippingRate
 from app.models.user import User
+from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.pos_schema import (
     BarcodeLookupMatchItem,
     BarcodeLookupResponse,
@@ -78,12 +79,15 @@ from app.services.pos_finance_helpers import (
     get_or_create_tenant_setting,
     get_receipt_template_body,
     get_user_can_view_cost,
+    load_tenant_signer_context,
     render_whatsapp_receipt_text,
     require_user_tenant_id,
     resolve_effective_logo_url,
     resolve_payment_account,
+    resolve_signer_from_loaded,
     resolve_tenant_branch,
     resolve_tenant_branch_optional,
+    resolve_tenant_signer,
 )
 from app.services.security_utils import ensure_utc, utcnow
 
@@ -243,6 +247,7 @@ def _to_sale_response(
     tenant: Optional[Tenant] = None,
     branch: Optional[Branch] = None,
     customer: Optional[Customer] = None,
+    signer_info: Optional[SignerInfoResponse] = None,
 ) -> PosSaleResponse:
     sale_dt = ensure_utc(sale.sale_date) or utcnow()
     created_dt = ensure_utc(sale.created_at) or sale_dt
@@ -314,6 +319,7 @@ def _to_sale_response(
         shipping_recipient_phone=getattr(sale, "shipping_recipient_phone", None),
         shipping_address=sale.shipping_address,
         vendor_info=_build_vendor_info(tenant, branch),
+        signer_info=signer_info,
         shipping_provider=sale.shipping_provider,
         shipping_fee=sale.shipping_fee,
         packing_name=sale.packing_name,
@@ -1038,6 +1044,9 @@ def create_pos_sale(
         .where(SalesTransaction.id == sale.id)
     ).scalar_one()
     response.status_code = status.HTTP_201_CREATED
+    sale_signer = SignerInfoResponse(
+        **resolve_tenant_signer(db, tenant_id, staff_user=current_user, tenant=tenant)
+    )
     return _to_sale_response(
         saved_sale,
         farm_name=tenant.name,
@@ -1047,6 +1056,7 @@ def create_pos_sale(
         tenant=tenant,
         branch=branch,
         customer=resolved_customer,
+        signer_info=sale_signer,
     )
 
 
@@ -1134,6 +1144,28 @@ def list_pos_sales(
         else {}
     )
 
+    signer_ctx = load_tenant_signer_context(
+        db,
+        tenant_id,
+        [int(r.created_by) for r in rows if r.created_by is not None],
+        tenant=tenant,
+    )
+
+    def _sale_signer(sale_row: SalesTransaction) -> SignerInfoResponse:
+        staff_obj = (
+            signer_ctx["users"].get(int(sale_row.created_by))
+            if sale_row.created_by is not None
+            else None
+        )
+        return SignerInfoResponse(
+            **resolve_signer_from_loaded(
+                tenant_id=tenant_id,
+                tenant=signer_ctx["tenant"],
+                owner_user=signer_ctx["owner"],
+                staff_user=staff_obj,
+            )
+        )
+
     return PosSaleListResponse(
         items=[
             _to_sale_response(
@@ -1144,6 +1176,7 @@ def list_pos_sales(
                 tenant=tenant,
                 branch=branch_map.get(r.branch_id),
                 customer=cust_map.get(r.customer_id) if r.customer_id is not None else None,
+                signer_info=_sale_signer(r),
             )
             for r in rows
         ],
@@ -1194,6 +1227,14 @@ def get_pos_sale_detail(
         if sale.customer_id is not None
         else None
     )
+    detail_signer = SignerInfoResponse(
+        **resolve_tenant_signer(
+            db,
+            tenant_id,
+            staff_user_id=sale.created_by,
+            tenant=tenant,
+        )
+    )
     return _to_sale_response(
         sale,
         farm_name=farm_name,
@@ -1202,6 +1243,7 @@ def get_pos_sale_detail(
         tenant=tenant,
         branch=branch,
         customer=customer,
+        signer_info=detail_signer,
     )
 
 

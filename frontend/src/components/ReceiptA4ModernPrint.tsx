@@ -13,7 +13,12 @@ import {
 import { buildQrSvgModel } from '../utils/barcodeQrSvg'
 import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
-import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../utils/media'
+import {
+  getBrandInitials,
+  resolveEffectiveSigner,
+  resolveOutletOrVendorLogoUrl,
+} from '../utils/media'
+import { A4FormalSignatureBlock } from './A4FormalSignatureBlock'
 import { terbilangRupiah } from '../utils/terbilang'
 
 interface ReceiptA4ModernPrintProps {
@@ -177,6 +182,11 @@ export function ReceiptA4ModernPrint({
                   sale,
                   customer,
                   user?.branch_logo_url || user?.tenant?.logo_url,
+                  resolveEffectiveSigner({
+                    docSigner: sale.signer_info,
+                    user,
+                    fallbackName: vendorName,
+                  }),
                 )
                 const safeNo = invoiceNo.replace(/[^a-zA-Z0-9_-]+/g, '_')
                 const res = await savePdfDocumentWithFeedback(blob, `Nota_${safeNo}_A4.pdf`)
@@ -470,9 +480,9 @@ export function ReceiptA4ModernPrint({
             </div>
           </section>
 
-          {/* 5. Footer Kuitansi Modern */}
-          <footer className="mt-2 flex flex-wrap items-end justify-between gap-4 border-t border-[#D6EBF7] pt-4 text-[11.5px]">
-            <div className="max-w-[380px] text-[#486581]">
+          {/* 5. Footer Kuitansi Modern & Tanda Tangan Basah */}
+          <footer className="mt-2 flex flex-wrap items-end justify-between gap-4 border-t border-[#D6EBF7] pt-4 text-[11.5px] break-inside-avoid">
+            <div className="max-w-[360px] text-[#486581]">
               <p className="font-bold text-[#063A5E]">Keterangan Sah:</p>
               <p className="mt-0.5">
                 Dokumen kuitansi ini diterbitkan secara resmi oleh{' '}
@@ -480,12 +490,15 @@ export function ReceiptA4ModernPrint({
                 <span className="font-mono font-bold text-[#063A5E]">{invoiceNo}</span>.
               </p>
             </div>
-            <div className="min-w-[160px] text-center">
-              <p className="text-[#486581]">Hormat Kami,</p>
-              <div className="mt-10 border-t border-[#0B2A3F]/40 pt-1 font-bold text-[#0B2A3F]">
-                {vendorName}
-              </div>
-            </div>
+            <A4FormalSignatureBlock
+              className="!mt-0"
+              signer={resolveEffectiveSigner({
+                docSigner: sale.signer_info,
+                user,
+                fallbackName: vendorName,
+              })}
+              vendorName={vendorName}
+            />
           </footer>
         </div>
       </div>

@@ -10,6 +10,7 @@ from app.middlewares.auth_guard import get_current_user
 from app.models.customer_invoice import CustomerInvoice
 from app.models.customer_recurring import Customer
 from app.models.user import User
+from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.invoice_schema import (
     BillingMode,
     CustomerInvoiceCreate,
@@ -40,7 +41,13 @@ from app.services.invoice_service import (
     process_due_recurring_invoices,
     serialize_customer_invoice,
 )
-from app.services.pos_finance_helpers import client_ip, require_user_tenant_id
+from app.services.pos_finance_helpers import (
+    client_ip,
+    load_tenant_signer_context,
+    require_user_tenant_id,
+    resolve_signer_from_loaded,
+    resolve_tenant_signer,
+)
 from app.services.price_estimate_service import (
     create_price_estimate,
     delete_price_estimate,
@@ -180,11 +187,28 @@ def list_customer_invoices_endpoint(
         }
 
     account_pub_map = build_payment_account_public_map(db, tenant_id, sliced)
+    signer_ctx = load_tenant_signer_context(
+        db,
+        tenant_id,
+        [int(r.created_by) for r in sliced if r.created_by is not None],
+    )
     serialized: List[CustomerInvoiceResponse] = [
         serialize_customer_invoice(
             row,
             customer=cust_map.get(row.customer_id),
             account_pub_map=account_pub_map,
+            signer_info=SignerInfoResponse(
+                **resolve_signer_from_loaded(
+                    tenant_id=tenant_id,
+                    tenant=signer_ctx["tenant"],
+                    owner_user=signer_ctx["owner"],
+                    staff_user=(
+                        signer_ctx["users"].get(int(row.created_by))
+                        if row.created_by is not None
+                        else None
+                    ),
+                )
+            ),
         )
         for row in sliced
     ]
@@ -367,10 +391,14 @@ def get_customer_invoice_detail_endpoint(
         )
     ).scalar_one_or_none()
     account_pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
+    inv_signer = SignerInfoResponse(
+        **resolve_tenant_signer(db, tenant_id, staff_user_id=invoice.created_by)
+    )
     return serialize_customer_invoice(
         invoice,
         customer=customer,
         account_pub_map=account_pub_map,
+        signer_info=inv_signer,
     )
 
 

@@ -24,6 +24,7 @@ from app.models.core_operations import (
 from app.models.tenant import Tenant
 from app.models.tenant_integration import TenantAiProvider
 from app.models.user import User
+from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.ai_recap_schema import (
     AiRecapInsightsPayload,
     AiRecapItemResponse,
@@ -774,6 +775,7 @@ def serialize_ai_recap(
     row: AiDailyRecap,
     *,
     vendor_info: Optional[AiRecapVendorInfo] = None,
+    signer_info: Optional[Dict[str, Any]] = None,
 ) -> AiRecapItemResponse:
     raw_insights = row.insights_json if isinstance(row.insights_json, dict) else {}
     insights_model = AiRecapInsightsPayload(
@@ -804,6 +806,7 @@ def serialize_ai_recap(
         spending_meta=spending_meta_obj,
         summary_text=row.summary_text,
         vendor_info=vendor_info,
+        signer_info=SignerInfoResponse(**signer_info) if signer_info else None,
         created_at=ensure_utc(row.created_at) or utcnow(),
     )
 

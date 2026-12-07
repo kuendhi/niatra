@@ -5,6 +5,7 @@ import {
   isNetworkDisconnectError,
 } from '../utils/androidBridge'
 import { readTenantLocalCache, writeTenantLocalCache } from '../utils/localOfflineStore'
+import type { SignerInfoDto } from '../types/niatra'
 import type {
   RecurringInvoiceDto,
   RecurringScheduleDto,
@@ -143,6 +144,7 @@ export interface CustomerPosSaleHistoryDto {
   shipping_receipt_url?: string | null
   items?: CustomerPosSaleItemDto[]
   vendor_info?: CustomerPosVendorInfoDto | null
+  signer_info?: SignerInfoDto | null
 }
 
 export interface CustomerDetailDto {
@@ -230,6 +232,7 @@ export interface CustomerReceivableDetailRowDto {
 export interface CustomerReceivablesResponseDto {
   summary: CustomerReceivablesSummary
   vendor_info?: CustomerPosVendorInfoDto | null
+  signer_info?: SignerInfoDto | null
   items: CustomerReceivableDetailRowDto[]
   total: number
   is_cached_offline?: boolean

@@ -4,6 +4,8 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.auth_schema import SignerInfoResponse
+
 from app.schemas.settings_schema import ActivePaymentGatewaySummary
 from app.services.addon_registry_service import validate_source_module
 from app.services.media_service import sanitize_internal_attachment_url
@@ -178,6 +180,7 @@ class PosSaleResponse(BaseModel):
     shipping_recipient_phone: Optional[str] = None
     shipping_address: Optional[str]
     vendor_info: Optional[PosVendorInfo] = None
+    signer_info: Optional[SignerInfoResponse] = None
     shipping_provider: Optional[str]
     shipping_fee: Decimal
     packing_name: Optional[str]

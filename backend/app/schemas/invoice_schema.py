@@ -4,6 +4,8 @@ from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.schemas.auth_schema import SignerInfoResponse
+
 from app.services.media_service import sanitize_internal_attachment_url
 from app.services.payment_method_service import normalize_payment_method
 
@@ -230,6 +232,7 @@ class CustomerInvoiceResponse(BaseModel):
     last_payment_attachment_url: Optional[str] = None
     status: InvoiceStatus
     notes: Optional[str] = None
+    signer_info: Optional[SignerInfoResponse] = None
     created_at: datetime
     items: List[CustomerInvoiceItemResponse] = []
     payments: List[CustomerInvoicePaymentResponse] = []
@@ -369,6 +372,7 @@ class PriceEstimateResponse(BaseModel):
     valid_until: Optional[date] = None
     total_amount: Decimal
     notes: Optional[str] = None
+    signer_info: Optional[SignerInfoResponse] = None
     status: PriceEstimateStatus
     converted_invoice_public_id: Optional[str] = None
     converted_invoice_no: Optional[str] = None

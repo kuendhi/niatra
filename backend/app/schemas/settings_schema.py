@@ -30,6 +30,8 @@ class ProfileSettingsResponse(BaseModel):
     store_slug: Optional[str]
     store_city: Optional[str]
     store_whatsapp: Optional[str]
+    owner_signature_url: Optional[str] = None
+    owner_signer_name: Optional[str] = None
     active_payment_gateways: List[ActivePaymentGatewaySummary] = Field(default_factory=list)
 
 
@@ -141,6 +143,10 @@ class TeamMemberUpdateRequest(BaseModel):
     is_active: Optional[bool] = None
 
 
+class SignatureBase64UploadRequest(BaseModel):
+    image_data_url: str = Field(..., min_length=20, max_length=7000000)
+
+
 class TeamMemberResponse(BaseModel):
     public_id: str
     full_name: str
@@ -150,6 +156,7 @@ class TeamMemberResponse(BaseModel):
     branch_name: Optional[str]
     custom_role_id: Optional[int] = None
     custom_role_name: Optional[str] = None
+    signature_url: Optional[str] = None
     is_active: bool
     last_login_at: Optional[datetime]
     created_at: datetime

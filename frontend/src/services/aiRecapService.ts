@@ -1,4 +1,5 @@
 import { apiRequest } from './api'
+import type { SignerInfoDto } from '../types/niatra'
 import { isDeviceOffline, isNetworkDisconnectError } from '../utils/androidBridge'
 import { readTenantLocalCache, writeTenantLocalCache } from '../utils/localOfflineStore'
 
@@ -64,6 +65,7 @@ export interface AiRecapItemDto {
   spending_meta?: SpendingExpansionMetaDto | null
   summary_text?: string | null
   vendor_info?: AiRecapVendorInfoDto | null
+  signer_info?: SignerInfoDto | null
   created_at: string
 }
 

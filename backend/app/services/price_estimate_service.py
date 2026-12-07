@@ -1,6 +1,6 @@
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import or_, select
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.customer_invoice import CustomerInvoice
 from app.models.price_estimate import PriceEstimate, PriceEstimateItem
 from app.models.user import User
+from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.invoice_schema import (
     PriceEstimateCreate,
     PriceEstimateItemResponse,
@@ -17,7 +18,12 @@ from app.schemas.invoice_schema import (
 )
 from app.services.accounting_service import MONEY_QUANT, ZERO_MONEY, to_decimal
 from app.services.audit_service import log_audit
-from app.services.pos_finance_helpers import resolve_tenant_branch
+from app.services.pos_finance_helpers import (
+    load_tenant_signer_context,
+    resolve_signer_from_loaded,
+    resolve_tenant_branch,
+    resolve_tenant_signer,
+)
 from app.services.security_utils import ensure_utc, utcnow
 
 
@@ -43,7 +49,11 @@ def _next_estimate_no(db: Session, tenant_id: str, est_date: date) -> str:
     return f"{prefix}{max_seq + 1:04d}"
 
 
-def serialize_price_estimate(est: PriceEstimate) -> PriceEstimateResponse:
+def serialize_price_estimate(
+    est: PriceEstimate,
+    *,
+    signer_info: Optional[Dict[str, Any]] = None,
+) -> PriceEstimateResponse:
     return PriceEstimateResponse(
         public_id=est.public_id,
         branch_id=est.branch_id,
@@ -71,6 +81,7 @@ def serialize_price_estimate(est: PriceEstimate) -> PriceEstimateResponse:
             )
             for it in (est.items or [])
         ],
+        signer_info=SignerInfoResponse(**signer_info) if signer_info else None,
     )
 
 
@@ -153,7 +164,8 @@ def create_price_estimate(
     )
     db.commit()
     db.refresh(est)
-    return serialize_price_estimate(est)
+    signer = resolve_tenant_signer(db, tenant_id, staff_user=current_user)
+    return serialize_price_estimate(est, signer_info=signer)
 
 
 def list_price_estimates(
@@ -186,7 +198,27 @@ def list_price_estimates(
         .scalars()
         .all()
     )
-    serialized = [serialize_price_estimate(r) for r in rows]
+    ctx = load_tenant_signer_context(
+        db,
+        tenant_id,
+        [int(r.created_by) for r in rows if getattr(r, "created_by", None) is not None],
+    )
+    serialized = [
+        serialize_price_estimate(
+            r,
+            signer_info=resolve_signer_from_loaded(
+                tenant_id=tenant_id,
+                tenant=ctx["tenant"],
+                owner_user=ctx["owner"],
+                staff_user=(
+                    ctx["users"].get(int(r.created_by))
+                    if getattr(r, "created_by", None) is not None
+                    else None
+                ),
+            ),
+        )
+        for r in rows
+    ]
     return PriceEstimateListResponse(items=serialized, total_count=len(serialized))
 
 
@@ -209,7 +241,8 @@ def get_price_estimate_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Dokumen Perkiraan Harga tidak ditemukan pada outlet Anda.",
         )
-    return serialize_price_estimate(est)
+    signer = resolve_tenant_signer(db, tenant_id, staff_user_id=getattr(est, "created_by", None))
+    return serialize_price_estimate(est, signer_info=signer)
 
 
 def mark_price_estimate_converted(
@@ -268,7 +301,8 @@ def mark_price_estimate_converted(
     )
     db.commit()
     db.refresh(est)
-    return serialize_price_estimate(est)
+    signer = resolve_tenant_signer(db, tenant_id, staff_user_id=getattr(est, "created_by", None) or current_user.id)
+    return serialize_price_estimate(est, signer_info=signer)
 
 
 def delete_price_estimate(

@@ -28,6 +28,7 @@ from app.schemas.settings_schema import (
     ProfileSettingsResponse,
     ProfileSettingsUpdateRequest,
     QrisBase64UploadRequest,
+    SignatureBase64UploadRequest,
     TeamMemberCreateRequest,
     TeamMemberResponse,
     TeamMemberUpdateRequest,
@@ -42,10 +43,12 @@ from app.services.media_service import (
     MAX_QRIS_RAW_BYTES,
     delete_uploaded_media_file,
     save_qris_base64,
+    save_signature_base64,
     validate_and_save_branding_webp,
     validate_and_save_qris_webp,
+    validate_and_save_signature_webp,
 )
-from app.services.pos_finance_helpers import require_user_tenant_id
+from app.services.pos_finance_helpers import require_user_tenant_id, resolve_tenant_signer
 from app.services.security_utils import (
     ensure_utc,
     hash_password,
@@ -114,8 +117,19 @@ def _to_profile_response(
     setting: Optional[TenantSetting] = None,
     primary_bank: Optional[PaymentAccount] = None,
     active_payment_gateways: Optional[List[ActivePaymentGatewaySummary]] = None,
+    db: Optional[Session] = None,
 ) -> ProfileSettingsResponse:
     qris_path = setting.qris_image_path if setting is not None else None
+    owner_sig_url: Optional[str] = None
+    owner_signer_name: Optional[str] = None
+    if db is not None:
+        signer = resolve_tenant_signer(db, tenant.public_id, staff_user_id=None, tenant=tenant)
+        owner_sig_url = signer.get("signature_url")
+        owner_signer_name = signer.get("signer_name")
+    else:
+        raw_owner_sig = (getattr(tenant, "owner_signature_path", None) or "").strip()
+        owner_sig_url = f"/{raw_owner_sig.lstrip('/')}" if raw_owner_sig else None
+        owner_signer_name = tenant.name
     return ProfileSettingsResponse(
         public_id=tenant.public_id,
         name=tenant.name,
@@ -134,6 +148,8 @@ def _to_profile_response(
         store_slug=tenant.store_slug or tenant.slug,
         store_city=tenant.store_city or tenant.city,
         store_whatsapp=tenant.store_whatsapp or tenant.phone_wa,
+        owner_signature_url=owner_sig_url,
+        owner_signer_name=owner_signer_name,
         active_payment_gateways=active_payment_gateways or [],
     )
 
@@ -209,6 +225,7 @@ def _to_team_response(
     role_name_map: Optional[dict] = None,
 ) -> TeamMemberResponse:
     r_map = role_name_map or {}
+    raw_sig = (getattr(user, "signature_path", None) or "").strip()
     return TeamMemberResponse(
         public_id=user.public_id,
         full_name=user.full_name,
@@ -218,6 +235,7 @@ def _to_team_response(
         branch_name=branch_name_map.get(user.branch_id) if user.branch_id else None,
         custom_role_id=user.custom_role_id,
         custom_role_name=r_map.get(user.custom_role_id) if user.custom_role_id else None,
+        signature_url=f"/{raw_sig.lstrip('/')}" if raw_sig else None,
         is_active=user.is_active,
         last_login_at=ensure_utc(user.last_login_at),
         created_at=ensure_utc(user.created_at),
@@ -263,7 +281,7 @@ def get_profile_settings(
     primary_bank = _get_primary_active_bank(db, current_user.tenant_id)
     gateways = get_active_payment_gateway_summaries(db, current_user.tenant_id)
     return _to_profile_response(
-        tenant, setting=setting, primary_bank=primary_bank, active_payment_gateways=gateways
+        tenant, setting=setting, primary_bank=primary_bank, active_payment_gateways=gateways, db=db
     )
 
 
@@ -368,7 +386,7 @@ def update_profile_settings(
     primary_bank = _get_primary_active_bank(db, current_user.tenant_id)
     gateways = get_active_payment_gateway_summaries(db, current_user.tenant_id)
     return _to_profile_response(
-        tenant, setting=setting, primary_bank=primary_bank, active_payment_gateways=gateways
+        tenant, setting=setting, primary_bank=primary_bank, active_payment_gateways=gateways, db=db
     )
 
 
@@ -405,7 +423,115 @@ async def upload_farm_logo(
     db.refresh(tenant)
     if old_path and old_path != new_path:
         delete_uploaded_media_file(old_path)
-    return _to_profile_response(tenant)
+    return _to_profile_response(tenant, db=db)
+
+
+def _apply_owner_signature_path(
+    db: Session,
+    *,
+    request: Request,
+    current_user: User,
+    tenant: Tenant,
+    new_path: Optional[str],
+    audit_action: str,
+) -> ProfileSettingsResponse:
+    old_tenant_sig = getattr(tenant, "owner_signature_path", None)
+    old_user_sig = getattr(current_user, "signature_path", None)
+    tenant.owner_signature_path = new_path
+    current_user.signature_path = new_path
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant.public_id,
+        action=audit_action,
+        entity_type="tenant_signature",
+        entity_public_id=tenant.public_id,
+        before_data={"owner_signature_path": old_tenant_sig, "user_signature_path": old_user_sig},
+        after_data={"owner_signature_path": new_path, "user_signature_path": new_path},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(tenant)
+    for stale in {old_tenant_sig, old_user_sig}:
+        if stale and stale != new_path:
+            delete_uploaded_media_file(stale)
+    setting = _get_or_create_pos_setting(db, tenant.public_id)
+    primary_bank = _get_primary_active_bank(db, tenant.public_id)
+    gateways = get_active_payment_gateway_summaries(db, tenant.public_id)
+    return _to_profile_response(
+        tenant, setting=setting, primary_bank=primary_bank, active_payment_gateways=gateways, db=db
+    )
+
+
+@router.post("/signature", response_model=ProfileSettingsResponse)
+async def upload_owner_signature(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> ProfileSettingsResponse:
+    """Unggah gambar tanda tangan basah Owner sebagai fallback default seluruh outlet."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
+    raw_bytes = await file.read()
+    new_path = validate_and_save_signature_webp(raw_bytes, tenant.public_id)
+    return _apply_owner_signature_path(
+        db,
+        request=request,
+        current_user=current_user,
+        tenant=tenant,
+        new_path=new_path,
+        audit_action="SETTINGS_OWNER_SIGNATURE_UPLOAD",
+    )
+
+
+@router.post("/signature/draw", response_model=ProfileSettingsResponse)
+def draw_owner_signature(
+    payload: SignatureBase64UploadRequest,
+    request: Request,
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> ProfileSettingsResponse:
+    """Simpan goresan kanvas tanda tangan basah Owner (terisolasi tenant_id)."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
+    new_path = save_signature_base64(payload.image_data_url, tenant.public_id)
+    return _apply_owner_signature_path(
+        db,
+        request=request,
+        current_user=current_user,
+        tenant=tenant,
+        new_path=new_path,
+        audit_action="SETTINGS_OWNER_SIGNATURE_DRAW",
+    )
+
+
+@router.delete("/signature", response_model=ProfileSettingsResponse)
+def clear_owner_signature(
+    request: Request,
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> ProfileSettingsResponse:
+    """Hapus tanda tangan basah Owner tersimpan."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
+    return _apply_owner_signature_path(
+        db,
+        request=request,
+        current_user=current_user,
+        tenant=tenant,
+        new_path=None,
+        audit_action="SETTINGS_OWNER_SIGNATURE_DELETE",
+    )
 
 
 # --- 2. Kasir, Pajak, Struk & Metode Bayar + QRIS ---
@@ -987,6 +1113,136 @@ def update_team_member(
     ).scalars().all()
     role_name_map = {r.id: r.name for r in custom_roles}
     return _to_team_response(member, branch_name_map, role_name_map)
+
+
+def _save_and_audit_team_signature(
+    db: Session,
+    *,
+    request: Request,
+    current_user: User,
+    target_tenant_id: str,
+    member: User,
+    new_path: Optional[str],
+    audit_action: str,
+) -> TeamMemberResponse:
+    old_sig = getattr(member, "signature_path", None)
+    member.signature_path = new_path
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=target_tenant_id,
+        action=audit_action,
+        entity_type="user_signature",
+        entity_public_id=member.public_id,
+        before_data={"signature_path": old_sig},
+        after_data={"signature_path": new_path},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(member)
+    if old_sig and old_sig != new_path:
+        delete_uploaded_media_file(old_sig)
+    branches = db.execute(
+        select(Branch).where(Branch.tenant_id == target_tenant_id)
+    ).scalars().all()
+    branch_name_map = {b.public_id: b.name for b in branches}
+    custom_roles = db.execute(
+        select(TenantRole).where(TenantRole.tenant_id == target_tenant_id)
+    ).scalars().all()
+    role_name_map = {r.id: r.name for r in custom_roles}
+    return _to_team_response(member, branch_name_map, role_name_map)
+
+
+@router.post("/team/{public_id}/signature", response_model=TeamMemberResponse)
+async def upload_team_member_signature(
+    public_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> TeamMemberResponse:
+    """Unggah gambar tanda tangan basah pegawai/petugas tertentu dalam tenant aktif."""
+    target_tenant_id = _resolve_team_tenant_id(db, current_user, tenant_id)
+    member = db.execute(
+        select(User).where(User.public_id == public_id, User.tenant_id == target_tenant_id)
+    ).scalar_one_or_none()
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Akun staf tidak ditemukan pada farm ini.",
+        )
+    raw_bytes = await file.read()
+    new_path = validate_and_save_signature_webp(raw_bytes, target_tenant_id)
+    return _save_and_audit_team_signature(
+        db,
+        request=request,
+        current_user=current_user,
+        target_tenant_id=target_tenant_id,
+        member=member,
+        new_path=new_path,
+        audit_action="TEAM_MEMBER_SIGNATURE_UPLOAD",
+    )
+
+
+@router.post("/team/{public_id}/signature/draw", response_model=TeamMemberResponse)
+def draw_team_member_signature(
+    public_id: str,
+    payload: SignatureBase64UploadRequest,
+    request: Request,
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> TeamMemberResponse:
+    """Simpan goresan kanvas tanda tangan basah untuk petugas/admin cabang tertentu."""
+    target_tenant_id = _resolve_team_tenant_id(db, current_user, tenant_id)
+    member = db.execute(
+        select(User).where(User.public_id == public_id, User.tenant_id == target_tenant_id)
+    ).scalar_one_or_none()
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Akun staf tidak ditemukan pada farm ini.",
+        )
+    new_path = save_signature_base64(payload.image_data_url, target_tenant_id)
+    return _save_and_audit_team_signature(
+        db,
+        request=request,
+        current_user=current_user,
+        target_tenant_id=target_tenant_id,
+        member=member,
+        new_path=new_path,
+        audit_action="TEAM_MEMBER_SIGNATURE_DRAW",
+    )
+
+
+@router.delete("/team/{public_id}/signature", response_model=TeamMemberResponse)
+def clear_team_member_signature(
+    public_id: str,
+    request: Request,
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> TeamMemberResponse:
+    """Hapus tanda tangan petugas sehingga otomatis kembali fallback ke tanda tangan Owner."""
+    target_tenant_id = _resolve_team_tenant_id(db, current_user, tenant_id)
+    member = db.execute(
+        select(User).where(User.public_id == public_id, User.tenant_id == target_tenant_id)
+    ).scalar_one_or_none()
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Akun staf tidak ditemukan pada farm ini.",
+        )
+    return _save_and_audit_team_signature(
+        db,
+        request=request,
+        current_user=current_user,
+        target_tenant_id=target_tenant_id,
+        member=member,
+        new_path=None,
+        audit_action="TEAM_MEMBER_SIGNATURE_DELETE",
+    )
 
 
 # --- 6. Pengaturan API AI Vendor (Rekap Harian) ---

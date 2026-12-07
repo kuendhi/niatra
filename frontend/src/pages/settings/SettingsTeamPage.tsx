@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { WetSignaturePadCard } from '../../components/WetSignaturePadCard'
 import {
   SettingsFeedbackBanner,
   SettingsPageHeader,
@@ -318,6 +319,52 @@ export function SettingsTeamPage() {
                 </label>
               )}
 
+              {editingMember && (
+                <WetSignaturePadCard
+                  dataTestId="team-member-wet-signature-card"
+                  title={`Tanda Tangan Basah: ${editingMember.full_name}`}
+                  subtitle="Digunakan saat anggota tim ini membuat transaksi/dokumen. Kosong = otomatis fallback ke TTD Owner."
+                  signatureUrl={editingMember.signature_url}
+                  signerName={editingMember.full_name}
+                  signerRoleLabel={
+                    editingMember.role === 'branch_admin' ? 'Admin Cabang' : 'Petugas / Staf'
+                  }
+                  fallbackNote="Anggota tim ini belum punya tanda tangan sendiri — dokumen otomatis memakai Tanda Tangan Basah Owner."
+                  onSaveDrawn={async (dataUrl) => {
+                    const updated = await apiRequest<TeamMemberItem>(
+                      `/v1/settings/team/${encodeURIComponent(editingMember.public_id)}/signature/draw`,
+                      {
+                        method: 'POST',
+                        body: JSON.stringify({ image_data_url: dataUrl }),
+                      },
+                    )
+                    setEditingMember(updated)
+                    await loadTeam()
+                  }}
+                  onUploadFile={async (file) => {
+                    const formData = new FormData()
+                    formData.append('file', file)
+                    const updated = await apiRequest<TeamMemberItem>(
+                      `/v1/settings/team/${encodeURIComponent(editingMember.public_id)}/signature`,
+                      {
+                        method: 'POST',
+                        body: formData,
+                      },
+                    )
+                    setEditingMember(updated)
+                    await loadTeam()
+                  }}
+                  onDelete={async () => {
+                    const updated = await apiRequest<TeamMemberItem>(
+                      `/v1/settings/team/${encodeURIComponent(editingMember.public_id)}/signature`,
+                      { method: 'DELETE' },
+                    )
+                    setEditingMember(updated)
+                    await loadTeam()
+                  }}
+                />
+              )}
+
               <button
                 type="submit"
                 disabled={saving}
@@ -377,6 +424,9 @@ export function SettingsTeamPage() {
                     </p>
                     <p className="pond-meta mt-0.5 text-[var(--blue-deep)]">
                       Cabang: {m.branch_name || 'Semua Cabang'}
+                    </p>
+                    <p className="mt-1 inline-flex items-center rounded-full bg-[#E6F4FB] px-2 py-0.5 text-[10.5px] font-bold text-[#0A6EBD]">
+                      {m.signature_url ? 'TTD Basah Tersimpan' : 'TTD: Fallback Owner'}
                     </p>
                   </div>
 

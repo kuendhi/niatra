@@ -2,7 +2,7 @@ import csv
 import io
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException, Request, Response, status
 from sqlalchemy import select
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.database import TenantScopedRepository
 from app.models.branch import Branch
 from app.models.payment_account import PaymentAccount
+from app.models.tenant import Tenant
 from app.models.tenant_operation import TenantMessageTemplate
 from app.models.tenant_setting import DEFAULT_RECEIPT_FOOTER, TenantSetting
 from app.models.user import User
@@ -120,6 +121,148 @@ def resolve_effective_logo_url(
     """URL media logo aktif (outlet/cabang terlebih dahulu, lalu fallback vendor/tenant)."""
     rel_path = resolve_effective_logo_path(tenant, branch)
     return f"/{rel_path}" if rel_path else None
+
+
+def _signer_role_label_id(role: Optional[str]) -> str:
+    if role == "owner":
+        return "Pemilik / Owner"
+    if role == "branch_admin":
+        return "Admin Outlet"
+    if role == "superadmin":
+        return "Administrator"
+    return "Petugas / Kasir"
+
+
+def resolve_signer_from_loaded(
+    *,
+    tenant_id: str,
+    tenant: Optional[Tenant],
+    owner_user: Optional[User],
+    staff_user: Optional[User] = None,
+) -> Dict[str, Any]:
+    """Resolusi sinkron TTD basah terisolasi tenant_id dari objek yang sudah dimuat."""
+    valid_owner = (
+        owner_user
+        if (owner_user is not None and owner_user.tenant_id == tenant_id and owner_user.is_active)
+        else None
+    )
+    owner_sig = ""
+    if valid_owner is not None and (getattr(valid_owner, "signature_path", None) or "").strip():
+        owner_sig = str(valid_owner.signature_path).strip().lstrip("/")
+    elif tenant is not None and (getattr(tenant, "owner_signature_path", None) or "").strip():
+        owner_sig = str(tenant.owner_signature_path).strip().lstrip("/")
+
+    valid_staff = (
+        staff_user
+        if (staff_user is not None and staff_user.tenant_id == tenant_id)
+        else None
+    )
+    staff_sig = (
+        str(valid_staff.signature_path).strip().lstrip("/")
+        if (valid_staff is not None and (getattr(valid_staff, "signature_path", None) or "").strip())
+        else ""
+    )
+
+    if valid_staff is not None and staff_sig:
+        return {
+            "signature_path": staff_sig,
+            "signature_url": f"/{staff_sig}",
+            "signer_name": valid_staff.full_name,
+            "signer_role_label": _signer_role_label_id(valid_staff.role),
+            "signer_user_public_id": valid_staff.public_id,
+            "is_fallback_owner": valid_staff.role == "owner",
+        }
+
+    fallback_name = (
+        valid_owner.full_name
+        if valid_owner is not None
+        else (tenant.name if tenant is not None else "Pemilik / Owner")
+    )
+    return {
+        "signature_path": owner_sig or None,
+        "signature_url": f"/{owner_sig}" if owner_sig else None,
+        "signer_name": fallback_name,
+        "signer_role_label": "Pemilik / Owner",
+        "signer_user_public_id": valid_owner.public_id if valid_owner is not None else None,
+        "is_fallback_owner": True,
+    }
+
+
+def resolve_tenant_signer(
+    db: Session,
+    tenant_id: str,
+    *,
+    staff_user_id: Optional[int] = None,
+    staff_user: Optional[User] = None,
+    tenant: Optional[Tenant] = None,
+) -> Dict[str, Any]:
+    """
+    Ambil TTD basah petugas terisolasi tenant_id; jika petugas kosong/belum TTD,
+    otomatis fallback ke TTD Owner pada tenant yang sama.
+    """
+    tenant_obj = tenant or db.execute(
+        select(Tenant).where(Tenant.public_id == tenant_id)
+    ).scalar_one_or_none()
+    owner_user = db.execute(
+        select(User)
+        .where(
+            User.tenant_id == tenant_id,
+            User.role == "owner",
+            User.is_active.is_(True),
+        )
+        .order_by(User.id.asc())
+        .limit(1)
+    ).scalars().first()
+
+    resolved_staff: Optional[User] = None
+    if staff_user is not None and staff_user.tenant_id == tenant_id:
+        resolved_staff = staff_user
+    elif staff_user_id is not None:
+        resolved_staff = db.execute(
+            select(User).where(User.id == staff_user_id, User.tenant_id == tenant_id)
+        ).scalar_one_or_none()
+
+    return resolve_signer_from_loaded(
+        tenant_id=tenant_id,
+        tenant=tenant_obj,
+        owner_user=owner_user,
+        staff_user=resolved_staff,
+    )
+
+
+def load_tenant_signer_context(
+    db: Session,
+    tenant_id: str,
+    user_ids: List[int],
+    *,
+    tenant: Optional[Tenant] = None,
+) -> Dict[str, Any]:
+    """Muat tenant, owner, & map user secara massal (anti-N+1) untuk resolusi TTD daftar dokumen."""
+    tenant_obj = tenant or db.execute(
+        select(Tenant).where(Tenant.public_id == tenant_id)
+    ).scalar_one_or_none()
+    owner_user = db.execute(
+        select(User)
+        .where(
+            User.tenant_id == tenant_id,
+            User.role == "owner",
+            User.is_active.is_(True),
+        )
+        .order_by(User.id.asc())
+        .limit(1)
+    ).scalars().first()
+    clean_ids = list({int(uid) for uid in user_ids if uid is not None})
+    user_map: Dict[int, User] = {}
+    if clean_ids:
+        rows = db.execute(
+            select(User).where(User.tenant_id == tenant_id, User.id.in_(clean_ids))
+        ).scalars().all()
+        user_map = {u.id: u for u in rows}
+    return {
+        "tenant": tenant_obj,
+        "owner": owner_user,
+        "users": user_map,
+    }
 
 
 def resolve_payment_account(

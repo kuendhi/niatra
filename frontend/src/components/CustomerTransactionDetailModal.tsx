@@ -6,7 +6,12 @@ import {
 } from '../services/customerService'
 import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
-import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../utils/media'
+import {
+  getBrandInitials,
+  resolveEffectiveSigner,
+  resolveOutletOrVendorLogoUrl,
+} from '../utils/media'
+import { A4FormalSignatureBlock } from './A4FormalSignatureBlock'
 import { useAuth } from '../stores/authStore'
 import { formatDueStatusText } from './CustomerCreditBanner'
 import { AttachmentThumbnail, ImagePreviewLightbox } from './ImagePreviewLightbox'
@@ -311,6 +316,15 @@ export function CustomerTransactionDetailModal({
               )}
             </div>
           )}
+
+          <A4FormalSignatureBlock
+            signer={resolveEffectiveSigner({
+              docSigner: sale.signer_info,
+              user,
+              fallbackName: sale.vendor_info?.name || user?.tenant?.name,
+            })}
+            vendorName={sale.vendor_info?.name || user?.tenant?.name}
+          />
 
           {/* Lampiran Foto Nota / Resi */}
           {(sale.attachment_url || sale.shipping_receipt_url) && (

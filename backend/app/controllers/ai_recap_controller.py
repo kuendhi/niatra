@@ -30,6 +30,7 @@ from app.services.pos_finance_helpers import (
     client_ip,
     require_user_tenant_id,
     resolve_tenant_branch_optional,
+    resolve_tenant_signer,
 )
 
 router = APIRouter(prefix="/api/v1/ai-recaps", tags=["AiDailyRecap"])
@@ -53,6 +54,7 @@ def get_ai_recap_status(
     remaining = max(0, MAX_RECAPS_PER_DAY - used)
     active_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
     vendor_info = get_tenant_vendor_info(db, tenant_id, branch=active_branch)
+    recap_signer = resolve_tenant_signer(db, tenant_id, staff_user=current_user)
 
     latest = get_latest_recap_for_date(db, tenant_id, target_day)
     latest_daily = get_latest_recap_for_date(
@@ -72,13 +74,13 @@ def get_ai_recap_status(
         used_today=used,
         remaining_quota=remaining,
         can_generate=bool(is_conn and remaining > 0),
-        latest_recap=serialize_ai_recap(latest, vendor_info=vendor_info)
+        latest_recap=serialize_ai_recap(latest, vendor_info=vendor_info, signer_info=recap_signer)
         if latest is not None
         else None,
-        latest_daily_recap=serialize_ai_recap(latest_daily, vendor_info=vendor_info)
+        latest_daily_recap=serialize_ai_recap(latest_daily, vendor_info=vendor_info, signer_info=recap_signer)
         if latest_daily is not None
         else None,
-        latest_spending_recap=serialize_ai_recap(latest_spending, vendor_info=vendor_info)
+        latest_spending_recap=serialize_ai_recap(latest_spending, vendor_info=vendor_info, signer_info=recap_signer)
         if latest_spending is not None
         else None,
     )
@@ -105,7 +107,8 @@ def create_ai_recap(
     )
     active_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
     vendor_info = get_tenant_vendor_info(db, tenant_id, branch=active_branch)
-    return serialize_ai_recap(recap, vendor_info=vendor_info)
+    recap_signer = resolve_tenant_signer(db, tenant_id, staff_user=current_user)
+    return serialize_ai_recap(recap, vendor_info=vendor_info, signer_info=recap_signer)
 
 
 @router.get("", response_model=AiRecapListResponse)
@@ -136,7 +139,8 @@ def list_ai_recaps(
     )
     active_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
     vendor_info = get_tenant_vendor_info(db, tenant_id, branch=active_branch)
-    items = [serialize_ai_recap(r, vendor_info=vendor_info) for r in rows]
+    recap_signer = resolve_tenant_signer(db, tenant_id, staff_user=current_user)
+    items = [serialize_ai_recap(r, vendor_info=vendor_info, signer_info=recap_signer) for r in rows]
     return AiRecapListResponse(items=items, total=len(items))
 
 
@@ -161,4 +165,5 @@ def get_ai_recap_detail(
         )
     active_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
     vendor_info = get_tenant_vendor_info(db, tenant_id, branch=active_branch)
-    return serialize_ai_recap(row, vendor_info=vendor_info)
+    recap_signer = resolve_tenant_signer(db, tenant_id, staff_user=current_user)
+    return serialize_ai_recap(row, vendor_info=vendor_info, signer_info=recap_signer)

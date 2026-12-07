@@ -16,7 +16,7 @@ import {
   formatPaymentMethodLabel,
   type CanonicalInvoicePaymentMethod,
 } from '../utils/paymentMethods'
-import type { ActivePaymentGatewaySummary } from '../types/niatra'
+import type { ActivePaymentGatewaySummary, SignerInfoDto } from '../types/niatra'
 
 export type BillingMode = 'one_time' | 'recurring'
 export type RecurringFrequency =
@@ -156,6 +156,7 @@ export interface CustomerInvoiceDto {
   created_at: string
   items: CustomerInvoiceItemDto[]
   payments?: CustomerInvoicePaymentDto[]
+  signer_info?: SignerInfoDto | null
 }
 
 export interface CustomerInvoiceListResponseDto {
@@ -268,6 +269,7 @@ export interface PriceEstimateDto {
   converted_invoice_no: string | null
   created_at: string
   items: PriceEstimateItemDto[]
+  signer_info?: SignerInfoDto | null
 }
 
 export interface PriceEstimateListResponseDto {

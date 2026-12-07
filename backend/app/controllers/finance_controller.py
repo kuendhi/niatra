@@ -71,6 +71,7 @@ from app.services.pos_finance_helpers import (
     resolve_payment_account,
     resolve_tenant_branch,
     resolve_tenant_branch_optional,
+    resolve_tenant_signer,
 )
 from app.services.security_utils import ensure_utc, utcnow
 
@@ -969,6 +970,7 @@ def export_cashflow_pdf_a4(
         account_code=account_code,
         search_query=q,
     )
+    signer_info = resolve_tenant_signer(db, tenant_id, staff_user=current_user, tenant=tenant)
     pdf_bytes = generate_cashflow_sak_a4_pdf(
         report,
         tenant=tenant,
@@ -976,6 +978,7 @@ def export_cashflow_pdf_a4(
         flow_type=flow_type,
         account_code=account_code,
         search_query=q,
+        signer_info=signer_info,
     )
 
     log_audit(

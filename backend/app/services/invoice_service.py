@@ -21,6 +21,7 @@ from app.models.koi_item import KoiItem
 from app.models.payment_account import PaymentAccount
 from app.models.pond_warehouse import PondWarehouse
 from app.models.user import User
+from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.invoice_schema import (
     CustomerInvoiceCreate,
     CustomerInvoiceItemInput,
@@ -57,7 +58,11 @@ from app.services.payment_method_service import (
     normalize_payment_method_label,
     resolve_sak_cash_bank_code,
 )
-from app.services.pos_finance_helpers import resolve_payment_account, resolve_tenant_branch
+from app.services.pos_finance_helpers import (
+    resolve_payment_account,
+    resolve_tenant_branch,
+    resolve_tenant_signer,
+)
 from app.services.security_utils import ensure_utc, utcnow
 
 _RECURRING_FREQUENCIES = frozenset(
@@ -712,6 +717,7 @@ def serialize_customer_invoice(
     customer: Optional[Customer] = None,
     auto_created_customer: bool = False,
     account_pub_map: Optional[Dict[int, str]] = None,
+    signer_info: Optional[SignerInfoResponse] = None,
 ) -> CustomerInvoiceResponse:
     cust_name = customer.name if customer is not None else "Pelanggan"
     cust_pub = customer.public_id if customer is not None else ""
@@ -797,6 +803,7 @@ def serialize_customer_invoice(
         last_payment_attachment_url=last_payment_att,
         status=invoice.status,  # type: ignore[arg-type]
         notes=invoice.notes,
+        signer_info=signer_info,
         created_at=ensure_utc(invoice.created_at) or utcnow(),
         items=item_responses,
         payments=payment_responses,
@@ -833,8 +840,14 @@ def create_customer_invoice(
                 )
             ).scalar_one_or_none()
             pub_map = build_payment_account_public_map(db, tenant_id, [existing_idemp])
+            inv_signer = SignerInfoResponse(
+                **resolve_tenant_signer(db, tenant_id, staff_user_id=existing_idemp.created_by)
+            )
             return serialize_customer_invoice(
-                existing_idemp, customer=cust, account_pub_map=pub_map
+                existing_idemp,
+                customer=cust,
+                account_pub_map=pub_map,
+                signer_info=inv_signer,
             )
 
     branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_id)
@@ -1015,11 +1028,15 @@ def create_customer_invoice(
     db.commit()
     db.refresh(invoice)
     pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
+    inv_signer = SignerInfoResponse(
+        **resolve_tenant_signer(db, tenant_id, staff_user=current_user)
+    )
     return serialize_customer_invoice(
         invoice,
         customer=customer,
         auto_created_customer=auto_created_cust,
         account_pub_map=pub_map,
+        signer_info=inv_signer,
     )
 
 
@@ -1188,7 +1205,12 @@ def pay_customer_invoice(
     db.commit()
     db.refresh(invoice)
     pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
-    return serialize_customer_invoice(invoice, customer=customer, account_pub_map=pub_map)
+    inv_signer = SignerInfoResponse(
+        **resolve_tenant_signer(db, tenant_id, staff_user_id=invoice.created_by)
+    )
+    return serialize_customer_invoice(
+        invoice, customer=customer, account_pub_map=pub_map, signer_info=inv_signer
+    )
 
 
 def process_due_recurring_invoices(
@@ -1387,7 +1409,12 @@ def process_due_recurring_invoices(
                 },
                 ip_address=ip_address,
             )
-            generated.append(serialize_customer_invoice(child_inv, customer=customer))
+            rec_signer = SignerInfoResponse(
+                **resolve_tenant_signer(db, tenant_id, staff_user_id=child_inv.created_by)
+            )
+            generated.append(
+                serialize_customer_invoice(child_inv, customer=customer, signer_info=rec_signer)
+            )
             tpl.next_run_date = advance_recurring_date(
                 cycle_date, freq, tpl.recurring_interval_days
             )

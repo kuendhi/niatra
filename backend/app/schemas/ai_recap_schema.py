@@ -4,6 +4,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.auth_schema import SignerInfoResponse
+
 AiRecapType = Literal["daily_summary", "spending_expansion"]
 
 
@@ -49,6 +51,7 @@ class AiRecapItemResponse(BaseModel):
     spending_meta: Optional[SpendingExpansionMeta] = None
     summary_text: Optional[str] = None
     vendor_info: Optional[AiRecapVendorInfo] = None
+    signer_info: Optional[SignerInfoResponse] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

@@ -14,7 +14,12 @@ import {
 } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
-import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../../utils/media'
+import {
+  getBrandInitials,
+  resolveEffectiveSigner,
+  resolveOutletOrVendorLogoUrl,
+} from '../../utils/media'
+import { A4FormalSignatureBlock } from '../A4FormalSignatureBlock'
 import { terbilangRupiah } from '../../utils/terbilang'
 
 export type EstimatePrintMode = 'a4' | 'thermal'
@@ -216,6 +221,11 @@ export function PriceEstimatePrintModal({
                       settings,
                       fallbackFarmName,
                       logoUrl: a4LogoSrc,
+                      signer: resolveEffectiveSigner({
+                        docSigner: estimate.signer_info,
+                        user,
+                        fallbackName: fallbackFarmName,
+                      }),
                     })
                     const safeNo = (estimate.estimate_no || 'perkiraan').replace(
                       /[^a-zA-Z0-9_-]+/g,
@@ -522,6 +532,15 @@ export function PriceEstimatePrintModal({
                 </p>
               </div>
             </section>
+
+            <A4FormalSignatureBlock
+              signer={resolveEffectiveSigner({
+                docSigner: estimate.signer_info,
+                user,
+                fallbackName: vendorName,
+              })}
+              vendorName={vendorName}
+            />
           </article>
         )}
       </div>

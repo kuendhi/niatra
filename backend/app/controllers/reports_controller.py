@@ -71,6 +71,7 @@ from app.services.pos_finance_helpers import (
     require_user_tenant_id,
     resolve_tenant_branch,
     resolve_tenant_branch_optional,
+    resolve_tenant_signer,
 )
 from app.services.security_utils import ensure_utc, utcnow
 
@@ -1193,14 +1194,19 @@ def export_report_pdf_a4(
 
     s_date, e_date = _default_month_range(start_date, end_date)
     target_date = as_of_date or utcnow().date()
+    signer_info = resolve_tenant_signer(db, tenant_id, staff_user=current_user, tenant=tenant)
     pdf_bytes = b""
 
     if report_type == "profit_loss":
         pl = _compute_profit_loss(db, tenant_id, s_date, e_date)
-        pdf_bytes = generate_profit_loss_a4_pdf(pl, tenant=tenant, branch=scoped_branch)
+        pdf_bytes = generate_profit_loss_a4_pdf(
+            pl, tenant=tenant, branch=scoped_branch, signer_info=signer_info
+        )
     elif report_type == "balance_sheet":
         bs = _compute_balance_sheet(db, tenant_id, target_date)
-        pdf_bytes = generate_balance_sheet_a4_pdf(bs, tenant=tenant, branch=scoped_branch)
+        pdf_bytes = generate_balance_sheet_a4_pdf(
+            bs, tenant=tenant, branch=scoped_branch, signer_info=signer_info
+        )
     elif report_type == "general_ledger":
         gl_entries = _fetch_all_general_ledger_entries(
             db, tenant_id, s_date, e_date, account_code=account_code
@@ -1212,6 +1218,7 @@ def export_report_pdf_a4(
             account_code=account_code.strip() if account_code and account_code.strip() else None,
             tenant=tenant,
             branch=scoped_branch,
+            signer_info=signer_info,
         )
     elif report_type == "cash_flow":
         use_all_time = (
@@ -1235,10 +1242,13 @@ def export_report_pdf_a4(
             flow_type=flow_type,
             account_code=account_code,
             search_query=q,
+            signer_info=signer_info,
         )
     elif report_type == "tax_summary":
         tax = _compute_tax_summary(db, tenant_id, s_date, e_date)
-        pdf_bytes = generate_tax_summary_a4_pdf(tax, tenant=tenant, branch=scoped_branch)
+        pdf_bytes = generate_tax_summary_a4_pdf(
+            tax, tenant=tenant, branch=scoped_branch, signer_info=signer_info
+        )
     elif report_type == "analytics_report":
         analytics = build_finance_analytics_report(
             db,
@@ -1250,7 +1260,9 @@ def export_report_pdf_a4(
             branch_public_id=scoped_branch_id,
             unbounded=True,
         )
-        pdf_bytes = generate_analytics_report_a4_pdf(analytics, tenant=tenant, branch=scoped_branch)
+        pdf_bytes = generate_analytics_report_a4_pdf(
+            analytics, tenant=tenant, branch=scoped_branch, signer_info=signer_info
+        )
     elif report_type == "expenses":
         coa_map = ensure_tenant_coa(db, tenant_id)
         stmt_exp = select(OperationalExpense).where(
@@ -1286,6 +1298,7 @@ def export_report_pdf_a4(
             account_code=clean_acc,
             tenant=tenant,
             branch=scoped_branch,
+            signer_info=signer_info,
         )
     elif report_type == "incomes":
         coa_map = ensure_tenant_coa(db, tenant_id)
@@ -1369,6 +1382,7 @@ def export_report_pdf_a4(
             invoice_cash_collections=invoice_cash_collections,
             accrual_non_pos_revenue=accrual_non_pos_revenue,
             capital_inflow_total=capital_inflow_total,
+            signer_info=signer_info,
         )
     elif report_type == "receivables":
         stmt_rec = (
@@ -1418,6 +1432,7 @@ def export_report_pdf_a4(
             search=q,
             tenant=tenant,
             branch=scoped_branch,
+            signer_info=signer_info,
         )
     elif report_type in ("recurring_incomes", "recurring_expenses"):
         rec_mode = "income" if report_type == "recurring_incomes" else "expense"
@@ -1463,6 +1478,7 @@ def export_report_pdf_a4(
             status_filter=clean_status,
             tenant=tenant,
             branch=scoped_branch,
+            signer_info=signer_info,
         )
 
     log_audit(

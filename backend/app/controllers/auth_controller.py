@@ -42,6 +42,7 @@ from app.schemas.auth_schema import (
 from app.services.audit_service import log_audit
 from app.services.entitlement_service import get_active_addons_summary, get_effective_permissions
 from app.services.integration_tester import get_active_payment_gateway_summaries
+from app.services.pos_finance_helpers import resolve_tenant_signer
 from app.services.security_utils import (
     create_access_token,
     ensure_utc,
@@ -165,11 +166,21 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
     active_addons = ["core_erp"]
     effective_max_branches = 1
     effective_bio, tenant_bio, branch_bio = resolve_user_biometric_policy(db, user)
+    owner_signature_url: Optional[str] = None
+    owner_signer_name: Optional[str] = None
     if user.tenant_id:
         tenant = db.execute(
             select(Tenant).where(Tenant.public_id == user.tenant_id)
         ).scalar_one_or_none()
         if tenant is not None:
+            owner_sig_info = resolve_tenant_signer(
+                db,
+                tenant.public_id,
+                staff_user_id=None,
+                tenant=tenant,
+            )
+            owner_signature_url = owner_sig_info.get("signature_url")
+            owner_signer_name = owner_sig_info.get("signer_name")
             active_addons, effective_max_branches, _ = get_active_addons_summary(db, tenant)
             setting_row = db.execute(
                 select(TenantSetting).where(TenantSetting.tenant_id == tenant.public_id)
@@ -229,6 +240,9 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
         else None
     )
 
+    user_sig_raw = (getattr(user, "signature_path", None) or "").strip()
+    user_sig_url = f"/{user_sig_raw.lstrip('/')}" if user_sig_raw else None
+
     return UserProfileResponse(
         public_id=user.public_id,
         full_name=user.full_name,
@@ -241,6 +255,9 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
         branch_id=user.branch_id,
         branch_name=active_branch_name,
         branch_logo_url=active_branch_logo_url,
+        signature_url=user_sig_url,
+        owner_signature_url=owner_signature_url,
+        owner_signer_name=owner_signer_name,
         is_active=user.is_active,
         last_login_at=ensure_utc(user.last_login_at),
         tenant=tenant_summary,

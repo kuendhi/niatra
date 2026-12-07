@@ -42,6 +42,14 @@ export interface ModulePermissionSet {
 
 export type EffectivePermissionsMap = Record<string, ModulePermissionSet>
 
+export interface SignerInfoDto {
+  signature_url?: string | null
+  signer_name: string
+  signer_role_label: string
+  signer_user_public_id?: string | null
+  is_fallback_owner: boolean
+}
+
 export interface UserProfile {
   public_id: string
   full_name: string
@@ -49,6 +57,9 @@ export interface UserProfile {
   email?: string | null
   phone?: string | null
   avatar_url?: string | null
+  signature_url?: string | null
+  owner_signature_url?: string | null
+  owner_signer_name?: string | null
   role: UserRole
   tenant_id: string | null
   branch_id: string | null
@@ -185,6 +196,8 @@ export interface MarketplaceSettings {
   store_slug: string | null
   store_city: string | null
   store_whatsapp: string | null
+  owner_signature_url?: string | null
+  owner_signer_name?: string | null
 }
 
 export interface PublicStoreInfo {
@@ -247,6 +260,8 @@ export interface ProfileSettings {
   store_slug: string | null
   store_city: string | null
   store_whatsapp: string | null
+  owner_signature_url?: string | null
+  owner_signer_name?: string | null
 }
 
 export interface PosSettings {
@@ -292,6 +307,7 @@ export interface TeamMemberItem {
   branch_name: string | null
   custom_role_id?: number | null
   custom_role_name?: string | null
+  signature_url?: string | null
   is_active: boolean
   last_login_at: string | null
   created_at: string

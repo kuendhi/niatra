@@ -13,7 +13,12 @@ import {
 } from '../utils/androidBridge'
 import { buildQrSvgModel } from '../utils/barcodeQrSvg'
 import { formatRupiah, normalizeWhatsappNumber } from '../utils/formatters'
-import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../utils/media'
+import {
+  getBrandInitials,
+  resolveEffectiveSigner,
+  resolveOutletOrVendorLogoUrl,
+} from '../utils/media'
+import { A4FormalSignatureBlock } from './A4FormalSignatureBlock'
 import { terbilangRupiah } from '../utils/terbilang'
 import { formatDueDateShort, formatDueStatusText } from './CustomerCreditBanner'
 
@@ -254,6 +259,10 @@ export function CustomerReceivableA4PrintModal({
                   row,
                   vendorInfo,
                   user?.branch_logo_url || user?.tenant?.logo_url,
+                  resolveEffectiveSigner({
+                    user,
+                    fallbackName: vendorName,
+                  }),
                 )
                 const safeSlug = row.name.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32) || 'pelanggan'
                 const res = await savePdfDocumentWithFeedback(blob, `Piutang_${safeSlug}_A4.pdf`)
@@ -437,6 +446,14 @@ export function CustomerReceivableA4PrintModal({
               </tbody>
             </table>
           </section>
+
+          <A4FormalSignatureBlock
+            signer={resolveEffectiveSigner({
+              user,
+              fallbackName: vendorName,
+            })}
+            vendorName={vendorName}
+          />
         </div>
       </div>
     </div>,

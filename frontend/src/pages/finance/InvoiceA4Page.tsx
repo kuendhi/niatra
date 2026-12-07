@@ -18,7 +18,12 @@ import {
 } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
-import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../../utils/media'
+import {
+  getBrandInitials,
+  resolveEffectiveSigner,
+  resolveOutletOrVendorLogoUrl,
+} from '../../utils/media'
+import { A4FormalSignatureBlock } from '../../components/A4FormalSignatureBlock'
 import { terbilangRupiah } from '../../utils/terbilang'
 
 function buildWhatsappDocumentLink(
@@ -192,6 +197,11 @@ export function InvoiceA4Page() {
                       const blob = await buildRecurringInvoiceA4PdfBlob(
                         doc,
                         user?.branch_logo_url || user?.tenant?.logo_url,
+                        resolveEffectiveSigner({
+                          docSigner: doc.signer_info,
+                          user,
+                          fallbackName: doc.company.farm_name,
+                        }),
                       )
                       const safeNo = (doc.invoice.invoice_number || 'tagihan').replace(
                         /[^a-zA-Z0-9_-]+/g,
@@ -494,23 +504,28 @@ export function InvoiceA4Page() {
               </section>
 
               {/* Kolom Pengesahan & Footer Formal */}
-              <footer className="mt-10 border-t border-[#D6EBF7] pt-6">
-                <div className="grid grid-cols-2 gap-6 text-center text-[12px]">
-                  <div>
+              <footer className="mt-10 border-t border-[#D6EBF7] pt-6 break-inside-avoid">
+                <div className="grid grid-cols-1 gap-6 text-[12px] sm:grid-cols-2 sm:items-end">
+                  <div className="text-center">
                     <p className="font-semibold text-[#476B84]">
                       {inv.invoice_type === 'income' ? 'Penerima / Pelanggan' : 'Pihak Penerima'}
                     </p>
-                    <div className="h-14" />
+                    <div className="h-16" />
                     <p className="mx-auto max-w-[180px] border-t border-[#94B4C7] pt-1 font-bold text-[#0B2A3F]">
                       {inv.counterparty_name}
                     </p>
                   </div>
-                  <div>
-                    <p className="font-semibold text-[#476B84]">Hormat Kami,</p>
-                    <div className="h-14" />
-                    <p className="mx-auto max-w-[180px] border-t border-[#94B4C7] pt-1 font-bold text-[#063A5E]">
-                      {company.farm_name}
-                    </p>
+                  <div className="flex justify-center sm:justify-end">
+                    <A4FormalSignatureBlock
+                      className="!mt-0"
+                      signer={resolveEffectiveSigner({
+                        docSigner: doc.signer_info,
+                        user,
+                        fallbackName: company.farm_name,
+                      })}
+                      city={company.city}
+                      vendorName={company.farm_name}
+                    />
                   </div>
                 </div>
 

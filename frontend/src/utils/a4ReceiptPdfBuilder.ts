@@ -1,4 +1,5 @@
 import type { AiRecapItemDto } from '../services/aiRecapService'
+import type { SignerInfoDto } from '../types/niatra'
 import type {
   CustomerDto,
   CustomerPosSaleHistoryDto,
@@ -19,7 +20,7 @@ import type { PosBootstrapReceiptSettings, PosSaleDto } from '../services/posSer
 import type { RecurringInvoiceDocumentDto } from '../services/recurringService'
 import { formatTanggalId, formatTanggalJamId } from './dateId'
 import { formatRupiah } from './formatters'
-import { getBrandInitials, resolveOutletOrVendorLogoUrl } from './media'
+import { getBrandInitials, resolveMediaUrl, resolveOutletOrVendorLogoUrl } from './media'
 import { formatPaymentMethodLabel } from './paymentMethods'
 import { terbilangRupiah } from './terbilang'
 
@@ -112,8 +113,13 @@ interface PdfRasterImage {
   rgbBytes: Uint8Array
 }
 
-async function loadPdfLogoRaster(logoUrl?: string | null): Promise<PdfRasterImage | null> {
-  const cleanUrl = (logoUrl || '').trim()
+async function loadPdfRasterImage(
+  imageUrl?: string | null,
+  widthPx = 72,
+  heightPx = 72,
+  pad = 4,
+): Promise<PdfRasterImage | null> {
+  const cleanUrl = (imageUrl || '').trim()
   if (!cleanUrl || typeof window === 'undefined' || typeof document === 'undefined') {
     return null
   }
@@ -132,33 +138,42 @@ async function loadPdfLogoRaster(logoUrl?: string | null): Promise<PdfRasterImag
       }
       el.src = cleanUrl
     })
-    const size = 72
     const canvas = document.createElement('canvas')
-    canvas.width = size
-    canvas.height = size
+    canvas.width = widthPx
+    canvas.height = heightPx
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
     ctx.fillStyle = '#FFFFFF'
-    ctx.fillRect(0, 0, size, size)
-    const iw = img.naturalWidth || img.width || size
-    const ih = img.naturalHeight || img.height || size
-    const pad = 4
-    const inner = size - pad * 2
-    const scale = Math.min(inner / iw, inner / ih)
+    ctx.fillRect(0, 0, widthPx, heightPx)
+    const iw = img.naturalWidth || img.width || widthPx
+    const ih = img.naturalHeight || img.height || heightPx
+    const innerW = Math.max(16, widthPx - pad * 2)
+    const innerH = Math.max(16, heightPx - pad * 2)
+    const scale = Math.min(innerW / iw, innerH / ih)
     const dw = Math.max(1, iw * scale)
     const dh = Math.max(1, ih * scale)
-    ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh)
-    const imgData = ctx.getImageData(0, 0, size, size).data
-    const rgbBytes = new Uint8Array(size * size * 3)
+    ctx.drawImage(img, (widthPx - dw) / 2, (heightPx - dh) / 2, dw, dh)
+    const imgData = ctx.getImageData(0, 0, widthPx, heightPx).data
+    const rgbBytes = new Uint8Array(widthPx * heightPx * 3)
     for (let i = 0, p = 0; i < imgData.length; i += 4, p += 3) {
       rgbBytes[p] = imgData[i]
       rgbBytes[p + 1] = imgData[i + 1]
       rgbBytes[p + 2] = imgData[i + 2]
     }
-    return { width: size, height: size, rgbBytes }
+    return { width: widthPx, height: heightPx, rgbBytes }
   } catch {
     return null
   }
+}
+
+async function loadPdfLogoRaster(logoUrl?: string | null): Promise<PdfRasterImage | null> {
+  return loadPdfRasterImage(logoUrl, 72, 72, 4)
+}
+
+async function loadPdfSignatureRaster(signatureUrl?: string | null): Promise<PdfRasterImage | null> {
+  const resolved = resolveMediaUrl(signatureUrl)
+  if (!resolved) return null
+  return loadPdfRasterImage(resolved, 160, 64, 2)
 }
 
 class MinimalVectorPdfBuilder {
@@ -562,7 +577,7 @@ function drawSummaryAndNotes(
   leftInfoLines: string[],
   footerNote: string,
   pageBottomLimit: number,
-): void {
+): number {
   const neededH = Math.max(96, Math.max(rows.length * 16 + 24, leftInfoLines.length * 12 + 30)) + 28
   let y = startY
   if (y + neededH > pageBottomLimit) {
@@ -613,6 +628,79 @@ function drawSummaryAndNotes(
     pdf.drawText(x, fy, fl, { size: 8.3, rgb: TEXT_MUTED })
     fy += 11
   }
+  return fy + 4
+}
+
+async function drawFormalSignatureSection(
+  pdf: MinimalVectorPdfBuilder,
+  startY: number,
+  pageBottomLimit: number,
+  signer?: SignerInfoDto | null,
+  city?: string | null,
+  fallbackVendorName?: string | null,
+): Promise<number> {
+  const blockH = 98
+  let y = startY + 8
+  if (y + blockH > pageBottomLimit) {
+    pdf.newPage()
+    y = 28
+  }
+
+  const boxW = 200
+  const boxX = pdf.marginX + pdf.contentW - boxW
+  const place = (city || '').trim() || 'Indonesia'
+  const dateText = formatTanggalId(new Date().toISOString())
+  const signerName = (signer?.signer_name || fallbackVendorName || 'Pemilik / Owner').trim()
+  const baseRole = (signer?.signer_role_label || 'Pemilik / Owner').trim()
+  const roleLabel =
+    signer?.is_fallback_owner && !baseRole.toLowerCase().includes('owner')
+      ? `${baseRole} (Owner)`
+      : baseRole
+
+  pdf.drawRect(boxX, y, boxW, blockH, SOFT_BG, BORDER_COLOR, 0.7)
+  const dateHeader = `${place.slice(0, 22)}, ${dateText}`
+  const dhWidth = estimateTextWidthPt(dateHeader, 7.6, false)
+  pdf.drawText(boxX + Math.max(8, (boxW - dhWidth) / 2), y + 12, dateHeader, {
+    size: 7.6,
+    rgb: TEXT_MUTED,
+  })
+  const disahkan = 'Mengetahui / Disahkan oleh,'
+  const disW = estimateTextWidthPt(disahkan, 8.0, true)
+  pdf.drawText(boxX + Math.max(8, (boxW - disW) / 2), y + 23, disahkan, {
+    size: 8.0,
+    bold: true,
+    rgb: DEEP_BLUE,
+  })
+
+  const sigRaster = await loadPdfSignatureRaster(signer?.signature_url)
+  if (sigRaster) {
+    const imgRef = pdf.registerImage(sigRaster)
+    pdf.drawImage(imgRef, boxX + 36, y + 27, 128, 42)
+  } else {
+    const placeholder = '(Tanda Tangan Basah)'
+    const pw = estimateTextWidthPt(placeholder, 7.2, false)
+    pdf.drawText(boxX + Math.max(8, (boxW - pw) / 2), y + 50, placeholder, {
+      size: 7.2,
+      rgb: TEXT_MUTED,
+    })
+  }
+
+  pdf.drawLine(boxX + 20, y + 71, boxX + boxW - 20, y + 71, POND_BLUE, 0.8)
+  const nameTxt = signerName.slice(0, 32)
+  const nameW = estimateTextWidthPt(nameTxt, 8.5, true)
+  pdf.drawText(boxX + Math.max(8, (boxW - nameW) / 2), y + 83, nameTxt, {
+    size: 8.5,
+    bold: true,
+    rgb: DEEP_BLUE,
+  })
+  const roleTxt = roleLabel.slice(0, 34)
+  const roleW = estimateTextWidthPt(roleTxt, 7.3, true)
+  pdf.drawText(boxX + Math.max(8, (boxW - roleW) / 2), y + 93, roleTxt, {
+    size: 7.3,
+    bold: true,
+    rgb: POND_BLUE,
+  })
+  return y + blockH
 }
 
 export async function buildCustomerInvoiceA4PdfBlob(
@@ -622,6 +710,7 @@ export async function buildCustomerInvoiceA4PdfBlob(
     fallbackFarmName: string
     paymentShareInfo: InvoicePaymentShareInfo
     logoUrl?: string | null
+    signer?: SignerInfoDto | null
   },
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
@@ -726,13 +815,22 @@ export async function buildCustomerInvoiceA4PdfBlob(
     ...buildInvoicePaymentInfoLines(options.paymentShareInfo),
   ]
 
-  drawSummaryAndNotes(
+  const summaryBottomY = drawSummaryAndNotes(
     pdf,
     y,
     summaryRows,
     infoLines,
     options.settings?.receipt_footer_note || 'Terima kasih atas kepercayaan Anda.',
     pageLimit,
+  )
+
+  await drawFormalSignatureSection(
+    pdf,
+    summaryBottomY,
+    pageLimit,
+    invoice.signer_info ?? options.signer,
+    null,
+    vendorName,
   )
 
   return pdf.toPdfBlob()
@@ -744,6 +842,7 @@ export async function buildPriceEstimateA4PdfBlob(
     settings: PosBootstrapReceiptSettings | null
     fallbackFarmName: string
     logoUrl?: string | null
+    signer?: SignerInfoDto | null
   },
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
@@ -800,7 +899,7 @@ export async function buildPriceEstimateA4PdfBlob(
     pageLimit,
   )
 
-  drawSummaryAndNotes(
+  const summaryBottomY = drawSummaryAndNotes(
     pdf,
     y,
     [
@@ -820,6 +919,15 @@ export async function buildPriceEstimateA4PdfBlob(
     pageLimit,
   )
 
+  await drawFormalSignatureSection(
+    pdf,
+    summaryBottomY,
+    pageLimit,
+    estimate.signer_info ?? options.signer,
+    null,
+    vendorName,
+  )
+
   return pdf.toPdfBlob()
 }
 
@@ -827,6 +935,7 @@ export async function buildPosReceiptA4PdfBlob(
   sale: CustomerPosSaleHistoryDto,
   customer: CustomerDto | null,
   fallbackLogoUrl?: string | null,
+  signer?: SignerInfoDto | null,
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
@@ -899,7 +1008,7 @@ export async function buildPosReceiptA4PdfBlob(
     },
   ]
 
-  drawSummaryAndNotes(
+  const summaryBottomY = drawSummaryAndNotes(
     pdf,
     y,
     summaryRows,
@@ -911,12 +1020,22 @@ export async function buildPosReceiptA4PdfBlob(
     pageLimit,
   )
 
+  await drawFormalSignatureSection(
+    pdf,
+    summaryBottomY,
+    pageLimit,
+    sale.signer_info ?? signer,
+    null,
+    vendorName,
+  )
+
   return pdf.toPdfBlob()
 }
 
 export async function buildRecurringInvoiceA4PdfBlob(
   doc: RecurringInvoiceDocumentDto,
   fallbackLogoUrl?: string | null,
+  signer?: SignerInfoDto | null,
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
@@ -989,13 +1108,22 @@ export async function buildRecurringInvoiceA4PdfBlob(
     (acc) => `Transfer: ${acc.bank_name} ${acc.account_number} (a.n. ${acc.account_holder})`,
   )
 
-  drawSummaryAndNotes(
+  const summaryBottomY = drawSummaryAndNotes(
     pdf,
     y,
     summaryRows,
     [`Terbilang: ${terbilangRupiah(inv.grand_total)}`, ...payInfoLines],
     company.receipt_footer_note || 'Dokumen diterbitkan secara elektronik oleh Niatra.',
     pageLimit,
+  )
+
+  await drawFormalSignatureSection(
+    pdf,
+    summaryBottomY,
+    pageLimit,
+    doc.signer_info ?? signer,
+    company.city,
+    company.farm_name,
   )
 
   return pdf.toPdfBlob()
@@ -1088,6 +1216,7 @@ export async function buildCustomerReceivableA4PdfBlob(
   row: CustomerReceivableDetailRowDto,
   vendorInfo?: CustomerPosVendorInfoDto | null,
   fallbackLogoUrl?: string | null,
+  signer?: SignerInfoDto | null,
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
@@ -1142,7 +1271,7 @@ export async function buildCustomerReceivableA4PdfBlob(
     pageLimit,
   )
 
-  drawSummaryAndNotes(
+  const summaryBottomY = drawSummaryAndNotes(
     pdf,
     y,
     [
@@ -1163,6 +1292,15 @@ export async function buildCustomerReceivableA4PdfBlob(
     pageLimit,
   )
 
+  await drawFormalSignatureSection(
+    pdf,
+    summaryBottomY,
+    pageLimit,
+    signer,
+    null,
+    vendorName,
+  )
+
   return pdf.toPdfBlob()
 }
 
@@ -1170,6 +1308,7 @@ export async function buildAiRecapA4PdfBlob(
   recap: AiRecapItemDto,
   fallbackVendorName = 'Niatra Farm',
   fallbackLogoUrl?: string | null,
+  signer?: SignerInfoDto | null,
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
@@ -1244,11 +1383,21 @@ export async function buildAiRecapA4PdfBlob(
     y += 6
   }
 
+  const printedNoteY = Math.min(y + 10, pageLimit)
   pdf.drawText(
     pdf.marginX,
-    Math.min(y + 10, pageLimit),
+    printedNoteY,
     `Dicetak pada: ${formatTanggalJamId(recap.created_at)} | Provider: ${(recap.provider_used || 'AI').toUpperCase()}`,
     { size: 8, rgb: TEXT_MUTED },
+  )
+
+  await drawFormalSignatureSection(
+    pdf,
+    printedNoteY + 8,
+    pageLimit,
+    recap.signer_info ?? signer,
+    recap.vendor_info?.city,
+    vendorName,
   )
 
   return pdf.toPdfBlob()

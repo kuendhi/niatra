@@ -10,7 +10,12 @@ import {
 import { buildQrSvgModel } from '../utils/barcodeQrSvg'
 import { formatTanggalId, formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
-import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../utils/media'
+import {
+  getBrandInitials,
+  resolveEffectiveSigner,
+  resolveOutletOrVendorLogoUrl,
+} from '../utils/media'
+import { A4FormalSignatureBlock } from './A4FormalSignatureBlock'
 
 interface AiRecapA4PrintProps {
   open: boolean
@@ -161,6 +166,11 @@ export function AiRecapA4Print({ open, recap, onClose }: AiRecapA4PrintProps) {
                   recap,
                   vendorName,
                   user?.branch_logo_url || user?.tenant?.logo_url,
+                  resolveEffectiveSigner({
+                    docSigner: recap.signer_info,
+                    user,
+                    fallbackName: vendorName,
+                  }),
                 )
                 const safeDate = (recap.recap_date || 'rekap').replace(/[^a-zA-Z0-9_-]+/g, '_')
                 const res = await savePdfDocumentWithFeedback(
@@ -416,23 +426,24 @@ export function AiRecapA4Print({ open, recap, onClose }: AiRecapA4PrintProps) {
           </section>
 
           {/* Footer Tanda Tangan / Pengesahan */}
-          <footer className="mt-7 grid grid-cols-2 gap-6 border-t border-[#D6EBF7] pt-4 text-[11.5px] text-[#0B2A3F]">
-            <div>
+          <footer className="mt-7 flex flex-wrap items-end justify-between gap-6 border-t border-[#D6EBF7] pt-4 text-[11.5px] text-[#0B2A3F] break-inside-avoid">
+            <div className="max-w-[360px]">
               <p className="font-semibold text-[#5B7A8C]">Catatan Dokumen:</p>
               <p className="mt-1 text-[10.5px] text-[#5B7A8C]">
                 Disusun dari data pembukuan faktual {vendorName} pada Niatra ERP. Seluruh nominal dihitung dengan presisi akuntansi.
               </p>
             </div>
-            <div className="text-right">
-              <p className="font-bold text-[#063A5E]">
-                {vendorCity ? `${vendorCity}, ` : ''}
-                {formatDateLongId(recap.recap_date)}
-              </p>
-              <p className="text-[11px] text-[#5B7A8C]">Mengetahui Pemilik / Pimpinan,</p>
-              <div className="mt-12 inline-block border-t border-[#063A5E] px-6 pt-1 font-extrabold text-[#063A5E]">
-                {user?.full_name || vendorName}
-              </div>
-            </div>
+            <A4FormalSignatureBlock
+              className="!mt-0"
+              signer={resolveEffectiveSigner({
+                docSigner: recap.signer_info,
+                user,
+                fallbackName: vendorName,
+              })}
+              city={vendorCity}
+              dateLabel={formatDateLongId(recap.recap_date)}
+              vendorName={vendorName}
+            />
           </footer>
         </article>
       </div>

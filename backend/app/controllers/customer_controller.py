@@ -13,6 +13,7 @@ from app.models.core_operations import SalesTransaction
 from app.models.customer_recurring import Customer, RecurringInvoice, RecurringSchedule
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.customer_recurring_schema import (
     CustomerCreate,
     CustomerDetailResponse,
@@ -50,10 +51,13 @@ from app.services.customer_service import (
 from app.services.entitlement_service import get_effective_permissions
 from app.services.pos_finance_helpers import (
     client_ip,
+    load_tenant_signer_context,
     require_user_tenant_id,
     resolve_effective_logo_url,
+    resolve_signer_from_loaded,
     resolve_tenant_branch,
     resolve_tenant_branch_optional,
+    resolve_tenant_signer,
 )
 from app.services.security_utils import ensure_utc, utcnow
 
@@ -814,6 +818,10 @@ def get_customer_receivables_overview(
         for code, label in kol_order
     ]
 
+    overview_signer = SignerInfoResponse(
+        **resolve_tenant_signer(db, tenant_id, staff_user=current_user, tenant=tenant)
+    )
+
     return CustomerReceivablesResponse(
         summary=CustomerReceivablesSummary(
             paid_customers_count=paid_customers_count,
@@ -825,6 +833,7 @@ def get_customer_receivables_overview(
             kol_breakdown=kol_breakdown,
         ),
         vendor_info=_build_vendor_info_for_customer_module(tenant, main_branch),
+        signer_info=overview_signer,
         items=debtor_rows,
         total=len(debtor_rows),
     )
@@ -1029,6 +1038,12 @@ def get_customer_detail(
     ]
 
     wib_today = datetime.now(timezone(timedelta(hours=7))).date()
+    signer_ctx = load_tenant_signer_context(
+        db,
+        tenant_id,
+        [int(s.created_by) for s in pos_rows if s.created_by is not None],
+        tenant=tenant,
+    )
     pos_items: List[CustomerPosSaleHistoryItem] = []
     for s in pos_rows:
         s_dt = ensure_utc(s.sale_date) or utcnow()
@@ -1087,6 +1102,18 @@ def get_customer_detail(
                 shipping_receipt_url=getattr(s, "shipping_receipt_url", None),
                 items=item_details,
                 vendor_info=_build_sale_vendor_info(s.branch_id),
+                signer_info=SignerInfoResponse(
+                    **resolve_signer_from_loaded(
+                        tenant_id=tenant_id,
+                        tenant=signer_ctx["tenant"],
+                        owner_user=signer_ctx["owner"],
+                        staff_user=(
+                            signer_ctx["users"].get(int(s.created_by))
+                            if s.created_by is not None
+                            else None
+                        ),
+                    )
+                ),
             )
         )
     unpaid_pos_items = [it for it in pos_items if it.remaining_debt > ZERO_MONEY]

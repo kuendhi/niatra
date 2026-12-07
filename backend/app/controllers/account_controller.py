@@ -20,6 +20,7 @@ from app.middlewares.auth_guard import (
 )
 from app.middlewares.security import limiter
 from app.models.refresh_token import RefreshToken
+from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.account_schema import (
     AccountPasswordResponse,
@@ -28,10 +29,12 @@ from app.schemas.account_schema import (
     AvatarUploadResponse,
 )
 from app.schemas.auth_schema import UserProfileResponse
+from app.schemas.settings_schema import SignatureBase64UploadRequest
 from app.services.audit_service import log_audit
 from app.services.media_service import (
     MAX_AVATAR_RAW_BYTES,
     delete_uploaded_media_file,
+    save_signature_base64,
     validate_and_save_avatar_webp,
 )
 from app.services.security_utils import (
@@ -236,6 +239,91 @@ def delete_account_avatar(
         delete_uploaded_media_file(old_avatar_url)
 
     return AvatarUploadResponse(avatar_url=None)
+
+
+@router.post("/signature/draw", response_model=UserProfileResponse)
+def draw_own_signature(
+    payload: SignatureBase64UploadRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    """Simpan tanda tangan basah akun yang sedang login (sinkron ke owner bila role=owner)."""
+    if not current_user.tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akun tidak terhubung ke outlet/vendor mana pun.",
+        )
+    new_path = save_signature_base64(payload.image_data_url, current_user.tenant_id)
+    old_sig = getattr(current_user, "signature_path", None)
+    current_user.signature_path = new_path
+    old_owner_sig: Optional[str] = None
+    if current_user.role == "owner":
+        tenant = db.execute(
+            select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+        ).scalar_one_or_none()
+        if tenant is not None:
+            old_owner_sig = getattr(tenant, "owner_signature_path", None)
+            tenant.owner_signature_path = new_path
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="account_signature_updated",
+        entity_type="user",
+        entity_public_id=current_user.public_id,
+        before_data={"signature_path": old_sig},
+        after_data={"signature_path": new_path},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(current_user)
+    for stale in {old_sig, old_owner_sig}:
+        if stale and stale != new_path:
+            delete_uploaded_media_file(stale)
+    return _build_user_profile(db, current_user)
+
+
+@router.delete("/signature", response_model=UserProfileResponse)
+def delete_own_signature(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    """Hapus tanda tangan basah akun yang sedang login."""
+    if not current_user.tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akun tidak terhubung ke outlet/vendor mana pun.",
+        )
+    old_sig = getattr(current_user, "signature_path", None)
+    current_user.signature_path = None
+    old_owner_sig: Optional[str] = None
+    if current_user.role == "owner":
+        tenant = db.execute(
+            select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+        ).scalar_one_or_none()
+        if tenant is not None:
+            old_owner_sig = getattr(tenant, "owner_signature_path", None)
+            tenant.owner_signature_path = None
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="account_signature_deleted",
+        entity_type="user",
+        entity_public_id=current_user.public_id,
+        before_data={"signature_path": old_sig},
+        after_data={"signature_path": None},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(current_user)
+    for stale in {old_sig, old_owner_sig}:
+        if stale:
+            delete_uploaded_media_file(stale)
+    return _build_user_profile(db, current_user)
 
 
 @router.put("/pin", response_model=AccountPasswordResponse)

@@ -26,6 +26,7 @@ class User(Base):
     email: Mapped[Optional[str]] = mapped_column(String(150), nullable=True, index=True)
     phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True, index=True)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    signature_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     pin_hash: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     role: Mapped[str] = mapped_column(
