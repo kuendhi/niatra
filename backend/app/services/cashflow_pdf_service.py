@@ -449,6 +449,8 @@ def compute_sak_cash_flow(
     flow_type: Optional[str] = None,
     account_code: Optional[str] = None,
     search_query: Optional[str] = None,
+    page: Optional[int] = None,
+    page_size: int = 30,
 ) -> CashFlowResponse:
     """Hitung Laporan Arus Kas berbasis SAK & Decimal(18,2) dengan filter penuh atau sepanjang masa."""
     coa_map = ensure_tenant_coa(db, tenant_id)
@@ -748,6 +750,19 @@ def compute_sak_cash_flow(
         f"(tagihan kuitansi yang belum dilunasi dan sisa tagihan POS) serta pos non-kas/titipan."
     )
 
+    total_movements = len(movements)
+    if page is not None:
+        resolved_page_size = max(1, min(int(page_size or 30), 200))
+        total_pages = max(1, (total_movements + resolved_page_size - 1) // resolved_page_size)
+        resolved_page = min(max(1, int(page)), total_pages)
+        start_idx = (resolved_page - 1) * resolved_page_size
+        returned_movements = movements[start_idx : start_idx + resolved_page_size]
+    else:
+        resolved_page_size = max(total_movements, 30)
+        total_pages = 1
+        resolved_page = 1
+        returned_movements = movements
+
     return CashFlowResponse(
         start_date=resolved_start,
         end_date=resolved_end,
@@ -759,7 +774,11 @@ def compute_sak_cash_flow(
         net_cash_flow=net_flow,
         closing_balance=closing_total,
         accounts=accounts_summary,
-        movements=movements,
+        movements=returned_movements,
+        movements_total=total_movements,
+        movements_page=resolved_page,
+        movements_page_size=resolved_page_size,
+        movements_total_pages=total_pages,
         sak_activities=CashFlowSakActivitySummary(
             operating_in=op_in,
             operating_out=op_out,

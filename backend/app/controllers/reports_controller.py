@@ -728,6 +728,8 @@ def get_cash_flow_report(
     flow_type: Optional[str] = Query(default=None, max_length=10),
     account_code: Optional[str] = Query(default=None, max_length=20),
     q: Optional[str] = Query(default=None, max_length=100),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=200),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> CashFlowResponse:
@@ -749,6 +751,8 @@ def get_cash_flow_report(
             flow_type=flow_type,
             account_code=account_code,
             search_query=q,
+            page=page,
+            page_size=page_size,
         )
     else:
         s_date, e_date = _default_month_range(start_date, end_date)
@@ -762,6 +766,8 @@ def get_cash_flow_report(
             flow_type=flow_type,
             account_code=account_code,
             search_query=q,
+            page=page,
+            page_size=page_size,
         )
     db.commit()
     return res

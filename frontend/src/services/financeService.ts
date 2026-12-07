@@ -269,6 +269,10 @@ export interface CashFlowDto {
   closing_balance: string
   accounts: CashFlowAccountSummaryDto[]
   movements: CashFlowMovementDto[]
+  movements_total?: number
+  movements_page?: number
+  movements_page_size?: number
+  movements_total_pages?: number
   sak_activities?: CashFlowSakActivityDto | null
   period_net_profit?: string | null
   active_receivables_total?: string | null
@@ -807,12 +811,16 @@ export async function getCashFlow(params?: {
   flow_type?: string
   account_code?: string
   q?: string
+  page?: number
+  page_size?: number
 }): Promise<CashFlowDto> {
   const isAllTime =
     params?.all_time !== undefined
       ? params.all_time
       : !params?.start_date && !params?.end_date
-  const key = `cash_flow:${isAllTime ? 'all_time' : `${params?.start_date || 'm'}:${params?.end_date || 'now'}`}:${params?.flow_type || 'all'}:${params?.account_code || 'all'}:${(params?.q || '').trim().toLowerCase()}`
+  const page = Math.max(1, params?.page ?? 1)
+  const pageSize = Math.max(1, params?.page_size ?? 30)
+  const key = `cash_flow:${isAllTime ? 'all_time' : `${params?.start_date || 'm'}:${params?.end_date || 'now'}`}:${params?.flow_type || 'all'}:${params?.account_code || 'all'}:${(params?.q || '').trim().toLowerCase()}:p${page}:s${pageSize}`
   const readFallback = (): CashFlowDto | null => {
     const exact = readTenantLocalCache<CashFlowDto>(null, 'cash_summary', key)
     const cached = exact?.data
@@ -833,10 +841,10 @@ export async function getCashFlow(params?: {
 
   try {
     const res = await apiRequest<CashFlowDto>(
-      `/v1/reports/cash-flow${buildQuery({ ...params, all_time: isAllTime })}`,
+      `/v1/reports/cash-flow${buildQuery({ ...params, all_time: isAllTime, page, page_size: pageSize })}`,
     )
     writeTenantLocalCache(null, 'cash_summary', key, res)
-    if (!params?.flow_type && !params?.account_code && !params?.q) {
+    if (!params?.flow_type && !params?.account_code && !params?.q && page === 1) {
       writeTenantLocalCache(null, 'cash_summary', 'cash_flow:latest', res)
     }
     return { ...res, is_cached_offline: false, cached_at: Date.now() }

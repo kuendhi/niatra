@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
@@ -14,6 +14,9 @@ import { useSyncStatus } from '../../stores/syncStore'
 import { showNiatraToast, type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRentangTanggalId, formatTanggalId } from '../../utils/dateId'
 import { formatRupiah, stripItemsSummaryFromDescription } from '../../utils/formatters'
+import { paginateSlice } from '../../utils/invoiceGrouping'
+
+const CASHFLOW_LOG_PAGE_SIZE = 30
 
 export function CashFlowPage() {
   const { canAccess } = useAccess()
@@ -26,6 +29,8 @@ export function CashFlowPage() {
   const [accountCode, setAccountCode] = useState('')
   const [searchInput, setSearchInput] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const logSectionRef = useRef<HTMLElement | null>(null)
 
   const [data, setData] = useState<CashFlowDto | null>(null)
   const [loading, setLoading] = useState(true)
@@ -48,6 +53,8 @@ export function CashFlowPage() {
         flow_type: flowType !== 'all' ? flowType : undefined,
         account_code: accountCode || undefined,
         q: appliedSearch || undefined,
+        page,
+        page_size: CASHFLOW_LOG_PAGE_SIZE,
       })
       setData(res)
     } catch (err) {
@@ -55,7 +62,7 @@ export function CashFlowPage() {
     } finally {
       setLoading(false)
     }
-  }, [accountCode, appliedSearch, canView, endDate, flowType, isAllTime, startDate])
+  }, [accountCode, appliedSearch, canView, endDate, flowType, isAllTime, page, startDate])
 
   useEffect(() => {
     void loadReport()
@@ -109,6 +116,55 @@ export function CashFlowPage() {
     }
   }
 
+  const movementPagination = useMemo(() => {
+    const raw = data?.movements || []
+    const srvSize = data?.movements_page_size || CASHFLOW_LOG_PAGE_SIZE
+    const isServerPaged =
+      data !== null &&
+      typeof data.movements_total === 'number' &&
+      raw.length <= CASHFLOW_LOG_PAGE_SIZE &&
+      (data.movements_page || 1) === page
+    if (isServerPaged) {
+      const totalItems = Math.max(0, data.movements_total ?? raw.length)
+      const totalPages = Math.max(1, data.movements_total_pages ?? Math.ceil(totalItems / srvSize))
+      const currentPage = Math.min(Math.max(1, data.movements_page ?? page), totalPages)
+      const startNumber = totalItems === 0 ? 0 : (currentPage - 1) * srvSize + 1
+      const endNumber = Math.min(totalItems, (currentPage - 1) * srvSize + raw.length)
+      return {
+        slice: raw,
+        page: currentPage,
+        totalPages,
+        totalItems,
+        startNumber,
+        endNumber,
+      }
+    }
+    return paginateSlice(raw, page, CASHFLOW_LOG_PAGE_SIZE)
+  }, [data, page])
+
+  const pageNumbers = useMemo(() => {
+    const nums: number[] = []
+    const current = movementPagination.page
+    const total = movementPagination.totalPages
+    const start = Math.max(1, current - 1)
+    const end = Math.min(total, current + 1)
+    if (start > 1) nums.push(1)
+    for (let p = start; p <= end; p += 1) {
+      if (!nums.includes(p)) nums.push(p)
+    }
+    if (end < total && !nums.includes(total)) {
+      nums.push(total)
+    }
+    return nums
+  }, [movementPagination.page, movementPagination.totalPages])
+
+  function handlePageChange(nextPage: number) {
+    const clamped = Math.min(Math.max(1, nextPage), movementPagination.totalPages)
+    if (clamped === page) return
+    setPage(clamped)
+    logSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
   const closingNum = Number(data?.closing_balance || 0)
   const closingIsNegative = closingNum < 0
   const activePeriodLabel =
@@ -135,6 +191,7 @@ export function CashFlowPage() {
             onDateRangeChange={(s, e) => {
               setStartDate(s)
               setEndDate(e)
+              setPage(1)
             }}
             primaryAction={
               <button
@@ -176,7 +233,10 @@ export function CashFlowPage() {
                 <button
                   key={opt.key}
                   type="button"
-                  onClick={() => setFlowType(opt.key)}
+                  onClick={() => {
+                    setFlowType(opt.key)
+                    setPage(1)
+                  }}
                   className={`anim-bounce-btn min-h-[38px] rounded-full px-3 text-[11.5px] font-extrabold ${
                     flowType === opt.key
                       ? 'bg-[#063A5E] text-white'
@@ -189,7 +249,10 @@ export function CashFlowPage() {
               <select
                 aria-label="Filter Akun Kas"
                 value={accountCode}
-                onChange={(e) => setAccountCode(e.target.value)}
+                onChange={(e) => {
+                  setAccountCode(e.target.value)
+                  setPage(1)
+                }}
                 className="pond-input min-h-[38px] px-2.5 text-[12px] font-bold"
               >
                 <option value="">Semua Akun (Kas &amp; Bank)</option>
@@ -202,9 +265,19 @@ export function CashFlowPage() {
               <input
                 type="search"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setSearchInput(val)
+                  if (!val && appliedSearch) {
+                    setAppliedSearch('')
+                    setPage(1)
+                  }
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') setAppliedSearch(searchInput.trim())
+                  if (e.key === 'Enter') {
+                    setAppliedSearch(searchInput.trim())
+                    setPage(1)
+                  }
                 }}
                 placeholder="Cari keterangan, item, atau no. jurnal..."
                 aria-label="Cari mutasi kas"
@@ -212,7 +285,10 @@ export function CashFlowPage() {
               />
               <button
                 type="button"
-                onClick={() => setAppliedSearch(searchInput.trim())}
+                onClick={() => {
+                  setAppliedSearch(searchInput.trim())
+                  setPage(1)
+                }}
                 className="pond-btn-secondary min-h-[40px] px-3 text-[12px] font-bold"
               >
                 Cari
@@ -318,7 +394,7 @@ export function CashFlowPage() {
                     >
                       {closingIsNegative
                         ? 'Perhatian: Saldo kas tercatat minus — cek pengeluaran atau mutasi belum masuk.'
-                        : `Posisi kas & bank bersih terverifikasi dari ${data.movements.length} mutasi.`}
+                        : `Posisi kas & bank bersih terverifikasi dari ${movementPagination.totalItems} mutasi.`}
                     </p>
                   </div>
 
@@ -451,68 +527,143 @@ export function CashFlowPage() {
                 ))}
               </div>
 
-              {/* Daftar Mutasi Kronologis */}
-              <section className="pond-card p-2.5 lg:p-4">
-                <h2 className="pond-h2 text-[var(--blue-navy-text)]">
-                  Mutasi Kronologis ({data.movements.length})
-                </h2>
-                {data.movements.length === 0 ? (
+              {/* Daftar Mutasi Kronologis (Paginasi 30 Transaksi per Halaman) */}
+              <section
+                ref={logSectionRef}
+                data-testid="cashflow-movements-card"
+                className="pond-card scroll-mt-16 p-2.5 lg:p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="pond-h2 text-[var(--blue-navy-text)]">
+                    Mutasi Kronologis ({movementPagination.totalItems})
+                  </h2>
+                  {movementPagination.totalItems > 0 && (
+                    <span className="rounded-full bg-[#D9F0FB] px-2.5 py-0.5 text-[11px] font-extrabold text-[#063A5E] tabular-nums">
+                      Hal {movementPagination.page} / {movementPagination.totalPages} &bull; Maks{' '}
+                      {CASHFLOW_LOG_PAGE_SIZE}/hal
+                    </span>
+                  )}
+                </div>
+                {movementPagination.totalItems === 0 ? (
                   <p className="pond-body py-4 text-center text-[var(--text-muted)]">
                     Belum ada mutasi kas/bank pada rentang tanggal ini.
                   </p>
                 ) : (
-                  <div className="mt-2 flex flex-col gap-1.5">
-                    {data.movements.map((mov, idx) => {
-                      const isIn = Number(mov.cash_in) > 0
-                      return (
-                        <div
-                          key={`${mov.entry_number}-${mov.account_code}-${idx}`}
-                          className="flex items-start justify-between gap-2 rounded-[10px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] px-2.5 py-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="pond-chip bg-white px-2 py-0.5 text-[10px] font-bold text-[var(--blue-deep)]">
-                                {mov.account_code} {mov.account_name}
-                              </span>
-                              <span className="pond-meta text-[var(--text-muted)]">
-                                {formatTanggalId(mov.entry_date)} · {mov.entry_number}
-                              </span>
+                  <>
+                    <div className="mt-2 flex flex-col gap-1.5">
+                      {movementPagination.slice.map((mov, idx) => {
+                        const isIn = Number(mov.cash_in) > 0
+                        return (
+                          <div
+                            key={`${mov.entry_number}-${mov.account_code}-${movementPagination.startNumber + idx}`}
+                            data-testid="cashflow-movement-row"
+                            className="flex items-start justify-between gap-2 rounded-[10px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] px-2.5 py-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="pond-chip bg-white px-2 py-0.5 text-[10px] font-bold text-[var(--blue-deep)]">
+                                  {mov.account_code} {mov.account_name}
+                                </span>
+                                <span className="pond-meta text-[var(--text-muted)]">
+                                  {formatTanggalId(mov.entry_date)} · {mov.entry_number}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-[12.5px] font-bold text-[var(--blue-navy-text)]">
+                                {stripItemsSummaryFromDescription(mov.description, mov.items_summary)}
+                              </p>
+                              {mov.items_summary && (
+                                <p
+                                  data-testid="cashflow-item-summary"
+                                  className="mt-0.5 truncate text-[11px] font-semibold text-[#0A6EBD]"
+                                >
+                                  Item: {mov.items_summary}
+                                </p>
+                              )}
+                              {mov.memo && (
+                                <p className="pond-meta truncate text-[var(--text-muted)]">
+                                  {mov.memo}
+                                </p>
+                              )}
                             </div>
-                            <p className="mt-0.5 truncate text-[12.5px] font-bold text-[var(--blue-navy-text)]">
-                              {stripItemsSummaryFromDescription(mov.description, mov.items_summary)}
-                            </p>
-                            {mov.items_summary && (
+                            <div className="flex shrink-0 items-center gap-2">
+                              <AttachmentThumbnail
+                                url={mov.attachment_url}
+                                label={`Lampiran ${mov.entry_number}`}
+                                onOpen={(url, title) => setPreviewImg({ url, title })}
+                              />
                               <p
-                                data-testid="cashflow-item-summary"
-                                className="mt-0.5 truncate text-[11px] font-semibold text-[#0A6EBD]"
+                                className={`shrink-0 text-[13.5px] font-extrabold ${
+                                  isIn ? 'text-[var(--blue-pond)]' : 'text-[var(--danger)]'
+                                }`}
                               >
-                                Item: {mov.items_summary}
+                                {isIn ? `+${formatRupiah(mov.cash_in)}` : `-${formatRupiah(mov.cash_out)}`}
                               </p>
-                            )}
-                            {mov.memo && (
-                              <p className="pond-meta truncate text-[var(--text-muted)]">
-                                {mov.memo}
-                              </p>
-                            )}
+                            </div>
                           </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <AttachmentThumbnail
-                              url={mov.attachment_url}
-                              label={`Lampiran ${mov.entry_number}`}
-                              onOpen={(url, title) => setPreviewImg({ url, title })}
-                            />
-                            <p
-                              className={`shrink-0 text-[13.5px] font-extrabold ${
-                                isIn ? 'text-[var(--blue-pond)]' : 'text-[var(--danger)]'
-                              }`}
-                            >
-                              {isIn ? `+${formatRupiah(mov.cash_in)}` : `-${formatRupiah(mov.cash_out)}`}
-                            </p>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
+                        )
+                      })}
+                    </div>
+
+                    <div
+                      data-testid="cashflow-movements-pagination"
+                      className="mt-3 flex flex-col gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <p className="text-[11.5px] font-bold text-[#063A5E] tabular-nums">
+                        Menampilkan {movementPagination.startNumber}–{movementPagination.endNumber} dari{' '}
+                        {movementPagination.totalItems} transaksi (Hal {movementPagination.page}/
+                        {movementPagination.totalPages})
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={movementPagination.page <= 1}
+                          data-testid="cashflow-prev-page-btn"
+                          onClick={() => handlePageChange(movementPagination.page - 1)}
+                          className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[10px] border border-[#D6EBF7] bg-white px-3.5 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          &larr; Sebelumnya
+                        </button>
+
+                        {movementPagination.totalPages > 1 &&
+                          pageNumbers.map((num, idx) => {
+                            const prevNum = idx > 0 ? pageNumbers[idx - 1] : null
+                            const showGap = prevNum !== null && num - prevNum > 1
+                            return (
+                              <span key={num} className="inline-flex items-center gap-1.5">
+                                {showGap && (
+                                  <span className="px-1 text-[11px] font-bold text-[#5B7A8C]">
+                                    &hellip;
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-current={num === movementPagination.page ? 'page' : undefined}
+                                  data-testid={`cashflow-page-btn-${num}`}
+                                  onClick={() => handlePageChange(num)}
+                                  className={`anim-bounce-btn inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] border px-2.5 text-[12px] font-extrabold tabular-nums ${
+                                    num === movementPagination.page
+                                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                                      : 'border-[#D6EBF7] bg-white text-[#063A5E] hover:bg-[#D9F0FB]'
+                                  }`}
+                                >
+                                  {num}
+                                </button>
+                              </span>
+                            )
+                          })}
+
+                        <button
+                          type="button"
+                          disabled={movementPagination.page >= movementPagination.totalPages}
+                          data-testid="cashflow-next-page-btn"
+                          onClick={() => handlePageChange(movementPagination.page + 1)}
+                          className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[10px] border border-[#D6EBF7] bg-white px-3.5 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          Berikutnya &rarr;
+                        </button>
+                      </div>
+                    </div>
+                  </>
                 )}
               </section>
             </>

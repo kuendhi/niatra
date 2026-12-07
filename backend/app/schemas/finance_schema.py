@@ -364,6 +364,10 @@ class CashFlowResponse(BaseModel):
     closing_balance: Decimal
     accounts: List[CashFlowAccountSummary]
     movements: List[CashFlowMovementItem]
+    movements_total: int = 0
+    movements_page: int = 1
+    movements_page_size: int = 30
+    movements_total_pages: int = 1
     sak_activities: Optional[CashFlowSakActivitySummary] = None
     period_net_profit: Optional[Decimal] = None
     active_receivables_total: Optional[Decimal] = None
