@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import (
     AddonCatalogItem,
+    AddonPurchaseOrder,
     AiDailyRecap,
     AuditLog,
     Branch,
@@ -1092,6 +1093,21 @@ def _ensure_phase75a_billing_grace_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase81a_addon_store_columns() -> None:
+    """Tambahkan kolom started_at pada tenant_addons secara idempoten untuk hitung mundur hari bayar."""
+    inspector = inspect(engine)
+    if not inspector.has_table("tenant_addons"):
+        return
+    ta_cols = {c["name"] for c in inspector.get_columns("tenant_addons")}
+    if "started_at" not in ta_cols:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE tenant_addons ADD COLUMN started_at DATETIME NULL"
+                )
+            )
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1126,6 +1142,7 @@ def run_migrations() -> None:
     _ensure_phase67a_business_mode_column()
     _ensure_phase74a_branch_business_mode_column()
     _ensure_phase75a_billing_grace_columns()
+    _ensure_phase81a_addon_store_columns()
     _ensure_all_tenants_coa()
 
 
@@ -1304,6 +1321,7 @@ if __name__ == "__main__":
         SubscriptionPlan,
         SubscriptionPlanFeature,
         AddonCatalogItem,
+        AddonPurchaseOrder,
         TaxRecord,
         TenantSetting,
         UserBiometricCredential,

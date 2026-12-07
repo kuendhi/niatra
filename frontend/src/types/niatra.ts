@@ -392,7 +392,12 @@ export interface TenantAddonItem {
   is_core: boolean
   is_enabled: boolean
   max_branches: number
+  started_at?: string | null
   expires_at: string | null
+  days_remaining?: number | null
+  total_duration_days?: number | null
+  countdown_status?: string
+  is_expired?: boolean
   is_effectively_active: boolean
   is_relevant_for_mode?: boolean
   updated_at: string | null
@@ -450,6 +455,111 @@ export interface TenantAddonsSummary {
   addons: TenantAddonItem[]
   available_plans?: SubscriptionPlanItem[]
   catalog_addons?: AddonCatalogItem[]
+}
+
+export interface AddonDurationOption {
+  duration_code: RentalDurationCode | string
+  label: string
+  duration_days: number
+  unit_monthly_price: string | number
+  list_price: string | number
+  discount_amount: string | number
+  final_price: string | number
+  terms_note: string
+  product_ref: string
+}
+
+export interface AddonStoreItem {
+  addon_code: string
+  runtime_addon_code: string | null
+  name: string
+  category: string
+  availability_status: 'tersedia' | 'rencana_addon'
+  is_core: boolean
+  is_relevant_for_mode: boolean
+  purchasable: boolean
+  monthly_price: string | number
+  summary: string
+  description: string
+  is_enabled: boolean
+  is_effectively_active: boolean
+  started_at: string | null
+  expires_at: string | null
+  days_remaining: number | null
+  total_duration_days: number | null
+  countdown_status: 'inactive' | 'active' | 'expiring_soon' | 'expired' | 'included_no_expiry' | string
+  is_expired: boolean
+  duration_options: AddonDurationOption[]
+}
+
+export interface AddonPurchaseOrder {
+  public_id: string
+  tenant_id: string
+  branch_public_id: string | null
+  addon_code: string
+  runtime_addon_code: string | null
+  addon_name: string
+  business_mode: string
+  duration_code: string
+  duration_days: number
+  unit_monthly_price: string | number
+  total_price: string | number
+  paid_amount: string | number
+  payment_status: 'pending' | 'paid' | 'active' | 'cancelled' | 'expired' | string
+  payment_method: string
+  billing_channel: string | null
+  product_ref: string | null
+  external_tx_ref: string | null
+  payment_notes: string
+  activated_at: string | null
+  period_start_at: string | null
+  period_end_at: string | null
+  days_remaining: number | null
+  countdown_status: string | null
+  created_at: string
+}
+
+export interface AddonStoreCatalogResponse {
+  tenant_public_id: string
+  branch_public_id: string | null
+  branch_name: string
+  business_mode: BusinessMode | string
+  effective_max_branches: number
+  items: AddonStoreItem[]
+  recent_orders: AddonPurchaseOrder[]
+}
+
+export interface AddonPurchaseCreatePayload {
+  addon_code: string
+  duration_code: RentalDurationCode | string
+  duration_days?: number | null
+  branch_public_id?: string | null
+  payment_status: 'pending' | 'paid' | 'active'
+  payment_method: string
+  paid_amount?: string | null
+  billing_channel?: string | null
+  product_ref?: string | null
+  external_tx_ref?: string | null
+  payment_notes?: string
+  client_request_id?: string | null
+}
+
+export interface AddonPurchaseConfirmPayload {
+  payment_status: 'paid' | 'active'
+  paid_amount?: string | null
+  billing_channel?: string | null
+  external_tx_ref?: string | null
+  payment_notes?: string | null
+}
+
+export interface AddonPurchaseActionResponse {
+  order: AddonPurchaseOrder
+  days_remaining: number | null
+  countdown_status: string
+  started_at: string | null
+  expires_at: string | null
+  idempotent_reused: boolean
+  already_confirmed: boolean
 }
 
 export type RentalScopeType = 'mode' | 'addon' | 'outlet' | 'vendor'

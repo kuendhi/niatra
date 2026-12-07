@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
@@ -361,18 +362,28 @@ export function SettingsBranchesPage() {
                     </p>
                   </div>
                   {isOwner && (
-                    <button
-                      type="button"
-                      disabled={quotaFull}
-                      onClick={openAddBranch}
-                      className="pond-btn-primary px-3 text-[12.5px] disabled:opacity-50"
-                    >
-                      {quotaFull
-                        ? multiBranchActive
-                          ? 'Kuota Penuh'
-                          : 'Butuh Add-On Multi-Cabang'
-                        : '+ Tambah Cabang'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={quotaFull}
+                        onClick={openAddBranch}
+                        className="pond-btn-primary min-h-[44px] px-3 text-[12.5px] disabled:opacity-50"
+                      >
+                        {quotaFull
+                          ? multiBranchActive
+                            ? 'Kuota Penuh'
+                            : 'Butuh Add-On Multi-Cabang'
+                          : '+ Tambah Cabang'}
+                      </button>
+                      {(!multiBranchActive || quotaFull) && (
+                        <Link
+                          to="/app/settings/addons"
+                          className="anim-bounce-btn inline-flex min-h-[44px] items-center rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+                        >
+                          Belanja Add-On
+                        </Link>
+                      )}
+                    </div>
                   )}
                 </div>
 

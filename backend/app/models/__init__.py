@@ -33,6 +33,7 @@ from app.models.stock_opname import StockOpnameItem, StockOpnameSession
 from app.models.tenant import Tenant
 from app.models.tenant_entitlement import (
     AddonCatalogItem,
+    AddonPurchaseOrder,
     SubscriptionPlan,
     SubscriptionPlanFeature,
     TenantAddon,

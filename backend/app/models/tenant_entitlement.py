@@ -32,6 +32,7 @@ class TenantAddon(Base):
     addon_code: Mapped[str] = mapped_column(String(50), nullable=False)
     is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     max_branches: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
@@ -273,3 +274,42 @@ class TenantBillingPayment(TenantMixin, Base):
     period_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     period_end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     confirmed_by_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+class AddonPurchaseOrder(TenantMixin, Base):
+    """Catatan pembelian / aktivasi Add-On per outlet/vendor dengan presisi Decimal(18,2)."""
+
+    __tablename__ = "addon_purchase_orders"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.public_id"], ondelete="CASCADE"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    branch_public_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    addon_code: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    runtime_addon_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    addon_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    business_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="koi_farm")
+    duration_code: Mapped[str] = mapped_column(String(30), nullable=False, default="1_month")
+    duration_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    unit_monthly_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    total_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    paid_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    payment_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    payment_method: Mapped[str] = mapped_column(String(40), nullable=False, default="transfer")
+    billing_channel: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    product_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    external_tx_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    payment_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    activated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    period_start_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    period_end_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    confirmed_by_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    client_request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)

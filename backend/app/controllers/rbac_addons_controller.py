@@ -8,11 +8,21 @@ from app.core.database import get_db
 from app.middlewares.auth_guard import require_roles, require_tenant_user
 from app.models.branch import Branch
 from app.models.tenant import Tenant
-from app.models.tenant_entitlement import TenantAddon, TenantRole, TenantRolePermission
+from app.models.tenant_entitlement import (
+    AddonPurchaseOrder,
+    TenantAddon,
+    TenantRole,
+    TenantRolePermission,
+)
 from app.models.user import User
 from app.schemas.pos_schema import AddonRegistryResponse, BridgeAddonItemResponse
 from app.schemas.rbac_addons_schema import (
     AddonCatalogItemResponse,
+    AddonPurchaseActionResponse,
+    AddonPurchaseConfirmRequest,
+    AddonPurchaseCreateRequest,
+    AddonPurchaseOrderResponse,
+    AddonStoreCatalogResponse,
     ModuleMetaItem,
     PackagesCatalogResponse,
     RbacMatrixResponse,
@@ -28,6 +38,13 @@ from app.schemas.rbac_addons_schema import (
 from app.services.addon_registry_service import (
     get_active_bridge_modules,
     get_tenant_addon_registry,
+)
+from app.services.addon_store_service import (
+    confirm_addon_purchase_payment,
+    evaluate_addon_countdown,
+    get_outlet_addon_store_catalog,
+    purchase_outlet_addon,
+    serialize_addon_purchase_order,
 )
 from app.services.audit_service import log_audit
 from app.services.business_mode_service import (
@@ -131,6 +148,7 @@ def _serialize_addons_summary(db: Session, tenant: Tenant) -> TenantAddonsSummar
         code = str(spec["addon_code"])
         row = row_map.get(code)
         relevant = is_addon_allowed_for_business_mode(mode, code)
+        countdown = evaluate_addon_countdown(row)
         items.append(
             TenantAddonItemResponse(
                 addon_code=code,
@@ -139,7 +157,12 @@ def _serialize_addons_summary(db: Session, tenant: Tenant) -> TenantAddonsSummar
                 is_core=bool(spec["is_core"]),
                 is_enabled=(bool(row.is_enabled) if row else bool(spec["is_core"])) and relevant,
                 max_branches=int(row.max_branches) if row else 1,
+                started_at=countdown["started_at"],
                 expires_at=ensure_utc(row.expires_at) if row else None,
+                days_remaining=countdown["days_remaining"],
+                total_duration_days=countdown["total_duration_days"],
+                countdown_status=str(countdown["countdown_status"]),
+                is_expired=bool(countdown["is_expired"]),
                 is_effectively_active=(code in active_codes) and relevant,
                 is_relevant_for_mode=relevant,
                 updated_at=ensure_utc(row.updated_at) if row else None,
@@ -400,6 +423,201 @@ def get_tenant_addons(
 ) -> TenantAddonsSummaryResponse:
     tenant = _resolve_target_tenant(db, current_user, tenant_id)
     return _serialize_addons_summary(db, tenant)
+
+
+@rbac_router.get("/addons/store", response_model=AddonStoreCatalogResponse)
+def get_outlet_addon_store(
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    include_irrelevant: bool = Query(default=False),
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> AddonStoreCatalogResponse:
+    """Katalog belanja Add-On per outlet lengkap dengan durasi, tarif Decimal(18,2), & sisa hari."""
+    tenant = _resolve_target_tenant(db, current_user, tenant_id)
+    effective_branch = (
+        branch_public_id
+        if branch_public_id is not None
+        else (current_user.branch_id if current_user.role != "superadmin" else None)
+    )
+    try:
+        payload = get_outlet_addon_store_catalog(
+            db,
+            tenant=tenant,
+            branch_public_id=effective_branch,
+            include_irrelevant=include_irrelevant,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    db.commit()
+    return AddonStoreCatalogResponse(**payload)
+
+
+@rbac_router.get("/addons/orders", response_model=List[AddonPurchaseOrderResponse])
+def list_outlet_addon_orders(
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> List[AddonPurchaseOrderResponse]:
+    """Riwayat pesanan & aktivasi Add-On milik tenant (isolasi tenant_id mutlak)."""
+    tenant = _resolve_target_tenant(db, current_user, tenant_id)
+    stmt = select(AddonPurchaseOrder).where(AddonPurchaseOrder.tenant_id == tenant.public_id)
+    if branch_public_id and branch_public_id.strip():
+        stmt = stmt.where(AddonPurchaseOrder.branch_public_id == branch_public_id.strip())
+    orders = (
+        db.execute(stmt.order_by(AddonPurchaseOrder.id.desc()).limit(50)).scalars().all()
+    )
+    addon_rows = ensure_tenant_addons(db, tenant)
+    row_by_code = {r.addon_code: r for r in addon_rows}
+    db.commit()
+    return [
+        AddonPurchaseOrderResponse(
+            **serialize_addon_purchase_order(
+                o,
+                addon_row=row_by_code.get(str(o.runtime_addon_code or o.addon_code)),
+            )
+        )
+        for o in orders
+    ]
+
+
+@rbac_router.post(
+    "/addons/purchase",
+    response_model=AddonPurchaseActionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def purchase_outlet_addon_endpoint(
+    payload: AddonPurchaseCreateRequest,
+    request: Request,
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> AddonPurchaseActionResponse:
+    """Buat pesanan pembelian add-on; bila berstatus `paid`/`active`, aktifkan mulai hari bayar."""
+    tenant = _resolve_target_tenant(db, current_user, tenant_id)
+    effective_branch = (
+        payload.branch_public_id
+        if payload.branch_public_id is not None
+        else (current_user.branch_id if current_user.role != "superadmin" else None)
+    )
+    try:
+        res = purchase_outlet_addon(
+            db,
+            tenant=tenant,
+            actor_user_id=current_user.id,
+            addon_code=payload.addon_code,
+            duration_code=payload.duration_code,
+            duration_days=payload.duration_days,
+            branch_public_id=effective_branch,
+            payment_status=payload.payment_status,
+            payment_method=payload.payment_method,
+            paid_amount=payload.paid_amount,
+            billing_channel=payload.billing_channel,
+            product_ref=payload.product_ref,
+            external_tx_ref=payload.external_tx_ref,
+            payment_notes=payload.payment_notes,
+            client_request_id=payload.client_request_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    order_data = res["order"]
+    countdown = res["countdown"]
+    if not res["idempotent_reused"]:
+        log_audit(
+            db,
+            user_id=current_user.id,
+            tenant_id=tenant.public_id,
+            action="ADDON_PURCHASE_CREATE",
+            entity_type="addon_purchase_order",
+            entity_public_id=str(order_data["public_id"]),
+            after_data={
+                "addon_code": order_data["addon_code"],
+                "branch_public_id": order_data["branch_public_id"],
+                "duration_code": order_data["duration_code"],
+                "duration_days": order_data["duration_days"],
+                "total_price": str(order_data["total_price"]),
+                "paid_amount": str(order_data["paid_amount"]),
+                "payment_status": order_data["payment_status"],
+                "billing_channel": order_data["billing_channel"],
+                "product_ref": order_data["product_ref"],
+            },
+            ip_address=_client_ip(request),
+        )
+    db.commit()
+    return AddonPurchaseActionResponse(
+        order=AddonPurchaseOrderResponse(**order_data),
+        days_remaining=countdown["days_remaining"],
+        countdown_status=str(countdown["countdown_status"]),
+        started_at=countdown["started_at"],
+        expires_at=countdown["expires_at"],
+        idempotent_reused=bool(res["idempotent_reused"]),
+    )
+
+
+@rbac_router.post(
+    "/addons/orders/{order_public_id}/confirm",
+    response_model=AddonPurchaseActionResponse,
+)
+def confirm_outlet_addon_order_endpoint(
+    order_public_id: str,
+    payload: AddonPurchaseConfirmRequest,
+    request: Request,
+    tenant_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "superadmin")),
+    db: Session = Depends(get_db),
+) -> AddonPurchaseActionResponse:
+    """Konfirmasi pembayaran pesanan add-on (`paid`/`active`) & mulai hitung mundur sejak hari bayar."""
+    tenant = _resolve_target_tenant(db, current_user, tenant_id)
+    try:
+        res = confirm_addon_purchase_payment(
+            db,
+            tenant=tenant,
+            order_public_id=order_public_id,
+            actor_user_id=current_user.id,
+            payment_status=payload.payment_status,
+            paid_amount=payload.paid_amount,
+            billing_channel=payload.billing_channel,
+            external_tx_ref=payload.external_tx_ref,
+            payment_notes=payload.payment_notes,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    order_data = res["order"]
+    countdown = res["countdown"]
+    if not res["already_confirmed"]:
+        log_audit(
+            db,
+            user_id=current_user.id,
+            tenant_id=tenant.public_id,
+            action="ADDON_PURCHASE_CONFIRM",
+            entity_type="addon_purchase_order",
+            entity_public_id=str(order_data["public_id"]),
+            after_data={
+                "addon_code": order_data["addon_code"],
+                "payment_status": order_data["payment_status"],
+                "paid_amount": str(order_data["paid_amount"]),
+                "activated_at": str(order_data["activated_at"]),
+                "period_end_at": str(order_data["period_end_at"]),
+                "days_remaining": countdown["days_remaining"],
+            },
+            ip_address=_client_ip(request),
+        )
+    db.commit()
+    return AddonPurchaseActionResponse(
+        order=AddonPurchaseOrderResponse(**order_data),
+        days_remaining=countdown["days_remaining"],
+        countdown_status=str(countdown["countdown_status"]),
+        started_at=countdown["started_at"],
+        expires_at=countdown["expires_at"],
+        already_confirmed=bool(res["already_confirmed"]),
+    )
 
 
 def _update_tenant_addons_impl(

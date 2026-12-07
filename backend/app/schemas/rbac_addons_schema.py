@@ -90,7 +90,12 @@ class TenantAddonItemResponse(BaseModel):
     is_core: bool
     is_enabled: bool
     max_branches: int
+    started_at: Optional[datetime] = None
     expires_at: Optional[datetime] = None
+    days_remaining: Optional[int] = None
+    total_duration_days: Optional[int] = None
+    countdown_status: str = "inactive"
+    is_expired: bool = False
     is_effectively_active: bool
     is_relevant_for_mode: bool = True
     updated_at: Optional[datetime] = None
@@ -257,3 +262,129 @@ class SuperAdminAddonCatalogUpdateRequest(BaseModel):
         if value is None:
             return None
         return _coerce_decimal_money(value, "Harga add-on")
+
+
+class AddonDurationOptionResponse(BaseModel):
+    duration_code: str
+    label: str
+    duration_days: int
+    unit_monthly_price: Decimal
+    list_price: Decimal
+    discount_amount: Decimal
+    final_price: Decimal
+    terms_note: str = ""
+    product_ref: str
+
+
+class AddonStoreItemResponse(BaseModel):
+    addon_code: str
+    runtime_addon_code: Optional[str] = None
+    name: str
+    category: str
+    availability_status: Literal["tersedia", "rencana_addon"]
+    is_core: bool
+    is_relevant_for_mode: bool
+    purchasable: bool
+    monthly_price: Decimal
+    summary: str
+    description: str
+    is_enabled: bool
+    is_effectively_active: bool
+    started_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+    days_remaining: Optional[int] = None
+    total_duration_days: Optional[int] = None
+    countdown_status: str = "inactive"
+    is_expired: bool = False
+    duration_options: List[AddonDurationOptionResponse] = []
+
+
+class AddonPurchaseOrderResponse(BaseModel):
+    public_id: str
+    tenant_id: str
+    branch_public_id: Optional[str] = None
+    addon_code: str
+    runtime_addon_code: Optional[str] = None
+    addon_name: str
+    business_mode: str
+    duration_code: str
+    duration_days: int
+    unit_monthly_price: Decimal
+    total_price: Decimal
+    paid_amount: Decimal
+    payment_status: str
+    payment_method: str
+    billing_channel: Optional[str] = None
+    product_ref: Optional[str] = None
+    external_tx_ref: Optional[str] = None
+    payment_notes: str = ""
+    activated_at: Optional[datetime] = None
+    period_start_at: Optional[datetime] = None
+    period_end_at: Optional[datetime] = None
+    days_remaining: Optional[int] = None
+    countdown_status: Optional[str] = None
+    created_at: datetime
+
+
+class AddonStoreCatalogResponse(BaseModel):
+    tenant_public_id: str
+    branch_public_id: Optional[str] = None
+    branch_name: str
+    business_mode: str
+    effective_max_branches: int
+    items: List[AddonStoreItemResponse]
+    recent_orders: List[AddonPurchaseOrderResponse] = []
+
+
+def _coerce_strict_decimal_money(value: Any, field_label: str = "nominal") -> Decimal:
+    if isinstance(value, (bool, float)) or value is None:
+        raise ValueError(f"{field_label} wajib berupa string/Decimal presisi (dilarang float/bool).")
+    return _coerce_decimal_money(value, field_label)
+
+
+class AddonPurchaseCreateRequest(BaseModel):
+    addon_code: str = Field(..., min_length=2, max_length=60)
+    duration_code: Literal["1_month", "3_months", "6_months", "1_year", "custom"] = "1_month"
+    duration_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_status: Literal["pending", "paid", "active"] = "pending"
+    payment_method: str = Field(default="transfer", min_length=2, max_length=40)
+    paid_amount: Optional[Decimal] = None
+    billing_channel: Optional[str] = Field(default=None, max_length=40)
+    product_ref: Optional[str] = Field(default=None, max_length=120)
+    external_tx_ref: Optional[str] = Field(default=None, max_length=120)
+    payment_notes: str = Field(default="", max_length=500)
+    client_request_id: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("paid_amount", mode="before")
+    @classmethod
+    def _validate_optional_paid_amount(cls, value: Any) -> Optional[Decimal]:
+        if value is None:
+            return None
+        return _coerce_strict_decimal_money(value, "Nominal pembayaran add-on")
+
+
+class AddonPurchaseConfirmRequest(BaseModel):
+    payment_status: Literal["paid", "active"] = "paid"
+    paid_amount: Optional[Decimal] = None
+    billing_channel: Optional[str] = Field(default=None, max_length=40)
+    external_tx_ref: Optional[str] = Field(default=None, max_length=120)
+    payment_notes: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("paid_amount", mode="before")
+    @classmethod
+    def _validate_confirm_paid_amount(cls, value: Any) -> Optional[Decimal]:
+        if value is None:
+            return None
+        return _coerce_strict_decimal_money(value, "Nominal pembayaran add-on")
+
+
+class AddonPurchaseActionResponse(BaseModel):
+    order: AddonPurchaseOrderResponse
+    days_remaining: Optional[int] = None
+    countdown_status: str
+    started_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+    idempotent_reused: bool = False
+    already_confirmed: bool = False
+
