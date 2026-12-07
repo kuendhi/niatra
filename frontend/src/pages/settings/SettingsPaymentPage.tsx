@@ -11,9 +11,10 @@ import { useAuth } from '../../stores/authStore'
 import type { PaymentAccountItem, PosSettings } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
 import { resolveMediaUrl } from '../../utils/media'
+import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
 
 export function SettingsPaymentPage() {
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const { canAccess } = useAccess()
   const canViewSettings = canAccess('settings', 'view')
   const isOwner = user?.role === 'owner'
@@ -103,26 +104,21 @@ export function SettingsPaymentPage() {
     if (!file || !canEditPos || uploadingQris) return
 
     setUploadingQris(true)
-    setFeedback({ type: 'ok', text: 'Mengompresi dan menyimpan gambar QRIS ke WebP...' })
+    setFeedback({ type: 'ok', text: 'Menyiapkan dan menyimpan gambar QRIS ke WebP...' })
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const updated = await apiRequest<PosSettings>('/v1/settings/qris', {
-        method: 'POST',
-        body: formData,
-      })
-      const cacheBusted = updated.qris_image_url
-        ? {
-            ...updated,
-            qris_image_url: `${updated.qris_image_url}${updated.qris_image_url.includes('?') ? '&' : '?'}t=${Date.now()}`,
-          }
-        : updated
-      setPosSettings(cacheBusted)
+      const updated = await uploadQrisImageWithMitigation(file)
+      setPosSettings(updated)
+      await refreshUser()
       setFeedback({ type: 'ok', text: 'Gambar QRIS statis Farm berhasil diperbarui.' })
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err instanceof ApiError ? err.message : 'Gagal mengunggah gambar QRIS.',
+        text:
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : 'Gagal mengunggah gambar QRIS. Pastikan file foto QRIS valid lalu coba lagi.',
       })
     } finally {
       setUploadingQris(false)
@@ -489,12 +485,13 @@ export function SettingsPaymentPage() {
                       Unggah foto QRIS toko Anda (otomatis dikompresi WebP aman) untuk ditampilkan di kasir.
                     </p>
                     {canEditPos && (
-                      <label className="mt-2.5 inline-flex min-h-[38px] cursor-pointer items-center rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3.5 text-[13px] font-bold text-[var(--blue-pond)] transition hover:bg-[var(--aqua-soft)]/80">
+                      <label className="mt-2.5 inline-flex min-h-[44px] cursor-pointer items-center rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3.5 text-[13px] font-bold text-[var(--blue-pond)] transition hover:bg-[var(--aqua-soft)]/80">
                         <input
                           type="file"
-                          accept="image/jpeg,image/png,image/webp"
+                          accept="image/*"
                           onChange={(e) => void handleQrisUpload(e)}
                           disabled={uploadingQris}
+                          data-testid="payment-qris-file-input"
                           className="hidden"
                         />
                         {uploadingQris

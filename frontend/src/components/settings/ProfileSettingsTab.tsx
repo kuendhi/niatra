@@ -1,8 +1,9 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, apiRequest } from '../../services/api'
-import type { PosSettings, ProfileSettings, TenantAddonsSummary } from '../../types/niatra'
+import type { ProfileSettings, TenantAddonsSummary } from '../../types/niatra'
 import { resolveMediaUrl } from '../../utils/media'
+import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
 import { GpsAddressCaptureButton } from '../GpsAddressCaptureButton'
 
 const MARKETPLACE_PUBLIC_URL = 'https://nuhago.id/niatra/marketplace'
@@ -106,22 +107,14 @@ export function ProfileSettingsTab({
     if (!file || !isOwner || uploadingQris) return
 
     setUploadingQris(true)
-    onFeedback('ok', 'Mengompresi dan menyimpan gambar QRIS outlet ke WebP...')
+    onFeedback('ok', 'Menyiapkan dan menyimpan gambar QRIS outlet ke WebP...')
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const updated = await apiRequest<PosSettings>('/v1/settings/qris', {
-        method: 'POST',
-        body: formData,
-      })
-      const bustedUrl = updated.qris_image_url
-        ? `${updated.qris_image_url}${updated.qris_image_url.includes('?') ? '&' : '?'}t=${Date.now()}`
-        : null
-      setQrisImageUrl(bustedUrl)
+      const updated = await uploadQrisImageWithMitigation(file)
+      setQrisImageUrl(updated.qris_image_url)
       if (profile) {
         onProfileUpdated({
           ...profile,
-          qris_image_url: bustedUrl,
+          qris_image_url: updated.qris_image_url,
           qris_image_path: updated.qris_image_path,
         })
       }
@@ -130,7 +123,11 @@ export function ProfileSettingsTab({
     } catch (err) {
       onFeedback(
         'err',
-        err instanceof ApiError ? err.message : 'Gagal mengunggah gambar QRIS.',
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Gagal mengunggah gambar QRIS.',
       )
     } finally {
       setUploadingQris(false)
@@ -319,10 +316,10 @@ export function ProfileSettingsTab({
             <div className="min-w-0 flex-1">
               <p className="text-[12px] font-bold text-[var(--blue-navy-text)]">Gambar QRIS</p>
               {isOwner && (
-                <label className="mt-1.5 inline-flex min-h-[40px] cursor-pointer items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD]">
+                <label className="mt-1.5 inline-flex min-h-[44px] cursor-pointer items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD]">
                   <input
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/*"
                     onChange={handleQrisChange}
                     disabled={uploadingQris}
                     className="hidden"

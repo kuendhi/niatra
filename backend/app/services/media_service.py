@@ -22,12 +22,14 @@ BRANDING_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 AVATAR_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 TRANSACTION_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
-ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
+ALLOWED_IMAGE_FORMATS = {"JPEG", "MPO", "PNG", "WEBP", "BMP", "GIF"}
 MAX_RAW_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_AVATAR_RAW_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_TRANSACTION_RAW_BYTES = 20 * 1024 * 1024  # 20 MB
+MAX_QRIS_RAW_BYTES = 20 * 1024 * 1024  # 20 MB
 MAX_WEBP_BYTES = 150 * 1024  # < 150 KB
 MAX_TRANSACTION_WEBP_BYTES = 200 * 1024  # <= 200 KB (204800 bytes)
+MAX_QRIS_WEBP_BYTES = 200 * 1024  # <= 200 KB agar garis QR tetap tajam
 MAX_DIMENSION_PX = 1080
 MAX_AVATAR_DIMENSION_PX = 512
 MAX_TRANSACTION_DIMENSION_PX = 1280
@@ -79,11 +81,21 @@ def _encode_webp_under_limit(
     img: Image.Image,
     max_dimension: int = MAX_DIMENSION_PX,
     max_webp_bytes: int = MAX_WEBP_BYTES,
+    flatten_white_bg: bool = False,
 ) -> bytes:
     """Resize maksimal max_dimension dan kompres bertahap hingga ukuran <= max_webp_bytes."""
     working = ImageOps.exif_transpose(img)
-    if working.mode in ("RGBA", "LA") or (working.mode == "P" and "transparency" in working.info):
+    if working.mode in ("I;16", "I;16B", "I;16L", "I", "F"):
+        extrema = working.getextrema()
+        max_val = extrema[1] if isinstance(extrema, tuple) and len(extrema) == 2 else 0
+        scale = (1.0 / 256.0) if isinstance(max_val, (int, float)) and max_val > 255 else 1.0
+        working = working.point(lambda p: p * scale).convert("RGB")
+    elif working.mode in ("RGBA", "LA") or (working.mode == "P" and "transparency" in working.info):
         working = working.convert("RGBA")
+        if flatten_white_bg:
+            white_canvas = Image.new("RGB", working.size, (255, 255, 255))
+            white_canvas.paste(working, mask=working.split()[3])
+            working = white_canvas
     elif working.mode != "RGB":
         working = working.convert("RGB")
 
@@ -120,12 +132,13 @@ def _save_webp_image_with_size(
     max_webp_bytes: int = MAX_WEBP_BYTES,
     oversize_status: int = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
     oversize_detail: str = "Ukuran file mentah maksimal 10 MB.",
+    flatten_white_bg: bool = False,
 ) -> Tuple[str, int]:
     """Validasi magic bytes gambar, re-encode ke WebP <= max_webp_bytes, dan simpan dengan UUID acak."""
     if not raw_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="File gambar kosong.",
+            detail="File gambar kosong atau gagal terbaca dari perangkat. Coba pilih ulang gambar dari Galeri HP.",
         )
     if len(raw_bytes) > max_raw_bytes:
         raise HTTPException(
@@ -133,20 +146,28 @@ def _save_webp_image_with_size(
             detail=oversize_detail,
         )
 
+    head = raw_bytes[:32].lstrip()
+    head_lower = head.lower()
+    if head_lower.startswith((b"<!doctype", b"<html", b"<svg", b"<?xml", b"%pdf")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File yang dipilih bukan gambar valid (HTML/SVG/PDF tidak diizinkan).",
+        )
+
     try:
         with Image.open(io.BytesIO(raw_bytes)) as probe:
             img_format = (probe.format or "").upper()
             probe.verify()
-    except (UnidentifiedImageError, OSError, SyntaxError) as exc:
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="File bukan gambar valid (hanya JPEG, PNG, atau WebP).",
+            detail="File bukan gambar valid (gunakan screenshot/foto JPG, PNG, atau WebP dari Galeri).",
         ) from exc
 
     if img_format not in ALLOWED_IMAGE_FORMATS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Format gambar ditolak. Gunakan JPEG, PNG, atau WebP.",
+            detail=f"Format gambar '{img_format or 'tidak dikenal'}' belum didukung. Simpan sebagai JPG/PNG/WebP lalu coba lagi.",
         )
 
     with Image.open(io.BytesIO(raw_bytes)) as source_img:
@@ -154,6 +175,7 @@ def _save_webp_image_with_size(
             source_img,
             max_dimension=max_dimension,
             max_webp_bytes=max_webp_bytes,
+            flatten_white_bg=flatten_white_bg,
         )
 
     tenant_dir = _safe_tenant_folder(category_dir, tenant_public_id)
@@ -194,10 +216,51 @@ def validate_and_save_koi_webp(raw_bytes: bytes, tenant_public_id: str) -> str:
 
 
 def validate_and_save_branding_webp(raw_bytes: bytes, tenant_public_id: str) -> str:
-    """Simpan logo farm atau QRIS terkompresi WebP < 150 KB di uploads/branding/{tenant_public_id}/."""
+    """Simpan logo farm terkompresi WebP < 150 KB di uploads/branding/{tenant_public_id}/."""
     return _save_webp_image(
         raw_bytes, BRANDING_UPLOADS_DIR, tenant_public_id, "uploads/branding"
     )
+
+
+def validate_and_save_qris_webp(raw_bytes: bytes, tenant_public_id: str) -> str:
+    """Simpan gambar QRIS statis terkompresi WebP tajam (<= 200 KB, maks 20 MB mentah) per tenant."""
+    rel_path, _size = _save_webp_image_with_size(
+        raw_bytes,
+        BRANDING_UPLOADS_DIR,
+        tenant_public_id,
+        "uploads/branding",
+        max_raw_bytes=MAX_QRIS_RAW_BYTES,
+        max_dimension=MAX_DIMENSION_PX,
+        max_webp_bytes=MAX_QRIS_WEBP_BYTES,
+        oversize_status=status.HTTP_400_BAD_REQUEST,
+        oversize_detail="Ukuran foto/screenshot QRIS maksimal 20 MB. Coba pilih file yang lebih kecil.",
+        flatten_white_bg=True,
+    )
+    return rel_path
+
+
+def save_qris_base64(data_url: str, tenant_public_id: str) -> str:
+    """Validasi & simpan gambar QRIS data URI (mitigasi upload WebView Android) ke WebP <= 200 KB."""
+    cleaned = (data_url or "").strip()
+    match = re.match(
+        r"^data:image/(?:webp|jpeg|jpg|png|bmp|gif);base64,([A-Za-z0-9+/=\s]+)$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if not match:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Format data gambar QRIS tidak valid. Gunakan JPG, PNG, atau WebP.",
+        )
+    b64_body = re.sub(r"\s+", "", match.group(1))
+    try:
+        raw_bytes = base64.b64decode(b64_body, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Data gambar QRIS rusak saat dikirim. Coba pilih ulang gambar dari Galeri.",
+        ) from exc
+    return validate_and_save_qris_webp(raw_bytes, tenant_public_id)
 
 
 def validate_and_save_avatar_webp(raw_bytes: bytes, owner_folder: str) -> str:

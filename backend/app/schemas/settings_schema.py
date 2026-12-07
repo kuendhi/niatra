@@ -171,3 +171,7 @@ class TenantAiConfigUpdateRequest(BaseModel):
     ai_model: Optional[str] = Field(default=None, max_length=80)
     ai_api_key: Optional[str] = Field(default=None, max_length=500)
     clear_api_key: bool = False
+
+
+class QrisBase64UploadRequest(BaseModel):
+    image_data_url: str = Field(..., min_length=32, max_length=2_000_000)

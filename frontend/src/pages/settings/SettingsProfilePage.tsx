@@ -15,9 +15,10 @@ import {
   type TenantAiConfigDto,
 } from '../../services/aiRecapService'
 import { useAuth } from '../../stores/authStore'
-import type { ActivePaymentGatewaySummary, PosSettings, ProfileSettings } from '../../types/niatra'
+import type { ActivePaymentGatewaySummary, ProfileSettings } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
 import { resolveMediaUrl } from '../../utils/media'
+import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
 
 const MARKETPLACE_PUBLIC_URL = 'https://nuhago.id/niatra/marketplace'
 
@@ -27,7 +28,8 @@ export function SettingsProfilePage() {
   const canViewSettings = canAccess('settings', 'view')
   const isOwner = user?.role === 'owner'
 
-  const canEditQris = isOwner || user?.role === 'branch_admin'
+  const canEditQris =
+    isOwner || user?.role === 'branch_admin' || canAccess('settings', 'create_edit')
 
   const [loading, setLoading] = useState(true)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
@@ -141,18 +143,10 @@ export function SettingsProfilePage() {
     if (!file || !canEditQris || uploadingQris) return
 
     setUploadingQris(true)
-    setFeedback({ type: 'ok', text: 'Mengompresi dan menyimpan gambar QRIS outlet ke WebP...' })
+    setFeedback({ type: 'ok', text: 'Menyiapkan dan menyimpan gambar QRIS outlet ke WebP...' })
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const updated = await apiRequest<PosSettings>('/v1/settings/qris', {
-        method: 'POST',
-        body: formData,
-      })
-      const bustedUrl = updated.qris_image_url
-        ? `${updated.qris_image_url}${updated.qris_image_url.includes('?') ? '&' : '?'}t=${Date.now()}`
-        : null
-      setQrisImageUrl(bustedUrl)
+      const updated = await uploadQrisImageWithMitigation(file)
+      setQrisImageUrl(updated.qris_image_url)
       await refreshUser()
       setFeedback({
         type: 'ok',
@@ -161,7 +155,12 @@ export function SettingsProfilePage() {
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err instanceof ApiError ? err.message : 'Gagal mengunggah gambar QRIS outlet.',
+        text:
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : 'Gagal mengunggah gambar QRIS outlet. Pastikan file gambar valid lalu coba lagi.',
       })
     } finally {
       setUploadingQris(false)
@@ -420,7 +419,7 @@ export function SettingsProfilePage() {
                         <label className="mt-2 inline-flex min-h-[44px] cursor-pointer items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#E6F4FB]">
                           <input
                             type="file"
-                            accept="image/jpeg,image/png,image/webp"
+                            accept="image/*"
                             onChange={(e) => void handleQrisChange(e)}
                             disabled={uploadingQris}
                             data-testid="settings-qris-file-input"

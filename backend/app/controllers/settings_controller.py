@@ -10,7 +10,7 @@ from app.core.crypto_vault import (
     mask_encrypted_secret,
 )
 from app.core.database import TenantScopedRepository, get_db
-from app.middlewares.auth_guard import require_roles, require_tenant_user
+from app.middlewares.auth_guard import get_current_user, require_roles, require_tenant_user
 from app.models.branch import Branch
 from app.models.payment_account import PaymentAccount
 from app.models.refresh_token import RefreshToken
@@ -27,6 +27,7 @@ from app.schemas.settings_schema import (
     PosSettingsUpdateRequest,
     ProfileSettingsResponse,
     ProfileSettingsUpdateRequest,
+    QrisBase64UploadRequest,
     TeamMemberCreateRequest,
     TeamMemberResponse,
     TeamMemberUpdateRequest,
@@ -35,11 +36,16 @@ from app.schemas.settings_schema import (
 )
 from app.services.ai_recap_service import resolve_tenant_ai_credentials
 from app.services.audit_service import log_audit
+from app.services.entitlement_service import get_effective_permissions
 from app.services.integration_tester import get_active_payment_gateway_summaries
 from app.services.media_service import (
+    MAX_QRIS_RAW_BYTES,
     delete_uploaded_media_file,
+    save_qris_base64,
     validate_and_save_branding_webp,
+    validate_and_save_qris_webp,
 )
+from app.services.pos_finance_helpers import require_user_tenant_id
 from app.services.security_utils import (
     ensure_utc,
     hash_password,
@@ -504,26 +510,39 @@ def update_pos_settings(
     return _to_pos_response(setting)
 
 
-@router.post("/qris", response_model=PosSettingsResponse)
-async def upload_qris_image(
+def _assert_qris_upload_permission(db: Session, current_user: User) -> str:
+    """Izinkan owner, branch_admin, atau peran kustom dengan izin settings.can_create_edit."""
+    tenant_id = require_user_tenant_id(current_user)
+    if current_user.role in ("owner", "branch_admin"):
+        return tenant_id
+    perms, _ = get_effective_permissions(db, current_user)
+    if not bool(perms.get("settings", {}).get("can_create_edit", False)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Hanya pemilik, admin cabang, atau staf berizin Pengaturan yang dapat mengubah gambar QRIS.",
+        )
+    return tenant_id
+
+
+def _save_and_audit_qris_path(
     request: Request,
-    file: UploadFile = File(...),
-    current_user: User = Depends(require_tenant_user("owner", "branch_admin")),
-    db: Session = Depends(get_db),
+    db: Session,
+    current_user: User,
+    tenant_id: str,
+    new_path: str,
+    audit_action: str,
 ) -> PosSettingsResponse:
-    setting = _get_or_create_pos_setting(db, current_user.tenant_id)
-    raw_bytes = await file.read()
-    new_path = validate_and_save_branding_webp(raw_bytes, current_user.tenant_id)
+    setting = _get_or_create_pos_setting(db, tenant_id)
     old_path = setting.qris_image_path
     setting.qris_image_path = new_path
 
     log_audit(
         db,
         user_id=current_user.id,
-        tenant_id=current_user.tenant_id,
-        action="SETTINGS_QRIS_UPLOAD",
+        tenant_id=tenant_id,
+        action=audit_action,
         entity_type="tenant_setting",
-        entity_public_id=current_user.tenant_id,
+        entity_public_id=tenant_id,
         before_data={"qris_image_path": old_path},
         after_data={"qris_image_path": new_path},
         ip_address=_client_ip(request),
@@ -533,6 +552,51 @@ async def upload_qris_image(
     if old_path and old_path != new_path:
         delete_uploaded_media_file(old_path)
     return _to_pos_response(setting)
+
+
+@router.post("/qris", response_model=PosSettingsResponse)
+async def upload_qris_image(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PosSettingsResponse:
+    tenant_id = _assert_qris_upload_permission(db, current_user)
+    raw_bytes = await file.read(MAX_QRIS_RAW_BYTES + 1)
+    if len(raw_bytes) > MAX_QRIS_RAW_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Ukuran gambar QRIS terlalu besar (maksimal 20 MB). Gunakan screenshot QRIS yang lebih ringkas.",
+        )
+    new_path = validate_and_save_qris_webp(raw_bytes, tenant_id)
+    return _save_and_audit_qris_path(
+        request,
+        db,
+        current_user,
+        tenant_id,
+        new_path,
+        audit_action="SETTINGS_QRIS_UPLOAD",
+    )
+
+
+@router.post("/qris/fallback", response_model=PosSettingsResponse)
+def upload_qris_image_fallback(
+    request: Request,
+    payload: QrisBase64UploadRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PosSettingsResponse:
+    """Endpoint cadangan JSON/Base64 tervalidasi saat Android WebView gagal mengirim stream multipart."""
+    tenant_id = _assert_qris_upload_permission(db, current_user)
+    new_path = save_qris_base64(payload.image_data_url, tenant_id)
+    return _save_and_audit_qris_path(
+        request,
+        db,
+        current_user,
+        tenant_id,
+        new_path,
+        audit_action="SETTINGS_QRIS_UPLOAD",
+    )
 
 
 # --- 3. Multi-Rekening Bank ---

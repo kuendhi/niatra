@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { ApiError, apiRequest } from '../../services/api'
 import type { PaymentAccountItem, PosSettings } from '../../types/niatra'
 import { resolveMediaUrl } from '../../utils/media'
+import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
 import { BottomSheetModal } from '../BottomSheetModal'
 
 interface PaymentCashSettingsTabProps {
@@ -78,26 +79,19 @@ export function PaymentCashSettingsTab({
     if (!file || !canEditPos || uploadingQris) return
 
     setUploadingQris(true)
-    onFeedback('ok', 'Mengompresi dan menyimpan gambar QRIS ke WebP...')
+    onFeedback('ok', 'Menyiapkan dan menyimpan gambar QRIS ke WebP...')
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const updated = await apiRequest<PosSettings>('/v1/settings/qris', {
-        method: 'POST',
-        body: formData,
-      })
-      const cacheBusted = updated.qris_image_url
-        ? {
-            ...updated,
-            qris_image_url: `${updated.qris_image_url}${updated.qris_image_url.includes('?') ? '&' : '?'}t=${Date.now()}`,
-          }
-        : updated
-      onPosUpdated(cacheBusted)
+      const updated = await uploadQrisImageWithMitigation(file)
+      onPosUpdated(updated)
       onFeedback('ok', 'Gambar QRIS statis Farm berhasil diperbarui.')
     } catch (err) {
       onFeedback(
         'err',
-        err instanceof ApiError ? err.message : 'Gagal mengunggah gambar QRIS.',
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Gagal mengunggah gambar QRIS.',
       )
     } finally {
       setUploadingQris(false)
@@ -363,10 +357,10 @@ export function PaymentCashSettingsTab({
               Unggah foto QRIS toko Anda (otomatis dikompresi WebP aman) untuk ditampilkan di kasir.
             </p>
             {canEditPos && (
-              <label className="mt-2.5 inline-flex min-h-[38px] cursor-pointer items-center rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3.5 text-[13px] font-bold text-[var(--blue-pond)] transition hover:bg-[var(--aqua-soft)]/80">
+              <label className="mt-2.5 inline-flex min-h-[44px] cursor-pointer items-center rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3.5 text-[13px] font-bold text-[var(--blue-pond)] transition hover:bg-[var(--aqua-soft)]/80">
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   onChange={handleQrisUpload}
                   disabled={uploadingQris}
                   className="hidden"
