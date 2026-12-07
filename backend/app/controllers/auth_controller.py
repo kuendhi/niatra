@@ -22,8 +22,10 @@ from app.middlewares.auth_guard import (
 from app.middlewares.security import limiter
 from app.models.biometric_credential import UserBiometricCredential
 from app.models.branch import Branch
+from app.models.payment_account import PaymentAccount
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
+from app.models.tenant_setting import TenantSetting
 from app.models.user import User
 from app.schemas.auth_schema import (
     BiometricLoginRequest,
@@ -163,6 +165,21 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
         ).scalar_one_or_none()
         if tenant is not None:
             active_addons, effective_max_branches, _ = get_active_addons_summary(db, tenant)
+            setting_row = db.execute(
+                select(TenantSetting).where(TenantSetting.tenant_id == tenant.public_id)
+            ).scalar_one_or_none()
+            primary_bank = db.execute(
+                select(PaymentAccount)
+                .where(
+                    PaymentAccount.tenant_id == tenant.public_id,
+                    PaymentAccount.is_active.is_(True),
+                )
+                .order_by(PaymentAccount.sort_order.asc(), PaymentAccount.id.asc())
+            ).scalars().first()
+            resolved_bank_name = tenant.bank_name or (primary_bank.bank_name if primary_bank else None)
+            resolved_bank_num = tenant.bank_account_number or (primary_bank.account_number if primary_bank else None)
+            resolved_bank_holder = tenant.bank_account_holder or (primary_bank.account_holder if primary_bank else None)
+            qris_path = setting_row.qris_image_path if setting_row is not None else None
             tenant_summary = TenantSummary(
                 public_id=tenant.public_id,
                 name=tenant.name,
@@ -175,6 +192,10 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
                 is_public_marketplace=tenant.is_public_marketplace,
                 biometric_login_enabled=bool(getattr(tenant, "biometric_login_enabled", False)),
                 logo_url=f"/{tenant.logo_path.lstrip('/')}" if tenant.logo_path else None,
+                qris_image_url=f"/{qris_path.lstrip('/')}" if qris_path else None,
+                bank_name=resolved_bank_name,
+                bank_account_number=resolved_bank_num,
+                bank_account_holder=resolved_bank_holder,
             )
 
     effective_permissions, custom_role_name = get_effective_permissions(db, user)

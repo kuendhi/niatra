@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { PaymentChannelInfoBox } from '../../components/PaymentChannelInfoBox'
 import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
@@ -18,16 +19,25 @@ import {
   type PosBootstrapPaymentAccount,
 } from '../../services/posService'
 import { useAccess } from '../../utils/access'
+import { useAuth } from '../../stores/authStore'
 import { formatRupiah } from '../../utils/formatters'
 
 export function ReceivablePayPage() {
   const { publicId } = useParams<{ publicId: string }>()
   const navigate = useNavigate()
+  const { user } = useAuth()
   const { canAccess } = useAccess()
   const canEdit = canAccess('finance_sak', 'create_edit')
 
   const [item, setItem] = useState<ReceivableItemDto | null>(null)
   const [accounts, setAccounts] = useState<PosBootstrapPaymentAccount[]>([])
+  const [bootQrisUrl, setBootQrisUrl] = useState<string | null>(null)
+  const [bootBankFallback, setBootBankFallback] = useState<{
+    bank_name?: string | null
+    bank_account_number?: string | null
+    bank_account_holder?: string | null
+    farm_name?: string | null
+  } | null>(null)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
 
@@ -58,9 +68,18 @@ export function ReceivablePayPage() {
           setItem(found)
           setAmountInput(String(Math.round(Number(found.remaining_debt))))
         }
-        if (bootRes && bootRes.payment_accounts.length > 0) {
-          setAccounts(bootRes.payment_accounts)
-          setSelectedAccountId(bootRes.payment_accounts[0].public_id)
+        if (bootRes) {
+          setBootQrisUrl(bootRes.settings.qris_image_url)
+          setBootBankFallback({
+            bank_name: bootRes.settings.bank_name,
+            bank_account_number: bootRes.settings.bank_account_number,
+            bank_account_holder: bootRes.settings.bank_account_holder,
+            farm_name: bootRes.settings.farm_name,
+          })
+          if (bootRes.payment_accounts.length > 0) {
+            setAccounts(bootRes.payment_accounts)
+            setSelectedAccountId(bootRes.payment_accounts[0].public_id)
+          }
         }
       })
       .catch((err) => {
@@ -246,6 +265,41 @@ export function ReceivablePayPage() {
                   </div>
                 </div>
               )}
+
+              {(paymentMethod === 'qris' || paymentMethod === 'transfer') && (() => {
+                const selectedAcc =
+                  accounts.find((acc) => acc.public_id === selectedAccountId) ?? accounts[0] ?? null
+                return (
+                  <PaymentChannelInfoBox
+                    method={paymentMethod}
+                    qrisImageUrl={bootQrisUrl || user?.tenant?.qris_image_url || null}
+                    bankName={
+                      selectedAcc?.bank_name ||
+                      bootBankFallback?.bank_name ||
+                      user?.tenant?.bank_name ||
+                      null
+                    }
+                    bankAccountNumber={
+                      selectedAcc?.account_number ||
+                      bootBankFallback?.bank_account_number ||
+                      user?.tenant?.bank_account_number ||
+                      null
+                    }
+                    bankAccountHolder={
+                      selectedAcc?.account_holder ||
+                      bootBankFallback?.bank_account_holder ||
+                      user?.tenant?.bank_account_holder ||
+                      null
+                    }
+                    amount={Number(amountInput) || Number(item.remaining_debt)}
+                    farmName={bootBankFallback?.farm_name || user?.tenant?.name}
+                    customerName={item.customer_name}
+                    customerWhatsapp={item.customer_whatsapp}
+                    referenceLabel={item.invoice_number}
+                    compact
+                  />
+                )
+              })()}
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="pay-notes" className="pond-meta font-bold text-[var(--blue-navy-text)]">

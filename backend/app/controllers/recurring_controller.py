@@ -661,6 +661,24 @@ def get_recurring_invoice_document(
         .scalars()
         .all()
     )
+    if (
+        not bank_rows
+        and tenant is not None
+        and (tenant.bank_name or "").strip()
+        and (tenant.bank_account_number or "").strip()
+    ):
+        fallback_bank = PaymentAccount(
+            tenant_id=tenant_id,
+            bank_name=tenant.bank_name.strip(),
+            account_number=tenant.bank_account_number.strip(),
+            account_holder=(tenant.bank_account_holder or tenant.name or "").strip(),
+            is_active=True,
+            sort_order=0,
+        )
+        db.add(fallback_bank)
+        db.commit()
+        db.refresh(fallback_bank)
+        bank_rows = [fallback_bank]
 
     logo_url = (
         f"/{tenant.logo_path.lstrip('/')}"

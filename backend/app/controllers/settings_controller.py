@@ -62,13 +62,64 @@ def _media_url(file_path: Optional[str]) -> Optional[str]:
     return f"/{file_path}"
 
 
-def _to_profile_response(tenant: Tenant) -> ProfileSettingsResponse:
+def _get_primary_active_bank(db: Session, tenant_id: str) -> Optional[PaymentAccount]:
+    return (
+        db.execute(
+            select(PaymentAccount)
+            .where(
+                PaymentAccount.tenant_id == tenant_id,
+                PaymentAccount.is_active.is_(True),
+            )
+            .order_by(PaymentAccount.sort_order.asc(), PaymentAccount.id.asc())
+        )
+        .scalars()
+        .first()
+    )
+
+
+def _sync_primary_bank_account(db: Session, tenant: Tenant) -> Optional[PaymentAccount]:
+    """Sinkronkan info rekening utama di Tenant ke tabel payment_accounts agar muncul di POS/Invoice."""
+    primary_bank = _get_primary_active_bank(db, tenant.public_id)
+    b_name = (tenant.bank_name or "").strip()
+    b_num = (tenant.bank_account_number or "").strip()
+    b_holder = (tenant.bank_account_holder or "").strip() or tenant.name
+    if b_name and b_num:
+        if primary_bank is not None:
+            primary_bank.bank_name = b_name
+            primary_bank.account_number = b_num
+            primary_bank.account_holder = b_holder
+        else:
+            primary_bank = PaymentAccount(
+                tenant_id=tenant.public_id,
+                bank_name=b_name,
+                account_number=b_num,
+                account_holder=b_holder,
+                is_active=True,
+                sort_order=0,
+            )
+            db.add(primary_bank)
+    return primary_bank
+
+
+def _to_profile_response(
+    tenant: Tenant,
+    setting: Optional[TenantSetting] = None,
+    primary_bank: Optional[PaymentAccount] = None,
+) -> ProfileSettingsResponse:
+    qris_path = setting.qris_image_path if setting is not None else None
     return ProfileSettingsResponse(
         public_id=tenant.public_id,
         name=tenant.name,
         farm_address=tenant.farm_address or tenant.address,
         logo_path=tenant.logo_path,
         logo_url=_media_url(tenant.logo_path),
+        qris_image_path=qris_path,
+        qris_image_url=_media_url(qris_path),
+        bank_name=tenant.bank_name or (primary_bank.bank_name if primary_bank else None),
+        bank_account_number=tenant.bank_account_number
+        or (primary_bank.account_number if primary_bank else None),
+        bank_account_holder=tenant.bank_account_holder
+        or (primary_bank.account_holder if primary_bank else None),
         is_public_marketplace=tenant.is_public_marketplace,
         biometric_login_enabled=bool(getattr(tenant, "biometric_login_enabled", False)),
         store_slug=tenant.store_slug or tenant.slug,
@@ -198,7 +249,9 @@ def get_profile_settings(
     ).scalar_one_or_none()
     if tenant is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
-    return _to_profile_response(tenant)
+    setting = _get_or_create_pos_setting(db, current_user.tenant_id)
+    primary_bank = _get_primary_active_bank(db, current_user.tenant_id)
+    return _to_profile_response(tenant, setting=setting, primary_bank=primary_bank)
 
 
 @router.put("/profile", response_model=ProfileSettingsResponse)
@@ -217,6 +270,9 @@ def update_profile_settings(
     before_data = {
         "name": tenant.name,
         "farm_address": tenant.farm_address or tenant.address,
+        "bank_name": tenant.bank_name,
+        "bank_account_number": tenant.bank_account_number,
+        "bank_account_holder": tenant.bank_account_holder,
         "is_public_marketplace": tenant.is_public_marketplace,
         "biometric_login_enabled": bool(getattr(tenant, "biometric_login_enabled", False)),
         "store_slug": tenant.store_slug,
@@ -230,6 +286,12 @@ def update_profile_settings(
         cleaned_addr = payload.farm_address.strip() or None
         tenant.farm_address = cleaned_addr
         tenant.address = cleaned_addr
+    if payload.bank_name is not None:
+        tenant.bank_name = payload.bank_name.strip() or None
+    if payload.bank_account_number is not None:
+        tenant.bank_account_number = payload.bank_account_number.strip() or None
+    if payload.bank_account_holder is not None:
+        tenant.bank_account_holder = payload.bank_account_holder.strip() or None
     if payload.is_public_marketplace is not None:
         tenant.is_public_marketplace = payload.is_public_marketplace
     if payload.biometric_login_enabled is not None:
@@ -257,9 +319,19 @@ def update_profile_settings(
         tenant.store_whatsapp = cleaned_wa
         tenant.phone_wa = cleaned_wa
 
+    if (
+        payload.bank_name is not None
+        or payload.bank_account_number is not None
+        or payload.bank_account_holder is not None
+    ):
+        _sync_primary_bank_account(db, tenant)
+
     after_data = {
         "name": tenant.name,
         "farm_address": tenant.farm_address,
+        "bank_name": tenant.bank_name,
+        "bank_account_number": tenant.bank_account_number,
+        "bank_account_holder": tenant.bank_account_holder,
         "is_public_marketplace": tenant.is_public_marketplace,
         "biometric_login_enabled": bool(getattr(tenant, "biometric_login_enabled", False)),
         "store_slug": tenant.store_slug,
@@ -279,7 +351,9 @@ def update_profile_settings(
     )
     db.commit()
     db.refresh(tenant)
-    return _to_profile_response(tenant)
+    setting = _get_or_create_pos_setting(db, current_user.tenant_id)
+    primary_bank = _get_primary_active_bank(db, current_user.tenant_id)
+    return _to_profile_response(tenant, setting=setting, primary_bank=primary_bank)
 
 
 @router.post("/logo", response_model=ProfileSettingsResponse)
@@ -488,6 +562,15 @@ def create_payment_account(
     )
     db.add(account)
     db.flush()
+
+    if account.is_active:
+        tenant_row = db.execute(
+            select(Tenant).where(Tenant.public_id == current_user.tenant_id)
+        ).scalar_one_or_none()
+        if tenant_row is not None and not (tenant_row.bank_account_number or "").strip():
+            tenant_row.bank_name = account.bank_name
+            tenant_row.bank_account_number = account.account_number
+            tenant_row.bank_account_holder = account.account_holder
 
     log_audit(
         db,

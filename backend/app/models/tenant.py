@@ -41,6 +41,9 @@ class Tenant(Base):
     )
     store_whatsapp: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     store_city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    bank_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    bank_account_number: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    bank_account_holder: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
 
     ai_api_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     ai_provider: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)

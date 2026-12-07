@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { PaymentChannelInfoBox } from '../../components/PaymentChannelInfoBox'
 import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
@@ -14,11 +15,13 @@ import {
   type RecurringInvoiceDocumentDto,
 } from '../../services/recurringService'
 import { useAccess } from '../../utils/access'
+import { useAuth } from '../../stores/authStore'
 import { formatRupiah } from '../../utils/formatters'
 
 export function RecurringInvoicePayPage() {
   const { publicId } = useParams<{ publicId: string }>()
   const navigate = useNavigate()
+  const { user } = useAuth()
   const { canAccess } = useAccess()
   const canEdit = canAccess('finance_sak', 'create_edit')
 
@@ -226,6 +229,32 @@ export function RecurringInvoicePayPage() {
                       </div>
                     </div>
                   )}
+
+                  {(paymentMethod === 'qris' || paymentMethod === 'transfer') && (() => {
+                    const selectedAcc =
+                      doc.payment_accounts.find((acc) => acc.public_id === selectedAccountId) ??
+                      doc.payment_accounts[0] ??
+                      null
+                    return (
+                      <PaymentChannelInfoBox
+                        method={paymentMethod}
+                        qrisImageUrl={user?.tenant?.qris_image_url || null}
+                        bankName={selectedAcc?.bank_name || user?.tenant?.bank_name || null}
+                        bankAccountNumber={
+                          selectedAcc?.account_number || user?.tenant?.bank_account_number || null
+                        }
+                        bankAccountHolder={
+                          selectedAcc?.account_holder || user?.tenant?.bank_account_holder || null
+                        }
+                        amount={Number(inv.grand_total)}
+                        farmName={doc.company.farm_name || user?.tenant?.name}
+                        customerName={inv.counterparty_name}
+                        customerWhatsapp={doc.customer?.whatsapp || doc.customer?.phone}
+                        referenceLabel={inv.title || inv.invoice_number}
+                        compact
+                      />
+                    )
+                  })()}
 
                   <div className="flex flex-col gap-1.5">
                     <label

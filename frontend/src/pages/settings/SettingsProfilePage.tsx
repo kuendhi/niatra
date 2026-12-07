@@ -15,7 +15,7 @@ import {
   type TenantAiConfigDto,
 } from '../../services/aiRecapService'
 import { useAuth } from '../../stores/authStore'
-import type { ProfileSettings } from '../../types/niatra'
+import type { PosSettings, ProfileSettings } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
 import { resolveMediaUrl } from '../../utils/media'
 
@@ -27,9 +27,15 @@ export function SettingsProfilePage() {
   const canViewSettings = canAccess('settings', 'view')
   const isOwner = user?.role === 'owner'
 
+  const canEditQris = isOwner || user?.role === 'branch_admin'
+
   const [loading, setLoading] = useState(true)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [logoUrl, setLogoUrl] = useState<string | null>(null)
+  const [qrisImageUrl, setQrisImageUrl] = useState<string | null>(null)
+  const [bankName, setBankName] = useState('')
+  const [bankAccountNumber, setBankAccountNumber] = useState('')
+  const [bankAccountHolder, setBankAccountHolder] = useState('')
   const [name, setName] = useState('')
   const [storeCity, setStoreCity] = useState('')
   const [storeWhatsapp, setStoreWhatsapp] = useState('')
@@ -39,6 +45,7 @@ export function SettingsProfilePage() {
   const [storeSlug, setStoreSlug] = useState('')
   const [saving, setSaving] = useState(false)
   const [uploadingLogo, setUploadingLogo] = useState(false)
+  const [uploadingQris, setUploadingQris] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
 
   const [aiConfig, setAiConfig] = useState<TenantAiConfigDto | null>(null)
@@ -63,6 +70,10 @@ export function SettingsProfilePage() {
       .then(([res, aiRes]) => {
         if (!active) return
         setLogoUrl(res.logo_url)
+        setQrisImageUrl(res.qris_image_url ?? null)
+        setBankName(res.bank_name || '')
+        setBankAccountNumber(res.bank_account_number || '')
+        setBankAccountHolder(res.bank_account_holder || '')
         setName(res.name || '')
         setStoreCity(res.store_city || '')
         setStoreWhatsapp(res.store_whatsapp || '')
@@ -122,6 +133,39 @@ export function SettingsProfilePage() {
     }
   }
 
+  async function handleQrisChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !canEditQris || uploadingQris) return
+
+    setUploadingQris(true)
+    setFeedback({ type: 'ok', text: 'Mengompresi dan menyimpan gambar QRIS outlet ke WebP...' })
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const updated = await apiRequest<PosSettings>('/v1/settings/qris', {
+        method: 'POST',
+        body: formData,
+      })
+      const bustedUrl = updated.qris_image_url
+        ? `${updated.qris_image_url}${updated.qris_image_url.includes('?') ? '&' : '?'}t=${Date.now()}`
+        : null
+      setQrisImageUrl(bustedUrl)
+      await refreshUser()
+      setFeedback({
+        type: 'ok',
+        text: 'Gambar QRIS outlet berhasil disimpan dan otomatis muncul di semua pembayaran.',
+      })
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : 'Gagal mengunggah gambar QRIS outlet.',
+      })
+    } finally {
+      setUploadingQris(false)
+    }
+  }
+
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!isOwner || saving) return
@@ -135,17 +179,24 @@ export function SettingsProfilePage() {
           store_city: storeCity.trim() || null,
           store_whatsapp: storeWhatsapp.trim() || null,
           farm_address: farmAddress.trim() || null,
+          bank_name: bankName.trim() || null,
+          bank_account_number: bankAccountNumber.trim() || null,
+          bank_account_holder: bankAccountHolder.trim() || null,
           is_public_marketplace: isPublicMarketplace,
           biometric_login_enabled: biometricLoginEnabled,
           store_slug: storeSlug.trim() || null,
         }),
       })
       setLogoUrl(updated.logo_url)
+      setQrisImageUrl(updated.qris_image_url ?? qrisImageUrl)
+      setBankName(updated.bank_name || '')
+      setBankAccountNumber(updated.bank_account_number || '')
+      setBankAccountHolder(updated.bank_account_holder || '')
       setStoreSlug(updated.store_slug || '')
       await refreshUser()
       setFeedback({
         type: 'ok',
-        text: 'Profil Farm & pengaturan Marketplace berhasil disimpan.',
+        text: 'Profil Farm, Rekening Transfer & pengaturan berhasil disimpan.',
       })
     } catch (err) {
       setFeedback({
@@ -168,6 +219,7 @@ export function SettingsProfilePage() {
   }
 
   const logoSrc = resolveMediaUrl(logoUrl)
+  const qrisSrc = resolveMediaUrl(qrisImageUrl)
 
   return (
     <AppShell title="Profil & Marketplace" subtitle="Logo, Identitas Farm & Privasi">
@@ -310,6 +362,123 @@ export function SettingsProfilePage() {
                       onChange={(nextAddr) => setFarmAddress(nextAddr.slice(0, 500))}
                       label="Ambil Alamat GPS Farm"
                     />
+                  </div>
+                </div>
+              </section>
+
+              {/* Pengaturan QRIS & Rekening Transfer Utama Outlet/Vendor */}
+              <section
+                data-testid="settings-qris-bank-card"
+                className="pond-card border-[var(--blue-pond)]/30 p-3 lg:p-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                      Pembayaran Otomatis
+                    </span>
+                    <h2 className="pond-h2 mt-1 text-[var(--blue-navy-text)]">
+                      QRIS Statis &amp; Rekening Transfer Outlet
+                    </h2>
+                    <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                      Foto QRIS dan info rekening ini otomatis muncul di Kasir POS, Wizard Penjualan, Kuitansi, Piutang, dan siap dikirim ke WhatsApp pembeli.
+                    </p>
+                  </div>
+                  <Link
+                    to="/app/settings/payment-methods"
+                    className="inline-flex min-h-[38px] items-center rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-2.5 text-[11.5px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                  >
+                    Kelola Banyak Rekening &rarr;
+                  </Link>
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
+                  <div className="flex items-center gap-3 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] p-3 lg:col-span-5">
+                    <div className="flex h-[84px] w-[84px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--border)] bg-white">
+                      {qrisSrc ? (
+                        <img
+                          src={qrisSrc}
+                          alt="QRIS Outlet"
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <span className="pond-meta px-1 text-center font-bold text-[var(--text-muted)]">
+                          QRIS
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[12.5px] font-bold text-[var(--blue-navy-text)]">
+                        Gambar QRIS Outlet
+                      </p>
+                      <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                        Otomatis dikompresi WebP &amp; langsung tampil saat metode QRIS dipilih.
+                      </p>
+                      {canEditQris && (
+                        <label className="mt-2 inline-flex min-h-[44px] cursor-pointer items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#E6F4FB]">
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={(e) => void handleQrisChange(e)}
+                            disabled={uploadingQris}
+                            data-testid="settings-qris-file-input"
+                            className="hidden"
+                          />
+                          {uploadingQris
+                            ? 'Mengunggah QRIS...'
+                            : qrisSrc
+                              ? 'Ganti Gambar QRIS'
+                              : '+ Upload Gambar QRIS'}
+                        </label>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:col-span-7">
+                    <div>
+                      <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+                        Nama Bank
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        disabled={!isOwner}
+                        value={bankName}
+                        onChange={(e) => setBankName(e.target.value)}
+                        data-testid="settings-bank-name-input"
+                        placeholder="BCA / BRI / Mandiri"
+                        className="pond-input min-h-[44px] w-full px-3 text-[13.5px] font-medium disabled:opacity-65"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+                        Nomor Rekening
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        disabled={!isOwner}
+                        value={bankAccountNumber}
+                        onChange={(e) => setBankAccountNumber(e.target.value)}
+                        data-testid="settings-bank-number-input"
+                        placeholder="1234567890"
+                        className="pond-input min-h-[44px] w-full px-3 font-mono text-[13.5px] font-bold disabled:opacity-65"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">
+                        Nama Pemilik Rekening (a.n.)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        disabled={!isOwner}
+                        value={bankAccountHolder}
+                        onChange={(e) => setBankAccountHolder(e.target.value)}
+                        data-testid="settings-bank-holder-input"
+                        placeholder="a.n. Nama Pemilik"
+                        className="pond-input min-h-[44px] w-full px-3 text-[13.5px] font-medium disabled:opacity-65"
+                      />
+                    </div>
                   </div>
                 </div>
               </section>

@@ -276,6 +276,9 @@ class PosBootstrapReceiptSettings(BaseModel):
     receipt_header_note: Optional[str]
     receipt_footer_note: Optional[str]
     qris_image_url: Optional[str]
+    bank_name: Optional[str] = None
+    bank_account_number: Optional[str] = None
+    bank_account_holder: Optional[str] = None
 
 
 class PosBootstrapResponse(BaseModel):

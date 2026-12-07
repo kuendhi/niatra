@@ -11,6 +11,11 @@ class ProfileSettingsResponse(BaseModel):
     farm_address: Optional[str]
     logo_path: Optional[str]
     logo_url: Optional[str]
+    qris_image_path: Optional[str] = None
+    qris_image_url: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_account_number: Optional[str] = None
+    bank_account_holder: Optional[str] = None
     is_public_marketplace: bool
     biometric_login_enabled: bool = False
     store_slug: Optional[str]
@@ -21,6 +26,9 @@ class ProfileSettingsResponse(BaseModel):
 class ProfileSettingsUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=150)
     farm_address: Optional[str] = Field(default=None, max_length=500)
+    bank_name: Optional[str] = Field(default=None, max_length=80)
+    bank_account_number: Optional[str] = Field(default=None, max_length=60)
+    bank_account_holder: Optional[str] = Field(default=None, max_length=120)
     is_public_marketplace: Optional[bool] = None
     biometric_login_enabled: Optional[bool] = None
     store_slug: Optional[str] = Field(default=None, min_length=3, max_length=100)

@@ -5,6 +5,7 @@ import { AppShell } from '../../components/AppShell'
 import { BarcodeCameraScannerModal } from '../../components/BarcodeCameraScannerModal'
 import { BottomSheetModal } from '../../components/BottomSheetModal'
 import { CustomerCreditBanner } from '../../components/CustomerCreditBanner'
+import { PaymentChannelInfoBox } from '../../components/PaymentChannelInfoBox'
 import { RupiahInput } from '../../components/RupiahInput'
 import {
   SaleShippingSection,
@@ -36,6 +37,7 @@ import {
   type ShippingPayer,
 } from '../../services/posService'
 import { useAccess } from '../../utils/access'
+import { useAuth } from '../../stores/authStore'
 import { useSyncStatus } from '../../stores/syncStore'
 import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import {
@@ -51,7 +53,6 @@ import {
   normalizeBarcodeInput,
 } from '../../utils/barcodeFormat'
 import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
-import { resolveMediaUrl } from '../../utils/media'
 
 interface WizardSaleRow {
   rowId: string
@@ -95,6 +96,7 @@ function makeEmptyRow(): WizardSaleRow {
 }
 
 export function SaleWizardPage() {
+  const { user } = useAuth()
   const { canAccess } = useAccess()
   const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canCreate = canAccess('pos', 'create_edit')
@@ -150,7 +152,6 @@ export function SaleWizardPage() {
     dt.setDate(dt.getDate() + 7)
     return dt.toISOString().slice(0, 10)
   })
-  const [showQrisBox, setShowQrisBox] = useState(false)
 
   const [submitting, setSubmitting] = useState(false)
   const [imageBusyCount, setImageBusyCount] = useState(0)
@@ -592,7 +593,6 @@ export function SaleWizardPage() {
     setDiscountInput('')
     setPaymentMethod(boot?.active_payment_methods[0] || 'cash')
     setDpAmountInput('')
-    setShowQrisBox(false)
     setCreatedSale(null)
     setPrintFeedback('')
     setErrorMsg('')
@@ -1407,10 +1407,7 @@ export function SaleWizardPage() {
                   <button
                     key={method}
                     type="button"
-                    onClick={() => {
-                      setPaymentMethod(method)
-                      setShowQrisBox(method === 'qris')
-                    }}
+                    onClick={() => setPaymentMethod(method)}
                     className={`min-h-[48px] rounded-[12px] border px-3 text-[13.5px] font-extrabold transition ${
                       selected
                         ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white shadow-sm'
@@ -1449,24 +1446,49 @@ export function SaleWizardPage() {
               </div>
             )}
 
-          {paymentMethod === 'qris' && boot?.settings.qris_image_url && (
-            <div className="flex flex-col items-center gap-2 rounded-[12px] border border-[#2EC5E6] bg-white p-3">
-              <button
-                type="button"
-                onClick={() => setShowQrisBox((prev) => !prev)}
-                className="text-[12px] font-extrabold text-[#0A6EBD] underline"
-              >
-                {showQrisBox ? 'Sembunyikan Gambar QRIS' : 'Tampilkan Gambar QRIS'}
-              </button>
-              {showQrisBox && (
-                <img
-                  src={resolveMediaUrl(boot.settings.qris_image_url)}
-                  alt="QRIS Pembayaran"
-                  className="max-h-56 w-auto rounded-[10px] border border-[#D6EBF7] object-contain"
-                />
-              )}
-            </div>
-          )}
+          {(paymentMethod === 'transfer' ||
+            paymentMethod === 'qris' ||
+            (paymentMethod === 'tempo' && (dpChannel === 'transfer' || dpChannel === 'qris'))) && (() => {
+            const activeAcc =
+              boot?.payment_accounts.find((a) => a.public_id === selectedAccountId) ??
+              boot?.payment_accounts[0] ??
+              null
+            const effectiveCh = paymentMethod === 'tempo' ? dpChannel : paymentMethod
+            return (
+              <PaymentChannelInfoBox
+                method={effectiveCh}
+                qrisImageUrl={
+                  boot?.settings.qris_image_url || user?.tenant?.qris_image_url || null
+                }
+                bankName={
+                  activeAcc?.bank_name ||
+                  boot?.settings.bank_name ||
+                  user?.tenant?.bank_name ||
+                  null
+                }
+                bankAccountNumber={
+                  activeAcc?.account_number ||
+                  boot?.settings.bank_account_number ||
+                  user?.tenant?.bank_account_number ||
+                  null
+                }
+                bankAccountHolder={
+                  activeAcc?.account_holder ||
+                  boot?.settings.bank_account_holder ||
+                  user?.tenant?.bank_account_holder ||
+                  null
+                }
+                amount={
+                  paymentMethod === 'tempo'
+                    ? Number(dpAmountInput) || grandTotalCents / 100
+                    : grandTotalCents / 100
+                }
+                farmName={boot?.settings.farm_name || user?.tenant?.name}
+                customerName={matchedCustomerCredit?.name || customerName}
+                customerWhatsapp={customerWa}
+              />
+            )
+          })()}
 
           {paymentMethod === 'tempo' && (
             <div className="space-y-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] p-3">

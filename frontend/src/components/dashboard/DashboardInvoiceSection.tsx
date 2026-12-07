@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
+import { PaymentChannelInfoBox } from '../PaymentChannelInfoBox'
 import { RupiahInput } from '../RupiahInput'
 import { SmartCustomerNameInput } from '../SmartCustomerNameInput'
 import { VoiceMicButton } from '../VoiceMicButton'
@@ -31,6 +32,7 @@ import {
   type PosBootstrapDto,
 } from '../../services/posService'
 import { useAccess } from '../../utils/access'
+import { useAuth } from '../../stores/authStore'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 
@@ -181,6 +183,7 @@ export function DashboardInvoiceSection({
   onSummaryLoaded,
 }: DashboardInvoiceSectionProps) {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const { canAccess } = useAccess()
   const canViewInvoices = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
   const canCreateInvoices =
@@ -920,6 +923,41 @@ export function DashboardInvoiceSection({
                   <VoiceMicButton value={notes} onChange={setNotes} label="Dikte Catatan" />
                 </div>
               </div>
+
+              {(paymentMethod === 'qris' || paymentMethod === 'transfer') && (() => {
+                const primaryAcc = bootstrap?.payment_accounts?.[0] ?? null
+                return (
+                  <PaymentChannelInfoBox
+                    method={paymentMethod}
+                    qrisImageUrl={
+                      bootstrap?.settings.qris_image_url || user?.tenant?.qris_image_url || null
+                    }
+                    bankName={
+                      primaryAcc?.bank_name ||
+                      bootstrap?.settings.bank_name ||
+                      user?.tenant?.bank_name ||
+                      null
+                    }
+                    bankAccountNumber={
+                      primaryAcc?.account_number ||
+                      bootstrap?.settings.bank_account_number ||
+                      user?.tenant?.bank_account_number ||
+                      null
+                    }
+                    bankAccountHolder={
+                      primaryAcc?.account_holder ||
+                      bootstrap?.settings.bank_account_holder ||
+                      user?.tenant?.bank_account_holder ||
+                      null
+                    }
+                    amount={Number(initialPaidInput) > 0 ? Number(initialPaidInput) : stepTotalAmount}
+                    farmName={bootstrap?.settings.farm_name || user?.tenant?.name}
+                    customerName={customerName}
+                    customerWhatsapp={customerWhatsapp}
+                    compact
+                  />
+                )
+              })()}
 
               <div className="flex justify-between gap-2">
                 <button

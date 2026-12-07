@@ -17,6 +17,10 @@ export interface TenantSummary {
   is_public_marketplace: boolean
   biometric_login_enabled?: boolean
   logo_url?: string | null
+  qris_image_url?: string | null
+  bank_name?: string | null
+  bank_account_number?: string | null
+  bank_account_holder?: string | null
 }
 
 export interface ModulePermissionSet {
@@ -88,6 +92,10 @@ export interface TenantSettings {
   is_public_marketplace: boolean
   biometric_login_enabled?: boolean
   logo_url?: string | null
+  qris_image_url?: string | null
+  bank_name?: string | null
+  bank_account_number?: string | null
+  bank_account_holder?: string | null
 }
 
 export interface BranchItem {
@@ -205,6 +213,11 @@ export interface ProfileSettings {
   farm_address: string | null
   logo_path: string | null
   logo_url: string | null
+  qris_image_path?: string | null
+  qris_image_url?: string | null
+  bank_name?: string | null
+  bank_account_number?: string | null
+  bank_account_holder?: string | null
   is_public_marketplace: boolean
   biometric_login_enabled?: boolean
   store_slug: string | null

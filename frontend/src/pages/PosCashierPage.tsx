@@ -6,6 +6,7 @@ import { BarcodeCameraScannerModal } from '../components/BarcodeCameraScannerMod
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { CustomerCreditBanner } from '../components/CustomerCreditBanner'
 import { GpsAddressCaptureButton } from '../components/GpsAddressCaptureButton'
+import { PaymentChannelInfoBox } from '../components/PaymentChannelInfoBox'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../components/ImagePreviewLightbox'
 import { RupiahInput } from '../components/RupiahInput'
 import { VoiceMicButton } from '../components/VoiceMicButton'
@@ -47,6 +48,7 @@ import { type MasterItemLookupDto } from '../services/masterItemService'
 import { useAccess } from '../utils/access'
 import { formatBarcodeLabel, isLikelyBarcodeQuery, normalizeBarcodeInput } from '../utils/barcodeFormat'
 import { type SyncStatusEventDetail } from '../utils/androidBridge'
+import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import {
   buildItemAntiLossMessage,
@@ -94,6 +96,7 @@ function defaultDueDate(): string {
 }
 
 export function PosCashierPage() {
+  const { user } = useAuth()
   const { canAccess } = useAccess()
   const { isOnline, pendingCount, syncing } = useSyncStatus()
   const canViewPos = canAccess('pos', 'view')
@@ -1010,7 +1013,26 @@ export function PosCashierPage() {
   function renderCartAndPaymentPanel(inSheet: boolean) {
     const activeMethods = bootstrap?.active_payment_methods ?? ['cash']
     const payAccounts = bootstrap?.payment_accounts ?? []
-    const qrisUrl = resolveMediaUrl(bootstrap?.settings.qris_image_url)
+    const activeQrisUrl =
+      bootstrap?.settings.qris_image_url || user?.tenant?.qris_image_url || null
+    const selectedPayAcc =
+      payAccounts.find((acc) => acc.public_id === selectedAccountPublicId) ?? payAccounts[0] ?? null
+    const effectiveChannel = paymentMethod === 'tempo' ? dpChannel : paymentMethod
+    const activeBankName =
+      selectedPayAcc?.bank_name ||
+      bootstrap?.settings.bank_name ||
+      user?.tenant?.bank_name ||
+      null
+    const activeBankNumber =
+      selectedPayAcc?.account_number ||
+      bootstrap?.settings.bank_account_number ||
+      user?.tenant?.bank_account_number ||
+      null
+    const activeBankHolder =
+      selectedPayAcc?.account_holder ||
+      bootstrap?.settings.bank_account_holder ||
+      user?.tenant?.bank_account_holder ||
+      null
 
     return (
       <div className="flex flex-col gap-2.5">
@@ -1266,14 +1288,24 @@ export function PosCashierPage() {
               </div>
             )}
 
-          {paymentMethod === 'qris' && (
-            <button
-              type="button"
-              onClick={() => setQrisModalOpen(true)}
-              className="pond-btn-secondary w-full min-h-[42px] px-3 text-[12.5px]"
-            >
-              Tampilkan QRIS Besar ({qrisUrl ? 'Siap Scan' : 'Cek Pengaturan'})
-            </button>
+          {(effectiveChannel === 'transfer' || effectiveChannel === 'qris') && (
+            <PaymentChannelInfoBox
+              method={effectiveChannel}
+              qrisImageUrl={activeQrisUrl}
+              bankName={activeBankName}
+              bankAccountNumber={activeBankNumber}
+              bankAccountHolder={activeBankHolder}
+              amount={
+                paymentMethod === 'tempo'
+                  ? Number(paidAmountInput) || cartTotals.grandTotalCents / 100
+                  : cartTotals.grandTotalCents / 100
+              }
+              farmName={bootstrap?.settings.farm_name || user?.tenant?.name}
+              customerName={customerName}
+              customerWhatsapp={customerWhatsapp}
+              onZoomQris={() => setQrisModalOpen(true)}
+              compact
+            />
           )}
 
           {paymentMethod === 'tempo' && (

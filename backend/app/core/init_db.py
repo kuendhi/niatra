@@ -923,6 +923,25 @@ def _ensure_phase43a_marketplace_item_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase51a_tenant_bank_columns() -> None:
+    """Tambahkan kolom rekening utama outlet/vendor pada tabel tenants secara idempoten (TASK_51A)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("tenants"):
+        return
+    tenant_cols = {c["name"] for c in inspector.get_columns("tenants")}
+    statements = []
+    if "bank_name" not in tenant_cols:
+        statements.append("ALTER TABLE tenants ADD COLUMN bank_name VARCHAR(80) NULL")
+    if "bank_account_number" not in tenant_cols:
+        statements.append("ALTER TABLE tenants ADD COLUMN bank_account_number VARCHAR(60) NULL")
+    if "bank_account_holder" not in tenant_cols:
+        statements.append("ALTER TABLE tenants ADD COLUMN bank_account_holder VARCHAR(120) NULL")
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -949,6 +968,7 @@ def run_migrations() -> None:
     _ensure_phase32b_barcode_columns()
     _ensure_phase40a_invoice_payment_columns()
     _ensure_phase43a_marketplace_item_columns()
+    _ensure_phase51a_tenant_bank_columns()
     _ensure_all_tenants_coa()
 
 

@@ -59,6 +59,10 @@ class TenantSummary(BaseModel):
     is_public_marketplace: bool
     biometric_login_enabled: bool = False
     logo_url: Optional[str] = None
+    qris_image_url: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_account_number: Optional[str] = None
+    bank_account_holder: Optional[str] = None
 
 
 class UserProfileResponse(BaseModel):

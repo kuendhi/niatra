@@ -220,6 +220,9 @@ export interface PosBootstrapReceiptSettings {
   receipt_header_note: string | null
   receipt_footer_note: string | null
   qris_image_url: string | null
+  bank_name?: string | null
+  bank_account_number?: string | null
+  bank_account_holder?: string | null
 }
 
 export interface PosBootstrapDto {

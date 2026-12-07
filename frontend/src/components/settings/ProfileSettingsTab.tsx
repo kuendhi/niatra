@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, apiRequest } from '../../services/api'
-import type { ProfileSettings, TenantAddonsSummary } from '../../types/niatra'
+import type { PosSettings, ProfileSettings, TenantAddonsSummary } from '../../types/niatra'
 import { resolveMediaUrl } from '../../utils/media'
 import { GpsAddressCaptureButton } from '../GpsAddressCaptureButton'
 
@@ -26,10 +26,15 @@ export function ProfileSettingsTab({
   const [storeCity, setStoreCity] = useState('')
   const [storeWhatsapp, setStoreWhatsapp] = useState('')
   const [farmAddress, setFarmAddress] = useState('')
+  const [bankName, setBankName] = useState('')
+  const [bankAccountNumber, setBankAccountNumber] = useState('')
+  const [bankAccountHolder, setBankAccountHolder] = useState('')
+  const [qrisImageUrl, setQrisImageUrl] = useState<string | null>(null)
   const [isPublicMarketplace, setIsPublicMarketplace] = useState(false)
   const [storeSlug, setStoreSlug] = useState('')
   const [saving, setSaving] = useState(false)
   const [uploadingLogo, setUploadingLogo] = useState(false)
+  const [uploadingQris, setUploadingQris] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
   const [addonsSummary, setAddonsSummary] = useState<TenantAddonsSummary | null>(null)
 
@@ -54,6 +59,10 @@ export function ProfileSettingsTab({
     setStoreCity(profile.store_city || '')
     setStoreWhatsapp(profile.store_whatsapp || '')
     setFarmAddress(profile.farm_address || '')
+    setBankName(profile.bank_name || '')
+    setBankAccountNumber(profile.bank_account_number || '')
+    setBankAccountHolder(profile.bank_account_holder || '')
+    setQrisImageUrl(profile.qris_image_url ?? null)
     setIsPublicMarketplace(profile.is_public_marketplace)
     setStoreSlug(profile.store_slug || '')
   }, [profile])
@@ -91,6 +100,43 @@ export function ProfileSettingsTab({
     }
   }
 
+  async function handleQrisChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !isOwner || uploadingQris) return
+
+    setUploadingQris(true)
+    onFeedback('ok', 'Mengompresi dan menyimpan gambar QRIS outlet ke WebP...')
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const updated = await apiRequest<PosSettings>('/v1/settings/qris', {
+        method: 'POST',
+        body: formData,
+      })
+      const bustedUrl = updated.qris_image_url
+        ? `${updated.qris_image_url}${updated.qris_image_url.includes('?') ? '&' : '?'}t=${Date.now()}`
+        : null
+      setQrisImageUrl(bustedUrl)
+      if (profile) {
+        onProfileUpdated({
+          ...profile,
+          qris_image_url: bustedUrl,
+          qris_image_path: updated.qris_image_path,
+        })
+      }
+      await onRefreshUser()
+      onFeedback('ok', 'Gambar QRIS outlet berhasil diperbarui.')
+    } catch (err) {
+      onFeedback(
+        'err',
+        err instanceof ApiError ? err.message : 'Gagal mengunggah gambar QRIS.',
+      )
+    } finally {
+      setUploadingQris(false)
+    }
+  }
+
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!isOwner || saving) return
@@ -103,13 +149,16 @@ export function ProfileSettingsTab({
           store_city: storeCity.trim() || null,
           store_whatsapp: storeWhatsapp.trim() || null,
           farm_address: farmAddress.trim() || null,
+          bank_name: bankName.trim() || null,
+          bank_account_number: bankAccountNumber.trim() || null,
+          bank_account_holder: bankAccountHolder.trim() || null,
           is_public_marketplace: isPublicMarketplace,
           store_slug: storeSlug.trim() || null,
         }),
       })
       onProfileUpdated(updated)
       await onRefreshUser()
-      onFeedback('ok', 'Profil Farm & pengaturan Marketplace berhasil disimpan.')
+      onFeedback('ok', 'Profil Farm, Rekening Transfer & pengaturan berhasil disimpan.')
     } catch (err) {
       onFeedback(
         'err',
@@ -131,6 +180,7 @@ export function ProfileSettingsTab({
   }
 
   const logoSrc = resolveMediaUrl(profile?.logo_url)
+  const qrisSrc = resolveMediaUrl(qrisImageUrl ?? profile?.qris_image_url)
 
   return (
     <form onSubmit={handleSave} className="flex flex-col gap-[8px] lg:gap-4">
@@ -247,6 +297,78 @@ export function ProfileSettingsTab({
               onChange={(nextAddr) => setFarmAddress(nextAddr.slice(0, 500))}
               label="Ambil Alamat GPS Farm"
             />
+          </div>
+        </div>
+      </section>
+
+      {/* QRIS & Rekening Transfer Utama */}
+      <section className="pond-card border-[var(--blue-pond)]/30 p-3 lg:p-5">
+        <h2 className="pond-h2 text-[var(--blue-navy-text)]">QRIS Statis &amp; Rekening Transfer Outlet</h2>
+        <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+          Otomatis tampil di Kasir POS, Wizard Penjualan, Kuitansi, &amp; Pelunasan dengan tombol kirim WhatsApp.
+        </p>
+        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
+          <div className="flex items-center gap-3 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] p-3 lg:col-span-5">
+            <div className="flex h-[76px] w-[76px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--border)] bg-white">
+              {qrisSrc ? (
+                <img src={qrisSrc} alt="QRIS Outlet" className="h-full w-full object-contain" />
+              ) : (
+                <span className="pond-meta font-bold text-[var(--text-muted)]">QRIS</span>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] font-bold text-[var(--blue-navy-text)]">Gambar QRIS</p>
+              {isOwner && (
+                <label className="mt-1.5 inline-flex min-h-[40px] cursor-pointer items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD]">
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleQrisChange}
+                    disabled={uploadingQris}
+                    className="hidden"
+                  />
+                  {uploadingQris ? 'Mengunggah...' : qrisSrc ? 'Ganti QRIS' : '+ Upload QRIS'}
+                </label>
+              )}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:col-span-7">
+            <div>
+              <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">Nama Bank</label>
+              <input
+                type="text"
+                maxLength={80}
+                disabled={!isOwner}
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="BCA / BRI / Mandiri"
+                className="pond-input min-h-[44px] w-full px-3 text-[13px] disabled:opacity-65"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">Nomor Rekening</label>
+              <input
+                type="text"
+                maxLength={60}
+                disabled={!isOwner}
+                value={bankAccountNumber}
+                onChange={(e) => setBankAccountNumber(e.target.value)}
+                placeholder="1234567890"
+                className="pond-input min-h-[44px] w-full px-3 font-mono text-[13px] font-bold disabled:opacity-65"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[12px] font-bold text-[var(--blue-navy-text)]">Atas Nama (a.n.)</label>
+              <input
+                type="text"
+                maxLength={120}
+                disabled={!isOwner}
+                value={bankAccountHolder}
+                onChange={(e) => setBankAccountHolder(e.target.value)}
+                placeholder="a.n. Nama Pemilik"
+                className="pond-input min-h-[44px] w-full px-3 text-[13px] disabled:opacity-65"
+              />
+            </div>
           </div>
         </div>
       </section>

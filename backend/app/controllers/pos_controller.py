@@ -384,6 +384,19 @@ def get_pos_bootstrap(
         .scalars()
         .all()
     )
+    if not pay_accounts and (tenant.bank_name or "").strip() and (tenant.bank_account_number or "").strip():
+        fallback_account = PaymentAccount(
+            tenant_id=tenant_id,
+            bank_name=tenant.bank_name.strip(),
+            account_number=tenant.bank_account_number.strip(),
+            account_holder=(tenant.bank_account_holder or tenant.name or "").strip(),
+            is_active=True,
+            sort_order=0,
+        )
+        db.add(fallback_account)
+        db.flush()
+        pay_accounts = [fallback_account]
+    primary_bank = pay_accounts[0] if pay_accounts else None
     shipping_rates = (
         db.execute(
             select(TenantShippingRate)
@@ -478,6 +491,11 @@ def get_pos_bootstrap(
             receipt_header_note=setting.receipt_header_note,
             receipt_footer_note=setting.receipt_footer_note,
             qris_image_url=f"/{setting.qris_image_path}" if setting.qris_image_path else None,
+            bank_name=tenant.bank_name or (primary_bank.bank_name if primary_bank else None),
+            bank_account_number=tenant.bank_account_number
+            or (primary_bank.account_number if primary_bank else None),
+            bank_account_holder=tenant.bank_account_holder
+            or (primary_bank.account_holder if primary_bank else None),
         ),
         active_payment_methods=active_methods,
         payment_accounts=[PosBootstrapPaymentAccount.model_validate(a) for a in pay_accounts],

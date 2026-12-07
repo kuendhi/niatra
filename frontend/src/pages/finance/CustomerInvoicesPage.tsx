@@ -5,6 +5,7 @@ import { AppShell } from '../../components/AppShell'
 import { BottomSheetModal } from '../../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { GpsAddressCaptureButton } from '../../components/GpsAddressCaptureButton'
+import { PaymentChannelInfoBox } from '../../components/PaymentChannelInfoBox'
 import { RupiahInput } from '../../components/RupiahInput'
 import { SmartCustomerNameInput } from '../../components/SmartCustomerNameInput'
 import { VoiceMicButton } from '../../components/VoiceMicButton'
@@ -1459,6 +1460,46 @@ export function CustomerInvoicesPage() {
                   </div>
                 )}
 
+                {(paymentMethod === 'qris' || paymentMethod === 'transfer') && (() => {
+                  const selectedAcc =
+                    bootstrap?.payment_accounts.find((a) => a.public_id === paymentAccountId) ??
+                    bootstrap?.payment_accounts[0] ??
+                    null
+                  return (
+                    <div className="sm:col-span-3">
+                      <PaymentChannelInfoBox
+                        method={paymentMethod}
+                        qrisImageUrl={
+                          bootstrap?.settings.qris_image_url || user?.tenant?.qris_image_url || null
+                        }
+                        bankName={
+                          selectedAcc?.bank_name ||
+                          bootstrap?.settings.bank_name ||
+                          user?.tenant?.bank_name ||
+                          null
+                        }
+                        bankAccountNumber={
+                          selectedAcc?.account_number ||
+                          bootstrap?.settings.bank_account_number ||
+                          user?.tenant?.bank_account_number ||
+                          null
+                        }
+                        bankAccountHolder={
+                          selectedAcc?.account_holder ||
+                          bootstrap?.settings.bank_account_holder ||
+                          user?.tenant?.bank_account_holder ||
+                          null
+                        }
+                        amount={Number(initialPaidInput) > 0 ? Number(initialPaidInput) : draftTotalAmount}
+                        farmName={bootstrap?.settings.farm_name || user?.tenant?.name}
+                        customerName={customerName}
+                        customerWhatsapp={customerWhatsapp}
+                        compact
+                      />
+                    </div>
+                  )
+                })()}
+
                 <div className="flex flex-col gap-1.5 sm:col-span-3">
                   <label className="pond-meta block font-bold text-[#0B2A3F]">
                     Catatan Tagihan (Opsional)
@@ -2106,6 +2147,45 @@ export function CustomerInvoicesPage() {
                       </select>
                     </div>
                   )}
+
+                  {(payMethod === 'qris' || payMethod === 'transfer') && (() => {
+                    const selectedPayAcc =
+                      bootstrap?.payment_accounts.find((a) => a.public_id === payAccountId) ??
+                      bootstrap?.payment_accounts[0] ??
+                      null
+                    return (
+                      <PaymentChannelInfoBox
+                        method={payMethod}
+                        qrisImageUrl={
+                          bootstrap?.settings.qris_image_url || user?.tenant?.qris_image_url || null
+                        }
+                        bankName={
+                          selectedPayAcc?.bank_name ||
+                          bootstrap?.settings.bank_name ||
+                          user?.tenant?.bank_name ||
+                          null
+                        }
+                        bankAccountNumber={
+                          selectedPayAcc?.account_number ||
+                          bootstrap?.settings.bank_account_number ||
+                          user?.tenant?.bank_account_number ||
+                          null
+                        }
+                        bankAccountHolder={
+                          selectedPayAcc?.account_holder ||
+                          bootstrap?.settings.bank_account_holder ||
+                          user?.tenant?.bank_account_holder ||
+                          null
+                        }
+                        amount={enteredNum > 0 ? enteredNum : remainingNum}
+                        farmName={bootstrap?.settings.farm_name || user?.tenant?.name}
+                        customerName={payTarget.customer_name}
+                        customerWhatsapp={payTarget.customer_whatsapp}
+                        referenceLabel={payTarget.invoice_no}
+                        compact
+                      />
+                    )
+                  })()}
 
                   <div className="flex flex-col gap-1.5">
                     <label className="pond-meta block font-bold text-[#0B2A3F]">
