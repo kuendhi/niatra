@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { BottomSheetModal } from '../../components/BottomSheetModal'
@@ -30,6 +30,7 @@ import {
   buildInvoiceWhatsappUrl,
   createCustomerInvoice,
   formatInvoicePaymentMethodLabel,
+  getCustomerInvoiceDetail,
   getCustomerInvoiceSummary,
   getCustomerInvoices,
   importCustomerInvoicesFile,
@@ -71,7 +72,8 @@ function formatDayHeading(isoDate: string): string {
 export function CustomerInvoicesPage() {
   const { user } = useAuth()
   const { canAccess } = useAccess()
-  const [searchParams] = useSearchParams()
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const canView = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
   const canCreateEdit =
@@ -87,7 +89,10 @@ export function CustomerInvoicesPage() {
 
   // Filter daftar riwayat
   const [statusFilter, setStatusFilter] = useState<InvoiceStatus | ''>('')
-  const [modeFilter, setModeFilter] = useState<BillingMode | ''>('')
+  const [modeFilter, setModeFilter] = useState<BillingMode | ''>(() => {
+    const mode = searchParams.get('mode')
+    return mode === 'recurring' || mode === 'one_time' ? mode : ''
+  })
   const [searchQuery, setSearchQuery] = useState('')
 
   // Accordion hari & per tagihan (keduanya tertutup default)
@@ -138,6 +143,7 @@ export function CustomerInvoicesPage() {
   const [paying, setPaying] = useState(false)
 
   const recurringTriggeredRef = useRef(false)
+  const handledPayIdRef = useRef<string | null>(null)
   const canViewCost = Boolean(bootstrap?.can_view_cost)
   const itemSuggestions = useMemo(() => {
     const names = new Set<string>()
@@ -213,6 +219,78 @@ export function CustomerInvoicesPage() {
       void loadData(false)
     }
   }, [canCreateEdit, canView, loadData])
+
+  // Tangani deep-link ?pay=<public_id> dari tombol "Terima Bayar" cepat di Dashboard
+  useEffect(() => {
+    if (!canView) return
+    const payId = (searchParams.get('pay') || '').trim()
+    if (!payId || handledPayIdRef.current === payId) return
+
+    const stateInv = (
+      location.state as { quickPayInvoice?: CustomerInvoiceDto } | null
+    )?.quickPayInvoice
+    const matchedInList = invoices.find((it) => it.public_id === payId)
+    const fastCandidate =
+      stateInv && stateInv.public_id === payId ? stateInv : matchedInList || null
+
+    if (!fastCandidate && loading) {
+      return
+    }
+
+    let cancelled = false
+    const applyDeepLinkTarget = (inv: CustomerInvoiceDto) => {
+      if (cancelled) return
+      handledPayIdRef.current = payId
+      setOpenDays((prev) => ({ ...prev, [inv.invoice_date]: true }))
+      setOpenInvoiceIds((prev) => ({ ...prev, [inv.public_id]: true }))
+      if (canCreateEdit && inv.status !== 'paid' && Number(inv.remaining_amount) > 0) {
+        setPayTarget(inv)
+        setPayAmountInput(String(Math.round(Number(inv.remaining_amount) || 0)))
+        setPayMethod('qris')
+        setPayMethodLabel('')
+        setPayNotes('')
+      } else if (inv.status === 'paid' || Number(inv.remaining_amount) <= 0) {
+        setNoticeMsg(`Kuitansi ${inv.invoice_no} (${inv.customer_name}) sudah berstatus Lunas.`)
+      }
+      const next = new URLSearchParams(searchParams)
+      next.delete('pay')
+      setSearchParams(next, { replace: true })
+    }
+
+    if (fastCandidate) {
+      applyDeepLinkTarget(fastCandidate)
+      return () => {
+        cancelled = true
+      }
+    }
+
+    void getCustomerInvoiceDetail(payId)
+      .then((inv) => {
+        applyDeepLinkTarget(inv)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        handledPayIdRef.current = payId
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Kuitansi yang dipilih tidak ditemukan.',
+        )
+        const next = new URLSearchParams(searchParams)
+        next.delete('pay')
+        setSearchParams(next, { replace: true })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    canCreateEdit,
+    canView,
+    invoices,
+    loading,
+    location.state,
+    searchParams,
+    setSearchParams,
+  ])
 
   async function handleTriggerRecurringNow() {
     setProcessingRecurring(true)
