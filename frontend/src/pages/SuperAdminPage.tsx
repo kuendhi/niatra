@@ -11,6 +11,7 @@ import {
   type BusinessMode,
 } from '../utils/businessModeConfig'
 import { formatRupiah } from '../utils/formatters'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 import { useAuth } from '../stores/authStore'
 import type {
   PackagesCatalogResponse,
@@ -351,20 +352,20 @@ export function SuperAdminPage() {
         </section>
 
         {/* Grid Statistik 2 Kolom Rapat di HP (gap 6px), 4 Kolom di PC */}
-        <section className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
-          <div className="pond-card p-2.5 lg:p-4">
+        <section className="anim-stagger-group grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
+          <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
             <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Vendor</p>
             <p className="pond-h1 mt-0.5 text-[var(--blue-navy-text)]">{summary.total}</p>
           </div>
-          <div className="pond-card p-2.5 lg:p-4">
+          <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
             <p className="pond-meta font-semibold text-[var(--blue-pond)]">Sewa Aktif</p>
             <p className="pond-h1 mt-0.5 text-[var(--blue-pond)]">{summary.active}</p>
           </div>
-          <div className="pond-card p-2.5 lg:p-4">
+          <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
             <p className="pond-meta font-semibold text-[var(--danger)]">Hampir / Habis</p>
             <p className="pond-h1 mt-0.5 text-[var(--danger)]">{summary.warningOrStopped}</p>
           </div>
-          <div className="pond-card p-2.5 lg:p-4">
+          <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
             <p className="pond-meta font-semibold text-[var(--text-muted)]">Marketplace ON</p>
             <p className="pond-h1 mt-0.5 text-[var(--blue-deep)]">{summary.marketplaceOn}</p>
           </div>
@@ -491,13 +492,17 @@ export function SuperAdminPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-2 lg:gap-4">
-              {tenants.map((tenant) => {
+              {tenants.map((tenant, idx) => {
                 const isHealthy =
                   tenant.is_active &&
                   tenant.subscription_status === 'AKTIF' &&
                   tenant.days_remaining > 0
                 return (
-                  <article key={tenant.public_id} className="pond-card p-2.5 lg:p-4">
+                  <article
+                    key={tenant.public_id}
+                    style={getStaggerStyle(idx)}
+                    className="pond-card anim-stagger-card p-2.5 lg:p-4"
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h3 className="pond-h2 truncate text-[var(--blue-navy-text)]">

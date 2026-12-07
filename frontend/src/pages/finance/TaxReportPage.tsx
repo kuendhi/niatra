@@ -23,6 +23,7 @@ import { useSyncStatus } from '../../stores/syncStore'
 import { showNiatraToast, type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 import { formatPaymentMethodLabel } from '../../utils/paymentMethods'
 
 function getLocalTodayIso(): string {
@@ -676,10 +677,11 @@ export function TaxReportPage() {
                   </div>
 
                   <div className="flex flex-col divide-y divide-[var(--border-soft)]">
-                    {historyList.map((rec) => (
+                    {historyList.map((rec, idx) => (
                       <div
                         key={rec.public_id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12px]"
+                        style={getStaggerStyle(idx)}
+                        className="anim-stagger-card flex flex-wrap items-center justify-between gap-2 py-2 text-[12px]"
                       >
                         <div className="flex flex-col gap-0.5">
                           <div className="flex flex-wrap items-center gap-1.5">

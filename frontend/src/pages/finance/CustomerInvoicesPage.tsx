@@ -925,9 +925,9 @@ export function CustomerInvoicesPage() {
           ) : (
             <section
               aria-label="Indikator Ringkasan Tagihan"
-              className="grid grid-cols-2 gap-[6px] sm:grid-cols-3 lg:grid-cols-5 lg:gap-3"
+              className="anim-stagger-group grid grid-cols-2 gap-[6px] sm:grid-cols-3 lg:grid-cols-5 lg:gap-3"
             >
-              <div className="pond-card p-2.5 lg:p-3.5">
+              <div className="pond-card anim-stagger-item p-2.5 lg:p-3.5">
                 <p className="pond-meta font-bold text-[#5B7A8C]">Tagihan Rutin Aktif</p>
                 <p className="mt-1 text-[18px] font-extrabold text-[#0A6EBD] tabular-nums">
                   {summary?.active_recurring_count ?? 0} Jadwal
@@ -935,7 +935,7 @@ export function CustomerInvoicesPage() {
                 <p className="pond-meta text-[#5B7A8C]">Berjalan otomatis</p>
               </div>
 
-              <div className="pond-card p-2.5 lg:p-3.5">
+              <div className="pond-card anim-stagger-item p-2.5 lg:p-3.5">
                 <p className="pond-meta font-bold text-[#5B7A8C]">Jumlah Tagihan</p>
                 <p className="mt-1 text-[18px] font-extrabold text-[#063A5E] tabular-nums">
                   {summary?.total_invoices_count ?? 0} Nota
@@ -943,7 +943,7 @@ export function CustomerInvoicesPage() {
                 <p className="pond-meta text-[#5B7A8C]">Semua periode</p>
               </div>
 
-              <div className="pond-card p-2.5 lg:p-3.5">
+              <div className="pond-card anim-stagger-item p-2.5 lg:p-3.5">
                 <p className="pond-meta font-bold text-[#5B7A8C]">Total Nominal</p>
                 <p className="mt-1 text-[15px] font-extrabold text-[#063A5E] tabular-nums lg:text-[17px]">
                   {formatRupiah(summary?.total_invoices_amount || '0')}
@@ -951,7 +951,7 @@ export function CustomerInvoicesPage() {
                 <p className="pond-meta text-[#5B7A8C]">Keseluruhan tagihan</p>
               </div>
 
-              <div className="pond-card border-[#0A6EBD]/25 bg-[#EFF8FD] p-2.5 lg:p-3.5">
+              <div className="pond-card anim-stagger-item border-[#0A6EBD]/25 bg-[#EFF8FD] p-2.5 lg:p-3.5">
                 <p className="pond-meta font-bold text-[#0A6EBD]">Sudah Lunas (Selesai)</p>
                 <p className="mt-1 text-[15px] font-extrabold text-[#063A5E] tabular-nums lg:text-[17px]">
                   {formatRupiah(summary?.paid_invoices_amount || '0')}
@@ -961,7 +961,7 @@ export function CustomerInvoicesPage() {
                 </p>
               </div>
 
-              <div className="pond-card col-span-2 border-[#F59E0B]/40 bg-[#FFFBEB] p-2.5 sm:col-span-1 lg:p-3.5">
+              <div className="pond-card anim-stagger-item col-span-2 border-[#F59E0B]/40 bg-[#FFFBEB] p-2.5 sm:col-span-1 lg:p-3.5">
                 <p className="pond-meta font-bold text-[#B45309]">Belum Lunas</p>
                 <p className="mt-1 text-[15px] font-extrabold text-[#DC2626] tabular-nums lg:text-[17px]">
                   {formatRupiah(summary?.unpaid_invoices_amount || '0')}
@@ -978,9 +978,9 @@ export function CustomerInvoicesPage() {
             <section
               aria-label="Indikator Tagihan Bulan Ini"
               data-testid="invoice-monthly-indicators"
-              className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-3"
+              className="anim-stagger-group grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-3"
             >
-              <div className="pond-card border-[#2EC5E6]/45 bg-[#EFF8FD] p-2.5 lg:p-3.5">
+              <div className="pond-card anim-stagger-item border-[#2EC5E6]/45 bg-[#EFF8FD] p-2.5 lg:p-3.5">
                 <p className="pond-meta font-bold text-[#063A5E]">Belum Tertagih Bulan Ini</p>
                 <p className="mt-1 text-[16px] font-extrabold text-[#0A6EBD] tabular-nums lg:text-[18px]">
                   {summary.unbilled_month_count ?? 0} Jadwal
@@ -990,7 +990,7 @@ export function CustomerInvoicesPage() {
                 </p>
               </div>
 
-              <div className="pond-card border-[#0A6EBD]/25 bg-white p-2.5 lg:p-3.5">
+              <div className="pond-card anim-stagger-item border-[#0A6EBD]/25 bg-white p-2.5 lg:p-3.5">
                 <p className="pond-meta font-bold text-[#5B7A8C]">Sudah Membayar Bulan Ini</p>
                 <p className="mt-1 text-[16px] font-extrabold text-[#063A5E] tabular-nums lg:text-[18px]">
                   {summary.paid_customers_this_month_count ?? 0} Orang
@@ -998,7 +998,7 @@ export function CustomerInvoicesPage() {
                 <p className="pond-meta text-[#5B7A8C]">Pelanggan bayar bulan ini</p>
               </div>
 
-              <div className="pond-card border-[#0A6EBD]/30 bg-[#E6F4FB] p-2.5 lg:p-3.5">
+              <div className="pond-card anim-stagger-item border-[#0A6EBD]/30 bg-[#E6F4FB] p-2.5 lg:p-3.5">
                 <p className="pond-meta font-bold text-[#0A6EBD]">Nilai Sudah Dibayar Bulan Ini</p>
                 <p className="mt-1 text-[15px] font-extrabold text-[#063A5E] tabular-nums lg:text-[17px]">
                   {formatRupiah(summary.paid_amount_this_month || '0')}
@@ -1006,7 +1006,7 @@ export function CustomerInvoicesPage() {
                 <p className="pond-meta font-semibold text-[#0A6EBD]">Uang masuk bulan ini</p>
               </div>
 
-              <div className="pond-card border-[#F59E0B]/45 bg-[#FFFBEB] p-2.5 lg:p-3.5">
+              <div className="pond-card anim-stagger-item border-[#F59E0B]/45 bg-[#FFFBEB] p-2.5 lg:p-3.5">
                 <p className="pond-meta font-bold text-[#B45309]">Total Nilai Belum Membayar</p>
                 <p className="mt-1 text-[15px] font-extrabold text-[#DC2626] tabular-nums lg:text-[17px]">
                   {formatRupiah(summary.unpaid_invoices_amount || '0')}
@@ -1901,7 +1901,7 @@ export function CustomerInvoicesPage() {
                   return (
                     <div
                       key={inv.public_id}
-                      className="my-1.5 overflow-hidden rounded-[12px] border border-[#D6EBF7] bg-white scroll-mb-[calc(112px+env(safe-area-inset-bottom,0px))]"
+                      className="anim-stagger-item my-1.5 overflow-hidden rounded-[12px] border border-[#D6EBF7] bg-white scroll-mb-[calc(112px+env(safe-area-inset-bottom,0px))]"
                     >
                       {/* Accordion Item Tagihan: Nama & Total + Aksi Cepat WA Tanpa Menumpuk */}
                       <div className="flex items-center gap-1 pr-1.5">

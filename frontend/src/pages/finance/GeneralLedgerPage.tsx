@@ -17,6 +17,7 @@ import { useAccess } from '../../utils/access'
 import { showNiatraToast } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah, stripItemsSummaryFromDescription } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 export function GeneralLedgerPage() {
   const { canAccess } = useAccess()
@@ -168,8 +169,12 @@ export function GeneralLedgerPage() {
             </div>
           ) : (
             <div className="flex flex-col gap-[6px] lg:gap-3">
-              {data.items.map((entry) => (
-                <article key={entry.public_id} className="pond-card p-2.5 lg:p-4">
+              {data.items.map((entry, idx) => (
+                <article
+                  key={entry.public_id}
+                  style={getStaggerStyle(idx)}
+                  className="pond-card anim-stagger-card p-2.5 lg:p-4"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-soft)] pb-1.5">
                     <div className="min-w-0">
                       <span className="text-[12.5px] font-extrabold text-[var(--blue-deep)]">

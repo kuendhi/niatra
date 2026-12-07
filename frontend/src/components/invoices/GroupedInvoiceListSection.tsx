@@ -163,7 +163,7 @@ export function GroupedInvoiceListSection({
     const paged = paginateSlice(bucketItems, groupPages[pageKey] || 1, INVOICE_GROUP_PAGE_SIZE)
     return (
       <div className="bg-white p-2 pb-3">
-        <div className="divide-y divide-[#EAF4FA]">
+        <div className="anim-stagger-group divide-y divide-[#EAF4FA]">
           {paged.slice.map((inv) => renderInvoiceRow(inv, showDateCaption))}
         </div>
         <GroupPaginationBar

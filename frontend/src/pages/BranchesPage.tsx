@@ -8,6 +8,7 @@ import { ApiError, apiRequest } from '../services/api'
 import { useAuth } from '../stores/authStore'
 import type { BranchItem } from '../types/niatra'
 import { useAccess } from '../utils/access'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 export function BranchesPage() {
   const { user } = useAuth()
@@ -165,10 +166,11 @@ export function BranchesPage() {
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
-              {branches.map((branch) => (
+              {branches.map((branch, idx) => (
                 <article
                   key={branch.public_id}
-                  className="pond-card flex flex-col justify-between p-2.5 lg:p-4"
+                  style={getStaggerStyle(idx)}
+                  className="pond-card anim-stagger-card flex flex-col justify-between p-2.5 lg:p-4"
                 >
                   <div>
                     <span

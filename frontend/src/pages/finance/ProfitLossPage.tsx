@@ -133,14 +133,14 @@ export function ProfitLossPage() {
             </div>
           ) : (
             <>
-              <div className="anim-panel-enter grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
-                <div className="pond-card p-2.5 lg:p-4">
+              <div className="anim-stagger-group grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
+                <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Pendapatan Usaha</p>
                   <p className="mt-0.5 text-[15px] font-extrabold text-[var(--blue-deep)] lg:text-[20px]">
                     {formatRupiah(data.total_revenue)}
                   </p>
                 </div>
-                <div className="pond-card p-2.5 lg:p-4">
+                <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Laba / Rugi Usaha</p>
                   <p
                     className={`mt-0.5 text-[15px] font-extrabold lg:text-[20px] ${
@@ -150,7 +150,7 @@ export function ProfitLossPage() {
                     {formatRupiah(operatingProfitVal)}
                   </p>
                 </div>
-                <div className="pond-card p-2.5 lg:p-4">
+                <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Laba Sblm Pajak</p>
                   <p
                     className={`mt-0.5 text-[15px] font-extrabold lg:text-[20px] ${
@@ -160,7 +160,7 @@ export function ProfitLossPage() {
                     {formatRupiah(profitBeforeTaxVal)}
                   </p>
                 </div>
-                <div className="pond-card p-2.5 lg:p-4">
+                <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Laba / Rugi Bersih</p>
                   <p
                     className={`mt-0.5 text-[15px] font-extrabold lg:text-[20px] ${

@@ -38,6 +38,7 @@ import { useAuth } from '../../stores/authStore'
 import { getBusinessModeConfig } from '../../utils/businessModeConfig'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 interface DashboardInvoiceSectionProps {
   onInvoiceMutated?: () => void
@@ -47,11 +48,13 @@ interface DashboardInvoiceSectionProps {
 interface ReceiptPaymentWidgetCardProps {
   summary: CustomerInvoiceSummaryDto | null
   loading?: boolean
+  staggerIndex?: number
 }
 
 export function ReceiptPaymentWidgetCard({
   summary,
   loading = false,
+  staggerIndex = 6,
 }: ReceiptPaymentWidgetCardProps) {
   if (loading && !summary) {
     return (
@@ -83,7 +86,8 @@ export function ReceiptPaymentWidgetCard({
   return (
     <div
       data-testid="widget-receipt-payments"
-      className="pond-card anim-panel-enter col-span-2 flex flex-col gap-2.5 border-[#0A6EBD]/25 bg-white p-3 lg:col-span-3 lg:p-4"
+      style={getStaggerStyle(staggerIndex)}
+      className="pond-card anim-stagger-card col-span-2 flex flex-col gap-2.5 border-[#0A6EBD]/25 bg-white p-3 lg:col-span-3 lg:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">

@@ -25,6 +25,7 @@ import { useSyncStatus } from '../../stores/syncStore'
 import { useAccess } from '../../utils/access'
 import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 type ReceivableFilterKey = 'all' | 'overdue' | 'kol_1_2' | 'kol_3_5' | 'active_debt'
 
@@ -262,7 +263,7 @@ export function CustomerReceivablesPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[8px] lg:gap-3">
-              {data?.items.map((row) => {
+              {data?.items.map((row, idx) => {
                 const isSevere =
                   row.collectibility_code === 'KOL_3' ||
                   row.collectibility_code === 'KOL_4' ||
@@ -276,7 +277,8 @@ export function CustomerReceivablesPage() {
                   <article
                     key={row.customer_public_id}
                     data-testid={`receivable-customer-card-${row.customer_public_id}`}
-                    className={`pond-card flex flex-col gap-2.5 p-3 lg:p-4 ${
+                    style={getStaggerStyle(idx)}
+                    className={`pond-card anim-stagger-card flex flex-col gap-2.5 p-3 lg:p-4 ${
                       isSevere
                         ? 'niatra-kol-alert-danger border-2 border-[#DC2626]'
                         : isWarning

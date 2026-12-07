@@ -9,6 +9,7 @@ import {
 } from '../utils/androidBridge'
 import { warmTenantOfflineCache } from '../utils/localOfflineStore'
 import { formatTanggalJamId } from '../utils/dateId'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 function actionTypeLabel(actionType: string): string {
   switch (actionType) {
@@ -358,11 +359,11 @@ export function SyncQueuePage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3">
+          <div className="anim-stagger-group grid grid-cols-2 gap-[6px] lg:grid-cols-3">
             {cacheRows.map((row) => (
               <div
                 key={row.label}
-                className="flex items-center justify-between rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 py-2"
+                className="anim-stagger-item flex items-center justify-between rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 py-2"
               >
                 <span className="text-[11.5px] font-semibold text-[var(--blue-navy-text)]">
                   {row.label}
@@ -409,13 +410,14 @@ export function SyncQueuePage() {
           </div>
         ) : (
           <div className="flex flex-col gap-[6px]">
-            {queueItems.map((item) => {
+            {queueItems.map((item, idx) => {
               const badge = statusBadgeMeta(item.status)
               const canRetry = item.status === 'FAILED' || item.status === 'CONFLICT'
               return (
                 <article
                   key={item.client_request_id}
-                  className="pond-card flex flex-col gap-1.5 p-[8px] lg:p-3.5"
+                  style={getStaggerStyle(idx)}
+                  className="pond-card anim-stagger-card flex flex-col gap-1.5 p-[8px] lg:p-3.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">

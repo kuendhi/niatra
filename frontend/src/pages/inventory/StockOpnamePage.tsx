@@ -18,6 +18,7 @@ import { useSyncStatus } from '../../stores/syncStore'
 import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatTanggalHariId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 interface OpnameDraftRow {
   rowKey: string
@@ -639,7 +640,7 @@ export function StockOpnamePage() {
                       </p>
                     ) : (
                       <div className="mt-2 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3">
-                        {filteredSourceItems.map((item) => {
+                        {filteredSourceItems.map((item, idx) => {
                           const key = `${item.stock_source}:${item.koi_item_public_id || item.item_name}:${item.warehouse_public_id || 'default'}`
                           const alreadyAdded = draftRows.some((r) => r.rowKey === key)
                           const sysNum = Number(item.system_qty) || 0
@@ -657,7 +658,8 @@ export function StockOpnamePage() {
                               type="button"
                               onClick={() => handleAddSystemItem(item)}
                               disabled={alreadyAdded}
-                              className={`flex min-h-[48px] items-center justify-between gap-2 rounded-[12px] border px-3 py-2 text-left transition ${
+                              style={getStaggerStyle(idx)}
+                              className={`anim-stagger-card flex min-h-[48px] items-center justify-between gap-2 rounded-[12px] border px-3 py-2 text-left transition ${
                                 alreadyAdded
                                   ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] opacity-75'
                                   : 'border-[var(--border)] bg-white hover:border-[#0A6EBD]'
@@ -982,7 +984,7 @@ export function StockOpnamePage() {
                   </div>
                 ) : (
                   <div data-testid="opname-day-accordions" className="flex flex-col gap-[8px]">
-                    {groupedDays.map(({ dateKey, sessions }) => {
+                    {groupedDays.map(({ dateKey, sessions }, idx) => {
                       const isDayOpen = Boolean(openDays[dateKey])
                       const isToday = dateKey === todayIso
 
@@ -990,7 +992,8 @@ export function StockOpnamePage() {
                         <section
                           key={dateKey}
                           data-testid={`opname-day-group-${dateKey}`}
-                          className="pond-card overflow-hidden border border-[var(--border)] bg-white"
+                          style={getStaggerStyle(idx)}
+                          className="pond-card anim-stagger-card overflow-hidden border border-[var(--border)] bg-white"
                         >
                           <button
                             type="button"

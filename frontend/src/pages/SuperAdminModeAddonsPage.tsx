@@ -35,6 +35,7 @@ import {
 } from '../utils/businessModeConfig'
 import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 export function SuperAdminModeAddonsPage() {
   const [tenants, setTenants] = useState<SuperAdminTenant[]>([])
@@ -554,7 +555,7 @@ export function SuperAdminModeAddonsPage() {
                     Tidak ada vendor yang cocok dengan pencarian.
                   </div>
                 ) : (
-                  filteredTenants.map((tenant) => {
+                  filteredTenants.map((tenant, idx) => {
                     const isExpanded = expandedVendorId === tenant.public_id
                     const isSelected = selectedTenantId === tenant.public_id
                     const vendorModeCfg = getBusinessModeConfig(tenant.business_mode)
@@ -564,7 +565,8 @@ export function SuperAdminModeAddonsPage() {
                       <div
                         key={tenant.public_id}
                         data-testid={`mode-hub-vendor-${tenant.public_id}`}
-                        className={`rounded-[14px] border p-3 transition-colors ${
+                        style={getStaggerStyle(idx)}
+                        className={`anim-stagger-card rounded-[14px] border p-3 transition-colors ${
                           isSelected
                             ? 'border-[#0A6EBD] bg-[#EFF8FD]'
                             : 'border-[var(--border)] bg-white'
@@ -1406,10 +1408,11 @@ export function SuperAdminModeAddonsPage() {
                   </form>
 
                   <div className="space-y-1.5">
-                    {rentalRules.map((rule) => (
+                    {rentalRules.map((rule, idx) => (
                       <div
                         key={rule.public_id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-white p-2.5 text-[12px]"
+                        style={getStaggerStyle(idx)}
+                        className="anim-stagger-card flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-white p-2.5 text-[12px]"
                       >
                         <div className="min-w-0 flex-1">
                           <p className="font-extrabold text-[#0B2A3F]">
@@ -1465,10 +1468,11 @@ export function SuperAdminModeAddonsPage() {
                       Belum ada riwayat kontrak paket sewa fleksibel untuk vendor ini.
                     </p>
                   ) : (
-                    rentalContracts.map((c) => (
+                    rentalContracts.map((c, idx) => (
                       <div
                         key={c.public_id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] p-2.5 text-[12px]"
+                        style={getStaggerStyle(idx)}
+                        className="anim-stagger-card flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] p-2.5 text-[12px]"
                       >
                         <div className="min-w-0 flex-1">
                           <p className="font-extrabold text-[#0B2A3F]">

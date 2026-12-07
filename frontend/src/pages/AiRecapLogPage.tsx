@@ -17,6 +17,7 @@ import { useAccess } from '../utils/access'
 import { useSyncStatus } from '../stores/syncStore'
 import { formatJamId, formatTanggalHariId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 type LogGroupFilter = 'all' | AiRecapType
 
@@ -371,7 +372,7 @@ export function AiRecapLogPage() {
             </div>
           ) : (
             <div data-testid="ai-log-day-accordions" className="flex flex-col gap-[8px] lg:gap-3">
-              {groupedDays.map(({ dateKey, dayItems }) => {
+              {groupedDays.map(({ dateKey, dayItems }, idx) => {
                 const isDayOpen = Boolean(openDays[dateKey])
                 const isToday = dateKey === todayIso
 
@@ -379,7 +380,8 @@ export function AiRecapLogPage() {
                   <section
                     key={dateKey}
                     data-testid={`ai-day-group-${dateKey}`}
-                    className="pond-card overflow-hidden border border-[var(--border)] bg-white"
+                    style={getStaggerStyle(idx)}
+                    className="pond-card anim-stagger-card overflow-hidden border border-[var(--border)] bg-white"
                   >
                     {/* Header Accordion Harian (Tertutup = Judul Hari + Jumlah Log Saja) */}
                     <button

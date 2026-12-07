@@ -101,9 +101,9 @@ export function ReceivablesSummaryCards({
   return (
     <div className="anim-panel-enter flex flex-col gap-[8px] lg:gap-3" data-testid="receivables-summary-cards">
       {/* 3 Kartu Metrik Utama */}
-      <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-3">
+      <div className="anim-stagger-group grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-3">
         {/* Sudah Lunas */}
-        <div className="pond-card flex flex-col justify-between gap-2 border-[#0A6EBD]/25 p-3 lg:p-4">
+        <div className="pond-card anim-stagger-item flex flex-col justify-between gap-2 border-[#0A6EBD]/25 p-3 lg:p-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="pond-meta font-bold uppercase text-[#0A6EBD]">Sudah Lunas</p>
@@ -145,7 +145,7 @@ export function ReceivablesSummaryCards({
         </div>
 
         {/* Belum Lunas (Sisa Hutang) */}
-        <div className="pond-card flex flex-col justify-between gap-2 border-[#D97706]/35 p-3 lg:p-4">
+        <div className="pond-card anim-stagger-item flex flex-col justify-between gap-2 border-[#D97706]/35 p-3 lg:p-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="pond-meta font-bold uppercase text-[#B45309]">
@@ -189,7 +189,7 @@ export function ReceivablesSummaryCards({
         </div>
 
         {/* Lewat Jatuh Tempo */}
-        <div className="pond-card flex flex-col justify-between gap-2 border-[#DC2626]/40 bg-[#FEE2E2]/25 p-3 lg:p-4">
+        <div className="pond-card anim-stagger-item flex flex-col justify-between gap-2 border-[#DC2626]/40 bg-[#FEE2E2]/25 p-3 lg:p-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="pond-meta font-bold uppercase text-[#DC2626]">

@@ -61,6 +61,7 @@ import { formatTanggalId, formatTanggalJamId } from '../utils/dateId'
 import { formatCompactItemsSummary, formatRupiah } from '../utils/formatters'
 import { getBusinessModeConfig } from '../utils/businessModeConfig'
 import { resolveMediaUrl } from '../utils/media'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 interface CartLineItem {
   localKey: string
@@ -1860,7 +1861,7 @@ export function PosCashierPage() {
                         </p>
                       ) : (
                         <div className="grid grid-cols-2 gap-[6px] md:grid-cols-3 lg:gap-2.5">
-                          {filteredCatalog.map((item) => {
+                          {filteredCatalog.map((item, idx) => {
                             const photoSrc = resolveMediaUrl(item.primary_photo_url)
                             const effectivePrice = item.promo_price ?? item.sell_price
                             const inCartQty =
@@ -1873,7 +1874,8 @@ export function PosCashierPage() {
                                 key={item.public_id}
                                 type="button"
                                 onClick={() => handleAddCatalogItem(item)}
-                                className="flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-[6px] text-left transition hover:border-[var(--blue-pond)] hover:bg-white"
+                                style={getStaggerStyle(idx)}
+                                className="anim-bounce-card anim-stagger-card flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-[6px] text-left transition hover:border-[var(--blue-pond)] hover:bg-white"
                               >
                                 <div>
                                   <div className="relative aspect-square max-h-[118px] w-full overflow-hidden rounded-[8px] bg-white">
@@ -2246,7 +2248,7 @@ export function PosCashierPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
-                  {historyItems.map((sale) => {
+                  {historyItems.map((sale, idx) => {
                     const badge = paymentStatusMeta(sale.payment_status)
                     const compactItems =
                       sale.items_summary ||
@@ -2271,7 +2273,8 @@ export function PosCashierPage() {
                             void openHistoryReceipt(sale.public_id)
                           }
                         }}
-                        className="pond-card flex cursor-pointer items-center justify-between gap-2 p-2.5 text-left transition hover:border-[var(--blue-pond)] lg:p-3.5"
+                        style={getStaggerStyle(idx)}
+                        className="pond-card anim-bounce-card anim-stagger-card flex cursor-pointer items-center justify-between gap-2 p-2.5 text-left transition hover:border-[var(--blue-pond)] lg:p-3.5"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2">
                           <AttachmentThumbnail

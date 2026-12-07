@@ -29,6 +29,7 @@ import {
 } from '../utils/barcodeFormat'
 import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 const MOVEMENT_FILTERS: Array<{ value: string; label: string }> = [
   { value: '', label: 'Semua' },
@@ -485,7 +486,7 @@ export function InventoryPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
-              {visibleMovements.map((mov) => {
+              {visibleMovements.map((mov, idx) => {
                 const badge = movementBadge(mov.movement_type)
                 const isDefaultWh = defaultWarehouseIds.has(mov.warehouse_id)
                 const missingHpp = canViewCost && hasMissingHpp(mov)
@@ -493,7 +494,8 @@ export function InventoryPage() {
                 return (
                   <article
                     key={mov.public_id}
-                    className="pond-card flex flex-col gap-2 p-2.5 lg:p-3.5"
+                    style={getStaggerStyle(idx)}
+                    className="pond-card anim-stagger-card flex flex-col gap-2 p-2.5 lg:p-3.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">

@@ -20,6 +20,7 @@ import { useAccess } from '../../utils/access'
 import { showNiatraToast } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 interface RecurringLedgerBoardProps {
   mode: RecurringScheduleType
@@ -221,10 +222,11 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
-                {schedules.map((sched) => (
+                {schedules.map((sched, idx) => (
                   <article
                     key={sched.public_id}
-                    className="flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-[8px] sm:p-2.5"
+                    style={getStaggerStyle(idx)}
+                    className="anim-stagger-card flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-[8px] sm:p-2.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
@@ -347,12 +349,13 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
-                {invoices.map((inv) => {
+                {invoices.map((inv, idx) => {
                   const isPaid = inv.status === 'paid'
                   return (
                     <article
                       key={inv.public_id}
-                      className="flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-white p-[8px] sm:p-3"
+                      style={getStaggerStyle(idx)}
+                      className="anim-stagger-card flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-white p-[8px] sm:p-3"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">

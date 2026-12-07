@@ -123,20 +123,20 @@ export function BalanceSheetPage() {
           ) : (
             <>
               {/* Kartu Ringkasan Atas selaras dengan urutan rincian bawah */}
-              <div className="anim-panel-enter grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-4">
-                <div className="pond-card p-2.5 lg:p-4">
+              <div className="anim-stagger-group grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-4">
+                <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Aset</p>
                   <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-pond)] lg:text-[21px]">
                     {formatRupiah(data.total_assets)}
                   </p>
                 </div>
-                <div className="pond-card p-2.5 lg:p-4">
+                <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Kewajiban</p>
                   <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-navy-text)] lg:text-[21px]">
                     {formatRupiah(data.total_liabilities)}
                   </p>
                 </div>
-                <div className="pond-card p-2.5 lg:p-4">
+                <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Ekuitas + Laba</p>
                   <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-deep)] lg:text-[21px]">
                     {formatRupiah(data.total_equity)}
@@ -144,9 +144,9 @@ export function BalanceSheetPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-[6px] lg:grid-cols-3 lg:gap-4">
+              <div className="anim-stagger-group grid grid-cols-1 gap-[6px] lg:grid-cols-3 lg:gap-4">
               {/* Aset */}
-              <section className="pond-card flex flex-col justify-between p-2.5 lg:p-4">
+              <section className="pond-card anim-stagger-item flex flex-col justify-between p-2.5 lg:p-4">
                 <div>
                   <h2 className="pond-h2 text-[var(--blue-deep)]">Aset (Harta)</h2>
                   <div className="mt-2 divide-y divide-[var(--border-soft)]">
@@ -175,7 +175,7 @@ export function BalanceSheetPage() {
               </section>
 
               {/* Kewajiban */}
-              <section className="pond-card flex flex-col justify-between p-2.5 lg:p-4">
+              <section className="pond-card anim-stagger-item flex flex-col justify-between p-2.5 lg:p-4">
                 <div>
                   <h2 className="pond-h2 text-[var(--blue-deep)]">Kewajiban (Utang &amp; Titipan)</h2>
                   <div className="mt-2 divide-y divide-[var(--border-soft)]">
@@ -197,7 +197,7 @@ export function BalanceSheetPage() {
               </section>
 
               {/* Ekuitas */}
-              <section className="pond-card flex flex-col justify-between p-2.5 lg:p-4">
+              <section className="pond-card anim-stagger-item flex flex-col justify-between p-2.5 lg:p-4">
                 <div>
                   <h2 className="pond-h2 text-[var(--blue-deep)]">Ekuitas (Modal &amp; Laba)</h2>
                   <div className="mt-2 divide-y divide-[var(--border-soft)]">

@@ -29,6 +29,7 @@ import {
 } from '../utils/businessModeConfig'
 import { formatTanggalHariId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 function formatTodayIndo(rawDate?: string): string {
   if (!rawDate) return 'Hari Ini'
@@ -254,7 +255,8 @@ export function DashboardPage() {
             {canViewPos && (
               <Link
                 to="/app/pos"
-                className="pond-card anim-bounce-card flex min-h-[82px] flex-col justify-between p-3 hover:shadow-[var(--shadow-card-hover)]"
+                style={getStaggerStyle(0)}
+                className="pond-card anim-bounce-card anim-stagger-card flex min-h-[82px] flex-col justify-between p-3 hover:shadow-[var(--shadow-card-hover)]"
               >
                 <span className="pond-chip pond-meta w-fit bg-[#0A6EBD] px-2 py-0.5 font-bold text-white">
                   Kasir
@@ -268,7 +270,8 @@ export function DashboardPage() {
             {canViewInventory && (
               <Link
                 to={showKoiCatalog ? '/app/koi' : '/app/master-items'}
-                className="pond-card anim-bounce-card flex min-h-[82px] flex-col justify-between p-3 hover:shadow-[var(--shadow-card-hover)]"
+                style={getStaggerStyle(1)}
+                className="pond-card anim-bounce-card anim-stagger-card flex min-h-[82px] flex-col justify-between p-3 hover:shadow-[var(--shadow-card-hover)]"
               >
                 <span className="pond-chip pond-meta w-fit bg-[#D9F0FB] px-2 py-0.5 font-bold text-[#0A6EBD]">
                   {modeLabels.catalogMenu}
@@ -281,7 +284,10 @@ export function DashboardPage() {
                 </div>
               </Link>
             )}
-            <div className="pond-card anim-panel-enter flex min-h-[82px] flex-col justify-between p-3">
+            <div
+              style={getStaggerStyle(2)}
+              className="pond-card anim-stagger-card flex min-h-[82px] flex-col justify-between p-3"
+            >
               <span className="pond-chip pond-meta w-fit bg-[#E6F4FB] px-2 py-0.5 font-bold text-[#063A5E]">
                 Status Akun
               </span>
@@ -293,7 +299,11 @@ export function DashboardPage() {
               </div>
             </div>
             {canViewPos && (
-              <ReceiptPaymentWidgetCard summary={fallbackReceiptSummary} loading={false} />
+              <ReceiptPaymentWidgetCard
+                summary={fallbackReceiptSummary}
+                loading={false}
+                staggerIndex={3}
+              />
             )}
           </section>
           <OldestReceivablesCard />
@@ -359,7 +369,8 @@ export function DashboardPage() {
             ) : (
               <section
                 data-testid="dashboard-net-card"
-                className={`pond-card anim-panel-enter border p-3 lg:p-4 ${
+                style={getStaggerStyle(0)}
+                className={`pond-card anim-stagger-card border p-3 lg:p-4 ${
                   grossTodayStatus === 'loss'
                     ? 'border-[#DC2626]/35 bg-[#FEE2E2]/70'
                     : grossTodayStatus === 'profit'
@@ -496,7 +507,8 @@ export function DashboardPage() {
                 <Link
                   to="/app/pos"
                   data-testid="metric-today-sales"
-                  className="pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  style={getStaggerStyle(0)}
+                  className="pond-card anim-bounce-card anim-stagger-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Transaksi Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
@@ -515,7 +527,8 @@ export function DashboardPage() {
                 <Link
                   to="/app/finance/cash-flow"
                   data-testid="metric-today-cash"
-                  className="pond-card anim-bounce-card flex flex-col justify-between border border-[#2EC5E6]/50 bg-[#EFF8FD] p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  style={getStaggerStyle(1)}
+                  className="pond-card anim-bounce-card anim-stagger-card flex flex-col justify-between border border-[#2EC5E6]/50 bg-[#EFF8FD] p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#063A5E]">Pemasukan Cash Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#0A6EBD] lg:text-[19px]">
@@ -534,7 +547,8 @@ export function DashboardPage() {
                 <Link
                   to="/app/finance/incomes"
                   data-testid="metric-today-income"
-                  className="pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  style={getStaggerStyle(2)}
+                  className="pond-card anim-bounce-card anim-stagger-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Pemasukan Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
@@ -551,7 +565,8 @@ export function DashboardPage() {
                 <Link
                   to="/app/finance/expenses"
                   data-testid="metric-today-expense"
-                  className="pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  style={getStaggerStyle(3)}
+                  className="pond-card anim-bounce-card anim-stagger-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Pengeluaran Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#B45309] lg:text-[19px]">
@@ -568,7 +583,8 @@ export function DashboardPage() {
                 <Link
                   to="/app/customers/receivables"
                   data-testid="metric-total-receivables"
-                  className={`pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4 ${
+                  style={getStaggerStyle(4)}
+                  className={`pond-card anim-bounce-card anim-stagger-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4 ${
                     (summary?.overdue_customers_count ?? 0) > 0
                       ? 'border-[#DC2626]/35 bg-[#FEE2E2]/45'
                       : ''
@@ -602,7 +618,8 @@ export function DashboardPage() {
                 <Link
                   to="/app/finance/recurring-expenses"
                   data-testid="metric-monthly-obligations"
-                  className="pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  style={getStaggerStyle(5)}
+                  className="pond-card anim-bounce-card anim-stagger-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Tanggungan / Bulan</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
@@ -621,6 +638,7 @@ export function DashboardPage() {
                 <ReceiptPaymentWidgetCard
                   summary={summary?.receipt_payments ?? fallbackReceiptSummary}
                   loading={loadingStats && !summary}
+                  staggerIndex={6}
                 />
               )}
             </section>

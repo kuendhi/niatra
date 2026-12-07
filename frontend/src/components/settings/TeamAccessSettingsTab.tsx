@@ -10,6 +10,7 @@ import type {
 import { BottomSheetModal } from '../BottomSheetModal'
 import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
 import { RbacAutoSavePanel } from './RbacAutoSavePanel'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 type TeamSubTab = 'members' | 'rbac'
 
@@ -240,10 +241,11 @@ export function TeamAccessSettingsTab({ isOwner, onFeedback }: TeamAccessSetting
             </div>
           ) : (
             <div className="mt-3 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3 lg:gap-3">
-              {members.map((m) => (
+              {members.map((m, idx) => (
                 <article
                   key={m.public_id}
-                  className="flex flex-col justify-between rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5 lg:p-3"
+                  style={getStaggerStyle(idx)}
+                  className="anim-stagger-card flex flex-col justify-between rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5 lg:p-3"
                 >
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-1">

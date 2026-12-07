@@ -6,6 +6,7 @@ import { DevicePermissionsCard } from '../../components/DevicePermissionsCard'
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
 import { getBusinessModeConfig } from '../../utils/businessModeConfig'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 const LEGACY_TAB_REDIRECTS: Record<string, string> = {
   profile: '/app/settings/profile',
@@ -208,11 +209,12 @@ export function SettingsHubPage() {
       <section className="flex flex-col gap-1.5 lg:gap-2.5">
         <h2 className="pond-h2 px-0.5 text-[var(--blue-deep)]">{title}</h2>
         <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-3">
-          {cards.map((card) => (
+          {cards.map((card, idx) => (
             <Link
               key={card.to}
               to={card.to}
-              className="pond-card anim-bounce-card flex min-h-[96px] flex-col justify-between p-2.5 hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[116px] lg:p-4"
+              style={getStaggerStyle(idx)}
+              className="pond-card anim-bounce-card anim-stagger-card flex min-h-[96px] flex-col justify-between p-2.5 hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[116px] lg:p-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <SettingCardIcon d={card.iconPath} />

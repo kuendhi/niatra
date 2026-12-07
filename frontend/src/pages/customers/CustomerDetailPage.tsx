@@ -42,6 +42,7 @@ import {
   formatRupiah,
   normalizeWhatsappNumber,
 } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 function formatWaHref(waRaw: string | null | undefined): string | null {
   if (!waRaw) return null
@@ -470,15 +471,15 @@ export function CustomerDetailPage() {
               />
 
               {/* Ringkasan Keuangan, Piutang, Jatuh Tempo & Kolektibilitas */}
-              <section className="grid grid-cols-2 gap-[6px] sm:grid-cols-3 lg:grid-cols-5 lg:gap-3">
-                <div className="pond-card p-[8px] lg:p-3.5">
+              <section className="anim-stagger-group grid grid-cols-2 gap-[6px] sm:grid-cols-3 lg:grid-cols-5 lg:gap-3">
+                <div className="pond-card anim-stagger-item p-[8px] lg:p-3.5">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Transaksi</p>
                   <p className="mt-0.5 text-[14px] font-extrabold text-[#063A5E] lg:text-[17px]">
                     {detail.summary.pos_transaction_count} Nota ·{' '}
                     {formatRupiah(detail.summary.total_pos_spent)}
                   </p>
                 </div>
-                <div className="pond-card p-[8px] lg:p-3.5">
+                <div className="pond-card anim-stagger-item p-[8px] lg:p-3.5">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Sudah Dibayar</p>
                   <p className="mt-0.5 text-[14px] font-extrabold text-[#0A6EBD] lg:text-[17px]">
                     {formatRupiah(
@@ -486,7 +487,7 @@ export function CustomerDetailPage() {
                     )}
                   </p>
                 </div>
-                <div className="pond-card p-[8px] lg:p-3.5">
+                <div className="pond-card anim-stagger-item p-[8px] lg:p-3.5">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">
                     Sisa Hutang / Piutang
                   </p>
@@ -500,7 +501,7 @@ export function CustomerDetailPage() {
                     {formatRupiah(detail.summary.total_pos_debt || '0.00')}
                   </p>
                 </div>
-                <div className="pond-card p-[8px] lg:p-3.5">
+                <div className="pond-card anim-stagger-item p-[8px] lg:p-3.5">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">
                     Jatuh Tempo Terdekat
                   </p>
@@ -513,7 +514,7 @@ export function CustomerDetailPage() {
                     </p>
                   )}
                 </div>
-                <div className="pond-card col-span-2 p-[8px] sm:col-span-1 lg:p-3.5">
+                <div className="pond-card anim-stagger-item col-span-2 p-[8px] sm:col-span-1 lg:p-3.5">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">
                     Status Kolektibilitas
                   </p>
@@ -529,10 +530,11 @@ export function CustomerDetailPage() {
                     Nota Belum Lunas / DP ({detail.unpaid_pos_sales?.length})
                   </h2>
                   <div className="divide-y divide-[var(--border-soft)]">
-                    {detail.unpaid_pos_sales?.map((inv) => (
+                    {detail.unpaid_pos_sales?.map((inv, idx) => (
                       <div
                         key={inv.public_id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12px]"
+                        style={getStaggerStyle(idx)}
+                        className="anim-stagger-card flex flex-wrap items-center justify-between gap-2 py-2 text-[12px]"
                       >
                         <div className="min-w-0 flex-1">
                           <p className="font-extrabold text-[#063A5E]">{inv.invoice_number}</p>
@@ -749,10 +751,11 @@ export function CustomerDetailPage() {
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2">
-                    {detail.recurring_schedules.map((sched) => (
+                    {detail.recurring_schedules.map((sched, idx) => (
                       <div
                         key={sched.public_id}
-                        className="flex items-start justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5"
+                        style={getStaggerStyle(idx)}
+                        className="anim-stagger-card flex items-start justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
@@ -797,12 +800,13 @@ export function CustomerDetailPage() {
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2">
-                    {detail.recurring_invoices.map((inv) => {
+                    {detail.recurring_invoices.map((inv, idx) => {
                       const isPaid = inv.status === 'paid'
                       return (
                         <div
                           key={inv.public_id}
-                          className="flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-white p-2.5"
+                          style={getStaggerStyle(idx)}
+                          className="anim-stagger-card flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-white p-2.5"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
@@ -871,7 +875,7 @@ export function CustomerDetailPage() {
                   </p>
                 ) : (
                   <div className="divide-y divide-[var(--border-soft)]">
-                    {detail.pos_sales.map((sale) => {
+                    {detail.pos_sales.map((sale, idx) => {
                       const compactItems = formatCompactItemsSummary(
                         (sale.items || []).map((it) => it.item_name),
                         46,
@@ -880,7 +884,8 @@ export function CustomerDetailPage() {
                       <div
                         key={sale.public_id}
                         data-testid={`customer-tx-card-${sale.public_id}`}
-                        className="flex flex-col gap-2 py-3 text-[12.5px]"
+                        style={getStaggerStyle(idx)}
+                        className="anim-stagger-card flex flex-col gap-2 py-3 text-[12.5px]"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">

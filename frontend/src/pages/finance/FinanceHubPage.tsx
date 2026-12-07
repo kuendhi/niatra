@@ -11,6 +11,7 @@ import {
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 export function FinanceHubPage() {
   const { canAccess } = useAccess()
@@ -181,9 +182,9 @@ export function FinanceHubPage() {
           {canViewFinance && (
             <section
               aria-label="Ringkasan Keuangan Bulan Ini"
-              className="anim-panel-enter grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4"
+              className="anim-stagger-group grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4"
             >
-              <div className="pond-card p-2.5 lg:p-4">
+              <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                 <p className="pond-meta font-semibold text-[var(--text-muted)]">Omzet Bulan Ini</p>
                 <p className="pond-price mt-0.5">
                   {loading ? (
@@ -194,7 +195,7 @@ export function FinanceHubPage() {
                 </p>
               </div>
               {canViewCost && (
-                <div className="pond-card p-2.5 lg:p-4">
+                <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">
                     Laba Bersih Bulan Ini
                   </p>
@@ -211,7 +212,7 @@ export function FinanceHubPage() {
                   </p>
                 </div>
               )}
-              <div className="pond-card p-2.5 lg:p-4">
+              <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                 <p className="pond-meta font-semibold text-[var(--text-muted)]">Piutang Aktif</p>
                 <p className="mt-0.5 text-[13px] font-extrabold text-[#B45309] lg:text-[15px]">
                   {loading ? (
@@ -221,7 +222,7 @@ export function FinanceHubPage() {
                   )}
                 </p>
               </div>
-              <div className="pond-card p-2.5 lg:p-4">
+              <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
                 <p className="pond-meta font-semibold text-[var(--text-muted)]">
                   Saldo Kas &amp; Bank
                 </p>
@@ -258,11 +259,12 @@ export function FinanceHubPage() {
             aria-label="Daftar Halaman Keuangan"
             className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4"
           >
-            {menuCards.map((card) => (
+            {menuCards.map((card, idx) => (
               <Link
                 key={card.to}
                 to={card.to}
-                className="pond-card anim-bounce-card flex min-h-[88px] flex-col justify-between p-2.5 hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[112px] lg:p-4"
+                style={getStaggerStyle(idx)}
+                className="pond-card anim-bounce-card anim-stagger-card flex min-h-[88px] flex-col justify-between p-2.5 hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[112px] lg:p-4"
               >
                 <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
                   {card.badge}

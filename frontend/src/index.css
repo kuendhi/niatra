@@ -264,6 +264,8 @@ p, li {
   .anim-bounce-card,
   .anim-panel-enter,
   .anim-drawer-sheet,
+  .anim-stagger-card,
+  .anim-stagger-item,
   .pond-btn-primary,
   .pond-btn-secondary {
     animation: none !important;
@@ -637,6 +639,46 @@ dialog.niatra-native-dialog::backdrop {
     transition-property: transform, opacity;
     transition-duration: 210ms, 150ms;
     transition-timing-function: var(--ease-bounce), ease-out;
+  }
+
+  /* Animasi Kartu Stagger Ringan: Compositor-Only fade + geser 12px satu kali (TASK_77A) */
+  .anim-stagger-card {
+    animation-name: niatraCardStaggerIn;
+    animation-duration: 350ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-delay: calc(var(--stagger-index, 0) * 60ms);
+    animation-iteration-count: 1;
+    animation-fill-mode: backwards;
+  }
+
+  .anim-stagger-group > .anim-stagger-item {
+    --stagger-index: 8;
+    animation-name: niatraCardStaggerIn;
+    animation-duration: 350ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-delay: calc(var(--stagger-index, 0) * 60ms);
+    animation-iteration-count: 1;
+    animation-fill-mode: backwards;
+  }
+
+  .anim-stagger-group > .anim-stagger-item:nth-child(1) { --stagger-index: 0; }
+  .anim-stagger-group > .anim-stagger-item:nth-child(2) { --stagger-index: 1; }
+  .anim-stagger-group > .anim-stagger-item:nth-child(3) { --stagger-index: 2; }
+  .anim-stagger-group > .anim-stagger-item:nth-child(4) { --stagger-index: 3; }
+  .anim-stagger-group > .anim-stagger-item:nth-child(5) { --stagger-index: 4; }
+  .anim-stagger-group > .anim-stagger-item:nth-child(6) { --stagger-index: 5; }
+  .anim-stagger-group > .anim-stagger-item:nth-child(7) { --stagger-index: 6; }
+  .anim-stagger-group > .anim-stagger-item:nth-child(8) { --stagger-index: 7; }
+}
+
+@keyframes niatraCardStaggerIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 

@@ -13,6 +13,7 @@ import type {
   PondWarehouseType,
 } from '../types/niatra'
 import { useAccess } from '../utils/access'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 export function PondsPage() {
   const { user } = useAuth()
@@ -229,10 +230,11 @@ export function PondsPage() {
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
-              {items.map((item) => (
+              {items.map((item, idx) => (
                 <article
                   key={item.public_id}
-                  className="pond-card flex flex-col justify-between p-2.5 lg:p-4"
+                  style={getStaggerStyle(idx)}
+                  className="pond-card anim-stagger-card flex flex-col justify-between p-2.5 lg:p-4"
                 >
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-1">

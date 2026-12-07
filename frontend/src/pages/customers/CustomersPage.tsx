@@ -16,6 +16,7 @@ import { useSyncStatus } from '../../stores/syncStore'
 import { useAccess } from '../../utils/access'
 import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 function formatWaHref(waRaw: string | null | undefined): string | null {
   if (!waRaw) return null
@@ -266,7 +267,7 @@ export function CustomersPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
-              {items.map((cust) => {
+              {items.map((cust, idx) => {
                 const unpaidNum = Number(cust.unpaid_recurring_total || 0)
                 const debtNum = Number(cust.total_debt || 0)
                 const waNumber = cust.whatsapp || cust.phone || null
@@ -278,7 +279,8 @@ export function CustomersPage() {
                   <div
                     key={cust.public_id}
                     data-testid={`customer-card-${cust.public_id}`}
-                    className={`pond-card flex flex-col justify-between gap-2 p-[8px] transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:p-3.5 ${
+                    style={getStaggerStyle(idx)}
+                    className={`pond-card anim-stagger-card flex flex-col justify-between gap-2 p-[8px] transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:p-3.5 ${
                       overdueDays > 21 ? 'border-[#DC2626]/50' : ''
                     }`}
                   >

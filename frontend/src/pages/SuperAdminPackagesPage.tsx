@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../stores/authStore'
 import type { AddonCatalogItem, SubscriptionPlanItem } from '../types/niatra'
 import { formatRupiah } from '../utils/formatters'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 const CATEGORY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'core', label: 'Inti Harian (Core)' },
@@ -422,16 +423,16 @@ export function SuperAdminPackagesPage() {
         </section>
 
         {/* Ringkasan Angka */}
-        <section className="grid grid-cols-3 gap-[6px] lg:gap-4">
-          <div className="pond-card p-2.5 lg:p-4">
+        <section className="anim-stagger-group grid grid-cols-3 gap-[6px] lg:gap-4">
+          <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
             <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Paket</p>
             <p className="pond-h1 mt-0.5 text-[var(--blue-navy-text)]">{plans.length}</p>
           </div>
-          <div className="pond-card p-2.5 lg:p-4">
+          <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
             <p className="pond-meta font-semibold text-[var(--blue-pond)]">Fitur Siap Pakai</p>
             <p className="pond-h1 mt-0.5 text-[var(--blue-pond)]">{groupedCatalog.ready.length}</p>
           </div>
-          <div className="pond-card p-2.5 lg:p-4">
+          <div className="pond-card anim-stagger-item p-2.5 lg:p-4">
             <p className="pond-meta font-semibold text-[var(--text-muted)]">Rencana Add-On</p>
             <p className="pond-h1 mt-0.5 text-[var(--blue-deep)]">{groupedCatalog.planned.length}</p>
           </div>
@@ -1000,7 +1001,7 @@ export function SuperAdminPackagesPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-2 lg:grid-cols-3 lg:gap-4">
-              {plans.map((plan) => {
+              {plans.map((plan, idx) => {
                 const isActive = plan.is_active !== false
                 const isExpanded = Boolean(expandedPlanFeatures[plan.plan_code])
                 const readyFeatures = plan.features.filter(
@@ -1012,7 +1013,8 @@ export function SuperAdminPackagesPage() {
                 return (
                   <article
                     key={plan.plan_code}
-                    className={`pond-card anim-bounce-card flex flex-col justify-between p-3 lg:p-4 ${
+                    style={getStaggerStyle(idx)}
+                    className={`pond-card anim-bounce-card anim-stagger-card flex flex-col justify-between p-3 lg:p-4 ${
                       !isActive ? 'opacity-75' : ''
                     }`}
                   >
@@ -1184,10 +1186,11 @@ export function SuperAdminPackagesPage() {
           </div>
 
           <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredCatalog.map((item) => (
+            {filteredCatalog.map((item, idx) => (
               <div
                 key={item.addon_code}
-                className="flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5"
+                style={getStaggerStyle(idx)}
+                className="anim-stagger-card flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">

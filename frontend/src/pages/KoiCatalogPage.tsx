@@ -17,6 +17,7 @@ import type {
 import { useAccess } from '../utils/access'
 import { formatRupiah } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 const VARIETY_CHIPS = ['Semua', 'Kohaku', 'Showa', 'Sanke', 'Shiro', 'Tancho']
 
@@ -566,7 +567,8 @@ export function KoiCatalogPage() {
                 return (
                   <article
                     key={item.public_id}
-                    className="pond-card flex flex-col overflow-hidden"
+                    style={getStaggerStyle(idx)}
+                    className="pond-card anim-stagger-card flex flex-col overflow-hidden"
                   >
                     <div className="relative aspect-square max-h-[118px] w-full bg-[var(--blue-water-bg-2)] lg:max-h-none">
                       {primaryPhoto ? (

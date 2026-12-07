@@ -14,6 +14,7 @@ import {
   formatRupiah,
 } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 const CATEGORY_CHIPS = ['Semua', 'Kohaku', 'Showa', 'Sanke', 'Shiro', 'Lainnya'] as const
 const MAIN_VARIETIES = new Set(['kohaku', 'showa', 'sanke', 'shiro'])
@@ -239,7 +240,8 @@ export function MarketplacePage() {
               return (
                 <article
                   key={item.public_id}
-                  className="pond-card flex flex-col overflow-hidden transition hover:shadow-[var(--shadow-card-hover)]"
+                  style={getStaggerStyle(idx)}
+                  className="pond-card anim-stagger-card flex flex-col overflow-hidden transition hover:shadow-[var(--shadow-card-hover)]"
                 >
                   <button
                     type="button"

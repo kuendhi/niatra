@@ -15,6 +15,7 @@ import { showNiatraToast, type SyncStatusEventDetail } from '../../utils/android
 import { formatRentangTanggalId, formatTanggalId } from '../../utils/dateId'
 import { formatRupiah, stripItemsSummaryFromDescription } from '../../utils/formatters'
 import { paginateSlice } from '../../utils/invoiceGrouping'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 const CASHFLOW_LOG_PAGE_SIZE = 30
 
@@ -461,8 +462,8 @@ export function CashFlowPage() {
                       Operasi &bull; Investasi &bull; Pendanaan
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-3">
-                    <div className="rounded-[12px] border border-[var(--border-soft)] bg-[#F5FBFE] p-2.5">
+                  <div className="anim-stagger-group grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-3">
+                    <div className="anim-stagger-item rounded-[12px] border border-[var(--border-soft)] bg-[#F5FBFE] p-2.5">
                       <p className="pond-meta font-bold text-[#063A5E]">A. Aktivitas Operasi</p>
                       <p className="mt-0.5 text-[14.5px] font-extrabold text-[#0A6EBD]">
                         {formatRupiah(data.sak_activities.operating_net)}
@@ -472,7 +473,7 @@ export function CashFlowPage() {
                         {formatRupiah(data.sak_activities.operating_out)}
                       </p>
                     </div>
-                    <div className="rounded-[12px] border border-[var(--border-soft)] bg-[#F5FBFE] p-2.5">
+                    <div className="anim-stagger-item rounded-[12px] border border-[var(--border-soft)] bg-[#F5FBFE] p-2.5">
                       <p className="pond-meta font-bold text-[#063A5E]">B. Aktivitas Investasi</p>
                       <p className="mt-0.5 text-[14.5px] font-extrabold text-[#063A5E]">
                         {formatRupiah(data.sak_activities.investing_net)}
@@ -482,7 +483,7 @@ export function CashFlowPage() {
                         {formatRupiah(data.sak_activities.investing_out)}
                       </p>
                     </div>
-                    <div className="rounded-[12px] border border-[var(--border-soft)] bg-[#F5FBFE] p-2.5">
+                    <div className="anim-stagger-item rounded-[12px] border border-[var(--border-soft)] bg-[#F5FBFE] p-2.5">
                       <p className="pond-meta font-bold text-[#063A5E]">C. Aktivitas Pendanaan</p>
                       <p className="mt-0.5 text-[14.5px] font-extrabold text-[#063A5E]">
                         {formatRupiah(data.sak_activities.financing_net)}
@@ -506,8 +507,12 @@ export function CashFlowPage() {
 
               {/* Pemisahan 1101 Kas vs 1102 Bank / QRIS */}
               <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:gap-4">
-                {data.accounts.map((acc) => (
-                  <section key={acc.account_code} className="pond-card p-2.5 lg:p-4">
+                {data.accounts.map((acc, idx) => (
+                  <section
+                    key={acc.account_code}
+                    style={getStaggerStyle(idx)}
+                    className="pond-card anim-stagger-card p-2.5 lg:p-4"
+                  >
                     <div className="flex items-center justify-between">
                       <h2 className="pond-h2 text-[var(--blue-deep)]">
                         {acc.account_code} · {acc.account_name}
@@ -557,7 +562,8 @@ export function CashFlowPage() {
                           <div
                             key={`${mov.entry_number}-${mov.account_code}-${movementPagination.startNumber + idx}`}
                             data-testid="cashflow-movement-row"
-                            className="flex items-start justify-between gap-2 rounded-[10px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] px-2.5 py-2"
+                            style={getStaggerStyle(idx)}
+                            className="anim-stagger-card flex items-start justify-between gap-2 rounded-[10px] border border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] px-2.5 py-2"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">

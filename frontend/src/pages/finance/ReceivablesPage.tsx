@@ -14,6 +14,7 @@ import { useAccess } from '../../utils/access'
 import { showNiatraToast } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 export function ReceivablesPage() {
   const { canAccess } = useAccess()
@@ -162,13 +163,14 @@ export function ReceivablesPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
-              {data.items.map((item) => {
+              {data.items.map((item, idx) => {
                 const statusInfo = paymentStatusMeta(item.payment_status)
                 const isUnpaid = Number(item.remaining_debt) > 0
                 return (
                   <article
                     key={item.sale_public_id}
-                    className="pond-card flex flex-col justify-between gap-2 p-2.5 lg:p-4"
+                    style={getStaggerStyle(idx)}
+                    className="pond-card anim-stagger-card flex flex-col justify-between gap-2 p-2.5 lg:p-4"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">

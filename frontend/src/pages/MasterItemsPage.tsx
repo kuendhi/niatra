@@ -18,6 +18,7 @@ import { useAuth } from '../stores/authStore'
 import { useAccess } from '../utils/access'
 import { detectBarcodeFormatClient, formatBarcodeLabel, normalizeBarcodeInput } from '../utils/barcodeFormat'
 import { formatRupiah } from '../utils/formatters'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 export function MasterItemsPage() {
   const { user } = useAuth()
@@ -632,7 +633,7 @@ export function MasterItemsPage() {
             </div>
           ) : (
             <div className="flex flex-col gap-[6px]">
-              {items.map((item) => {
+              {items.map((item, idx) => {
                 const isExpanded = expandedId === item.public_id
                 const isEditing = editingId === item.public_id
                 const isQuickHppOpen = quickHppId === item.public_id
@@ -643,7 +644,11 @@ export function MasterItemsPage() {
                     Number(item.default_cost_price || 0) <= 0)
 
                 return (
-                  <article key={item.public_id} className="pond-card overflow-hidden">
+                  <article
+                    key={item.public_id}
+                    style={getStaggerStyle(idx)}
+                    className="pond-card anim-stagger-card overflow-hidden"
+                  >
                     <div className="flex items-center gap-1.5 px-3 py-1.5">
                       <button
                         type="button"

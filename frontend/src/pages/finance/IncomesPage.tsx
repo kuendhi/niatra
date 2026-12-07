@@ -19,6 +19,7 @@ import { useAccess } from '../../utils/access'
 import { showNiatraToast } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 interface FilterOption {
   code: string
@@ -237,12 +238,13 @@ export function IncomesPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
-              {data.items.map((inc) => {
+              {data.items.map((inc, idx) => {
                 const isModal = inc.category_account_code === '3101'
                 return (
                   <article
                     key={inc.public_id}
-                    className="pond-card flex items-start justify-between gap-2 p-[8px] lg:p-3.5"
+                    style={getStaggerStyle(idx)}
+                    className="pond-card anim-stagger-card flex items-start justify-between gap-2 p-[8px] lg:p-3.5"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1">

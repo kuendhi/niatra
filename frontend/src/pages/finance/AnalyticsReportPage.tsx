@@ -257,10 +257,10 @@ export function AnalyticsReportPage() {
           ) : (
             <>
               {/* Bagian 1 & 2: Item Terlaris & Item Paling Menguntungkan */}
-              <div className="grid grid-cols-1 gap-[10px] lg:grid-cols-2 lg:gap-4">
+              <div className="anim-stagger-group grid grid-cols-1 gap-[10px] lg:grid-cols-2 lg:gap-4">
                 <section
                   data-testid="analytics-top-selling-section"
-                  className="pond-card flex flex-col gap-2.5 p-3 lg:p-4"
+                  className="pond-card anim-stagger-item flex flex-col gap-2.5 p-3 lg:p-4"
                 >
                   <HorizontalBarChartCard
                     title="1. Grafik Item Terlaris"
@@ -302,7 +302,7 @@ export function AnalyticsReportPage() {
 
                 <section
                   data-testid="analytics-most-profitable-section"
-                  className="pond-card flex flex-col gap-2.5 p-3 lg:p-4"
+                  className="pond-card anim-stagger-item flex flex-col gap-2.5 p-3 lg:p-4"
                 >
                   <HorizontalBarChartCard
                     title={

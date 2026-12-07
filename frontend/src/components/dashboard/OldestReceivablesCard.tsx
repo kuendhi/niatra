@@ -13,6 +13,7 @@ import { type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { getBusinessModeConfig } from '../../utils/businessModeConfig'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 
 function getOldestInvoiceTime(row: CustomerReceivableDetailRowDto): number {
   if (row.unpaid_invoices && row.unpaid_invoices.length > 0) {
@@ -195,7 +196,8 @@ export function OldestReceivablesCard() {
                 key={row.customer_public_id || `${row.name}-${idx}`}
                 to={detailRoute}
                 data-testid={`oldest-receivable-row-${idx}`}
-                className={`anim-bounce-card flex min-h-[48px] items-center justify-between gap-2.5 rounded-[12px] border px-3 py-2 transition-colors ${
+                style={getStaggerStyle(idx)}
+                className={`anim-bounce-card anim-stagger-card flex min-h-[48px] items-center justify-between gap-2.5 rounded-[12px] border px-3 py-2 transition-colors ${
                   isOverdue
                     ? 'border-[#DC2626]/30 bg-[#FEE2E2]/35 hover:bg-[#FEE2E2]/55'
                     : 'border-[var(--border)] bg-[#EFF8FD]/65 hover:bg-[#D9F0FB]/60'

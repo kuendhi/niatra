@@ -10,6 +10,7 @@ import {
   isModuleVisibleForBusinessMode,
 } from '../../utils/businessModeConfig'
 import { formatRupiah } from '../../utils/formatters'
+import { getStaggerStyle } from '../../utils/staggerAnimation'
 import type {
   AddonCatalogItem,
   SubscriptionPlanItem,
@@ -111,13 +112,14 @@ export function SettingsAddonsPage() {
                 Pilihan Paket Usaha (Mewarisi Fitur Utama)
               </h2>
               <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-3">
-                {plans.map((plan) => {
+                {plans.map((plan, idx) => {
                   const isCurrent = plan.plan_code === currentPlanCode
                   const isExpanded = expandedPlanCode === plan.plan_code
                   return (
                     <article
                       key={plan.plan_code}
-                      className={`anim-bounce-card rounded-[16px] border p-3.5 ${
+                      style={getStaggerStyle(idx)}
+                      className={`anim-bounce-card anim-stagger-card rounded-[16px] border p-3.5 ${
                         isCurrent
                           ? 'border-[var(--blue-pond)] bg-[var(--blue-water-bg-2)] ring-1 ring-[var(--blue-pond)]/30'
                           : 'border-[var(--border)] bg-white'
@@ -216,10 +218,11 @@ export function SettingsAddonsPage() {
             <h2 className="text-[14px] font-extrabold text-[var(--blue-navy-text)]">
               Status Modul Aktif Saat Ini
             </h2>
-            {(visibleAddons).map((addon) => (
+            {visibleAddons.map((addon, idx) => (
               <div
                 key={addon.addon_code}
-                className="flex flex-col gap-2 rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-3 sm:flex-row sm:items-center sm:justify-between"
+                style={getStaggerStyle(idx)}
+                className="anim-stagger-card flex flex-col gap-2 rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-3 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
                   <p className="text-[13.5px] font-extrabold text-[var(--blue-navy-text)]">

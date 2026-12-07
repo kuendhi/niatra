@@ -18,6 +18,7 @@ import type {
 import { getBusinessModeConfig } from '../utils/businessModeConfig'
 import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
+import { getStaggerStyle } from '../utils/staggerAnimation'
 
 type BucketFilter = BillingLifecycleStatus | 'all'
 
@@ -210,12 +211,12 @@ export function SuperAdminDueMonitoringPage() {
         ) : (
           <>
             {/* Ringkasan Kelompok Tagihan (Filter Sentuh Nyaman 44px+) */}
-            <section className="grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-4">
+            <section className="anim-stagger-group grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-4">
               <button
                 type="button"
                 data-testid="bucket-due-soon"
                 onClick={() => setBucket((prev) => (prev === 'due_soon' ? 'all' : 'due_soon'))}
-                className={`pond-card anim-bounce-card flex min-h-[78px] flex-col justify-between border p-3 text-left ${
+                className={`pond-card anim-bounce-card anim-stagger-item flex min-h-[78px] flex-col justify-between border p-3 text-left ${
                   bucket === 'due_soon'
                     ? 'border-[#0A6EBD] bg-[#D9F0FB]'
                     : 'border-[var(--border)] bg-white'
@@ -236,7 +237,7 @@ export function SuperAdminDueMonitoringPage() {
                 onClick={() =>
                   setBucket((prev) => (prev === 'grace_period' ? 'all' : 'grace_period'))
                 }
-                className={`pond-card anim-bounce-card flex min-h-[78px] flex-col justify-between border p-3 text-left ${
+                className={`pond-card anim-bounce-card anim-stagger-item flex min-h-[78px] flex-col justify-between border p-3 text-left ${
                   bucket === 'grace_period'
                     ? 'border-[#F59E0B] bg-[#FEF3C7]'
                     : 'border-[#F59E0B]/40 bg-[#FEF3C7]/40'
@@ -259,7 +260,7 @@ export function SuperAdminDueMonitoringPage() {
                     prev === 'expired_disabled' ? 'all' : 'expired_disabled',
                   )
                 }
-                className={`pond-card anim-bounce-card flex min-h-[78px] flex-col justify-between border p-3 text-left ${
+                className={`pond-card anim-bounce-card anim-stagger-item flex min-h-[78px] flex-col justify-between border p-3 text-left ${
                   bucket === 'expired_disabled'
                     ? 'border-[#DC2626] bg-[#FEE2E2]'
                     : 'border-[#DC2626]/35 bg-[#FEE2E2]/45'
@@ -278,7 +279,7 @@ export function SuperAdminDueMonitoringPage() {
                 type="button"
                 data-testid="bucket-all"
                 onClick={() => setBucket('all')}
-                className={`pond-card anim-bounce-card flex min-h-[78px] flex-col justify-between border p-3 text-left ${
+                className={`pond-card anim-bounce-card anim-stagger-item flex min-h-[78px] flex-col justify-between border p-3 text-left ${
                   bucket === 'all'
                     ? 'border-[#063A5E] bg-[#EFF8FD]'
                     : 'border-[var(--border)] bg-white'
@@ -299,13 +300,14 @@ export function SuperAdminDueMonitoringPage() {
                   Tidak ada vendor pada kelompok status ini.
                 </div>
               ) : (
-                filteredItems.map((item) => {
+                filteredItems.map((item, idx) => {
                   const isOpen = expandedId === item.tenant_public_id
                   return (
                     <article
                       key={item.tenant_public_id}
                       data-testid={`due-card-${item.tenant_public_id}`}
-                      className="pond-card overflow-hidden border border-[var(--border)] bg-white p-3 lg:p-4"
+                      style={getStaggerStyle(idx)}
+                      className="pond-card anim-stagger-card overflow-hidden border border-[var(--border)] bg-white p-3 lg:p-4"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <button
