@@ -7,10 +7,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.schemas.settings_schema import ActivePaymentGatewaySummary
 from app.services.addon_registry_service import validate_source_module
 from app.services.media_service import sanitize_internal_attachment_url
+from app.services.payment_method_service import normalize_payment_method
 
 SaleSourceMode = Literal["direct", "catalog"]
-SalePaymentMethod = Literal["cash", "transfer", "qris", "tempo"]
-SaleDpChannel = Literal["cash", "transfer", "qris"]
+SalePaymentMethod = Literal["cash", "transfer", "qris", "payment_gateway", "tempo"]
+SaleDpChannel = Literal["cash", "transfer", "qris", "payment_gateway"]
+_SALE_METHODS_TUPLE = ("cash", "transfer", "qris", "payment_gateway", "tempo")
+_SALE_DP_CHANNELS_TUPLE = ("cash", "transfer", "qris", "payment_gateway")
 SalePaymentStatus = Literal["paid", "partial", "unpaid"]
 ShippingPayer = Literal["buyer", "vendor"]
 InventoryMovementType = Literal["auto_in", "stock_in", "sale_out", "adjustment"]
@@ -93,6 +96,26 @@ class PosSaleCreate(BaseModel):
     @classmethod
     def check_no_float(cls, value: object) -> object:
         return _reject_float_money(value)
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_sale_payment_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_SALE_METHODS_TUPLE,
+            default="cash",
+        )
+
+    @field_validator("dp_payment_channel", mode="before")
+    @classmethod
+    def norm_dp_payment_channel(cls, value: object) -> Optional[str]:
+        if value is None or str(value).strip() == "":
+            return None
+        return normalize_payment_method(
+            str(value),
+            allowed=_SALE_DP_CHANNELS_TUPLE,
+            default=None,
+        )
 
     @field_validator("attachment_url", "shipping_receipt_url", mode="before")
     @classmethod

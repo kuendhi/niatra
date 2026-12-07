@@ -157,7 +157,7 @@ class RecurringInvoice(TenantMixin, Base):
     )
     paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     payment_method: Mapped[Optional[str]] = mapped_column(
-        Enum("cash", "transfer", "qris", name="rec_payment_method_enum"),
+        String(30),
         nullable=True,
     )
     payment_account_id: Mapped[Optional[int]] = mapped_column(

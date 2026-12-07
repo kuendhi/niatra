@@ -194,7 +194,7 @@ export function CashFlowPage() {
               >
                 <option value="">Semua Akun (Kas &amp; Bank)</option>
                 <option value="1101">1101 · Kas Tunai</option>
-                <option value="1102">1102 · Bank / QRIS</option>
+                <option value="1102">1102 · Bank / QRIS / Gateway</option>
               </select>
             </div>
 

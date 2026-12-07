@@ -6,8 +6,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.services.addon_registry_service import validate_source_module
 from app.services.media_service import sanitize_internal_attachment_url
+from app.services.payment_method_service import normalize_payment_method
 
-CashPaymentMethod = Literal["cash", "transfer", "qris"]
+CashPaymentMethod = Literal["cash", "transfer", "qris", "payment_gateway"]
+_CASH_METHODS_TUPLE = ("cash", "transfer", "qris", "payment_gateway")
 
 
 def _reject_float_money(value: object) -> object:
@@ -30,6 +32,15 @@ class ReceivablePaymentCreate(BaseModel):
     def check_no_float(cls, value: object) -> object:
         return _reject_float_money(value)
 
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_recv_pay_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_CASH_METHODS_TUPLE,
+            default="cash",
+        )
+
 
 class ReceivablePaymentHistoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -41,6 +52,15 @@ class ReceivablePaymentHistoryResponse(BaseModel):
     payment_account_id: Optional[int]
     notes: Optional[str]
     created_at: datetime
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_recv_hist_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_CASH_METHODS_TUPLE,
+            default="cash",
+        )
 
 
 class ReceivableItemResponse(BaseModel):
@@ -101,6 +121,15 @@ class OperationalExpenseCreate(BaseModel):
     def check_expense_source_module(cls, value: Optional[str]) -> Optional[str]:
         return validate_source_module(value)
 
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_expense_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_CASH_METHODS_TUPLE,
+            default="cash",
+        )
+
 
 class OperationalExpenseResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -121,6 +150,15 @@ class OperationalExpenseResponse(BaseModel):
     source_module: Optional[str] = None
     source_ref_id: Optional[str] = None
     created_at: datetime
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_exp_resp_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_CASH_METHODS_TUPLE,
+            default="cash",
+        )
 
 
 class OperationalExpenseListResponse(BaseModel):
@@ -166,6 +204,15 @@ class OperationalIncomeCreate(BaseModel):
     def check_income_source_module(cls, value: Optional[str]) -> Optional[str]:
         return validate_source_module(value)
 
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_income_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_CASH_METHODS_TUPLE,
+            default="cash",
+        )
+
 
 class OperationalIncomeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -187,6 +234,15 @@ class OperationalIncomeResponse(BaseModel):
     source_module: Optional[str] = None
     source_ref_id: Optional[str] = None
     created_at: datetime
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_inc_resp_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_CASH_METHODS_TUPLE,
+            default="cash",
+        )
 
 
 class OperationalIncomeListResponse(BaseModel):
@@ -406,6 +462,15 @@ class TaxPaymentConfirmPayload(BaseModel):
     @classmethod
     def check_no_float_paid_amount(cls, value: object) -> object:
         return _reject_float_money(value)
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_tax_pay_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_CASH_METHODS_TUPLE,
+            default="transfer",
+        )
 
     @field_validator("paid_at", mode="before")
     @classmethod

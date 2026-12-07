@@ -21,6 +21,7 @@ from app.models.koi_item import KoiItem
 from app.models.pond_warehouse import PondWarehouse
 from app.models.stock_opname import StockOpnameItem, StockOpnameSession
 from app.services.inventory_service import get_or_create_default_warehouse
+from app.services.payment_method_service import resolve_sak_cash_bank_code
 
 ZERO_MONEY = Decimal("0.00")
 MONEY_QUANT = Decimal("0.01")
@@ -498,17 +499,15 @@ def _resolve_cash_or_bank_code(
     *,
     payment_account_id: Optional[int] = None,
     dp_payment_channel: Optional[str] = None,
+    payment_method_label: Optional[str] = None,
 ) -> str:
-    """Tentukan kode akun Kas (1101) atau Bank / QRIS (1102) dari metode bayar."""
-    if payment_method == "cash":
-        return "1101"
-    if payment_method in ("transfer", "qris"):
-        return "1102"
-    if payment_method == "tempo":
-        if dp_payment_channel in ("transfer", "qris") or payment_account_id is not None:
-            return "1102"
-        return "1101"
-    raise ValueError(f"Metode pembayaran tidak dikenali: {payment_method}")
+    """Tentukan kode akun Kas (1101) atau Bank / QRIS / Payment Gateway (1102) dari metode bayar."""
+    return resolve_sak_cash_bank_code(
+        payment_method,
+        payment_account_id=payment_account_id,
+        dp_payment_channel=dp_payment_channel,
+        custom_label=payment_method_label,
+    )
 
 
 def _resolve_catalog_warehouse_id(

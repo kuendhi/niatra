@@ -942,6 +942,36 @@ def _ensure_phase51a_tenant_bank_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase53a_payment_method_columns() -> None:
+    """Perlebar kolom payment_method dari Enum sempit ke VARCHAR(30) agar mendukung payment_gateway secara idempoten."""
+    if engine.dialect.name not in ("mysql", "mariadb"):
+        return
+    inspector = inspect(engine)
+    target_tables = (
+        ("sales_transactions", "NOT NULL DEFAULT 'cash'"),
+        ("receivable_payments", "NOT NULL DEFAULT 'cash'"),
+        ("operational_expenses", "NOT NULL DEFAULT 'cash'"),
+        ("operational_incomes", "NOT NULL DEFAULT 'cash'"),
+        ("recurring_invoices", "NULL"),
+    )
+    statements = []
+    for table_name, null_clause in target_tables:
+        if not inspector.has_table(table_name):
+            continue
+        for col in inspector.get_columns(table_name):
+            if col["name"] == "payment_method":
+                col_type_str = str(col.get("type") or "").upper()
+                if "ENUM" in col_type_str or ("VARCHAR(20)" in col_type_str):
+                    statements.append(
+                        f"ALTER TABLE {table_name} MODIFY COLUMN payment_method VARCHAR(30) {null_clause}"
+                    )
+                break
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -969,6 +999,7 @@ def run_migrations() -> None:
     _ensure_phase40a_invoice_payment_columns()
     _ensure_phase43a_marketplace_item_columns()
     _ensure_phase51a_tenant_bank_columns()
+    _ensure_phase53a_payment_method_columns()
     _ensure_all_tenants_coa()
 
 

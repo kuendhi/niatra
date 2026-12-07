@@ -63,6 +63,7 @@ from app.services.tax_record_service import (
     serialize_tax_record,
     upsert_tax_record,
 )
+from app.services.payment_method_service import format_payment_method_label
 from app.services.pos_finance_helpers import (
     build_csv_response,
     client_ip,
@@ -943,7 +944,7 @@ def export_report_csv(
                     s.customer_name,
                     sale_items_txt,
                     s.customer_whatsapp or "",
-                    s.payment_method,
+                    format_payment_method_label(s.payment_method),
                     str(s.subtotal_sales),
                     str(s.discount_amount),
                     str(s.packing_fee),
@@ -989,7 +990,7 @@ def export_report_csv(
                     exp.category_account_code,
                     acc.name if acc else exp.category_account_code,
                     exp.title,
-                    exp.payment_method,
+                    format_payment_method_label(exp.payment_method),
                     str(exp.amount),
                     exp.notes or "",
                 ]
@@ -1030,7 +1031,7 @@ def export_report_csv(
                     acc.name if acc else inc.category_account_code,
                     inc.title,
                     inc.payer_name or "",
-                    inc.payment_method,
+                    format_payment_method_label(inc.payment_method),
                     str(inc.amount),
                     inc.notes or "",
                 ]

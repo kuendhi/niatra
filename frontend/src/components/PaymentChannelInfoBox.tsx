@@ -65,6 +65,68 @@ export function PaymentChannelInfoBox({
   const activeGateways = (paymentGateways || []).filter((g) => g.is_active)
   const gatewaySummaryText = formatGatewayBannerText(activeGateways)
 
+  if (normMethod === 'payment_gateway') {
+    const cleanNum = (bankAccountNumber || '').trim()
+    const waGatewayLines: string[] = [
+      customerName && customerName.trim() ? `Halo Kak *${customerName.trim()}*,` : 'Halo,',
+      `Berikut info pembayaran online${farmName ? ` *${farmName.trim()}*` : ''}${
+        referenceLabel ? ` (${referenceLabel.trim()})` : ''
+      }:`,
+      gatewaySummaryText
+        ? `Gateway Aktif: *${gatewaySummaryText}*`
+        : 'Metode: *Payment Gateway Online*',
+    ]
+    if (parseMoneyNumber(amount) > 0) {
+      waGatewayLines.push(`Nominal Tagihan: *${formatRupiah(parseMoneyNumber(amount))}*`)
+    }
+    if (cleanNum && bankName) {
+      waGatewayLines.push(`Alternatif Transfer ${bankName}: *${cleanNum}*`)
+    }
+    waGatewayLines.push('', 'Silakan lakukan pembayaran atau hubungi kami untuk bantuan. Terima kasih.')
+    const waNum = normalizeWhatsappNumber(customerWhatsapp)
+    const waHref = waNum
+      ? `https://wa.me/${waNum}?text=${encodeURIComponent(waGatewayLines.join('\n'))}`
+      : `https://wa.me/?text=${encodeURIComponent(waGatewayLines.join('\n'))}`
+
+    return (
+      <div
+        data-testid="payment-channel-gateway-box"
+        className={`rounded-[14px] border border-[#0A6EBD]/30 bg-[#E6F4FB] ${
+          compact ? 'p-2.5' : 'p-3'
+        } space-y-2`}
+      >
+        <div className="rounded-[12px] border border-[#D6EBF7] bg-white px-3 py-2.5">
+          <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#5B7A8C]">
+            Pembayaran Online (Payment Gateway)
+          </p>
+          {gatewaySummaryText ? (
+            <p className="mt-1 text-[13px] font-extrabold text-[#063A5E]">{gatewaySummaryText}</p>
+          ) : (
+            <div className="mt-1 space-y-1">
+              <p className="text-[12px] font-bold text-[#063A5E]">
+                Belum ada Payment Gateway yang diaktifkan di Pengaturan.
+              </p>
+              <Link
+                to="/app/settings/integrations/payment"
+                className="inline-flex min-h-[40px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
+              >
+                Aktifkan Payment Gateway &rarr;
+              </Link>
+            </div>
+          )}
+        </div>
+        <a
+          href={waHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#063A5E]"
+        >
+          Kirim Info Pembayaran ke WhatsApp
+        </a>
+      </div>
+    )
+  }
+
   if (normMethod !== 'qris' && normMethod !== 'transfer') {
     if (!gatewaySummaryText) return null
     return (

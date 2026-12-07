@@ -10,8 +10,9 @@ import {
 } from '../utils/androidBridge'
 import { formatRupiah } from '../utils/formatters'
 import { readTenantLocalCache, writeTenantLocalCache } from '../utils/localOfflineStore'
+import type { CanonicalCashPaymentMethod } from '../utils/paymentMethods'
 
-export type CashPaymentMethod = 'cash' | 'transfer' | 'qris'
+export type CashPaymentMethod = CanonicalCashPaymentMethod
 export type ReportExportType =
   | 'profit_loss'
   | 'balance_sheet'

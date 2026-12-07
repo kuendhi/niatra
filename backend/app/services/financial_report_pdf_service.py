@@ -18,6 +18,7 @@ from app.services.accounting_service import (
     strip_items_summary_from_description,
     to_decimal,
 )
+from app.services.payment_method_service import format_payment_method_label
 from app.services.cashflow_pdf_service import (
     A4_HEIGHT_PT,
     CONTENT_W,
@@ -951,7 +952,7 @@ def generate_expenses_a4_pdf(
         pdf.draw_text(MARGIN_X + 8.0, y + 6.0, "Belum ada catatan pengeluaran pada periode ini.", size=8.0, rgb=TEXT_MUTED)
     else:
         for idx, (exp, cat_name) in enumerate(rows):
-            desc = f"{exp.title} ({exp.payment_method.upper()})"
+            desc = f"{exp.title} ({format_payment_method_label(exp.payment_method)})"
             if exp.notes:
                 desc += f" - {exp.notes}"
             wrapped = _wrap_text(desc, 208.0, 7.2, False)[:2]
@@ -1064,7 +1065,7 @@ def generate_incomes_a4_pdf(
     else:
         for idx, (inc, cat_name) in enumerate(rows):
             src = f" - Dari: {inc.payer_name}" if inc.payer_name else ""
-            desc = f"{inc.title} ({inc.payment_method.upper()}){src}"
+            desc = f"{inc.title} ({format_payment_method_label(inc.payment_method)}){src}"
             wrapped = _wrap_text(desc, 186.0, 7.1, False)[:3]
             cat_wrapped = _wrap_text(f"{inc.category_account_code} {cat_name}", 138.0, 7.0, True)[:2]
             line_cnt = max(len(wrapped), len(cat_wrapped))

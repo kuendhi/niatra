@@ -23,6 +23,7 @@ import { useSyncStatus } from '../../stores/syncStore'
 import { showNiatraToast, type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
+import { formatPaymentMethodLabel } from '../../utils/paymentMethods'
 
 function getLocalTodayIso(): string {
   const now = new Date()
@@ -37,10 +38,8 @@ function formatShortDate(raw?: string | null): string {
 }
 
 function paymentMethodLabel(method?: string | null): string {
-  if (method === 'cash') return 'Tunai / Kas'
-  if (method === 'qris') return 'QRIS'
-  if (method === 'transfer') return 'Transfer Bank'
-  return method || '-'
+  if (!method) return '-'
+  return formatPaymentMethodLabel(method)
 }
 
 export function TaxReportPage() {
@@ -511,7 +510,8 @@ export function TaxReportPage() {
                       >
                         <option value="transfer">Transfer Bank / e-Billing</option>
                         <option value="qris">QRIS</option>
-                        <option value="cash">Tunai / Kas</option>
+                        <option value="payment_gateway">Payment Gateway</option>
+                        <option value="cash">Tunai</option>
                       </select>
                     </div>
 

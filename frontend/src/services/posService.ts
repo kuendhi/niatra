@@ -20,10 +20,14 @@ import {
   searchOfflineStockLookupCache,
   writeTenantLocalCache,
 } from '../utils/localOfflineStore'
+import type {
+  CanonicalSaleDpChannel,
+  CanonicalSalePaymentMethod,
+} from '../utils/paymentMethods'
 
 export type SaleSourceMode = 'direct' | 'catalog'
-export type SalePaymentMethod = 'cash' | 'transfer' | 'qris' | 'tempo'
-export type SaleDpChannel = 'cash' | 'transfer' | 'qris'
+export type SalePaymentMethod = CanonicalSalePaymentMethod
+export type SaleDpChannel = CanonicalSaleDpChannel
 export type SalePaymentStatus = 'paid' | 'partial' | 'unpaid'
 export type ShippingPayer = 'buyer' | 'vendor'
 export type InventoryMovementType = 'auto_in' | 'stock_in' | 'sale_out' | 'adjustment'

@@ -440,12 +440,13 @@ export function IncomeWizardPage() {
 
           <div>
             <p className="pond-meta font-bold text-[#0B2A3F]">Masuk ke:</p>
-            <div className="mt-1 grid grid-cols-3 gap-[6px]">
+            <div className="mt-1 grid grid-cols-2 gap-[6px] sm:grid-cols-4">
               {(
                 [
                   { id: 'cash', label: 'Tunai' },
                   { id: 'transfer', label: 'Transfer Bank' },
                   { id: 'qris', label: 'QRIS' },
+                  { id: 'payment_gateway', label: 'Payment Gateway' },
                 ] as const
               ).map((m) => (
                 <button

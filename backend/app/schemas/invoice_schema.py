@@ -4,6 +4,8 @@ from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.services.payment_method_service import normalize_payment_method
+
 BillingMode = Literal["one_time", "recurring"]
 RecurringFrequency = Literal[
     "weekly",
@@ -15,7 +17,8 @@ RecurringFrequency = Literal[
 ]
 InvoiceItemType = Literal["goods", "service", "other"]
 InvoiceStatus = Literal["unpaid", "partial", "paid"]
-InvoicePaymentMethod = Literal["qris", "cash", "transfer", "other"]
+InvoicePaymentMethod = Literal["qris", "cash", "transfer", "payment_gateway", "other"]
+_INVOICE_METHODS_TUPLE = ("qris", "cash", "transfer", "payment_gateway", "other")
 
 
 def _parse_strict_decimal(value: Any, *, field_name: str, allow_zero: bool = True) -> Decimal:
@@ -93,6 +96,15 @@ class CustomerInvoiceCreate(BaseModel):
             return Decimal("0.00")
         return _parse_strict_decimal(v, field_name="initial_paid_amount", allow_zero=True)
 
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def _norm_inv_create_method(cls, v: Any) -> str:
+        return normalize_payment_method(
+            str(v) if v is not None else None,
+            allowed=_INVOICE_METHODS_TUPLE,
+            default="transfer",
+        )
+
     @model_validator(mode="after")
     def _validate_billing_rules(self) -> "CustomerInvoiceCreate":
         if not (
@@ -128,6 +140,15 @@ class CustomerInvoicePayPayload(BaseModel):
     def _val_pay_amount(cls, v: Any) -> Decimal:
         return _parse_strict_decimal(v, field_name="amount", allow_zero=False)
 
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def _norm_inv_pay_method(cls, v: Any) -> str:
+        return normalize_payment_method(
+            str(v) if v is not None else None,
+            allowed=_INVOICE_METHODS_TUPLE,
+            default="transfer",
+        )
+
 
 class CustomerInvoiceProcessRecurringPayload(BaseModel):
     as_of_date: Optional[date] = None
@@ -159,6 +180,15 @@ class CustomerInvoicePaymentResponse(BaseModel):
     notes: Optional[str] = None
     created_at: datetime
 
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def _norm_pay_resp_method(cls, v: Any) -> str:
+        return normalize_payment_method(
+            str(v) if v is not None else None,
+            allowed=_INVOICE_METHODS_TUPLE,
+            default="cash",
+        )
+
 
 class CustomerInvoiceResponse(BaseModel):
     public_id: str
@@ -188,6 +218,17 @@ class CustomerInvoiceResponse(BaseModel):
     created_at: datetime
     items: List[CustomerInvoiceItemResponse] = []
     payments: List[CustomerInvoicePaymentResponse] = []
+
+    @field_validator("last_payment_method", mode="before")
+    @classmethod
+    def _norm_last_method(cls, v: Any) -> Optional[str]:
+        if v is None or str(v).strip() == "":
+            return None
+        return normalize_payment_method(
+            str(v),
+            allowed=_INVOICE_METHODS_TUPLE,
+            default=None,
+        )
 
 
 class CustomerInvoiceListResponse(BaseModel):

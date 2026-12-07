@@ -12,6 +12,10 @@ import {
 import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah, normalizeWhatsappNumber } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
+import {
+  formatPaymentMethodLabel,
+  type CanonicalInvoicePaymentMethod,
+} from '../utils/paymentMethods'
 import type { ActivePaymentGatewaySummary } from '../types/niatra'
 
 export type BillingMode = 'one_time' | 'recurring'
@@ -24,25 +28,22 @@ export type RecurringFrequency =
   | 'custom'
 export type InvoiceItemType = 'goods' | 'service' | 'other'
 export type InvoiceStatus = 'unpaid' | 'partial' | 'paid'
-export type InvoicePaymentMethod = 'qris' | 'cash' | 'transfer' | 'other'
+export type InvoicePaymentMethod = CanonicalInvoicePaymentMethod
 
 export const INVOICE_PAYMENT_METHOD_LABELS: Record<InvoicePaymentMethod, string> = {
   qris: 'QRIS',
   cash: 'Tunai',
-  transfer: 'Transfer',
+  transfer: 'Transfer Bank',
+  payment_gateway: 'Payment Gateway',
   other: 'Lainnya',
 }
 
 export function formatInvoicePaymentMethodLabel(
-  method?: InvoicePaymentMethod | null,
+  method?: InvoicePaymentMethod | string | null,
   customLabel?: string | null,
 ): string {
   if (!method) return '-'
-  const base = INVOICE_PAYMENT_METHOD_LABELS[method] || 'Lainnya'
-  if (method === 'other' && customLabel && customLabel.trim()) {
-    return `${base} (${customLabel.trim()})`
-  }
-  return base
+  return formatPaymentMethodLabel(method, customLabel)
 }
 
 export const RECURRING_FREQUENCY_LABELS: Record<RecurringFrequency, string> = {

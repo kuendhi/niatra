@@ -448,7 +448,9 @@ export function CustomerInvoicesPage() {
         initial_paid_amount: String(Math.max(0, Number(initialPaidInput) || 0)),
         payment_method: paymentMethod,
         payment_method_label:
-          paymentMethod === 'other' ? paymentMethodLabel.trim() || null : null,
+          paymentMethod === 'other' || paymentMethod === 'payment_gateway'
+            ? paymentMethodLabel.trim() || null
+            : null,
         payment_account_id: paymentMethod === 'transfer' ? paymentAccountId || null : null,
         notes: notes.trim() || null,
         client_request_id: generateClientRequestId(),
@@ -602,7 +604,9 @@ export function CustomerInvoicesPage() {
         amount: String(enteredAmount),
         payment_method: payMethod,
         payment_method_label:
-          payMethod === 'other' ? payMethodLabel.trim() || null : null,
+          payMethod === 'other' || payMethod === 'payment_gateway'
+            ? payMethodLabel.trim() || null
+            : null,
         payment_account_id: payMethod === 'transfer' ? payAccountId || null : null,
         notes: payNotes.trim() || null,
       })
@@ -612,7 +616,9 @@ export function CustomerInvoicesPage() {
       )
       const methodLabel = formatInvoicePaymentMethodLabel(
         payMethod,
-        payMethod === 'other' ? payMethodLabel.trim() || null : null,
+        payMethod === 'other' || payMethod === 'payment_gateway'
+          ? payMethodLabel.trim() || null
+          : null,
       )
       if (addedOverpaid > 0) {
         setNoticeMsg(
@@ -1435,23 +1441,30 @@ export function CustomerInvoicesPage() {
                     className="pond-input min-h-[44px] w-full px-3"
                   >
                     <option value="qris">QRIS</option>
-                    <option value="cash">Tunai / Cash</option>
+                    <option value="cash">Tunai</option>
                     <option value="transfer">Transfer Bank</option>
+                    <option value="payment_gateway">Payment Gateway</option>
                     <option value="other">Lainnya</option>
                   </select>
                 </div>
 
-                {paymentMethod === 'other' && (
+                {(paymentMethod === 'other' || paymentMethod === 'payment_gateway') && (
                   <div>
                     <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
-                      Keterangan Metode Lainnya (Opsional)
+                      {paymentMethod === 'payment_gateway'
+                        ? 'Keterangan Gateway (Opsional)'
+                        : 'Keterangan Metode Lainnya (Opsional)'}
                     </label>
                     <input
                       type="text"
                       maxLength={80}
                       value={paymentMethodLabel}
                       onChange={(e) => setPaymentMethodLabel(e.target.value)}
-                      placeholder="Misal: OVO / Dana / Potong Saldo"
+                      placeholder={
+                        paymentMethod === 'payment_gateway'
+                          ? 'Misal: Midtrans / Xendit / Tripay'
+                          : 'Misal: OVO / Dana / Potong Saldo'
+                      }
                       className="pond-input min-h-[44px] w-full px-3"
                     />
                   </div>
@@ -1476,7 +1489,9 @@ export function CustomerInvoicesPage() {
                   </div>
                 )}
 
-                {(paymentMethod === 'qris' || paymentMethod === 'transfer') && (() => {
+                {(paymentMethod === 'qris' ||
+                  paymentMethod === 'transfer' ||
+                  paymentMethod === 'payment_gateway') && (() => {
                   const selectedAcc =
                     bootstrap?.payment_accounts.find((a) => a.public_id === paymentAccountId) ??
                     bootstrap?.payment_accounts[0] ??
@@ -2137,8 +2152,8 @@ export function CustomerInvoicesPage() {
                     <label className="pond-meta mb-1.5 block font-bold text-[#0B2A3F]">
                       Pilih Cara Bayar *
                     </label>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {(['qris', 'cash', 'transfer', 'other'] as InvoicePaymentMethod[]).map(
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {(['qris', 'cash', 'transfer', 'payment_gateway', 'other'] as InvoicePaymentMethod[]).map(
                         (method) => {
                           const active = payMethod === method
                           return (
@@ -2161,10 +2176,12 @@ export function CustomerInvoicesPage() {
                     </div>
                   </div>
 
-                  {payMethod === 'other' && (
+                  {(payMethod === 'other' || payMethod === 'payment_gateway') && (
                     <div>
                       <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
-                        Keterangan Cara Bayar Lainnya (Opsional)
+                        {payMethod === 'payment_gateway'
+                          ? 'Keterangan Gateway (Opsional)'
+                          : 'Keterangan Cara Bayar Lainnya (Opsional)'}
                       </label>
                       <input
                         type="text"
@@ -2172,7 +2189,11 @@ export function CustomerInvoicesPage() {
                         value={payMethodLabel}
                         onChange={(e) => setPayMethodLabel(e.target.value)}
                         data-testid="invoice-pay-method-other-label"
-                        placeholder="Misal: E-Wallet OVO / Dana / Potong Saldo"
+                        placeholder={
+                          payMethod === 'payment_gateway'
+                            ? 'Misal: Midtrans / Xendit / Duitku'
+                            : 'Misal: E-Wallet OVO / Dana / Potong Saldo'
+                        }
                         className="pond-input min-h-[44px] w-full px-3"
                       />
                     </div>
@@ -2197,7 +2218,9 @@ export function CustomerInvoicesPage() {
                     </div>
                   )}
 
-                  {(payMethod === 'qris' || payMethod === 'transfer') && (() => {
+                  {(payMethod === 'qris' ||
+                    payMethod === 'transfer' ||
+                    payMethod === 'payment_gateway') && (() => {
                     const selectedPayAcc =
                       bootstrap?.payment_accounts.find((a) => a.public_id === payAccountId) ??
                       bootstrap?.payment_accounts[0] ??

@@ -938,8 +938,9 @@ export function DashboardInvoiceSection({
                     className="pond-input min-h-[44px] w-full px-3"
                   >
                     <option value="qris">QRIS</option>
-                    <option value="cash">Tunai / Cash</option>
+                    <option value="cash">Tunai</option>
                     <option value="transfer">Transfer Bank</option>
+                    <option value="payment_gateway">Payment Gateway</option>
                     <option value="other">Lainnya</option>
                   </select>
                 </div>
@@ -958,7 +959,9 @@ export function DashboardInvoiceSection({
                 </div>
               </div>
 
-              {(paymentMethod === 'qris' || paymentMethod === 'transfer') && (() => {
+              {(paymentMethod === 'qris' ||
+                paymentMethod === 'transfer' ||
+                paymentMethod === 'payment_gateway') && (() => {
                 const primaryAcc = bootstrap?.payment_accounts?.[0] ?? null
                 return (
                   <PaymentChannelInfoBox

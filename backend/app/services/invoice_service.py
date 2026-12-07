@@ -52,13 +52,20 @@ from app.services.inventory_service import (
     compute_warehouse_item_available_qty,
     get_or_create_default_warehouse,
 )
+from app.services.payment_method_service import (
+    format_payment_method_label,
+    normalize_payment_method_label,
+    resolve_sak_cash_bank_code,
+)
 from app.services.pos_finance_helpers import resolve_payment_account, resolve_tenant_branch
 from app.services.security_utils import ensure_utc, utcnow
 
 _RECURRING_FREQUENCIES = frozenset(
     {"weekly", "monthly", "quarterly", "semi_annual", "annual", "custom"}
 )
-_ALLOWED_PAYMENT_METHODS = frozenset({"qris", "cash", "transfer", "other"})
+_ALLOWED_PAYMENT_METHODS = frozenset(
+    {"qris", "cash", "transfer", "payment_gateway", "other"}
+)
 
 
 def _q2(value: Decimal) -> Decimal:
@@ -68,33 +75,25 @@ def _q2(value: Decimal) -> Decimal:
 def _normalize_payment_method_label(
     payment_method: str, raw_label: Optional[str]
 ) -> Optional[str]:
-    if payment_method != "other":
-        return None
-    cleaned = (raw_label or "").strip()[:80]
-    return cleaned or None
+    return normalize_payment_method_label(payment_method, raw_label)
 
 
 def _resolve_cash_coa_code(
-    payment_method: str, payment_account_id: Optional[int]
+    payment_method: str,
+    payment_account_id: Optional[int],
+    payment_method_label: Optional[str] = None,
 ) -> str:
-    if payment_method in ("transfer", "qris") or payment_account_id is not None:
-        return "1102"
-    return "1101"
+    return resolve_sak_cash_bank_code(
+        payment_method,
+        payment_account_id=payment_account_id,
+        custom_label=payment_method_label,
+    )
 
 
 def _format_payment_method_desc(
     payment_method: str, payment_method_label: Optional[str] = None
 ) -> str:
-    labels = {
-        "qris": "QRIS",
-        "cash": "Tunai",
-        "transfer": "Transfer",
-        "other": "Lainnya",
-    }
-    base = labels.get(payment_method, payment_method.upper())
-    if payment_method == "other" and payment_method_label:
-        return f"{base} ({payment_method_label})"
-    return base
+    return format_payment_method_label(payment_method, payment_method_label)
 
 
 def _normalize_phone_digits(raw: Optional[str]) -> str:
@@ -532,7 +531,9 @@ def _post_customer_invoice_issue_journal(
 
     lines: List[Dict[str, Any]] = []
     if received_amount > ZERO_MONEY:
-        cash_code = _resolve_cash_coa_code(payment_method, payment_account_id)
+        cash_code = _resolve_cash_coa_code(
+            payment_method, payment_account_id, payment_method_label=payment_method_label
+        )
         method_desc = _format_payment_method_desc(payment_method, payment_method_label)
         lines.append(
             {
@@ -634,7 +635,9 @@ def _post_customer_invoice_payment_journal(
     pay_ref_id: str,
     created_by: Optional[int],
 ) -> JournalEntry:
-    cash_code = _resolve_cash_coa_code(payment_method, payment_account_id)
+    cash_code = _resolve_cash_coa_code(
+        payment_method, payment_account_id, payment_method_label=payment_method_label
+    )
     method_desc = _format_payment_method_desc(payment_method, payment_method_label)
     ensure_tenant_coa(db, invoice.tenant_id)
 

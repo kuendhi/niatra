@@ -371,6 +371,9 @@ def get_pos_bootstrap(
         active_methods.append("transfer")
     if setting.pay_qris_enabled:
         active_methods.append("qris")
+    active_gateways = get_active_payment_gateway_summaries(db, tenant_id)
+    if active_gateways:
+        active_methods.append("payment_gateway")
     if setting.pay_tempo_enabled:
         active_methods.append("tempo")
     if not active_methods:
@@ -500,7 +503,7 @@ def get_pos_bootstrap(
         ),
         active_payment_methods=active_methods,
         payment_accounts=[PosBootstrapPaymentAccount.model_validate(a) for a in pay_accounts],
-        active_payment_gateways=get_active_payment_gateway_summaries(db, tenant_id),
+        active_payment_gateways=active_gateways,
         shipping_rates=[PosBootstrapShippingRate.model_validate(r) for r in shipping_rates],
         packing_fees=[PosBootstrapPackingFee.model_validate(p) for p in packing_fees],
         receipt_template_body=template_body,

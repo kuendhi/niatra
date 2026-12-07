@@ -5,24 +5,19 @@ import {
   triggerReceiptPrint,
   type PosBootstrapReceiptSettings,
   type PosSaleDto,
-  type SalePaymentMethod,
   type SalePaymentStatus,
 } from '../../services/posService'
 import { formatTanggalJamId } from '../../utils/dateId'
 import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
 import { resolveMediaUrl } from '../../utils/media'
+import { formatPaymentMethodLabel } from '../../utils/paymentMethods'
 
-export function paymentMethodLabel(method: SalePaymentMethod): string {
-  switch (method) {
-    case 'cash':
-      return 'Tunai'
-    case 'transfer':
-      return 'Transfer Bank'
-    case 'qris':
-      return 'QRIS'
-    case 'tempo':
-      return 'Tempo / DP'
-  }
+export function paymentMethodLabel(
+  method?: string | null,
+  customLabel?: string | null,
+): string {
+  if (!method) return '-'
+  return formatPaymentMethodLabel(method, customLabel)
 }
 
 export function paymentStatusMeta(status: SalePaymentStatus): {

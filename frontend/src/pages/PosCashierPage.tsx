@@ -1288,7 +1288,9 @@ export function PosCashierPage() {
               </div>
             )}
 
-          {(effectiveChannel === 'transfer' || effectiveChannel === 'qris') && (
+          {(effectiveChannel === 'transfer' ||
+            effectiveChannel === 'qris' ||
+            effectiveChannel === 'payment_gateway') && (
             <PaymentChannelInfoBox
               method={effectiveChannel}
               qrisImageUrl={activeQrisUrl}
@@ -1337,8 +1339,9 @@ export function PosCashierPage() {
                     className="pond-input mt-0.5 w-full px-2"
                   >
                     <option value="cash">Tunai</option>
-                    <option value="transfer">Transfer</option>
+                    <option value="transfer">Transfer Bank</option>
                     <option value="qris">QRIS</option>
+                    <option value="payment_gateway">Payment Gateway</option>
                   </select>
                 </div>
                 <div>

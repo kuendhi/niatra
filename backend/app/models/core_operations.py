@@ -146,8 +146,9 @@ class SalesTransaction(TenantMixin, Base):
     )
 
     payment_method: Mapped[str] = mapped_column(
-        Enum("cash", "transfer", "qris", "tempo", name="sale_payment_method_enum"),
+        String(30),
         nullable=False,
+        default="cash",
     )
     payment_account_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
@@ -248,8 +249,9 @@ class ReceivablePayment(TenantMixin, Base):
     payment_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     payment_method: Mapped[str] = mapped_column(
-        Enum("cash", "transfer", "qris", name="recv_payment_method_enum"),
+        String(30),
         nullable=False,
+        default="cash",
     )
     payment_account_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
@@ -282,8 +284,9 @@ class OperationalExpense(TenantMixin, Base):
     title: Mapped[str] = mapped_column(String(150), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     payment_method: Mapped[str] = mapped_column(
-        Enum("cash", "transfer", "qris", name="op_exp_payment_method_enum"),
+        String(30),
         nullable=False,
+        default="cash",
     )
     payment_account_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
@@ -320,8 +323,9 @@ class OperationalIncome(TenantMixin, Base):
     payer_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     payment_method: Mapped[str] = mapped_column(
-        Enum("cash", "transfer", "qris", name="op_inc_payment_method_enum"),
+        String(30),
         nullable=False,
+        default="cash",
     )
     payment_account_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True

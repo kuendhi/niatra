@@ -227,13 +227,13 @@ export function ReceivablePayPage() {
                 <p className="pond-meta font-bold text-[var(--blue-navy-text)]">
                   Diterima Melalui
                 </p>
-                <div className="mt-1 grid grid-cols-3 gap-1.5">
-                  {(['cash', 'transfer', 'qris'] as CashPaymentMethod[]).map((method) => (
+                <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {(['cash', 'transfer', 'qris', 'payment_gateway'] as CashPaymentMethod[]).map((method) => (
                     <button
                       key={method}
                       type="button"
                       onClick={() => setPaymentMethod(method)}
-                      className={`min-h-[40px] rounded-[10px] border text-[12px] font-bold transition ${
+                      className={`min-h-[44px] rounded-[10px] border px-2 text-[12px] font-bold transition ${
                         paymentMethod === method
                           ? 'border-[var(--blue-pond)] bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                           : 'border-[var(--border)] bg-white text-[var(--text-muted)]'
@@ -269,7 +269,9 @@ export function ReceivablePayPage() {
                 </div>
               )}
 
-              {(paymentMethod === 'qris' || paymentMethod === 'transfer') && (() => {
+              {(paymentMethod === 'qris' ||
+                paymentMethod === 'transfer' ||
+                paymentMethod === 'payment_gateway') && (() => {
                 const selectedAcc =
                   accounts.find((acc) => acc.public_id === selectedAccountId) ?? accounts[0] ?? null
                 return (

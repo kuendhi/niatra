@@ -1402,7 +1402,9 @@ export function SaleWizardPage() {
                       ? 'Transfer Bank'
                       : method === 'qris'
                         ? 'QRIS'
-                        : 'DP / Kasbon'
+                        : method === 'payment_gateway'
+                          ? 'Payment Gateway'
+                          : 'Tempo / DP'
                 return (
                   <button
                     key={method}
@@ -1448,7 +1450,11 @@ export function SaleWizardPage() {
 
           {(paymentMethod === 'transfer' ||
             paymentMethod === 'qris' ||
-            (paymentMethod === 'tempo' && (dpChannel === 'transfer' || dpChannel === 'qris'))) && (() => {
+            paymentMethod === 'payment_gateway' ||
+            (paymentMethod === 'tempo' &&
+              (dpChannel === 'transfer' ||
+                dpChannel === 'qris' ||
+                dpChannel === 'payment_gateway'))) && (() => {
             const activeAcc =
               boot?.payment_accounts.find((a) => a.public_id === selectedAccountId) ??
               boot?.payment_accounts[0] ??
@@ -1517,19 +1523,26 @@ export function SaleWizardPage() {
                   />
                 </div>
               </div>
-              <div className="flex gap-[6px]">
-                {(['cash', 'transfer', 'qris'] as SaleDpChannel[]).map((ch) => (
+              <div className="flex flex-wrap gap-[6px]">
+                {(['cash', 'transfer', 'qris', 'payment_gateway'] as SaleDpChannel[]).map((ch) => (
                   <button
                     key={ch}
                     type="button"
                     onClick={() => setDpChannel(ch)}
-                    className={`min-h-[36px] flex-1 rounded-[10px] border text-[11.5px] font-bold ${
+                    className={`min-h-[40px] flex-1 rounded-[10px] border px-2 text-[11.5px] font-bold ${
                       dpChannel === ch
                         ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                         : 'border-[var(--border)] bg-white text-[#063A5E]'
                     }`}
                   >
-                    DP {ch === 'cash' ? 'Tunai' : ch === 'transfer' ? 'Transfer' : 'QRIS'}
+                    DP{' '}
+                    {ch === 'cash'
+                      ? 'Tunai'
+                      : ch === 'transfer'
+                        ? 'Transfer Bank'
+                        : ch === 'qris'
+                          ? 'QRIS'
+                          : 'Payment Gateway'}
                   </button>
                 ))}
               </div>
