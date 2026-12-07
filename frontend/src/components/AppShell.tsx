@@ -285,6 +285,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   const mainNavItems: NavItem[] = isSuperAdmin
     ? [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldIcon /> },
+        { to: '/superadmin/due-monitoring', label: 'Jatuh Tempo', icon: <ReceivableIcon /> },
         { to: '/superadmin/mode-addons', label: 'Mode & Add-On', icon: <BranchIcon /> },
         { to: '/superadmin/packages', label: 'Paket & Katalog', icon: <PackageLayersIcon /> },
         { to: '/app/account', label: 'Akun Saya', icon: <AccountIcon /> },
@@ -695,6 +696,35 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               </Link>
             </div>
           ) : null}
+          {!isSuperAdmin &&
+            user?.tenant &&
+            (user.tenant.in_grace_period ||
+              user.tenant.billing_lifecycle_status === 'due_soon') &&
+            user.tenant.billing_notice && (
+              <div
+                data-testid="shell-billing-grace-banner"
+                className={`anim-panel-enter mb-3 flex flex-col gap-1 rounded-[14px] border px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between ${
+                  user.tenant.in_grace_period
+                    ? 'border-[#F59E0B]/60 bg-[#FEF3C7] text-[#92400E]'
+                    : 'border-[#0A6EBD]/30 bg-[#D9F0FB] text-[#063A5E]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-extrabold leading-snug">
+                    {user.tenant.in_grace_period
+                      ? `Masa Tenggang Aktif (Sisa ${user.tenant.grace_days_remaining ?? 1} hari)`
+                      : `Pengingat Masa Sewa (${user.tenant.days_remaining} hari lagi)`}
+                  </p>
+                  <p className="text-[11.5px] font-medium">{user.tenant.billing_notice}</p>
+                </div>
+                <Link
+                  to="/app/settings/addons"
+                  className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] bg-white px-3 text-[11.5px] font-extrabold text-[#063A5E] hover:bg-[#EFF8FD]"
+                >
+                  Info Paket
+                </Link>
+              </div>
+            )}
           {children}
 
           {/* Footer Legal Ringkas Dalam Aplikasi (Ramah HP & Non-Print) */}

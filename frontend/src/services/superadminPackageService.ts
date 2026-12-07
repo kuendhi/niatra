@@ -1,6 +1,7 @@
 import { apiRequest } from './api'
 import type {
   AddonCatalogItem,
+  BillingDueMonitoringResponse,
   PackagesCatalogResponse,
   RentalDurationCode,
   RentalPricingCatalogResponse,
@@ -8,6 +9,8 @@ import type {
   RentalQuote,
   RentalScopeType,
   SubscriptionPlanItem,
+  SuperAdminTenant,
+  TenantBillingPayment,
   VendorRentalContract,
 } from '../types/niatra'
 
@@ -211,4 +214,49 @@ export function assignVendorRentalContract(
       body: JSON.stringify(payload),
     },
   )
+}
+
+export function fetchBillingDueMonitoring(soonDays = 7): Promise<BillingDueMonitoringResponse> {
+  return apiRequest<BillingDueMonitoringResponse>(
+    `/superadmin/billing-due-monitoring?soon_days=${encodeURIComponent(String(soonDays))}`,
+  )
+}
+
+export function updateTenantGracePeriod(
+  tenantPublicId: string,
+  gracePeriodDays: number,
+): Promise<SuperAdminTenant> {
+  return apiRequest<SuperAdminTenant>(
+    `/superadmin/tenants/${encodeURIComponent(tenantPublicId)}/grace-period`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ grace_period_days: gracePeriodDays }),
+    },
+  )
+}
+
+export function confirmTenantBillingPayment(
+  tenantPublicId: string,
+  payload: {
+    amount_paid: string
+    duration_code: RentalDurationCode
+    duration_days?: number
+    plan_code?: string
+    payment_method: string
+    payment_notes?: string
+    grace_period_days?: number
+  },
+): Promise<{
+  tenant: SuperAdminTenant
+  payment: TenantBillingPayment
+  contract: VendorRentalContract
+}> {
+  return apiRequest<{
+    tenant: SuperAdminTenant
+    payment: TenantBillingPayment
+    contract: VendorRentalContract
+  }>(`/superadmin/tenants/${encodeURIComponent(tenantPublicId)}/confirm-payment`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }

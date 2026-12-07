@@ -333,10 +333,10 @@ export function MobileBottomNavModal() {
     if (isSuperAdmin) {
       return [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldSvg /> },
+        { to: '/superadmin/due-monitoring', label: 'Jatuh Tempo', icon: <ReceivableSvg /> },
         { to: '/superadmin/mode-addons', label: 'Mode & Add-On', icon: <BranchSvg /> },
         { to: '/superadmin/packages', label: 'Paket', icon: <SettingsSvg /> },
         { to: '/', label: 'Status', icon: <HomeSvg /> },
-        { to: '/marketplace', label: 'Etalase Publik', icon: <StoreSvg /> },
       ]
     }
     const items: MobileMenuItem[] = []
@@ -370,6 +370,7 @@ export function MobileBottomNavModal() {
     if (isSuperAdmin) {
       return [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldSvg /> },
+        { to: '/superadmin/due-monitoring', label: 'Jatuh Tempo', icon: <ReceivableSvg /> },
         { to: '/superadmin/mode-addons', label: 'Mode & Add-On', icon: <BranchSvg /> },
         { to: '/superadmin/packages', label: 'Paket & Katalog', icon: <SettingsSvg /> },
         { to: '/app/account', label: 'Akun Saya', icon: <UsersSvg /> },

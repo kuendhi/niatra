@@ -20,6 +20,7 @@ import { MarketplacePage } from './pages/MarketplacePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PondsPage } from './pages/PondsPage'
 import { PosCashierPage } from './pages/PosCashierPage'
+import { SuperAdminDueMonitoringPage } from './pages/SuperAdminDueMonitoringPage'
 import { SuperAdminModeAddonsPage } from './pages/SuperAdminModeAddonsPage'
 import { SuperAdminPackagesPage } from './pages/SuperAdminPackagesPage'
 import { SuperAdminPage } from './pages/SuperAdminPage'
@@ -102,6 +103,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['superadmin']}>
                 <SuperAdminModeAddonsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/superadmin/due-monitoring"
+            element={
+              <ProtectedRoute allowedRoles={['superadmin']}>
+                <SuperAdminDueMonitoringPage />
               </ProtectedRoute>
             }
           />

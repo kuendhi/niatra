@@ -29,6 +29,7 @@ class UpdateVendorSubscriptionRequest(BaseModel):
     subscription_expires_at: Optional[datetime] = None
     extend_days: Optional[int] = Field(default=None, ge=1, le=3650)
     max_branches: Optional[int] = Field(default=None, ge=1, le=100)
+    grace_period_days: Optional[int] = Field(default=None, ge=0, le=30)
     business_mode: Optional[BusinessModeCode] = None
     is_active: Optional[bool] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
@@ -70,6 +71,10 @@ class SuperAdminTenantResponse(BaseModel):
     subscription_start_at: datetime
     subscription_expires_at: datetime
     days_remaining: int
+    grace_period_days: int = 3
+    in_grace_period: bool = False
+    grace_days_remaining: int = 0
+    billing_lifecycle_status: str = "active"
     max_branches: int
     branch_count: int
     business_mode: str = "koi_farm"
@@ -212,3 +217,80 @@ class VendorRentalContractResponse(BaseModel):
     terms_notes: str = ""
     status: str = "AKTIF"
     created_at: Optional[datetime] = None
+
+
+class UpdateGracePeriodRequest(BaseModel):
+    grace_period_days: int = Field(..., ge=0, le=30)
+
+
+class ConfirmBillingPaymentRequest(BaseModel):
+    amount_paid: Decimal
+    duration_code: Literal["1_month", "3_months", "6_months", "1_year", "custom"] = "1_month"
+    duration_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    plan_code: Optional[str] = Field(default=None, min_length=2, max_length=50)
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_method: str = Field(default="transfer", min_length=2, max_length=40)
+    payment_notes: str = Field(default="", max_length=1000)
+    grace_period_days: Optional[int] = Field(default=None, ge=0, le=30)
+
+    @field_validator("amount_paid", mode="before")
+    @classmethod
+    def _val_amount_paid(cls, value: Any) -> Decimal:
+        dec = _coerce_decimal_signed(value, "Nominal pembayaran")
+        if dec < Decimal("0.00"):
+            raise ValueError("Nominal pembayaran tidak boleh negatif.")
+        return dec
+
+
+class TenantBillingPaymentResponse(BaseModel):
+    public_id: str
+    tenant_id: str
+    branch_public_id: Optional[str] = None
+    plan_code: str
+    duration_code: str
+    duration_days: int
+    amount_paid: Decimal
+    payment_method: str
+    payment_notes: str = ""
+    period_start_at: datetime
+    period_end_at: datetime
+    created_at: Optional[datetime] = None
+
+
+class BillingDueMonitoringItemResponse(BaseModel):
+    tenant_public_id: str
+    tenant_name: str
+    city: Optional[str] = None
+    phone_wa: Optional[str] = None
+    business_mode: str = "koi_farm"
+    subscription_plan: str
+    subscription_status: str
+    is_active: bool
+    subscription_expires_at: datetime
+    grace_period_days: int = 3
+    grace_expires_at: Optional[datetime] = None
+    lifecycle_status: Literal["active", "due_soon", "grace_period", "expired_disabled"]
+    login_allowed: bool
+    in_grace_period: bool
+    days_remaining: int
+    days_overdue: int
+    grace_days_remaining: int
+    due_amount: Decimal
+    notice: Optional[str] = None
+    branch_count: int = 1
+    branch_names: List[str] = Field(default_factory=list)
+    recent_payments: List[TenantBillingPaymentResponse] = Field(default_factory=list)
+
+
+class BillingDueMonitoringResponse(BaseModel):
+    generated_at: datetime
+    soon_days: int = 7
+    counts: dict
+    totals: dict
+    items: List[BillingDueMonitoringItemResponse]
+
+
+class BillingPaymentConfirmResponse(BaseModel):
+    tenant: SuperAdminTenantResponse
+    payment: TenantBillingPaymentResponse
+    contract: VendorRentalContractResponse

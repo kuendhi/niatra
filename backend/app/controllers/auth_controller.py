@@ -40,6 +40,7 @@ from app.schemas.auth_schema import (
     UserProfileResponse,
 )
 from app.services.audit_service import log_audit
+from app.services.billing_lifecycle_service import evaluate_tenant_billing_status
 from app.services.business_mode_service import (
     normalize_business_mode,
     resolve_effective_business_mode,
@@ -234,6 +235,7 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
             resolved_bank_num = tenant.bank_account_number or (primary_bank.account_number if primary_bank else None)
             resolved_bank_holder = tenant.bank_account_holder or (primary_bank.account_holder if primary_bank else None)
             qris_path = setting_row.qris_image_path if setting_row is not None else None
+            billing_info = evaluate_tenant_billing_status(tenant)
             tenant_summary = TenantSummary(
                 public_id=tenant.public_id,
                 name=tenant.name,
@@ -241,7 +243,13 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
                 subscription_plan=tenant.subscription_plan,
                 subscription_status=tenant.subscription_status,
                 subscription_expires_at=ensure_utc(tenant.subscription_expires_at),
-                days_remaining=compute_days_remaining(tenant.subscription_expires_at),
+                days_remaining=int(billing_info["days_remaining"]),
+                grace_period_days=int(billing_info["grace_period_days"]),
+                in_grace_period=bool(billing_info["in_grace_period"]),
+                grace_days_remaining=int(billing_info["grace_days_remaining"]),
+                grace_expires_at=billing_info["grace_expires_at"],
+                billing_lifecycle_status=str(billing_info["lifecycle_status"]),
+                billing_notice=billing_info["notice"],
                 max_branches=effective_max_branches,
                 business_mode=effective_mode,
                 is_public_marketplace=tenant.is_public_marketplace,

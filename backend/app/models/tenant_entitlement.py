@@ -250,3 +250,26 @@ class VendorRentalContract(TenantMixin, Base):
     terms_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="AKTIF")
     created_by_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+class TenantBillingPayment(TenantMixin, Base):
+    """Catatan konfirmasi pembayaran sewa vendor/outlet (Decimal 18,2) yang mengaktifkan kembali akses."""
+
+    __tablename__ = "tenant_billing_payments"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.public_id"], ondelete="CASCADE"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    branch_public_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    plan_code: Mapped[str] = mapped_column(String(50), nullable=False, default="BASIC")
+    duration_code: Mapped[str] = mapped_column(String(30), nullable=False, default="1_month")
+    duration_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    amount_paid: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    payment_method: Mapped[str] = mapped_column(String(40), nullable=False, default="transfer")
+    payment_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    period_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    period_end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    confirmed_by_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)

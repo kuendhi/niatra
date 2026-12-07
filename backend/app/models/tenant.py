@@ -1,6 +1,7 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Optional
-from sqlalchemy import Boolean, DateTime, Enum, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, _utcnow, generate_uuid
@@ -32,6 +33,10 @@ class Tenant(Base):
     )
     subscription_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     subscription_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    grace_period_days: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    billing_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
     max_branches: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     business_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="koi_farm")
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

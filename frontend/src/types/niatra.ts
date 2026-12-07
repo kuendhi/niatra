@@ -15,6 +15,12 @@ export interface TenantSummary {
   subscription_status: SubscriptionStatus
   subscription_expires_at: string
   days_remaining: number
+  grace_period_days?: number
+  in_grace_period?: boolean
+  grace_days_remaining?: number
+  grace_expires_at?: string | null
+  billing_lifecycle_status?: string
+  billing_notice?: string | null
   max_branches: number
   business_mode?: BusinessMode | string
   is_public_marketplace: boolean
@@ -106,6 +112,12 @@ export interface SuperAdminTenant {
   subscription_start_at: string
   subscription_expires_at: string
   days_remaining: number
+  grace_period_days?: number
+  in_grace_period?: boolean
+  grace_days_remaining?: number
+  grace_expires_at?: string | null
+  billing_lifecycle_status?: string
+  billing_notice?: string | null
   max_branches: number
   branch_count: number
   business_mode?: BusinessMode | string
@@ -129,6 +141,12 @@ export interface TenantSettings {
   subscription_status: SubscriptionStatus
   subscription_expires_at: string
   days_remaining: number
+  grace_period_days?: number
+  in_grace_period?: boolean
+  grace_days_remaining?: number
+  grace_expires_at?: string | null
+  billing_lifecycle_status?: string
+  billing_notice?: string | null
   max_branches: number
   business_mode?: BusinessMode | string
   is_public_marketplace: boolean
@@ -504,6 +522,69 @@ export interface VendorRentalContract {
   terms_notes: string
   status: string
   created_at: string | null
+}
+
+export type BillingLifecycleStatus =
+  | 'active'
+  | 'due_soon'
+  | 'grace_period'
+  | 'expired_disabled'
+
+export interface TenantBillingPayment {
+  public_id: string
+  tenant_id: string
+  branch_public_id: string | null
+  plan_code: string
+  duration_code: string
+  duration_days: number
+  amount_paid: string | number
+  payment_method: string
+  payment_notes: string
+  period_start_at: string
+  period_end_at: string
+  created_at: string | null
+}
+
+export interface BillingDueMonitoringItem {
+  tenant_public_id: string
+  tenant_name: string
+  city: string | null
+  phone_wa: string | null
+  business_mode: BusinessMode | string
+  subscription_plan: string
+  subscription_status: SubscriptionStatus | string
+  is_active: boolean
+  subscription_expires_at: string
+  grace_period_days: number
+  grace_expires_at: string | null
+  lifecycle_status: BillingLifecycleStatus
+  login_allowed: boolean
+  in_grace_period: boolean
+  days_remaining: number
+  days_overdue: number
+  grace_days_remaining: number
+  due_amount: string | number
+  notice: string | null
+  branch_count: number
+  branch_names: string[]
+  recent_payments: TenantBillingPayment[]
+}
+
+export interface BillingDueMonitoringResponse {
+  generated_at: string
+  soon_days: number
+  counts: {
+    due_soon: number
+    grace_period: number
+    expired_disabled: number
+    active: number
+  }
+  totals: {
+    due_soon_amount: string | number
+    grace_period_amount: string | number
+    expired_disabled_amount: string | number
+  }
+  items: BillingDueMonitoringItem[]
 }
 
 export interface AiProviderItem {

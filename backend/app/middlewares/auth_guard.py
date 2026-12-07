@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.services.billing_lifecycle_service import sync_tenant_auto_disable_if_past_grace
 from app.services.entitlement_service import get_effective_permissions, is_addon_enabled
 from app.services.security_utils import decode_access_token, ensure_utc, generate_opaque_token, utcnow
 
@@ -124,7 +125,10 @@ def compute_days_remaining(expires_at) -> int:
 
 
 def assert_tenant_subscription_active(db: Session, tenant_id: Optional[str]) -> Tenant:
-    """Kunci otomatis jika masa sewa tenant habis, EXPIRED, atau SUSPENDED."""
+    """
+    Kunci akses otomatis bila melewati batas masa tenggang, EXPIRED, atau SUSPENDED.
+    Saat masih dalam Masa Tenggang (`grace_period`), login tetap diizinkan.
+    """
     if not tenant_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -140,16 +144,15 @@ def assert_tenant_subscription_active(db: Session, tenant_id: Optional[str]) -> 
             detail=SUBSCRIPTION_BLOCKED_MSG,
         )
 
-    expires_at = ensure_utc(tenant.subscription_expires_at)
-    if (
-        not tenant.is_active
-        or tenant.subscription_status != "AKTIF"
-        or expires_at is None
-        or expires_at <= utcnow()
-    ):
+    prev_status = tenant.subscription_status
+    prev_active = tenant.is_active
+    info = sync_tenant_auto_disable_if_past_grace(db, tenant)
+    if not info["login_allowed"]:
+        if tenant.subscription_status != prev_status or tenant.is_active != prev_active:
+            db.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=SUBSCRIPTION_BLOCKED_MSG,
+            detail=str(info.get("notice") or SUBSCRIPTION_BLOCKED_MSG),
         )
     return tenant
 

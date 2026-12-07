@@ -65,6 +65,12 @@ class TenantSummary(BaseModel):
     subscription_status: Literal["AKTIF", "EXPIRED", "SUSPENDED"]
     subscription_expires_at: datetime
     days_remaining: int
+    grace_period_days: int = 3
+    in_grace_period: bool = False
+    grace_days_remaining: int = 0
+    grace_expires_at: Optional[datetime] = None
+    billing_lifecycle_status: str = "active"
+    billing_notice: Optional[str] = None
     max_branches: int
     business_mode: str = "koi_farm"
     is_public_marketplace: bool

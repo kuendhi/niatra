@@ -318,18 +318,25 @@ export function SuperAdminPage() {
             </p>
             <h1 className="pond-h1 mt-0.5 text-white">Manajemen Farm Koi Niatra</h1>
           </div>
-          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3 lg:mt-0 lg:flex lg:shrink-0 lg:items-center">
+          <div className="mt-2.5 grid grid-cols-2 gap-2 lg:mt-0 lg:flex lg:shrink-0 lg:items-center">
+            <Link
+              to="/superadmin/due-monitoring"
+              data-testid="superadmin-due-monitoring-link"
+              className="anim-bounce-btn flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/40 bg-white/15 px-3.5 py-2 text-[12px] font-extrabold text-white hover:bg-white/25 lg:text-[13px]"
+            >
+              Jatuh Tempo
+            </Link>
             <Link
               to="/superadmin/mode-addons"
               data-testid="superadmin-mode-addons-link"
-              className="anim-bounce-btn flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/40 bg-white/15 px-4 py-2 text-[12px] font-extrabold text-white hover:bg-white/25 lg:text-[13.5px]"
+              className="anim-bounce-btn flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/40 bg-white/15 px-3.5 py-2 text-[12px] font-extrabold text-white hover:bg-white/25 lg:text-[13px]"
             >
               Mode &amp; Add-On
             </Link>
             <Link
               to="/superadmin/packages"
               data-testid="superadmin-manage-packages-link"
-              className="anim-bounce-btn flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/40 bg-white/15 px-4 py-2 text-[12px] font-extrabold text-white hover:bg-white/25 lg:text-[13.5px]"
+              className="anim-bounce-btn flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/40 bg-white/15 px-3.5 py-2 text-[12px] font-extrabold text-white hover:bg-white/25 lg:text-[13px]"
             >
               Kelola Paket &amp; Fitur
             </Link>

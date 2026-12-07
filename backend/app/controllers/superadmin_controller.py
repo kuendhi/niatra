@@ -30,6 +30,10 @@ from app.schemas.rbac_addons_schema import (
     TenantAddonsSummaryResponse,
 )
 from app.schemas.superadmin_schema import (
+    BillingDueMonitoringItemResponse,
+    BillingDueMonitoringResponse,
+    BillingPaymentConfirmResponse,
+    ConfirmBillingPaymentRequest,
     CreateVendorRequest,
     RentalContractAssignRequest,
     RentalDurationPresetResponse,
@@ -41,13 +45,20 @@ from app.schemas.superadmin_schema import (
     ResetOwnerPasswordRequest,
     SuperAdminBranchItemResponse,
     SuperAdminTenantResponse,
+    TenantBillingPaymentResponse,
     UpdateBranchBusinessModeRequest,
+    UpdateGracePeriodRequest,
     UpdateVendorBusinessModeRequest,
     UpdateVendorSubscriptionRequest,
     VendorRentalContractResponse,
 )
 from app.services.accounting_service import ensure_tenant_coa
 from app.services.audit_service import log_audit
+from app.services.billing_lifecycle_service import (
+    build_due_monitoring_payload,
+    confirm_tenant_billing_payment,
+    evaluate_tenant_billing_status,
+)
 from app.services.business_mode_service import (
     normalize_business_mode,
     resolve_effective_business_mode,
@@ -130,6 +141,7 @@ def _to_superadmin_tenant_response(
         .order_by(User.id.asc())
     ).scalars().first()
     vendor_mode = normalize_business_mode(getattr(tenant, "business_mode", None))
+    billing_info = evaluate_tenant_billing_status(tenant)
 
     return SuperAdminTenantResponse(
         public_id=tenant.public_id,
@@ -142,7 +154,11 @@ def _to_superadmin_tenant_response(
         subscription_status=tenant.subscription_status,
         subscription_start_at=ensure_utc(tenant.subscription_start_at),
         subscription_expires_at=ensure_utc(tenant.subscription_expires_at),
-        days_remaining=compute_days_remaining(tenant.subscription_expires_at),
+        days_remaining=int(billing_info["days_remaining"]),
+        grace_period_days=int(billing_info["grace_period_days"]),
+        in_grace_period=bool(billing_info["in_grace_period"]),
+        grace_days_remaining=int(billing_info["grace_days_remaining"]),
+        billing_lifecycle_status=str(billing_info["lifecycle_status"]),
         max_branches=tenant.max_branches,
         branch_count=len(branch_rows),
         business_mode=vendor_mode,
@@ -350,6 +366,8 @@ def update_vendor_subscription(
         if mb_addon is not None:
             mb_addon.is_enabled = payload.max_branches > 1
             mb_addon.max_branches = max(1, payload.max_branches)
+    if payload.grace_period_days is not None:
+        tenant.grace_period_days = max(0, min(30, int(payload.grace_period_days)))
     addon_sync: Optional[Dict[str, Any]] = None
     if payload.business_mode is not None:
         tenant.business_mode = validate_business_mode(payload.business_mode)
@@ -359,11 +377,12 @@ def update_vendor_subscription(
     if payload.notes is not None:
         tenant.notes = payload.notes.strip()
 
-    # Jika tenant dibekukan atau dinonaktifkan, cabut seluruh refresh token tenant
+    # Jika tenant dibekukan atau melewati batas masa tenggang, cabut seluruh refresh token tenant
+    lifecycle = evaluate_tenant_billing_status(tenant)
     if (
         not tenant.is_active
         or tenant.subscription_status in ("SUSPENDED", "EXPIRED")
-        or (ensure_utc(tenant.subscription_expires_at) or utcnow()) <= utcnow()
+        or not lifecycle["login_allowed"]
     ):
         db.execute(
             update(RefreshToken)
@@ -1154,3 +1173,122 @@ def superadmin_assign_vendor_rental_contract(
     )
     db.commit()
     return VendorRentalContractResponse(**serialized)
+
+
+@router.get("/billing-due-monitoring", response_model=BillingDueMonitoringResponse)
+def superadmin_billing_due_monitoring(
+    soon_days: int = 7,
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> BillingDueMonitoringResponse:
+    """Pantau tagihan & jatuh tempo vendor terkelompok (Segera Jatuh Tempo, Masa Tenggang, Lewat Tenggang)."""
+    payload = build_due_monitoring_payload(db, soon_days=soon_days)
+    return BillingDueMonitoringResponse(
+        generated_at=payload["generated_at"],
+        soon_days=payload["soon_days"],
+        counts=payload["counts"],
+        totals={k: str(v) for k, v in payload["totals"].items()},
+        items=[
+            BillingDueMonitoringItemResponse(
+                **{
+                    **row,
+                    "recent_payments": [
+                        TenantBillingPaymentResponse(**p) for p in row["recent_payments"]
+                    ],
+                }
+            )
+            for row in payload["items"]
+        ],
+    )
+
+
+@router.patch("/tenants/{public_id}/grace-period", response_model=SuperAdminTenantResponse)
+def superadmin_update_grace_period(
+    public_id: str,
+    payload: UpdateGracePeriodRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SuperAdminTenantResponse:
+    """Atur batas hari Masa Tenggang vendor (0–30 hari)."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor tidak ditemukan.")
+
+    before_days = int(getattr(tenant, "grace_period_days", 3) or 0)
+    tenant.grace_period_days = int(payload.grace_period_days)
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=tenant.public_id,
+        action="SUPERADMIN_UPDATE_GRACE_PERIOD",
+        entity_type="tenant",
+        entity_public_id=tenant.public_id,
+        before_data={"grace_period_days": before_days},
+        after_data={"grace_period_days": tenant.grace_period_days},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(tenant)
+    return _to_superadmin_tenant_response(db, tenant)
+
+
+@router.post("/tenants/{public_id}/confirm-payment", response_model=BillingPaymentConfirmResponse)
+def superadmin_confirm_billing_payment(
+    public_id: str,
+    payload: ConfirmBillingPaymentRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> BillingPaymentConfirmResponse:
+    """Konfirmasi bayar sewa Decimal(18,2), perpanjang masa aktif, & aktifkan kembali akses login otomatis."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor tidak ditemukan.")
+
+    try:
+        res = confirm_tenant_billing_payment(
+            db,
+            tenant=tenant,
+            admin_user_id=admin.id,
+            amount_paid=payload.amount_paid,
+            duration_code=payload.duration_code,
+            duration_days=payload.duration_days,
+            plan_code=payload.plan_code,
+            branch_public_id=payload.branch_public_id,
+            payment_method=payload.payment_method,
+            payment_notes=payload.payment_notes,
+            grace_period_days=payload.grace_period_days,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=tenant.public_id,
+        action="SUPERADMIN_CONFIRM_BILLING_PAYMENT",
+        entity_type="tenant_billing_payment",
+        entity_public_id=res["payment"]["public_id"],
+        after_data={
+            "amount_paid": str(res["payment"]["amount_paid"]),
+            "duration_days": res["payment"]["duration_days"],
+            "period_end_at": res["payment"]["period_end_at"],
+            "subscription_status": tenant.subscription_status,
+            "is_active": tenant.is_active,
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(tenant)
+    return BillingPaymentConfirmResponse(
+        tenant=_to_superadmin_tenant_response(db, tenant),
+        payment=TenantBillingPaymentResponse(**res["payment"]),
+        contract=VendorRentalContractResponse(**res["contract"]),
+    )
