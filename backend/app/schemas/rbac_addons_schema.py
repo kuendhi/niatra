@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -73,11 +74,58 @@ class TenantAddonItemResponse(BaseModel):
     updated_at: Optional[datetime] = None
 
 
+class AddonCatalogItemResponse(BaseModel):
+    addon_code: str
+    name: str
+    category: str
+    availability_status: Literal["tersedia", "rencana_addon"]
+    is_core: bool
+    runtime_addon_code: Optional[str] = None
+    monthly_price: Decimal
+    summary: str
+    description: str
+    sort_order: int
+
+
+class SubscriptionPlanFeatureResponse(BaseModel):
+    addon_code: str
+    feature_name: str
+    availability_status: Literal["tersedia", "rencana_addon"]
+    is_inherited_core: bool
+    note: Optional[str] = None
+
+
+class SubscriptionPlanResponse(BaseModel):
+    plan_code: str
+    name: str
+    badge_label: str
+    description: str
+    monthly_price: Decimal
+    yearly_price: Decimal
+    default_max_branches: int
+    inherits_core: bool
+    is_recommended: bool
+    features: List[SubscriptionPlanFeatureResponse] = []
+
+
+class PackagesCatalogResponse(BaseModel):
+    plans: List[SubscriptionPlanResponse]
+    catalog_addons: List[AddonCatalogItemResponse]
+
+
+class ApplyPackageRequest(BaseModel):
+    plan_code: str = Field(..., min_length=2, max_length=50)
+    max_branches: Optional[int] = Field(default=None, ge=1, le=200)
+
+
 class TenantAddonsSummaryResponse(BaseModel):
     tenant_public_id: str
+    current_plan_code: str = "BASIC"
     effective_max_branches: int
     active_branch_count: int
     addons: List[TenantAddonItemResponse]
+    available_plans: List[SubscriptionPlanResponse] = []
+    catalog_addons: List[AddonCatalogItemResponse] = []
 
 
 class SuperAdminAddonUpdateEntry(BaseModel):

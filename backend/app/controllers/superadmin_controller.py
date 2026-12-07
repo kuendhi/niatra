@@ -12,6 +12,12 @@ from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
 from app.models.tenant_entitlement import TenantAddon
 from app.models.user import User
+from app.controllers.rbac_addons_controller import _serialize_addons_summary
+from app.schemas.rbac_addons_schema import (
+    ApplyPackageRequest,
+    PackagesCatalogResponse,
+    TenantAddonsSummaryResponse,
+)
 from app.schemas.superadmin_schema import (
     CreateVendorRequest,
     ResetOwnerPasswordRequest,
@@ -22,6 +28,10 @@ from app.services.accounting_service import ensure_tenant_coa
 from app.services.audit_service import log_audit
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
 from app.services.inventory_service import get_or_create_default_warehouse
+from app.services.package_catalog_service import (
+    apply_package_to_tenant,
+    get_packages_catalog_payload,
+)
 from app.services.security_utils import ensure_utc, hash_password, is_valid_pin_6, slugify_name, utcnow
 
 router = APIRouter(prefix="/api/superadmin", tags=["SuperAdmin"])
@@ -163,6 +173,17 @@ def create_vendor_tenant(
     db.add(owner)
 
     ensure_tenant_addons(db, tenant)
+    raw_plan_upper = (payload.subscription_plan or "BASIC").strip().upper()
+    if raw_plan_upper in {"BASIC", "BISNIS", "TANI_BUDIDAYA"}:
+        override_branches = (
+            payload.max_branches if "max_branches" in payload.model_fields_set else None
+        )
+        apply_package_to_tenant(
+            db,
+            tenant=tenant,
+            plan_code=raw_plan_upper,
+            override_max_branches=override_branches,
+        )
     ensure_default_roles(db, tenant.public_id)
     ensure_tenant_coa(db, tenant.public_id)
     get_or_create_default_warehouse(db, tenant.public_id, main_branch.public_id)
@@ -341,3 +362,57 @@ def reset_owner_password(
     )
     db.commit()
     return {"status": "ok", "message": "Kata sandi owner berhasil direset."}
+
+
+@router.get("/packages", response_model=PackagesCatalogResponse)
+def superadmin_list_packages_catalog(
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> PackagesCatalogResponse:
+    """Daftar paket default (Basic, Bisnis, Tani & Budidaya) & katalog add-on untuk Superadmin."""
+    return PackagesCatalogResponse(**get_packages_catalog_payload(db))
+
+
+@router.post("/tenants/{public_id}/apply-package", response_model=TenantAddonsSummaryResponse)
+def superadmin_apply_package_to_tenant(
+    public_id: str,
+    payload: ApplyPackageRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> TenantAddonsSummaryResponse:
+    """Terapkan paket default (Basic / Bisnis / Tani & Budidaya) ke vendor secara otomatis."""
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == public_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vendor/tenant tidak ditemukan.",
+        )
+
+    before_data = {
+        "subscription_plan": tenant.subscription_plan,
+        "max_branches": tenant.max_branches,
+    }
+    try:
+        applied = apply_package_to_tenant(
+            db,
+            tenant=tenant,
+            plan_code=payload.plan_code,
+            override_max_branches=payload.max_branches,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=tenant.public_id,
+        action="SUPERADMIN_APPLY_PACKAGE",
+        entity_type="tenant",
+        entity_public_id=tenant.public_id,
+        before_data=before_data,
+        after_data=applied,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return _serialize_addons_summary(db, tenant)

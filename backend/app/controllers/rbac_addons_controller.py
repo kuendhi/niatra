@@ -12,9 +12,12 @@ from app.models.tenant_entitlement import TenantAddon, TenantRole, TenantRolePer
 from app.models.user import User
 from app.schemas.pos_schema import AddonRegistryResponse, BridgeAddonItemResponse
 from app.schemas.rbac_addons_schema import (
+    AddonCatalogItemResponse,
     ModuleMetaItem,
+    PackagesCatalogResponse,
     RbacMatrixResponse,
     RolePermissionItem,
+    SubscriptionPlanResponse,
     SuperAdminAddonsUpdateRequest,
     TenantAddonItemResponse,
     TenantAddonsSummaryResponse,
@@ -35,6 +38,10 @@ from app.services.entitlement_service import (
     ensure_default_roles,
     ensure_tenant_addons,
     get_active_addons_summary,
+)
+from app.services.package_catalog_service import (
+    get_packages_catalog_payload,
+    normalize_plan_code,
 )
 from app.services.security_utils import ensure_utc, slugify_name, utcnow
 
@@ -132,11 +139,19 @@ def _serialize_addons_summary(db: Session, tenant: Tenant) -> TenantAddonsSummar
             )
         )
 
+    catalog_payload = get_packages_catalog_payload(db)
     return TenantAddonsSummaryResponse(
         tenant_public_id=tenant.public_id,
+        current_plan_code=normalize_plan_code(tenant.subscription_plan),
         effective_max_branches=effective_max_branches,
         active_branch_count=branch_count,
         addons=items,
+        available_plans=[
+            SubscriptionPlanResponse(**p) for p in catalog_payload["plans"]
+        ],
+        catalog_addons=[
+            AddonCatalogItemResponse(**a) for a in catalog_payload["catalog_addons"]
+        ],
     )
 
 
@@ -433,6 +448,20 @@ def get_tenant_addon_bridge_registry(
         active_modules=active_modules,
         modules=[BridgeAddonItemResponse(**item) for item in modules_raw],
     )
+
+
+@superadmin_addons_router.get(
+    "/api/v1/packages",
+    response_model=PackagesCatalogResponse,
+)
+def get_available_packages_and_addons(
+    _current_user: User = Depends(
+        require_roles("superadmin", "owner", "branch_admin", "staff")
+    ),
+    db: Session = Depends(get_db),
+) -> PackagesCatalogResponse:
+    """Daftar paket default (Basic, Bisnis, Tani & Budidaya) & katalog add-on tersedia/rencana."""
+    return PackagesCatalogResponse(**get_packages_catalog_payload(db))
 
 
 @superadmin_addons_router.put(

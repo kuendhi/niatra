@@ -339,11 +339,53 @@ export interface TenantAddonItem {
   updated_at: string | null
 }
 
+export interface AddonCatalogItem {
+  addon_code: string
+  name: string
+  category: string
+  availability_status: 'tersedia' | 'rencana_addon'
+  is_core: boolean
+  runtime_addon_code: string | null
+  monthly_price: string | number
+  summary: string
+  description: string
+  sort_order: number
+}
+
+export interface SubscriptionPlanFeature {
+  addon_code: string
+  feature_name: string
+  availability_status: 'tersedia' | 'rencana_addon'
+  is_inherited_core: boolean
+  note: string | null
+}
+
+export interface SubscriptionPlanItem {
+  plan_code: string
+  name: string
+  badge_label: string
+  description: string
+  monthly_price: string | number
+  yearly_price: string | number
+  default_max_branches: number
+  inherits_core: boolean
+  is_recommended: boolean
+  features: SubscriptionPlanFeature[]
+}
+
+export interface PackagesCatalogResponse {
+  plans: SubscriptionPlanItem[]
+  catalog_addons: AddonCatalogItem[]
+}
+
 export interface TenantAddonsSummary {
   tenant_public_id: string
+  current_plan_code?: string
   effective_max_branches: number
   active_branch_count: number
   addons: TenantAddonItem[]
+  available_plans?: SubscriptionPlanItem[]
+  catalog_addons?: AddonCatalogItem[]
 }
 
 export interface AiProviderItem {

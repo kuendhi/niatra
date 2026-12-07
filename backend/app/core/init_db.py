@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import (
+    AddonCatalogItem,
     AiDailyRecap,
     AuditLog,
     Branch,
@@ -38,6 +39,8 @@ from app.models import (
     SalesTransaction,
     StockOpnameItem,
     StockOpnameSession,
+    SubscriptionPlan,
+    SubscriptionPlanFeature,
     TaxRecord,
     Tenant,
     TenantAddon,
@@ -59,6 +62,7 @@ from app.services.accounting_service import (
     reconcile_sak_journals_task46a,
 )
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
+from app.services.package_catalog_service import ensure_default_packages_and_addons
 from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.security_utils import hash_password, utcnow, verify_password
 from app.services.superadmin_sync_service import (
@@ -1175,6 +1179,7 @@ def seed_initial_data(db: Session) -> None:
     _migrate_legacy_users_pin(db, settings)
     _migrate_superadmin_identity_task56a(db, settings)
     _ensure_superadmin_pin_task38a(db, settings)
+    ensure_default_packages_and_addons(db)
     reconcile_sak_journals_task46a(db)
     reconcile_tax_records_task46b(db)
     db.commit()
@@ -1209,6 +1214,9 @@ if __name__ == "__main__":
         SalesTransaction,
         StockOpnameItem,
         StockOpnameSession,
+        SubscriptionPlan,
+        SubscriptionPlanFeature,
+        AddonCatalogItem,
         TaxRecord,
         TenantSetting,
         UserBiometricCredential,

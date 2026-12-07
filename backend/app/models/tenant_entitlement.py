@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import List, Optional
 
 from sqlalchemy import (
@@ -7,12 +8,14 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    Numeric,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import Base, TenantMixin, _utcnow
+from app.core.database import Base, TenantMixin, _utcnow, generate_uuid
 
 
 class TenantAddon(Base):
@@ -81,3 +84,92 @@ class TenantRolePermission(Base):
     )
 
     role: Mapped["TenantRole"] = relationship("TenantRole", back_populates="permissions")
+
+
+class AddonCatalogItem(Base):
+    """Katalog master fitur & add-on Niatra (tersedia maupun rencana pengembangan)."""
+
+    __tablename__ = "addon_catalog_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(
+        String(36), unique=True, nullable=False, default=generate_uuid, index=True
+    )
+    addon_code: Mapped[str] = mapped_column(String(60), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    category: Mapped[str] = mapped_column(String(50), nullable=False, default="umum")
+    availability_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="tersedia"
+    )
+    is_core: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    runtime_addon_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    monthly_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    summary: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
+class SubscriptionPlan(Base):
+    """Paket default langganan vendor Niatra (Basic, Bisnis, Tani & Budidaya)."""
+
+    __tablename__ = "subscription_plans"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(
+        String(36), unique=True, nullable=False, default=generate_uuid, index=True
+    )
+    plan_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    badge_label: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    monthly_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    yearly_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    default_max_branches: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    inherits_core: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_recommended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+    features: Mapped[List["SubscriptionPlanFeature"]] = relationship(
+        "SubscriptionPlanFeature",
+        back_populates="plan",
+        cascade="all, delete-orphan",
+        order_by="SubscriptionPlanFeature.sort_order",
+    )
+
+
+class SubscriptionPlanFeature(Base):
+    """Pemetaan fitur/add-on di dalam tiap paket langganan vendor."""
+
+    __tablename__ = "subscription_plan_features"
+    __table_args__ = (
+        UniqueConstraint("plan_id", "addon_code", name="uq_plan_feature_code"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    plan_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("subscription_plans.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    addon_code: Mapped[str] = mapped_column(String(60), nullable=False)
+    feature_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    availability_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="tersedia"
+    )
+    is_inherited_core: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+
+    plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan", back_populates="features")

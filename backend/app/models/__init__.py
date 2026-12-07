@@ -32,6 +32,9 @@ from app.models.refresh_token import RefreshToken
 from app.models.stock_opname import StockOpnameItem, StockOpnameSession
 from app.models.tenant import Tenant
 from app.models.tenant_entitlement import (
+    AddonCatalogItem,
+    SubscriptionPlan,
+    SubscriptionPlanFeature,
     TenantAddon,
     TenantRole,
     TenantRolePermission,
@@ -86,6 +89,9 @@ __all__ = [
     "TenantEmailSetting",
     "TenantMessageTemplate",
     "TenantPackingFee",
+    "AddonCatalogItem",
+    "SubscriptionPlan",
+    "SubscriptionPlanFeature",
     "TenantPaymentGateway",
     "TenantRole",
     "TenantRolePermission",

@@ -3,8 +3,13 @@ import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { ApiError, apiRequest } from '../services/api'
+import { formatRupiah } from '../utils/formatters'
 import { useAuth } from '../stores/authStore'
-import type { SuperAdminTenant, TenantAddonsSummary } from '../types/niatra'
+import type {
+  PackagesCatalogResponse,
+  SuperAdminTenant,
+  TenantAddonsSummary,
+} from '../types/niatra'
 
 export function SuperAdminPage() {
   const { user } = useAuth()
@@ -37,12 +42,21 @@ export function SuperAdminPage() {
   const [addonFlags, setAddonFlags] = useState<Record<string, boolean>>({})
   const [addonMaxBranches, setAddonMaxBranches] = useState('1')
   const [addonItems, setAddonItems] = useState<TenantAddonsSummary['addons']>([])
+  const [addonSelectedPlan, setAddonSelectedPlan] = useState('BASIC')
+  const [packagesCatalog, setPackagesCatalog] = useState<PackagesCatalogResponse | null>(null)
+  const [showPackagesPanel, setShowPackagesPanel] = useState(false)
 
   const loadTenants = useCallback(async () => {
     setLoading(true)
     try {
-      const list = await apiRequest<SuperAdminTenant[]>('/superadmin/tenants')
+      const [list, catalog] = await Promise.all([
+        apiRequest<SuperAdminTenant[]>('/superadmin/tenants'),
+        apiRequest<PackagesCatalogResponse>('/superadmin/packages').catch(() => null),
+      ])
       setTenants(list)
+      if (catalog) {
+        setPackagesCatalog(catalog)
+      }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Gagal memuat daftar vendor.'
       setFeedback({ type: 'err', text: msg })
@@ -185,6 +199,7 @@ export function SuperAdminPage() {
         `/v1/settings/addons?tenant_id=${encodeURIComponent(tenant.public_id)}`,
       )
       setAddonItems(summaryData.addons)
+      setAddonSelectedPlan(summaryData.current_plan_code || tenant.subscription_plan || 'BASIC')
       const map: Record<string, boolean> = {}
       summaryData.addons.forEach((a) => {
         map[a.addon_code] = a.is_enabled
@@ -238,6 +253,43 @@ export function SuperAdminPage() {
     }
   }
 
+  async function handleApplyPackage() {
+    if (!addonTarget || submitting) return
+    setSubmitting(true)
+    setFeedback(null)
+    try {
+      const updated = await apiRequest<TenantAddonsSummary>(
+        `/superadmin/tenants/${addonTarget.public_id}/apply-package`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            plan_code: addonSelectedPlan,
+          }),
+        },
+      )
+      setAddonItems(updated.addons)
+      const map: Record<string, boolean> = {}
+      updated.addons.forEach((a) => {
+        map[a.addon_code] = a.is_enabled
+      })
+      setAddonFlags(map)
+      setAddonMaxBranches(String(updated.effective_max_branches || 1))
+      setAddonSelectedPlan(updated.current_plan_code || addonSelectedPlan)
+      setFeedback({
+        type: 'ok',
+        text: `Paket "${addonSelectedPlan}" berhasil diterapkan ke "${addonTarget.name}".`,
+      })
+      await loadTenants()
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : 'Gagal menerapkan paket default.',
+      })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <AppShell title="Panel Super Admin" subtitle={user?.full_name || 'Pemilik SaaS Niatra'}>
       <div className="flex flex-col gap-[8px] lg:gap-4">
@@ -276,6 +328,92 @@ export function SuperAdminPage() {
             <p className="pond-h1 mt-0.5 text-[var(--blue-deep)]">{summary.marketplaceOn}</p>
           </div>
         </section>
+
+        {/* Ringkasan Paket Default & Katalog Add-On (Collapsible) */}
+        {packagesCatalog && (
+          <section className="pond-card p-2.5 lg:p-4">
+            <button
+              type="button"
+              onClick={() => setShowPackagesPanel((prev) => !prev)}
+              className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-extrabold text-[var(--blue-navy-text)]">
+                  Paket Default ({packagesCatalog.plans.length}) &amp; Katalog Add-On ({packagesCatalog.catalog_addons.length})
+                </p>
+                <p className="pond-meta text-[var(--text-muted)]">
+                  Basic, Bisnis, Tani &amp; Budidaya — cek rincian fitur tersedia &amp; rencana add-on
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-[var(--aqua-soft)] px-3 py-1 text-[11.5px] font-bold text-[var(--blue-deep)]">
+                {showPackagesPanel ? 'Tutup' : 'Lihat Detail'}
+              </span>
+            </button>
+
+            {showPackagesPanel && (
+              <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-3">
+                <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
+                  {packagesCatalog.plans.map((plan) => {
+                    const readyCount = plan.features.filter(
+                      (f) => f.availability_status === 'tersedia',
+                    ).length
+                    const plannedCount = plan.features.filter(
+                      (f) => f.availability_status === 'rencana_addon',
+                    ).length
+                    return (
+                      <div
+                        key={plan.plan_code}
+                        className="rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[13px] font-extrabold text-[var(--blue-navy-text)]">
+                            {plan.name}
+                          </p>
+                          <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-bold text-[var(--blue-pond)]">
+                            {plan.plan_code}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[14px] font-extrabold text-[var(--blue-pond)]">
+                          {formatRupiah(plan.monthly_price)}/bln · {plan.default_max_branches} cabang
+                        </p>
+                        <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
+                          {readyCount} fitur aktif · {plannedCount} rencana add-on
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {packagesCatalog.catalog_addons.map((item) => (
+                    <div
+                      key={item.addon_code}
+                      className="flex items-start justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-white p-2 text-[11.5px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-[var(--blue-navy-text)]">{item.name}</p>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {Number(item.monthly_price) > 0
+                            ? `${formatRupiah(item.monthly_price)}/bln`
+                            : 'Termasuk Core'}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          item.availability_status === 'tersedia'
+                            ? 'bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
+                            : 'bg-[var(--blue-water-bg-2)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {item.availability_status === 'tersedia' ? 'Tersedia' : 'Rencana'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
 
         {feedback && (
           <div
@@ -520,17 +658,42 @@ export function SuperAdminPage() {
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="subscription_plan" className="text-xs font-bold text-[var(--blue-navy-text)]">
-                Paket
+                Paket Default *
               </label>
-              <input
+              <select
                 id="subscription_plan"
                 name="subscription_plan"
-                type="text"
                 required
                 value={subscriptionPlan}
-                onChange={(e) => setSubscriptionPlan(e.target.value)}
-                className="pond-input px-3 py-2"
-              />
+                onChange={(e) => {
+                  const nextCode = e.target.value
+                  setSubscriptionPlan(nextCode)
+                  const matched = packagesCatalog?.plans.find((p) => p.plan_code === nextCode)
+                  if (matched) {
+                    setMaxBranches(String(matched.default_max_branches))
+                  } else if (nextCode === 'BISNIS') {
+                    setMaxBranches('3')
+                  } else if (nextCode === 'TANI_BUDIDAYA') {
+                    setMaxBranches('5')
+                  } else {
+                    setMaxBranches('1')
+                  }
+                }}
+                className="pond-input min-h-[44px] px-3 py-2"
+              >
+                {(packagesCatalog?.plans && packagesCatalog.plans.length > 0
+                  ? packagesCatalog.plans
+                  : [
+                      { plan_code: 'BASIC', name: 'Paket Basic (1 Cabang)' },
+                      { plan_code: 'BISNIS', name: 'Paket Bisnis (3 Cabang)' },
+                      { plan_code: 'TANI_BUDIDAYA', name: 'Paket Tani & Budidaya (5 Cabang)' },
+                    ]
+                ).map((plan) => (
+                  <option key={plan.plan_code} value={plan.plan_code}>
+                    {plan.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="duration_days" className="text-xs font-bold text-[var(--blue-navy-text)]">
@@ -622,6 +785,42 @@ export function SuperAdminPage() {
           <CardLoadingSkeleton variant="list" wrapped={false} rows={4} label="Menyiapkan daftar Add-On..." />
         ) : (
           <form onSubmit={(e) => void handleSaveAddons(e)} className="space-y-3">
+            {/* Terapkan Cepat Paket Default */}
+            <div className="rounded-[12px] border border-[var(--blue-pond)]/25 bg-[var(--aqua-soft)] p-2.5">
+              <p className="text-[12px] font-extrabold text-[var(--blue-deep)]">
+                Terapkan Paket Default Vendor
+              </p>
+              <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                <select
+                  aria-label="Pilih Paket Default Vendor"
+                  value={addonSelectedPlan}
+                  onChange={(e) => setAddonSelectedPlan(e.target.value)}
+                  className="pond-input min-h-[44px] flex-1 bg-white px-3 text-[13px] font-bold"
+                >
+                  {(packagesCatalog?.plans && packagesCatalog.plans.length > 0
+                    ? packagesCatalog.plans
+                    : [
+                        { plan_code: 'BASIC', name: 'Paket Basic (1 Cabang)' },
+                        { plan_code: 'BISNIS', name: 'Paket Bisnis (3 Cabang)' },
+                        { plan_code: 'TANI_BUDIDAYA', name: 'Paket Tani & Budidaya (5 Cabang)' },
+                      ]
+                  ).map((p) => (
+                    <option key={p.plan_code} value={p.plan_code}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleApplyPackage()}
+                  className="min-h-[44px] shrink-0 rounded-[12px] bg-[var(--blue-pond)] px-4 text-[12.5px] font-extrabold text-white hover:bg-[var(--blue-deep)] disabled:opacity-60"
+                >
+                  Terapkan Paket
+                </button>
+              </div>
+            </div>
+
             <div className="space-y-2">
               {addonItems.map((item) => {
                 const enabled = item.is_core ? true : Boolean(addonFlags[item.addon_code])
@@ -652,6 +851,23 @@ export function SuperAdminPage() {
                 )
               })}
             </div>
+
+            {packagesCatalog &&
+              packagesCatalog.catalog_addons.some(
+                (a) => a.availability_status === 'rencana_addon',
+              ) && (
+                <div className="rounded-[12px] border border-[var(--border)] bg-white p-2.5 text-[11.5px] text-[var(--text-muted)]">
+                  <p className="font-bold text-[var(--blue-navy-text)]">
+                    Rencana Add-On Segera Hadir (Otomatis ikut paket jika rilis):
+                  </p>
+                  <p className="mt-0.5">
+                    {packagesCatalog.catalog_addons
+                      .filter((a) => a.availability_status === 'rencana_addon')
+                      .map((a) => a.name)
+                      .join(' · ')}
+                  </p>
+                </div>
+              )}
 
             {Boolean(addonFlags.multi_branch) && (
               <div>
