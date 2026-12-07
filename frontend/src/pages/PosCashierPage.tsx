@@ -59,6 +59,7 @@ import {
 } from '../utils/antiLoss'
 import { formatTanggalId, formatTanggalJamId } from '../utils/dateId'
 import { formatCompactItemsSummary, formatRupiah } from '../utils/formatters'
+import { getBusinessModeConfig } from '../utils/businessModeConfig'
 import { resolveMediaUrl } from '../utils/media'
 
 interface CartLineItem {
@@ -99,6 +100,7 @@ export function PosCashierPage() {
   const { user } = useAuth()
   const { canAccess } = useAccess()
   const { isOnline, pendingCount, syncing } = useSyncStatus()
+  const modeLabels = getBusinessModeConfig(user?.tenant?.business_mode).menuLabels
   const canViewPos = canAccess('pos', 'view')
   const canCreateSale = canAccess('pos', 'create_edit')
 
@@ -1459,12 +1461,12 @@ export function PosCashierPage() {
   }
 
   return (
-    <AppShell title="Kasir POS" subtitle="Sales-First & Struk WA">
+    <AppShell title={modeLabels.posMenu} subtitle="Sales-First & Struk WA">
       {!canViewPos ? (
         <AccessGuardNotice
           badgeText="Akses Terbatas"
-          title="Menu Kasir POS Tidak Dibuka"
-          message="Peran akun Anda belum memiliki izin melihat Kasir POS. Hubungi Owner farm untuk membuka akses."
+          title={`Menu ${modeLabels.posMenu} Tidak Dibuka`}
+          message={`Peran akun Anda belum memiliki izin melihat ${modeLabels.posMenu}. Hubungi Owner usaha untuk membuka akses.`}
         />
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
@@ -1849,7 +1851,7 @@ export function PosCashierPage() {
                         type="search"
                         value={catalogSearch}
                         onChange={(e) => setCatalogSearch(e.target.value)}
-                        placeholder="Cari nama ikan, varietas, atau SKU..."
+                        placeholder={modeLabels.saleItemPlaceholder}
                         className="pond-input w-full px-2.5"
                       />
                       {filteredCatalog.length === 0 ? (

@@ -3,6 +3,10 @@ import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import { useAccess } from '../utils/access'
+import {
+  getBusinessModeConfig,
+  isModuleVisibleForBusinessMode,
+} from '../utils/businessModeConfig'
 
 interface MobileMenuItem {
   to: string
@@ -304,6 +308,8 @@ export function MobileBottomNavModal() {
   const [menuOpen, setMenuOpen] = useState(false)
 
   const isSuperAdmin = user?.role === 'superadmin'
+  const businessMode = user?.tenant?.business_mode
+  const modeLabels = getBusinessModeConfig(businessMode).menuLabels
   const canViewFinance = canAccess('finance_sak', 'view')
   const canViewTax = canAccess('tax_report', 'view')
   const canViewSettings = canAccess('settings', 'view')
@@ -336,7 +342,7 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app', label: 'Beranda', icon: <HomeSvg /> })
     }
     if (canAccess('pos', 'view')) {
-      items.push({ to: '/app/pos', label: 'Kasir POS', icon: <PosSvg /> })
+      items.push({ to: '/app/pos', label: modeLabels.posMenu, icon: <PosSvg /> })
     }
     if (canViewFinance) {
       items.push({ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceSvg /> })
@@ -350,13 +356,13 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceSvg /> })
     }
     if (canAccess('inventory', 'view')) {
-      items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })
+      items.push({ to: '/app/inventory', label: modeLabels.warehouseMenu, icon: <WarehouseSvg /> })
     }
     if (canViewSettings) {
       items.push({ to: '/app/settings', label: 'Pengaturan', icon: <SettingsSvg /> })
     }
     return items.slice(0, 5)
-  }, [canAccess, canViewFinance, canViewSettings, canViewTax, isSuperAdmin])
+  }, [canAccess, canViewFinance, canViewSettings, canViewTax, isSuperAdmin, modeLabels])
 
   const allMenuItems = useMemo<MobileMenuItem[]>(() => {
     if (isSuperAdmin) {
@@ -374,18 +380,20 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app', label: 'Beranda', icon: <HomeSvg /> })
     }
     if (canAccess('pos', 'view')) {
-      items.push({ to: '/app/pos', label: 'Kasir POS', icon: <PosSvg /> })
+      items.push({ to: '/app/pos', label: modeLabels.posMenu, icon: <PosSvg /> })
     }
     if (canAccess('pos', 'view') || canViewFinance) {
       items.push({ to: '/app/invoices', label: 'Buat Kuitansi', icon: <ReceiptSvg /> })
-      items.push({ to: '/app/customers', label: 'Pelanggan', icon: <UsersSvg /> })
+      items.push({ to: '/app/customers', label: modeLabels.customerMenu, icon: <UsersSvg /> })
       items.push({ to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceivableSvg /> })
     }
     if (canAccess('inventory', 'view')) {
-      items.push({ to: '/app/inventory', label: 'Gudang', icon: <WarehouseSvg /> })
-      items.push({ to: '/app/master-items', label: 'Master Barang', icon: <WarehouseSvg /> })
+      items.push({ to: '/app/inventory', label: modeLabels.warehouseMenu, icon: <WarehouseSvg /> })
+      items.push({ to: '/app/master-items', label: modeLabels.masterItemsMenu, icon: <WarehouseSvg /> })
       items.push({ to: '/app/stock-opname', label: 'Cek Stok', icon: <StockOpnameSvg /> })
-      items.push({ to: '/app/koi', label: 'Katalog Koi', icon: <KoiSvg /> })
+      if (isModuleVisibleForBusinessMode(businessMode, 'koi_catalog')) {
+        items.push({ to: '/app/koi', label: modeLabels.catalogMenu, icon: <KoiSvg /> })
+      }
     }
 
     if (canViewFinance || canViewTax) {
@@ -414,11 +422,18 @@ export function MobileBottomNavModal() {
     if (canAccess('branches', 'view') && hasAddon('multi_branch')) {
       items.push({ to: '/app/branches', label: 'Cabang', icon: <BranchSvg /> })
     }
-    if (canAccess('ponds', 'view') && hasAddon('pond_management')) {
-      items.push({ to: '/app/ponds', label: 'Kolam', icon: <PondSvg /> })
+    if (
+      canAccess('ponds', 'view') &&
+      hasAddon('pond_management') &&
+      isModuleVisibleForBusinessMode(businessMode, 'ponds')
+    ) {
+      items.push({ to: '/app/ponds', label: modeLabels.pondMenu, icon: <PondSvg /> })
     }
-    if (hasAddon('public_marketplace')) {
-      items.push({ to: '/marketplace', label: 'Pasar Koi', icon: <StoreSvg /> })
+    if (
+      hasAddon('public_marketplace') &&
+      isModuleVisibleForBusinessMode(businessMode, 'marketplace')
+    ) {
+      items.push({ to: '/marketplace', label: modeLabels.marketplaceMenu, icon: <StoreSvg /> })
     }
 
     if (canViewSettings) {
@@ -433,6 +448,7 @@ export function MobileBottomNavModal() {
 
     return items
   }, [
+    businessMode,
     canAccess,
     canViewFinance,
     canViewSettings,
@@ -440,6 +456,7 @@ export function MobileBottomNavModal() {
     hasAddon,
     isHybrid,
     isSuperAdmin,
+    modeLabels,
     pendingCount,
   ])
 

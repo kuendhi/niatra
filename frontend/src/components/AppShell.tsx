@@ -3,6 +3,11 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import { checkCanAccess, checkHasAddon } from '../utils/access'
+import {
+  getBusinessModeConfig,
+  isModuleVisibleForBusinessMode,
+  type BusinessModeModuleKey,
+} from '../utils/businessModeConfig'
 import { resolveMediaUrl, resolveOutletOrVendorLogoUrl } from '../utils/media'
 import { MobileBottomNavModal } from './MobileBottomNavModal'
 import { NIATRA_ICON_LOGO, NiatraBrandMark, NiatraLogoLoader } from './NiatraLogoLoader'
@@ -14,6 +19,7 @@ interface NavItem {
   icon: ReactNode
   moduleCode?: string
   addonCode?: string
+  businessModuleKey?: BusinessModeModuleKey
 }
 
 interface AppShellProps {
@@ -197,6 +203,8 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           : 'bg-[#D9F0FB] text-[#063A5E] border border-[#2EC5E6]/60'
 
   const isSuperAdmin = user?.role === 'superadmin'
+  const businessMode = user?.tenant?.business_mode
+  const modeLabels = getBusinessModeConfig(businessMode).menuLabels
   const logoSrc = resolveOutletOrVendorLogoUrl({
     userBranchLogoUrl: user?.branch_logo_url,
     tenantLogoUrl: user?.tenant?.logo_url,
@@ -222,6 +230,58 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
     }
   }, [isSettingsRoute])
 
+  const tenantNavItems: NavItem[] = [
+    { to: '/app', label: 'Beranda', icon: <HomeIcon />, moduleCode: 'dashboard' },
+    { to: '/app/pos', label: modeLabels.posMenu, icon: <PosIcon />, moduleCode: 'pos' },
+    ...(checkCanAccess(user, 'pos', 'view') || canViewFinance
+      ? [
+          { to: '/app/invoices', label: 'Buat Kuitansi', icon: <InvoiceReceiptIcon /> },
+          { to: '/app/customers', label: modeLabels.customerMenu, icon: <UsersIcon /> },
+          { to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceivableIcon /> },
+        ]
+      : []),
+    ...(canViewFinance || canViewTax
+      ? [{ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceIcon /> }]
+      : []),
+    ...(canViewFinance
+      ? [
+          { to: '/app/ai-recaps', label: 'Rekap AI', icon: <AiSparkIcon /> },
+          {
+            to: '/app/finance/analytics-report',
+            label: 'Analitik Item & Pelanggan',
+            icon: <AnalyticsPieIcon />,
+          },
+        ]
+      : []),
+    { to: '/app/inventory', label: modeLabels.warehouseMenu, icon: <WarehouseIcon />, moduleCode: 'inventory' },
+    { to: '/app/master-items', label: modeLabels.masterItemsMenu, icon: <WarehouseIcon />, moduleCode: 'inventory' },
+    { to: '/app/stock-opname', label: 'Stock Opname', icon: <StockOpnameIcon />, moduleCode: 'inventory' },
+    {
+      to: '/app/koi',
+      label: modeLabels.catalogMenu,
+      icon: <KoiIcon />,
+      moduleCode: 'inventory',
+      businessModuleKey: 'koi_catalog',
+    },
+    {
+      to: '/app/branches',
+      label: 'Cabang',
+      icon: <BranchIcon />,
+      moduleCode: 'branches',
+      addonCode: 'multi_branch',
+    },
+    {
+      to: '/app/ponds',
+      label: modeLabels.pondMenu,
+      icon: <PondIcon />,
+      moduleCode: 'ponds',
+      addonCode: 'pond_management',
+      businessModuleKey: 'ponds',
+    },
+    { to: '/app/settings', label: 'Pengaturan', icon: <SettingsIcon />, moduleCode: 'settings' },
+    { to: '/app/account', label: 'Akun Saya', icon: <AccountIcon /> },
+  ]
+
   const mainNavItems: NavItem[] = isSuperAdmin
     ? [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldIcon /> },
@@ -229,53 +289,12 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         { to: '/app/account', label: 'Akun Saya', icon: <AccountIcon /> },
         { to: '/', label: 'Status', icon: <HomeIcon /> },
       ]
-    : [
-        { to: '/app', label: 'Beranda', icon: <HomeIcon />, moduleCode: 'dashboard' },
-        { to: '/app/pos', label: 'Kasir POS', icon: <PosIcon />, moduleCode: 'pos' },
-        ...(checkCanAccess(user, 'pos', 'view') || canViewFinance
-          ? [
-              { to: '/app/invoices', label: 'Buat Kuitansi', icon: <InvoiceReceiptIcon /> },
-              { to: '/app/customers', label: 'Data Pelanggan', icon: <UsersIcon /> },
-              { to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceivableIcon /> },
-            ]
-          : []),
-        ...(canViewFinance || canViewTax
-          ? [{ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceIcon /> }]
-          : []),
-        ...(canViewFinance
-          ? [
-              { to: '/app/ai-recaps', label: 'Rekap AI', icon: <AiSparkIcon /> },
-              {
-                to: '/app/finance/analytics-report',
-                label: 'Analitik Item & Pelanggan',
-                icon: <AnalyticsPieIcon />,
-              },
-            ]
-          : []),
-        { to: '/app/inventory', label: 'Gudang', icon: <WarehouseIcon />, moduleCode: 'inventory' },
-        { to: '/app/master-items', label: 'Master Barang', icon: <WarehouseIcon />, moduleCode: 'inventory' },
-        { to: '/app/stock-opname', label: 'Stock Opname', icon: <StockOpnameIcon />, moduleCode: 'inventory' },
-        { to: '/app/koi', label: 'Koi', icon: <KoiIcon />, moduleCode: 'inventory' },
-        {
-          to: '/app/branches',
-          label: 'Cabang',
-          icon: <BranchIcon />,
-          moduleCode: 'branches',
-          addonCode: 'multi_branch',
-        },
-        {
-          to: '/app/ponds',
-          label: 'Kolam',
-          icon: <PondIcon />,
-          moduleCode: 'ponds',
-          addonCode: 'pond_management',
-        },
-        { to: '/app/settings', label: 'Pengaturan', icon: <SettingsIcon />, moduleCode: 'settings' },
-        { to: '/app/account', label: 'Akun Saya', icon: <AccountIcon /> },
-      ].filter(
+    : tenantNavItems.filter(
         (item) =>
           (!item.moduleCode || checkCanAccess(user, item.moduleCode, 'view')) &&
-          (!item.addonCode || checkHasAddon(user, item.addonCode)),
+          (!item.addonCode || checkHasAddon(user, item.addonCode)) &&
+          (!item.businessModuleKey ||
+            isModuleVisibleForBusinessMode(businessMode, item.businessModuleKey)),
       )
 
   const desktopFinanceItems: Array<{ to: string; label: string }> = isSuperAdmin
@@ -301,8 +320,8 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
     isSuperAdmin || !canViewSettings
       ? []
       : [
-          { to: '/app/settings/profile', label: 'Profil Farm & Toko' },
-          { to: '/app/settings/branches', label: 'Cabang & Kolam' },
+          { to: '/app/settings/profile', label: modeLabels.profileMenu },
+          { to: '/app/settings/branches', label: modeLabels.branchesAndPondsMenu },
           { to: '/app/settings/pos-tax', label: 'Kasir, Struk & Pajak' },
           { to: '/app/settings/payment-methods', label: 'Pembayaran & Kas' },
           ...(isOwner

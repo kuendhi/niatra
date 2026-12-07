@@ -20,6 +20,7 @@ import { useAccess } from '../../utils/access'
 import { resolveMediaUrl } from '../../utils/media'
 import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
 import { WetSignaturePadCard } from '../../components/WetSignaturePadCard'
+import { getBusinessModeConfig } from '../../utils/businessModeConfig'
 
 const MARKETPLACE_PUBLIC_URL = 'https://nuhago.id/niatra/marketplace'
 
@@ -237,19 +238,21 @@ export function SettingsProfilePage() {
 
   const logoSrc = resolveMediaUrl(logoUrl)
   const qrisSrc = resolveMediaUrl(qrisImageUrl)
+  const modeCfg = getBusinessModeConfig(user?.tenant?.business_mode)
+  const modeLabels = modeCfg.menuLabels
 
   return (
-    <AppShell title="Profil & Marketplace" subtitle="Logo, Identitas Farm & Privasi">
+    <AppShell title={modeLabels.profileMenu} subtitle={`Logo, Identitas & Mode ${modeCfg.label}`}>
       {!canViewSettings ? (
         <AccessGuardNotice
           badgeText="Akses Terbatas"
           title="Pengaturan Profil Terkunci"
-          message="Peran Anda belum memiliki izin untuk membuka Pengaturan Farm."
+          message="Peran Anda belum memiliki izin untuk membuka Pengaturan Usaha."
         />
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
           <SettingsPageHeader
-            title="Profil Farm & Marketplace"
+            title={`${modeLabels.profileMenu} (${modeCfg.label})`}
             subtitle="Logo WebP, kontak WhatsApp, alamat, serta saklar Lapis 1 Marketplace Publik."
           />
 

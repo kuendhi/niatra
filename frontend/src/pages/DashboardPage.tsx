@@ -22,6 +22,10 @@ import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import { useAccess } from '../utils/access'
 import { type SyncStatusEventDetail } from '../utils/androidBridge'
+import {
+  getBusinessModeConfig,
+  isModuleVisibleForBusinessMode,
+} from '../utils/businessModeConfig'
 import { formatTanggalHariId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
 
@@ -125,11 +129,14 @@ export function DashboardPage() {
 
   const netStatus = summary?.today_net_status ?? 'breakeven'
   const netAbs = Math.abs(Number(summary?.today_net_result || 0))
+  const modeCfg = getBusinessModeConfig(tenant?.business_mode)
+  const modeLabels = modeCfg.menuLabels
+  const showKoiCatalog = isModuleVisibleForBusinessMode(tenant?.business_mode, 'koi_catalog')
 
   return (
     <AppShell
-      title={tenant?.name || 'Dashboard Farm'}
-      subtitle={`Halo, ${user?.full_name || 'Petani'}`}
+      title={tenant?.name || modeLabels.entitySingular}
+      subtitle={`Halo, ${user?.full_name || modeLabels.dashboardGreetingDefault}`}
     >
       <div className="flex flex-col gap-[8px] lg:gap-4">
         {/* Hero Owner & Pintas Utama Langsung ke Arus Kas */}
@@ -137,10 +144,10 @@ export function DashboardPage() {
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
               <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
-                Ringkasan Harian Usaha &bull; {formatTodayIndo(summary?.today_date)}
+                Ringkasan Harian {modeCfg.shortBadge} &bull; {formatTodayIndo(summary?.today_date)}
               </p>
               <h1 className="pond-h1 mt-0.5 truncate text-white">
-                {tenant?.name || 'Farm Koi'}
+                {tenant?.name || modeLabels.entitySingular}
               </h1>
               <p className="pond-meta mt-0.5 text-[var(--aqua-soft)]">
                 {user?.full_name} ({user?.custom_role_name || user?.role})
@@ -182,7 +189,7 @@ export function DashboardPage() {
                     <rect x="3" y="4" width="18" height="14" rx="2" />
                     <path strokeLinecap="round" strokeLinejoin="round" d="M7 9h4m-4 4h10" />
                   </svg>
-                  <span>Kasir POS</span>
+                  <span>{modeLabels.posMenu}</span>
                 </Link>
               )}
 
@@ -251,22 +258,24 @@ export function DashboardPage() {
                   Kasir
                 </span>
                 <div>
-                  <p className="pond-h2 text-[#0B2A3F]">Kasir POS</p>
+                  <p className="pond-h2 text-[#0B2A3F]">{modeLabels.posMenu}</p>
                   <p className="pond-meta text-[var(--text-muted)]">Jual &amp; cetak nota</p>
                 </div>
               </Link>
             )}
             {canViewInventory && (
               <Link
-                to="/app/koi"
+                to={showKoiCatalog ? '/app/koi' : '/app/master-items'}
                 className="pond-card anim-bounce-card flex min-h-[82px] flex-col justify-between p-3 hover:shadow-[var(--shadow-card-hover)]"
               >
                 <span className="pond-chip pond-meta w-fit bg-[#D9F0FB] px-2 py-0.5 font-bold text-[#0A6EBD]">
-                  Stok Koi
+                  {modeLabels.catalogMenu}
                 </span>
                 <div>
-                  <p className="pond-h2 text-[#0B2A3F]">Katalog Koi</p>
-                  <p className="pond-meta text-[var(--text-muted)]">Cek ikan &amp; gudang</p>
+                  <p className="pond-h2 text-[#0B2A3F]">
+                    {showKoiCatalog ? modeLabels.catalogMenu : modeLabels.masterItemsMenu}
+                  </p>
+                  <p className="pond-meta text-[var(--text-muted)]">{modeLabels.catalogDesc}</p>
                 </div>
               </Link>
             )}

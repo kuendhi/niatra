@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
+import { getBusinessModeConfig } from '../../utils/businessModeConfig'
 
 const WIZARD_HIDDEN_KEY = 'niatra_wizard_card_hidden'
 
@@ -99,7 +100,8 @@ export function DailyWizardCard() {
     }
   }
 
-  const firstName = user?.full_name?.trim().split(/\s+/)[0] || 'Petani'
+  const modeLabels = getBusinessModeConfig(user?.tenant?.business_mode).menuLabels
+  const firstName = user?.full_name?.trim().split(/\s+/)[0] || modeLabels.dashboardGreetingDefault
 
   if (hidden) {
     return (
@@ -161,7 +163,7 @@ export function DailyWizardCard() {
                   Ada Penjualan Hari Ini?
                 </p>
                 <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
-                  Catat barang / ikan terjual, ongkir &amp; cetak struk
+                  {modeLabels.saleWizardDesc}
                 </p>
               </div>
             </Link>

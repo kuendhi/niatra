@@ -17,6 +17,7 @@ import type {
   PondWarehouseType,
 } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
+import { getBusinessModeConfig } from '../../utils/businessModeConfig'
 import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../../utils/media'
 
 export function SettingsBranchesPage() {
@@ -317,20 +318,21 @@ export function SettingsBranchesPage() {
     return true
   })
   const quotaFull = branches.length >= maxBranches || (!multiBranchActive && branches.length >= 1)
+  const modeLabels = getBusinessModeConfig(user?.tenant?.business_mode).menuLabels
 
   return (
-    <AppShell title="Cabang & Kolam" subtitle="Lokasi Usaha & Unit Kolam/Gudang">
+    <AppShell title={modeLabels.branchesAndPondsMenu} subtitle={`Lokasi Usaha & ${modeLabels.warehouseMenu}`}>
       {!canViewSettings ? (
         <AccessGuardNotice
           badgeText="Akses Terbatas"
-          title="Pengaturan Cabang & Kolam Terkunci"
-          message="Peran Anda belum memiliki izin untuk membuka Pengaturan Farm."
+          title={`Pengaturan ${modeLabels.branchesAndPondsMenu} Terkunci`}
+          message="Peran Anda belum memiliki izin untuk membuka Pengaturan Usaha."
         />
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
           <SettingsPageHeader
-            title="Cabang & Kolam / Gudang"
-            subtitle="Kelola cabang sesuai kuota paket dan daftar kolam ikan serta gudang pakan."
+            title={modeLabels.branchesAndPondsMenu}
+            subtitle={`Kelola cabang sesuai kuota paket dan daftar ${modeLabels.pondMenu.toLowerCase()} serta ${modeLabels.warehouseMenu.toLowerCase()}.`}
           />
 
           <SettingsFeedbackBanner feedback={feedback} />

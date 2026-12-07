@@ -5,6 +5,10 @@ import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { SettingsPageHeader } from '../../components/settings/SettingsPageHeader'
 import { ApiError, apiRequest } from '../../services/api'
 import { useAuth } from '../../stores/authStore'
+import {
+  getBusinessModeConfig,
+  isModuleVisibleForBusinessMode,
+} from '../../utils/businessModeConfig'
 import { formatRupiah } from '../../utils/formatters'
 import type {
   AddonCatalogItem,
@@ -42,8 +46,15 @@ export function SettingsAddonsPage() {
   }, [isOwner])
 
   const currentPlanCode = (summary?.current_plan_code || 'BASIC').toUpperCase()
+  const businessMode = user?.tenant?.business_mode
+  const modeCfg = getBusinessModeConfig(businessMode)
   const plans: SubscriptionPlanItem[] = summary?.available_plans || []
-  const catalogAddons: AddonCatalogItem[] = summary?.catalog_addons || []
+  const catalogAddons: AddonCatalogItem[] = (summary?.catalog_addons || []).filter(
+    (c) => c.addon_code === 'core_erp' || isModuleVisibleForBusinessMode(businessMode, c.addon_code),
+  )
+  const visibleAddons = (summary?.addons || []).filter(
+    (a) => a.is_core || isModuleVisibleForBusinessMode(businessMode, a.addon_code),
+  )
   const readyCatalog = catalogAddons.filter((c) => c.availability_status === 'tersedia')
   const plannedCatalog = catalogAddons.filter((c) => c.availability_status === 'rencana_addon')
 
@@ -74,7 +85,7 @@ export function SettingsAddonsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--blue-pond)]">
-                  Paket Usaha Aktif
+                  Paket Usaha Aktif &bull; Mode: {modeCfg.label}
                 </p>
                 <p className="text-[16px] font-extrabold text-[var(--blue-navy-text)]">
                   {PLAN_LABELS[currentPlanCode] || currentPlanCode}
@@ -153,7 +164,13 @@ export function SettingsAddonsPage() {
 
                       {isExpanded && (
                         <ul className="anim-panel-enter mt-2.5 space-y-1.5 border-t border-[var(--border)] pt-2.5">
-                          {plan.features.map((feat) => {
+                          {plan.features
+                            .filter(
+                              (feat) =>
+                                feat.addon_code === 'core_erp' ||
+                                isModuleVisibleForBusinessMode(businessMode, feat.addon_code),
+                            )
+                            .map((feat) => {
                             const isReady = feat.availability_status === 'tersedia'
                             return (
                               <li
@@ -196,7 +213,7 @@ export function SettingsAddonsPage() {
             <h2 className="text-[14px] font-extrabold text-[var(--blue-navy-text)]">
               Status Modul Aktif Saat Ini
             </h2>
-            {(summary?.addons || []).map((addon) => (
+            {(visibleAddons).map((addon) => (
               <div
                 key={addon.addon_code}
                 className="flex flex-col gap-2 rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-3 sm:flex-row sm:items-center sm:justify-between"

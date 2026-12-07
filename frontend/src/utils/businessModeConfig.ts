@@ -29,6 +29,9 @@ export type BusinessModeModuleKey =
   | 'multi_branch'
   | 'public_marketplace'
   | 'ai_assistant'
+  | 'fish_keeping'
+  | 'fish_cultivation'
+  | 'palawija_cultivation'
 
 export interface BusinessMenuLabels {
   entitySingular: string
@@ -40,7 +43,11 @@ export interface BusinessMenuLabels {
   masterItemsMenu: string
   customerMenu: string
   profileMenu: string
+  marketplaceMenu: string
   saleItemPlaceholder: string
+  dashboardGreetingDefault: string
+  saleWizardDesc: string
+  catalogDesc: string
 }
 
 export interface BusinessModeConfigEntry {
@@ -77,6 +84,9 @@ export const ALL_MODULE_KEYS: BusinessModeModuleKey[] = [
   'multi_branch',
   'public_marketplace',
   'ai_assistant',
+  'fish_keeping',
+  'fish_cultivation',
+  'palawija_cultivation',
 ]
 
 function allowExcept(hidden: BusinessModeModuleKey[]): BusinessModeModuleKey[] {
@@ -100,10 +110,14 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       masterItemsMenu: 'Master Barang',
       customerMenu: 'Data Pelanggan',
       profileMenu: 'Profil Farm & Toko',
+      marketplaceMenu: 'Pasar Koi',
       saleItemPlaceholder: 'Nama koi, pakan, atau jasa...',
+      dashboardGreetingDefault: 'Petani',
+      saleWizardDesc: 'Catat ikan koi / pakan terjual, ongkir & cetak struk',
+      catalogDesc: 'Cek stok koi & gudang',
     },
-    hiddenModuleKeys: ['land_orchard'],
-    allowedModuleKeys: allowExcept(['land_orchard']),
+    hiddenModuleKeys: ['land_orchard', 'palawija_cultivation'],
+    allowedModuleKeys: allowExcept(['land_orchard', 'palawija_cultivation']),
   },
   nila_farm: {
     mode: 'nila_farm',
@@ -120,10 +134,14 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       masterItemsMenu: 'Master Bibit & Pakan',
       customerMenu: 'Pembeli & Toke',
       profileMenu: 'Profil Tambak & Toko',
+      marketplaceMenu: 'Pasar Ikan Nila',
       saleItemPlaceholder: 'Nila segar, bibit, atau pakan...',
+      dashboardGreetingDefault: 'Pembudidaya',
+      saleWizardDesc: 'Catat hasil panen nila / pakan terjual & cetak struk',
+      catalogDesc: 'Cek stok nila & pakan',
     },
-    hiddenModuleKeys: ['land_orchard'],
-    allowedModuleKeys: allowExcept(['land_orchard']),
+    hiddenModuleKeys: ['land_orchard', 'palawija_cultivation'],
+    allowedModuleKeys: allowExcept(['land_orchard', 'palawija_cultivation']),
   },
   palawija_farm: {
     mode: 'palawija_farm',
@@ -140,14 +158,27 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       masterItemsMenu: 'Master Benih & Pupuk',
       customerMenu: 'Pembeli & Tengkulak',
       profileMenu: 'Profil Kebun & Usaha',
+      marketplaceMenu: 'Pasar Hasil Panen',
       saleItemPlaceholder: 'Jagung, kedelai, pupuk, atau benih...',
+      dashboardGreetingDefault: 'Petani',
+      saleWizardDesc: 'Catat hasil panen palawija terjual, ongkir & cetak struk',
+      catalogDesc: 'Cek stok hasil panen & pupuk',
     },
-    hiddenModuleKeys: ['koi_catalog', 'ponds', 'pond_management', 'pond_cultivation'],
+    hiddenModuleKeys: [
+      'koi_catalog',
+      'ponds',
+      'pond_management',
+      'pond_cultivation',
+      'fish_keeping',
+      'fish_cultivation',
+    ],
     allowedModuleKeys: allowExcept([
       'koi_catalog',
       'ponds',
       'pond_management',
       'pond_cultivation',
+      'fish_keeping',
+      'fish_cultivation',
     ]),
   },
   grocery_store: {
@@ -165,7 +196,11 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       masterItemsMenu: 'Daftar Barang Toko',
       customerMenu: 'Pelanggan Toko',
       profileMenu: 'Profil Toko',
+      marketplaceMenu: 'Etalase Toko',
       saleItemPlaceholder: 'Nama sembako, minuman, atau barang...',
+      dashboardGreetingDefault: 'Pemilik Toko',
+      saleWizardDesc: 'Catat penjualan barang toko, ongkir & cetak struk',
+      catalogDesc: 'Cek barang & stok gudang',
     },
     hiddenModuleKeys: [
       'koi_catalog',
@@ -173,6 +208,9 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       'pond_management',
       'pond_cultivation',
       'land_orchard',
+      'fish_keeping',
+      'fish_cultivation',
+      'palawija_cultivation',
     ],
     allowedModuleKeys: allowExcept([
       'koi_catalog',
@@ -180,6 +218,9 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       'pond_management',
       'pond_cultivation',
       'land_orchard',
+      'fish_keeping',
+      'fish_cultivation',
+      'palawija_cultivation',
     ]),
   },
   general: {
@@ -197,7 +238,11 @@ export const BUSINESS_MODE_CONFIG: Record<BusinessMode, BusinessModeConfigEntry>
       masterItemsMenu: 'Master Barang',
       customerMenu: 'Data Pelanggan',
       profileMenu: 'Profil Usaha & Toko',
+      marketplaceMenu: 'Etalase Online',
       saleItemPlaceholder: 'Nama barang atau jasa...',
+      dashboardGreetingDefault: 'Pengelola',
+      saleWizardDesc: 'Catat barang / jasa terjual, ongkir & cetak struk',
+      catalogDesc: 'Cek produk & stok gudang',
     },
     hiddenModuleKeys: [],
     allowedModuleKeys: [...ALL_MODULE_KEYS],

@@ -5,6 +5,7 @@ import { AppShell } from '../../components/AppShell'
 import { DevicePermissionsCard } from '../../components/DevicePermissionsCard'
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
+import { getBusinessModeConfig } from '../../utils/businessModeConfig'
 
 const LEGACY_TAB_REDIRECTS: Record<string, string> = {
   profile: '/app/settings/profile',
@@ -53,6 +54,8 @@ export function SettingsHubPage() {
 
   const canViewSettings = canAccess('settings', 'view')
   const isOwner = user?.role === 'owner'
+  const modeCfg = getBusinessModeConfig(user?.tenant?.business_mode)
+  const modeLabels = modeCfg.menuLabels
 
   const generalCards: SettingMenuCard[] = [
     {
@@ -65,8 +68,8 @@ export function SettingsHubPage() {
     {
       to: '/app/settings/profile',
       badge: 'Profil',
-      title: 'Profil Farm & Toko Online',
-      desc: 'Logo usaha, alamat, WA, & saklar marketplace',
+      title: modeLabels.profileMenu,
+      desc: 'Logo usaha, alamat, WA, & tanda tangan owner',
       iconPath: 'M3 10.5 12 4l9 6.5V20H3v-9.5ZM9 20v-5h6v5',
     },
     {
@@ -79,7 +82,7 @@ export function SettingsHubPage() {
     {
       to: '/app/customers',
       badge: 'Pelanggan',
-      title: 'Data Pelanggan',
+      title: modeLabels.customerMenu,
       desc: 'Daftar pembeli tetap, kontak WA, & riwayat belanja',
       iconPath: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-6 9a6 6 0 0 1 12 0m3-10a2.5 2.5 0 1 0 0-5',
     },
@@ -87,21 +90,21 @@ export function SettingsHubPage() {
       to: '/app/finance/analytics-report',
       badge: 'Analitik',
       title: 'Analitik Item & Pelanggan',
-      desc: 'Ikan/produk terlaris, untung, & pembeli setia',
+      desc: 'Produk terlaris, untung, & pembeli setia',
       iconPath: 'M4 19h16M7 15v-4m5 4V7m5 8v-6',
     },
     {
       to: '/app/stock-opname',
       badge: 'Cek Stok',
       title: 'Stock Opname',
-      desc: 'Hitung stok fisik kolam/gudang & sesuaikan catatan',
+      desc: `Hitung stok fisik ${modeLabels.warehouseMenu.toLowerCase()} & sesuaikan catatan`,
       iconPath: 'M9 3h6v3H9zM4 6h16v14H4zM8 13l2.5 2.5L16 10',
     },
     {
       to: '/app/settings/branches',
       badge: 'Lokasi',
-      title: 'Cabang & Kolam',
-      desc: 'Kelola cabang, kolam koi, & gudang pakan',
+      title: modeLabels.branchesAndPondsMenu,
+      desc: `Kelola cabang & ${modeLabels.warehouseMenu.toLowerCase()} usaha Anda`,
       iconPath: 'M3 12c2.5-2 5-2 7.5 0s5 2 7.5 0M3 17c2.5-2 5-2 7.5 0s5 2 7.5 0',
     },
     {
@@ -230,7 +233,7 @@ export function SettingsHubPage() {
 
   return (
     <AppShell
-      title="Pengaturan Farm"
+      title={`Pengaturan ${modeCfg.shortBadge}`}
       subtitle={user?.tenant?.name || 'Pusat Pengaturan Usaha'}
     >
       {!canViewSettings ? (
@@ -243,10 +246,10 @@ export function SettingsHubPage() {
         <div className="flex flex-col gap-3 lg:gap-5">
           <section className="pond-hero anim-panel-enter rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
             <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
-              Pusat Pengaturan Farm
+              Pusat Pengaturan &bull; Mode: {modeCfg.label}
             </p>
             <h1 className="pond-h1 mt-0.5 text-white">
-              {user?.tenant?.name || 'Pengaturan Usaha Koi'}
+              {user?.tenant?.name || modeLabels.entitySingular}
             </h1>
             <p className="pond-meta mt-0.5 text-[var(--aqua-soft)]">
               Setiap fitur memiliki halaman khusus yang lega agar mudah diatur dari HP maupun PC.
