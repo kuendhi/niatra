@@ -18,6 +18,7 @@ import {
   getPosBootstrap,
   type PosBootstrapPaymentAccount,
 } from '../../services/posService'
+import type { ActivePaymentGatewaySummary } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
 import { useAuth } from '../../stores/authStore'
 import { formatRupiah } from '../../utils/formatters'
@@ -37,6 +38,7 @@ export function ReceivablePayPage() {
     bank_account_number?: string | null
     bank_account_holder?: string | null
     farm_name?: string | null
+    active_payment_gateways?: ActivePaymentGatewaySummary[]
   } | null>(null)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
@@ -75,6 +77,7 @@ export function ReceivablePayPage() {
             bank_account_number: bootRes.settings.bank_account_number,
             bank_account_holder: bootRes.settings.bank_account_holder,
             farm_name: bootRes.settings.farm_name,
+            active_payment_gateways: bootRes.active_payment_gateways || [],
           })
           if (bootRes.payment_accounts.length > 0) {
             setAccounts(bootRes.payment_accounts)
@@ -289,6 +292,11 @@ export function ReceivablePayPage() {
                       selectedAcc?.account_holder ||
                       bootBankFallback?.bank_account_holder ||
                       user?.tenant?.bank_account_holder ||
+                      null
+                    }
+                    paymentGateways={
+                      bootBankFallback?.active_payment_gateways ||
+                      user?.tenant?.active_payment_gateways ||
                       null
                     }
                     amount={Number(amountInput) || Number(item.remaining_debt)}

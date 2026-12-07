@@ -371,6 +371,29 @@ export function ProfileSettingsTab({
             </div>
           </div>
         </div>
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2">
+          <p className="text-[12px] font-bold text-[#063A5E]">
+            Payment Gateway Online:{' '}
+            <span className="text-[#0A6EBD]">
+              {profile?.active_payment_gateways && profile.active_payment_gateways.length > 0
+                ? profile.active_payment_gateways
+                    .map(
+                      (gw) =>
+                        `${gw.display_name} (${gw.environment === 'production' ? 'Live' : 'Sandbox'})`,
+                    )
+                    .join(' • ')
+                : 'Belum diaktifkan'}
+            </span>
+          </p>
+          {isOwner && (
+            <Link
+              to="/app/settings/integrations/payment"
+              className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-2.5 text-[11.5px] font-extrabold text-[#0A6EBD]"
+            >
+              Atur Payment Gateway &rarr;
+            </Link>
+          )}
+        </div>
       </section>
 
       {/* Kartu Khusus Saklar Lapis 1 Marketplace */}

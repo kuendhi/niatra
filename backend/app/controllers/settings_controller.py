@@ -19,6 +19,7 @@ from app.models.tenant_entitlement import TenantRole
 from app.models.tenant_setting import DEFAULT_RECEIPT_FOOTER, TenantSetting
 from app.models.user import User
 from app.schemas.settings_schema import (
+    ActivePaymentGatewaySummary,
     PaymentAccountCreateRequest,
     PaymentAccountResponse,
     PaymentAccountUpdateRequest,
@@ -34,6 +35,7 @@ from app.schemas.settings_schema import (
 )
 from app.services.ai_recap_service import resolve_tenant_ai_credentials
 from app.services.audit_service import log_audit
+from app.services.integration_tester import get_active_payment_gateway_summaries
 from app.services.media_service import (
     delete_uploaded_media_file,
     validate_and_save_branding_webp,
@@ -105,6 +107,7 @@ def _to_profile_response(
     tenant: Tenant,
     setting: Optional[TenantSetting] = None,
     primary_bank: Optional[PaymentAccount] = None,
+    active_payment_gateways: Optional[List[ActivePaymentGatewaySummary]] = None,
 ) -> ProfileSettingsResponse:
     qris_path = setting.qris_image_path if setting is not None else None
     return ProfileSettingsResponse(
@@ -125,6 +128,7 @@ def _to_profile_response(
         store_slug=tenant.store_slug or tenant.slug,
         store_city=tenant.store_city or tenant.city,
         store_whatsapp=tenant.store_whatsapp or tenant.phone_wa,
+        active_payment_gateways=active_payment_gateways or [],
     )
 
 
@@ -251,7 +255,10 @@ def get_profile_settings(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
     setting = _get_or_create_pos_setting(db, current_user.tenant_id)
     primary_bank = _get_primary_active_bank(db, current_user.tenant_id)
-    return _to_profile_response(tenant, setting=setting, primary_bank=primary_bank)
+    gateways = get_active_payment_gateway_summaries(db, current_user.tenant_id)
+    return _to_profile_response(
+        tenant, setting=setting, primary_bank=primary_bank, active_payment_gateways=gateways
+    )
 
 
 @router.put("/profile", response_model=ProfileSettingsResponse)
@@ -353,7 +360,10 @@ def update_profile_settings(
     db.refresh(tenant)
     setting = _get_or_create_pos_setting(db, current_user.tenant_id)
     primary_bank = _get_primary_active_bank(db, current_user.tenant_id)
-    return _to_profile_response(tenant, setting=setting, primary_bank=primary_bank)
+    gateways = get_active_payment_gateway_summaries(db, current_user.tenant_id)
+    return _to_profile_response(
+        tenant, setting=setting, primary_bank=primary_bank, active_payment_gateways=gateways
+    )
 
 
 @router.post("/logo", response_model=ProfileSettingsResponse)

@@ -11,6 +11,11 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote, urlparse
 
 import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.tenant_integration import TenantPaymentGateway
+from app.schemas.settings_schema import ActivePaymentGatewaySummary
 
 TEST_TIMEOUT_SECONDS = 12.0
 
@@ -59,6 +64,39 @@ PAYMENT_GATEWAY_PRESETS: List[Dict[str, str]] = [
     {"provider_code": "duitku", "display_name": "Duitku Payment"},
     {"provider_code": "tripay", "display_name": "Tripay Indonesia"},
 ]
+
+_PAYMENT_GATEWAY_LABEL_MAP: Dict[str, str] = {
+    item["provider_code"]: item["display_name"] for item in PAYMENT_GATEWAY_PRESETS
+}
+
+
+def get_active_payment_gateway_summaries(
+    db: Session, tenant_id: str
+) -> List[ActivePaymentGatewaySummary]:
+    """Ambil ringkasan non-rahasia Payment Gateway aktif milik tenant (utama lebih dulu)."""
+    rows = (
+        db.execute(
+            select(TenantPaymentGateway)
+            .where(
+                TenantPaymentGateway.tenant_id == tenant_id,
+                TenantPaymentGateway.is_active.is_(True),
+            )
+            .order_by(TenantPaymentGateway.is_primary.desc(), TenantPaymentGateway.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        ActivePaymentGatewaySummary(
+            provider_code=row.provider_code,
+            display_name=_PAYMENT_GATEWAY_LABEL_MAP.get(row.provider_code, row.provider_code.upper()),
+            environment=str(row.environment or "sandbox"),
+            merchant_code=row.merchant_code,
+            is_primary=bool(row.is_primary),
+            is_active=bool(row.is_active),
+        )
+        for row in rows
+    ]
 
 WHATSAPP_GATEWAY_PRESETS: List[Dict[str, str]] = [
     {"provider_code": "fonnte", "display_name": "Fonnte"},

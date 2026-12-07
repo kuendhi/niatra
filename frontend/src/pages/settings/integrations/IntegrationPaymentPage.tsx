@@ -25,7 +25,7 @@ interface PgDraft {
 }
 
 export function IntegrationPaymentPage() {
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const isOwner = user?.role === 'owner'
 
   const [items, setItems] = useState<PaymentGatewayItem[]>([])
@@ -114,7 +114,7 @@ export function IntegrationPaymentPage() {
         type: 'ok',
         text: `Konfigurasi ${item.display_name} berhasil disimpan.`,
       })
-      await loadGateways()
+      await Promise.all([loadGateways(), refreshUser()])
     } catch (err) {
       setFeedback({
         type: 'err',

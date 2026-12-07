@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import TenantScopedRepository, get_db
 from app.middlewares.auth_guard import get_current_user, require_permission
+from app.services.integration_tester import get_active_payment_gateway_summaries
 from app.models.branch import Branch
 from app.models.core_operations import InventoryMovement, SalesItem, SalesTransaction
 from app.models.customer_recurring import Customer
@@ -499,6 +500,7 @@ def get_pos_bootstrap(
         ),
         active_payment_methods=active_methods,
         payment_accounts=[PosBootstrapPaymentAccount.model_validate(a) for a in pay_accounts],
+        active_payment_gateways=get_active_payment_gateway_summaries(db, tenant_id),
         shipping_rates=[PosBootstrapShippingRate.model_validate(r) for r in shipping_rates],
         packing_fees=[PosBootstrapPackingFee.model_validate(p) for p in packing_fees],
         receipt_template_body=template_body,

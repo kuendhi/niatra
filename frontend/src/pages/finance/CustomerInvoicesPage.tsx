@@ -51,6 +51,7 @@ import {
   type CustomerInvoiceImportResultDto,
   type CustomerInvoiceSummaryDto,
   type InvoicePaymentMethod,
+  type InvoicePaymentShareInfo,
   type InvoiceStatus,
   type PriceEstimateDto,
   type RecurringFrequency,
@@ -724,6 +725,21 @@ export function CustomerInvoicesPage() {
 
   const vendorName = bootstrap?.settings?.farm_name || user?.tenant?.name || 'Niatra Farm'
   const vendorWhatsapp = bootstrap?.settings?.store_whatsapp ?? null
+  const invoicePaymentShareInfo = useMemo<InvoicePaymentShareInfo>(
+    () => ({
+      bankName: bootstrap?.settings.bank_name || user?.tenant?.bank_name || null,
+      bankAccountNumber:
+        bootstrap?.settings.bank_account_number || user?.tenant?.bank_account_number || null,
+      bankAccountHolder:
+        bootstrap?.settings.bank_account_holder || user?.tenant?.bank_account_holder || null,
+      paymentAccounts: bootstrap?.payment_accounts || null,
+      hasQris: Boolean(bootstrap?.settings.qris_image_url || user?.tenant?.qris_image_url),
+      qrisImageUrl: bootstrap?.settings.qris_image_url || user?.tenant?.qris_image_url || null,
+      paymentGateways:
+        bootstrap?.active_payment_gateways || user?.tenant?.active_payment_gateways || null,
+    }),
+    [bootstrap, user],
+  )
 
   return (
     <AppShell title="Buat Kuitansi" subtitle="Kuitansi & Tagihan Pelanggan">
@@ -1491,6 +1507,11 @@ export function CustomerInvoicesPage() {
                           null
                         }
                         amount={Number(initialPaidInput) > 0 ? Number(initialPaidInput) : draftTotalAmount}
+                        paymentGateways={
+                          bootstrap?.active_payment_gateways ||
+                          user?.tenant?.active_payment_gateways ||
+                          null
+                        }
                         farmName={bootstrap?.settings.farm_name || user?.tenant?.name}
                         customerName={customerName}
                         customerWhatsapp={customerWhatsapp}
@@ -1769,42 +1790,59 @@ export function CustomerInvoicesPage() {
                               key={inv.public_id}
                               className="my-1.5 overflow-hidden rounded-[12px] border border-[#D6EBF7] bg-white scroll-mb-[calc(112px+env(safe-area-inset-bottom,0px))]"
                             >
-                              {/* Accordion Item Tagihan: Cukup Nama & Total Saat Tertutup */}
-                              <button
-                                type="button"
-                                aria-expanded={invOpen}
-                                aria-label={`${inv.customer_name} — ${formatRupiah(inv.total_amount)} (${badge.label})`}
-                                data-testid={`invoice-row-toggle-${inv.public_id}`}
-                                onClick={() =>
-                                  setOpenInvoiceIds((prev) => ({
-                                    ...prev,
-                                    [inv.public_id]: !prev[inv.public_id],
-                                  }))
-                                }
-                                className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left hover:bg-[#EFF8FD]/60"
-                              >
-                                <div className="flex min-w-0 flex-1 items-center gap-2">
-                                  <span
-                                    aria-hidden="true"
-                                    title={badge.label}
-                                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusDotClass}`}
-                                  />
-                                  <span className="truncate text-[13px] font-extrabold text-[#0B2A3F]">
-                                    {inv.customer_name}
-                                  </span>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-2">
-                                  <span className="text-[13px] font-extrabold text-[#063A5E] tabular-nums">
-                                    {formatRupiah(inv.total_amount)}
-                                  </span>
-                                  <span
-                                    aria-hidden="true"
-                                    className="text-[10.5px] font-bold text-[#5B7A8C]"
-                                  >
-                                    {invOpen ? '▲' : '▼'}
-                                  </span>
-                                </div>
-                              </button>
+                              {/* Accordion Item Tagihan: Nama & Total + Aksi Cepat WA Tanpa Menumpuk */}
+                              <div className="flex items-center gap-1 pr-1.5">
+                                <button
+                                  type="button"
+                                  aria-expanded={invOpen}
+                                  aria-label={`${inv.customer_name} — ${formatRupiah(inv.total_amount)} (${badge.label})`}
+                                  data-testid={`invoice-row-toggle-${inv.public_id}`}
+                                  onClick={() =>
+                                    setOpenInvoiceIds((prev) => ({
+                                      ...prev,
+                                      [inv.public_id]: !prev[inv.public_id],
+                                    }))
+                                  }
+                                  className="flex min-h-[48px] min-w-0 flex-1 items-center justify-between gap-2.5 px-3 py-2.5 text-left hover:bg-[#EFF8FD]/60"
+                                >
+                                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                                    <span
+                                      aria-hidden="true"
+                                      title={badge.label}
+                                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusDotClass}`}
+                                    />
+                                    <span className="truncate text-[13px] font-extrabold text-[#0B2A3F]">
+                                      {inv.customer_name}
+                                    </span>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-2">
+                                    <span className="text-[13px] font-extrabold text-[#063A5E] tabular-nums">
+                                      {formatRupiah(inv.total_amount)}
+                                    </span>
+                                    <span
+                                      aria-hidden="true"
+                                      className="text-[10.5px] font-bold text-[#5B7A8C]"
+                                    >
+                                      {invOpen ? '▲' : '▼'}
+                                    </span>
+                                  </div>
+                                </button>
+                                <a
+                                  href={buildInvoiceWhatsappUrl(
+                                    inv,
+                                    vendorName,
+                                    vendorWhatsapp,
+                                    invoicePaymentShareInfo,
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`Kirim ringkasan ${inv.invoice_no} ke WhatsApp`}
+                                  data-testid={`invoice-quick-wa-${inv.public_id}`}
+                                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-2.5 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D5ECFA]"
+                                >
+                                  Kirim WA
+                                </a>
+                              </div>
 
                               {invOpen && (
                                 <div className="space-y-2.5 border-t border-[#EAF4FA] bg-[#EFF8FD]/40 p-3 pb-3.5 text-[12px]">
@@ -1951,12 +1989,18 @@ export function CustomerInvoicesPage() {
                                       Printer Thermal
                                     </button>
                                     <a
-                                      href={buildInvoiceWhatsappUrl(inv, vendorName, vendorWhatsapp)}
+                                      href={buildInvoiceWhatsappUrl(
+                                        inv,
+                                        vendorName,
+                                        vendorWhatsapp,
+                                        invoicePaymentShareInfo,
+                                      )}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="col-span-2 inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD] bg-[#E6F4FB] px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA] sm:col-span-1"
+                                      data-testid={`invoice-expanded-wa-${inv.public_id}`}
+                                      className="col-span-2 inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3 text-[12px] font-extrabold text-white hover:bg-[#063A5E] sm:col-span-1"
                                     >
-                                      Kirim WA
+                                      Kirim WhatsApp
                                     </a>
                                   </div>
                                 </div>
@@ -1979,6 +2023,11 @@ export function CustomerInvoicesPage() {
             invoice={printState?.invoice || null}
             settings={bootstrap?.settings || null}
             fallbackFarmName={user?.tenant?.name || 'Niatra Farm'}
+            paymentAccounts={bootstrap?.payment_accounts}
+            paymentGateways={
+              bootstrap?.active_payment_gateways || user?.tenant?.active_payment_gateways
+            }
+            tenantFallback={user?.tenant || null}
             onModeChange={(nextMode) =>
               setPrintState((prev) => (prev ? { ...prev, mode: nextMode } : null))
             }
@@ -2178,6 +2227,11 @@ export function CustomerInvoicesPage() {
                           null
                         }
                         amount={enteredNum > 0 ? enteredNum : remainingNum}
+                        paymentGateways={
+                          bootstrap?.active_payment_gateways ||
+                          user?.tenant?.active_payment_gateways ||
+                          null
+                        }
                         farmName={bootstrap?.settings.farm_name || user?.tenant?.name}
                         customerName={payTarget.customer_name}
                         customerWhatsapp={payTarget.customer_whatsapp}

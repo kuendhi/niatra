@@ -11,6 +11,8 @@ import {
 } from '../utils/localOfflineStore'
 import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah, normalizeWhatsappNumber } from '../utils/formatters'
+import { resolveMediaUrl } from '../utils/media'
+import type { ActivePaymentGatewaySummary } from '../types/niatra'
 
 export type BillingMode = 'one_time' | 'recurring'
 export type RecurringFrequency =
@@ -422,10 +424,81 @@ function formatInvoiceDateIndo(raw: string | null | undefined): string {
   return formatTanggalId(raw)
 }
 
+export interface InvoicePaymentShareInfo {
+  bankName?: string | null
+  bankAccountNumber?: string | null
+  bankAccountHolder?: string | null
+  paymentAccounts?: Array<{
+    bank_name: string
+    account_number: string
+    account_holder?: string | null
+  }> | null
+  hasQris?: boolean
+  qrisImageUrl?: string | null
+  paymentGateways?: ActivePaymentGatewaySummary[] | null
+}
+
+function buildAbsoluteMediaShareUrl(rawPath: string | null | undefined): string {
+  const resolved = resolveMediaUrl(rawPath)
+  if (!resolved) return ''
+  if (/^https?:\/\//i.test(resolved)) return resolved
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${resolved.startsWith('/') ? resolved : `/${resolved}`}`
+  }
+  return resolved
+}
+
+export function buildInvoicePaymentInfoLines(paymentInfo?: InvoicePaymentShareInfo | null): string[] {
+  if (!paymentInfo) return []
+  const out: string[] = []
+  const seenAccounts = new Set<string>()
+  const pushAccount = (
+    bank?: string | null,
+    number?: string | null,
+    holder?: string | null,
+  ) => {
+    const cleanBank = (bank || '').trim()
+    const cleanNum = (number || '').trim()
+    const cleanHolder = (holder || '').trim()
+    if (!cleanBank || !cleanNum) return
+    const key = `${cleanBank.toUpperCase()}::${cleanNum}`
+    if (seenAccounts.has(key)) return
+    seenAccounts.add(key)
+    out.push(
+      `- Transfer ${cleanBank}: *${cleanNum}*${cleanHolder ? ` (a.n. ${cleanHolder})` : ''}`,
+    )
+  }
+
+  for (const acc of paymentInfo.paymentAccounts || []) {
+    pushAccount(acc.bank_name, acc.account_number, acc.account_holder)
+  }
+  pushAccount(
+    paymentInfo.bankName,
+    paymentInfo.bankAccountNumber,
+    paymentInfo.bankAccountHolder,
+  )
+
+  const qrisAbsUrl = buildAbsoluteMediaShareUrl(paymentInfo.qrisImageUrl)
+  if (qrisAbsUrl) {
+    out.push(`- QRIS Outlet: Siap scan (${qrisAbsUrl})`)
+  } else if (paymentInfo.hasQris) {
+    out.push('- QRIS Outlet: Tersedia pembayaran QRIS di outlet')
+  }
+
+  const activeGateways = (paymentInfo.paymentGateways || []).filter((g) => g.is_active)
+  for (const gw of activeGateways) {
+    const modeLabel = gw.environment === 'production' ? 'Online' : 'Sandbox'
+    const merchant = gw.merchant_code ? ` · Kode: ${gw.merchant_code}` : ''
+    out.push(`- Payment Gateway (${gw.display_name} · ${modeLabel}${merchant}): Aktif`)
+  }
+  return out
+}
+
 export function buildInvoiceWhatsappText(
   invoice: CustomerInvoiceDto,
   vendorName: string,
   vendorWhatsapp?: string | null,
+  paymentInfo?: InvoicePaymentShareInfo | null,
 ): string {
   const safeVendorName = (vendorName || 'Niatra Farm').trim() || 'Niatra Farm'
   const safeVendorContact = (vendorWhatsapp || '').trim()
@@ -483,6 +556,12 @@ export function buildInvoiceWhatsappText(
       `Kelebihan / Titipan Pelanggan: ${formatRupiah(invoice.overpaid_amount || '0')}`,
     )
   }
+  if (!isPaid) {
+    const channelLines = buildInvoicePaymentInfoLines(paymentInfo)
+    if (channelLines.length > 0) {
+      lines.push('', '*Info Cara Pembayaran:*', ...channelLines)
+    }
+  }
   if (invoice.notes && invoice.notes.trim()) {
     lines.push('', `Catatan: ${invoice.notes.trim()}`)
   }
@@ -497,9 +576,10 @@ export function buildInvoiceWhatsappUrl(
   invoice: CustomerInvoiceDto,
   vendorName: string,
   vendorWhatsapp?: string | null,
+  paymentInfo?: InvoicePaymentShareInfo | null,
 ): string {
   const message = encodeURIComponent(
-    buildInvoiceWhatsappText(invoice, vendorName, vendorWhatsapp),
+    buildInvoiceWhatsappText(invoice, vendorName, vendorWhatsapp, paymentInfo),
   )
   const phone = normalizeWhatsappNumber(invoice.customer_whatsapp)
   if (phone) {

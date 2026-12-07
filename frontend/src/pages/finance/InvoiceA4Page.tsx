@@ -4,17 +4,22 @@ import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
 import { paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
+import { buildInvoicePaymentInfoLines, type InvoicePaymentShareInfo } from '../../services/invoiceService'
 import {
   getRecurringInvoiceDetail,
   type RecurringInvoiceDocumentDto,
 } from '../../services/recurringService'
+import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import { resolveMediaUrl } from '../../utils/media'
 import { terbilangRupiah } from '../../utils/terbilang'
 
-function buildWhatsappDocumentLink(doc: RecurringInvoiceDocumentDto): string {
+function buildWhatsappDocumentLink(
+  doc: RecurringInvoiceDocumentDto,
+  paymentInfo?: InvoicePaymentShareInfo | null,
+): string {
   const { invoice, company, customer } = doc
   const statusLabel = invoice.status === 'paid' ? 'LUNAS' : 'BELUM LUNAS'
   const lines = [
@@ -25,6 +30,19 @@ function buildWhatsappDocumentLink(doc: RecurringInvoiceDocumentDto): string {
     `Status: *${statusLabel}*`,
     invoice.status === 'unpaid' ? `Jatuh Tempo: ${formatTanggalId(invoice.due_date)}` : '',
   ].filter(Boolean)
+
+  if (invoice.invoice_type === 'income' && invoice.status !== 'paid') {
+    const channelLines = buildInvoicePaymentInfoLines({
+      ...(paymentInfo || {}),
+      paymentAccounts:
+        paymentInfo?.paymentAccounts && paymentInfo.paymentAccounts.length > 0
+          ? paymentInfo.paymentAccounts
+          : doc.payment_accounts,
+    })
+    if (channelLines.length > 0) {
+      lines.push('', '*Info Cara Pembayaran:*', ...channelLines)
+    }
+  }
 
   const text = encodeURIComponent(lines.join('\n'))
   const rawPhone = (customer?.whatsapp || '').replace(/\D/g, '')
@@ -37,6 +55,7 @@ function buildWhatsappDocumentLink(doc: RecurringInvoiceDocumentDto): string {
 
 export function InvoiceA4Page() {
   const { publicId } = useParams<{ publicId: string }>()
+  const { user } = useAuth()
   const { canAccess } = useAccess()
   const canView = canAccess('finance_sak', 'view')
   const canEdit = canAccess('finance_sak', 'create_edit')
@@ -118,20 +137,30 @@ export function InvoiceA4Page() {
               &larr; Kembali
             </Link>
 
-            {doc && inv && (
+            {doc && inv && (() => {
+              const docPaymentInfo: InvoicePaymentShareInfo = {
+                bankName: user?.tenant?.bank_name || null,
+                bankAccountNumber: user?.tenant?.bank_account_number || null,
+                bankAccountHolder: user?.tenant?.bank_account_holder || null,
+                paymentAccounts: doc.payment_accounts,
+                hasQris: Boolean(user?.tenant?.qris_image_url),
+                qrisImageUrl: user?.tenant?.qris_image_url || null,
+                paymentGateways: user?.tenant?.active_payment_gateways || null,
+              }
+              return (
               <div className="flex flex-wrap items-center gap-[6px]">
                 <a
-                  href={buildWhatsappDocumentLink(doc)}
+                  href={buildWhatsappDocumentLink(doc, docPaymentInfo)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="pond-btn-secondary inline-flex min-h-[42px] items-center justify-center px-3 text-[12px]"
+                  className="pond-btn-secondary inline-flex min-h-[44px] items-center justify-center px-3 text-[12px]"
                 >
                   Kirim ke WhatsApp
                 </a>
                 {!isPaid && canEdit && (
                   <Link
                     to={`/app/finance/recurring-invoices/${inv.public_id}/pay`}
-                    className="pond-btn-secondary inline-flex min-h-[42px] items-center justify-center border-[#0A6EBD] px-3 text-[12px] text-[#0A6EBD]"
+                    className="pond-btn-secondary inline-flex min-h-[44px] items-center justify-center border-[#0A6EBD] px-3 text-[12px] text-[#0A6EBD]"
                   >
                     Catat Pembayaran
                   </Link>
@@ -139,12 +168,13 @@ export function InvoiceA4Page() {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex min-h-[42px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#085A9C]"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#085A9C]"
                 >
                   Cetak / Simpan PDF A4
                 </button>
               </div>
-            )}
+              )
+            })()}
           </div>
 
           <p className="no-print text-center text-[11px] font-medium text-[var(--text-muted)] lg:hidden">
@@ -315,20 +345,40 @@ export function InvoiceA4Page() {
                     </p>
                   </div>
 
-                  {inv.invoice_type === 'income' && !isPaid && doc.payment_accounts.length > 0 && (
+                  {inv.invoice_type === 'income' &&
+                    !isPaid &&
+                    (doc.payment_accounts.length > 0 ||
+                      Boolean(user?.tenant?.qris_image_url) ||
+                      (user?.tenant?.active_payment_gateways?.length || 0) > 0) && (
                     <div className="rounded-[10px] border border-[#D6EBF7] bg-white p-3">
                       <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#063A5E]">
-                        Informasi Rekening Pembayaran
+                        Informasi Cara Pembayaran
                       </p>
-                      <ul className="mt-1 space-y-1 text-[12px] text-[#0B2A3F]">
-                        {doc.payment_accounts.map((acc) => (
-                          <li key={acc.public_id} className="font-semibold">
-                            <span className="text-[#0A6EBD]">{acc.bank_name}</span> ·{' '}
-                            <span className="font-extrabold">{acc.account_number}</span> a.n.{' '}
-                            {acc.account_holder}
-                          </li>
-                        ))}
-                      </ul>
+                      {doc.payment_accounts.length > 0 && (
+                        <ul className="mt-1 space-y-1 text-[12px] text-[#0B2A3F]">
+                          {doc.payment_accounts.map((acc) => (
+                            <li key={acc.public_id} className="font-semibold">
+                              <span className="text-[#0A6EBD]">{acc.bank_name}</span> ·{' '}
+                              <span className="font-extrabold">{acc.account_number}</span> a.n.{' '}
+                              {acc.account_holder}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {user?.tenant?.qris_image_url && (
+                        <p className="mt-1 text-[11.5px] font-semibold text-[#063A5E]">
+                          QRIS Outlet: Tersedia QRIS Statis di Pengaturan Outlet
+                        </p>
+                      )}
+                      {user?.tenant?.active_payment_gateways &&
+                        user.tenant.active_payment_gateways.length > 0 && (
+                        <p className="mt-1 text-[11.5px] font-semibold text-[#0A6EBD]">
+                          Payment Gateway Aktif:{' '}
+                          {user.tenant.active_payment_gateways
+                            .map((gw) => gw.display_name)
+                            .join(', ')}
+                        </p>
+                      )}
                     </div>
                   )}
 

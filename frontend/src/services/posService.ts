@@ -14,6 +14,7 @@ import {
 } from '../utils/androidBridge'
 import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
+import type { ActivePaymentGatewaySummary } from '../types/niatra'
 import {
   readTenantLocalCache,
   searchOfflineStockLookupCache,
@@ -229,6 +230,7 @@ export interface PosBootstrapDto {
   settings: PosBootstrapReceiptSettings
   active_payment_methods: SalePaymentMethod[]
   payment_accounts: PosBootstrapPaymentAccount[]
+  active_payment_gateways?: ActivePaymentGatewaySummary[]
   shipping_rates: PosBootstrapShippingRate[]
   packing_fees: PosBootstrapPackingFee[]
   receipt_template_body: string

@@ -1,8 +1,17 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class ActivePaymentGatewaySummary(BaseModel):
+    provider_code: str
+    display_name: str
+    environment: str = "sandbox"
+    merchant_code: Optional[str] = None
+    is_primary: bool = False
+    is_active: bool = True
 
 
 class ProfileSettingsResponse(BaseModel):
@@ -21,6 +30,7 @@ class ProfileSettingsResponse(BaseModel):
     store_slug: Optional[str]
     store_city: Optional[str]
     store_whatsapp: Optional[str]
+    active_payment_gateways: List[ActivePaymentGatewaySummary] = Field(default_factory=list)
 
 
 class ProfileSettingsUpdateRequest(BaseModel):

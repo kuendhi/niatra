@@ -1478,6 +1478,9 @@ export function SaleWizardPage() {
                   user?.tenant?.bank_account_holder ||
                   null
                 }
+                paymentGateways={
+                  boot?.active_payment_gateways || user?.tenant?.active_payment_gateways || null
+                }
                 amount={
                   paymentMethod === 'tempo'
                     ? Number(dpAmountInput) || grandTotalCents / 100

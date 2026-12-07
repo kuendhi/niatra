@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import type { ActivePaymentGatewaySummary } from '../types/niatra'
 import { formatRupiah, normalizeWhatsappNumber } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
 
@@ -9,6 +10,7 @@ export interface PaymentChannelInfoBoxProps {
   bankName?: string | null
   bankAccountNumber?: string | null
   bankAccountHolder?: string | null
+  paymentGateways?: ActivePaymentGatewaySummary[] | null
   amount?: number | string | null
   farmName?: string | null
   customerName?: string | null
@@ -26,12 +28,28 @@ function parseMoneyNumber(val: number | string | null | undefined): number {
   return Number.isFinite(num) ? num : 0
 }
 
+function formatGatewayBannerText(gateways?: ActivePaymentGatewaySummary[] | null): string {
+  if (!gateways || gateways.length === 0) return ''
+  const active = gateways.filter((g) => g.is_active)
+  if (active.length === 0) return ''
+  return active
+    .map((gw) => {
+      const mode = gw.environment === 'production' ? 'Production' : 'Sandbox'
+      const primary = gw.is_primary ? 'Utama' : ''
+      const merchant = gw.merchant_code ? ` · Kode: ${gw.merchant_code}` : ''
+      const meta = [primary, mode].filter(Boolean).join(', ')
+      return `${gw.display_name}${meta ? ` (${meta})` : ''}${merchant}`
+    })
+    .join(' | ')
+}
+
 export function PaymentChannelInfoBox({
   method,
   qrisImageUrl,
   bankName,
   bankAccountNumber,
   bankAccountHolder,
+  paymentGateways,
   amount,
   farmName,
   customerName,
@@ -44,8 +62,20 @@ export function PaymentChannelInfoBox({
   const [copiedAccount, setCopiedAccount] = useState(false)
 
   const normMethod = (method || '').toLowerCase()
+  const activeGateways = (paymentGateways || []).filter((g) => g.is_active)
+  const gatewaySummaryText = formatGatewayBannerText(activeGateways)
+
   if (normMethod !== 'qris' && normMethod !== 'transfer') {
-    return null
+    if (!gatewaySummaryText) return null
+    return (
+      <div
+        data-testid="payment-channel-gateway-badge"
+        className="rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 py-2 text-[11.5px] font-semibold text-[#063A5E]"
+      >
+        <span className="font-extrabold text-[#0A6EBD]">Payment Gateway Aktif:</span>{' '}
+        {gatewaySummaryText}
+      </div>
+    )
   }
 
   if (normMethod === 'qris') {
@@ -95,10 +125,20 @@ export function PaymentChannelInfoBox({
             </p>
             <Link
               to={settingsProfilePath}
-              className="mt-2 inline-flex min-h-[40px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
+              className="mt-2 inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
             >
               Upload QRIS Sekarang &rarr;
             </Link>
+          </div>
+        )}
+
+        {gatewaySummaryText && (
+          <div
+            data-testid="payment-channel-gateway-badge"
+            className="w-full rounded-[10px] border border-[#D6EBF7] bg-white px-2.5 py-1.5 text-left text-[11px] font-semibold text-[#063A5E]"
+          >
+            <span className="font-extrabold text-[#0A6EBD]">Gateway Online Aktif:</span>{' '}
+            {gatewaySummaryText}
           </div>
         )}
       </div>
@@ -154,6 +194,9 @@ export function PaymentChannelInfoBox({
     if (moneyNum > 0) {
       lines.push(`Nominal Transfer: *${formatRupiah(moneyNum)}*`)
     }
+    if (gatewaySummaryText) {
+      lines.push(`Gateway Pembayaran Online: ${gatewaySummaryText}`)
+    }
     lines.push('')
     lines.push('Mohon kirim bukti transfer setelah selesai. Terima kasih.')
 
@@ -189,6 +232,16 @@ export function PaymentChannelInfoBox({
             </p>
           </div>
 
+          {gatewaySummaryText && (
+            <div
+              data-testid="payment-channel-gateway-badge"
+              className="rounded-[10px] border border-[#D6EBF7] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#063A5E]"
+            >
+              <span className="font-extrabold text-[#0A6EBD]">Gateway Online Aktif:</span>{' '}
+              {gatewaySummaryText}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               type="button"
@@ -204,26 +257,37 @@ export function PaymentChannelInfoBox({
               target="_blank"
               rel="noopener noreferrer"
               data-testid="payment-channel-whatsapp-btn"
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[12px] bg-[#16A34A] px-3 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#15803D]"
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#063A5E]"
             >
               Kirim Info ke WhatsApp
             </a>
           </div>
         </div>
       ) : (
-        <div className="rounded-[12px] border border-dashed border-[#0A6EBD]/40 bg-white px-3 py-3 text-center">
-          <p className="text-[12px] font-bold text-[#063A5E]">
-            Rekening transfer outlet belum diatur.
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#5B7A8C]">
-            Isi Nama Bank, No. Rekening &amp; Atas Nama di Pengaturan Profil Farm agar tampil otomatis.
-          </p>
-          <Link
-            to={settingsProfilePath}
-            className="mt-2 inline-flex min-h-[40px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
-          >
-            Atur Rekening Sekarang &rarr;
-          </Link>
+        <div className="space-y-2">
+          <div className="rounded-[12px] border border-dashed border-[#0A6EBD]/40 bg-white px-3 py-3 text-center">
+            <p className="text-[12px] font-bold text-[#063A5E]">
+              Rekening transfer outlet belum diatur.
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#5B7A8C]">
+              Isi Nama Bank, No. Rekening &amp; Atas Nama di Pengaturan Profil Farm agar tampil otomatis.
+            </p>
+            <Link
+              to={settingsProfilePath}
+              className="mt-2 inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white hover:bg-[#063A5E]"
+            >
+              Atur Rekening Sekarang &rarr;
+            </Link>
+          </div>
+          {gatewaySummaryText && (
+            <div
+              data-testid="payment-channel-gateway-badge"
+              className="rounded-[10px] border border-[#D6EBF7] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#063A5E]"
+            >
+              <span className="font-extrabold text-[#0A6EBD]">Gateway Online Aktif:</span>{' '}
+              {gatewaySummaryText}
+            </div>
+          )}
         </div>
       )}
     </div>

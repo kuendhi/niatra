@@ -21,6 +21,16 @@ export interface TenantSummary {
   bank_name?: string | null
   bank_account_number?: string | null
   bank_account_holder?: string | null
+  active_payment_gateways?: ActivePaymentGatewaySummary[]
+}
+
+export interface ActivePaymentGatewaySummary {
+  provider_code: string
+  display_name: string
+  environment: string
+  merchant_code?: string | null
+  is_primary: boolean
+  is_active: boolean
 }
 
 export interface ModulePermissionSet {
@@ -96,6 +106,16 @@ export interface TenantSettings {
   bank_name?: string | null
   bank_account_number?: string | null
   bank_account_holder?: string | null
+  active_payment_gateways?: ActivePaymentGatewaySummary[]
+}
+
+export interface ActivePaymentGatewaySummary {
+  provider_code: string
+  display_name: string
+  environment: string
+  merchant_code?: string | null
+  is_primary: boolean
+  is_active: boolean
 }
 
 export interface BranchItem {
@@ -218,6 +238,7 @@ export interface ProfileSettings {
   bank_name?: string | null
   bank_account_number?: string | null
   bank_account_holder?: string | null
+  active_payment_gateways?: ActivePaymentGatewaySummary[]
   is_public_marketplace: boolean
   biometric_login_enabled?: boolean
   store_slug: string | null

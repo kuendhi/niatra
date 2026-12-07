@@ -15,7 +15,7 @@ import {
   type TenantAiConfigDto,
 } from '../../services/aiRecapService'
 import { useAuth } from '../../stores/authStore'
-import type { PosSettings, ProfileSettings } from '../../types/niatra'
+import type { ActivePaymentGatewaySummary, PosSettings, ProfileSettings } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
 import { resolveMediaUrl } from '../../utils/media'
 
@@ -36,6 +36,7 @@ export function SettingsProfilePage() {
   const [bankName, setBankName] = useState('')
   const [bankAccountNumber, setBankAccountNumber] = useState('')
   const [bankAccountHolder, setBankAccountHolder] = useState('')
+  const [activeGateways, setActiveGateways] = useState<ActivePaymentGatewaySummary[]>([])
   const [name, setName] = useState('')
   const [storeCity, setStoreCity] = useState('')
   const [storeWhatsapp, setStoreWhatsapp] = useState('')
@@ -74,6 +75,7 @@ export function SettingsProfilePage() {
         setBankName(res.bank_name || '')
         setBankAccountNumber(res.bank_account_number || '')
         setBankAccountHolder(res.bank_account_holder || '')
+        setActiveGateways(res.active_payment_gateways || [])
         setName(res.name || '')
         setStoreCity(res.store_city || '')
         setStoreWhatsapp(res.store_whatsapp || '')
@@ -192,6 +194,7 @@ export function SettingsProfilePage() {
       setBankName(updated.bank_name || '')
       setBankAccountNumber(updated.bank_account_number || '')
       setBankAccountHolder(updated.bank_account_holder || '')
+      setActiveGateways(updated.active_payment_gateways || activeGateways)
       setStoreSlug(updated.store_slug || '')
       await refreshUser()
       setFeedback({
@@ -481,6 +484,36 @@ export function SettingsProfilePage() {
                     </div>
                   </div>
                 </div>
+
+                {/* Status Sinkronisasi Payment Gateway Existing */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-bold text-[#063A5E]">
+                      Payment Gateway Online:{' '}
+                      <span className="text-[#0A6EBD]">
+                        {activeGateways.length > 0
+                          ? activeGateways
+                              .map(
+                                (gw) =>
+                                  `${gw.display_name} (${gw.environment === 'production' ? 'Live' : 'Sandbox'}${gw.is_primary ? ', Utama' : ''})`,
+                              )
+                              .join(' • ')
+                          : 'Belum ada yang diaktifkan'}
+                      </span>
+                    </p>
+                    <p className="pond-meta text-[#5B7A8C]">
+                      Gateway yang diaktifkan otomatis tersinkron ke alur pembayaran &amp; ringkasan WhatsApp tagihan.
+                    </p>
+                  </div>
+                  {isOwner && (
+                    <Link
+                      to="/app/settings/integrations/payment"
+                      className="inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                    >
+                      Atur Payment Gateway &rarr;
+                    </Link>
+                  )}
+                </div>
               </section>
 
               <section className="pond-card border-[var(--blue-pond)]/25 p-3 lg:p-5">
@@ -558,6 +591,36 @@ export function SettingsProfilePage() {
                       </Link>
                     </div>
                   </div>
+                </div>
+
+                {/* Status Sinkronisasi Payment Gateway Existing */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-bold text-[#063A5E]">
+                      Payment Gateway Online:{' '}
+                      <span className="text-[#0A6EBD]">
+                        {activeGateways.length > 0
+                          ? activeGateways
+                              .map(
+                                (gw) =>
+                                  `${gw.display_name} (${gw.environment === 'production' ? 'Live' : 'Sandbox'}${gw.is_primary ? ', Utama' : ''})`,
+                              )
+                              .join(' • ')
+                          : 'Belum ada yang diaktifkan'}
+                      </span>
+                    </p>
+                    <p className="pond-meta text-[#5B7A8C]">
+                      Gateway yang diaktifkan otomatis tersinkron ke alur pembayaran &amp; ringkasan WhatsApp tagihan.
+                    </p>
+                  </div>
+                  {isOwner && (
+                    <Link
+                      to="/app/settings/integrations/payment"
+                      className="inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                    >
+                      Atur Payment Gateway &rarr;
+                    </Link>
+                  )}
                 </div>
               </section>
 

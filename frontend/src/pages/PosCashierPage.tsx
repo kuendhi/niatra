@@ -1295,6 +1295,11 @@ export function PosCashierPage() {
               bankName={activeBankName}
               bankAccountNumber={activeBankNumber}
               bankAccountHolder={activeBankHolder}
+              paymentGateways={
+                bootstrap?.active_payment_gateways ||
+                user?.tenant?.active_payment_gateways ||
+                null
+              }
               amount={
                 paymentMethod === 'tempo'
                   ? Number(paidAmountInput) || cartTotals.grandTotalCents / 100

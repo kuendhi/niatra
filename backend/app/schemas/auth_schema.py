@@ -2,6 +2,8 @@ from datetime import datetime
 from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.settings_schema import ActivePaymentGatewaySummary
+
 
 class LoginRequest(BaseModel):
     identifier: str = Field(..., min_length=3, max_length=150)
@@ -63,6 +65,7 @@ class TenantSummary(BaseModel):
     bank_name: Optional[str] = None
     bank_account_number: Optional[str] = None
     bank_account_holder: Optional[str] = None
+    active_payment_gateways: List[ActivePaymentGatewaySummary] = Field(default_factory=list)
 
 
 class UserProfileResponse(BaseModel):

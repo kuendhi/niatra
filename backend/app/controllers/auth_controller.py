@@ -41,6 +41,7 @@ from app.schemas.auth_schema import (
 )
 from app.services.audit_service import log_audit
 from app.services.entitlement_service import get_active_addons_summary, get_effective_permissions
+from app.services.integration_tester import get_active_payment_gateway_summaries
 from app.services.security_utils import (
     create_access_token,
     ensure_utc,
@@ -196,6 +197,7 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
                 bank_name=resolved_bank_name,
                 bank_account_number=resolved_bank_num,
                 bank_account_holder=resolved_bank_holder,
+                active_payment_gateways=get_active_payment_gateway_summaries(db, tenant.public_id),
             )
 
     effective_permissions, custom_role_name = get_effective_permissions(db, user)

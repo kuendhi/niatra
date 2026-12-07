@@ -4,6 +4,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.settings_schema import ActivePaymentGatewaySummary
 from app.services.addon_registry_service import validate_source_module
 from app.services.media_service import sanitize_internal_attachment_url
 
@@ -285,6 +286,7 @@ class PosBootstrapResponse(BaseModel):
     settings: PosBootstrapReceiptSettings
     active_payment_methods: List[SalePaymentMethod]
     payment_accounts: List[PosBootstrapPaymentAccount]
+    active_payment_gateways: List[ActivePaymentGatewaySummary] = Field(default_factory=list)
     shipping_rates: List[PosBootstrapShippingRate]
     packing_fees: List[PosBootstrapPackingFee]
     receipt_template_body: str

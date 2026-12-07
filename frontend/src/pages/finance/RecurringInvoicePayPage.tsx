@@ -246,6 +246,7 @@ export function RecurringInvoicePayPage() {
                         bankAccountHolder={
                           selectedAcc?.account_holder || user?.tenant?.bank_account_holder || null
                         }
+                        paymentGateways={user?.tenant?.active_payment_gateways || null}
                         amount={Number(inv.grand_total)}
                         farmName={doc.company.farm_name || user?.tenant?.name}
                         customerName={inv.counterparty_name}

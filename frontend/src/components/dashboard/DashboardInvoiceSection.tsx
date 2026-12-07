@@ -15,6 +15,7 @@ import {
   type CustomerSuggestionDto,
 } from '../../services/customerService'
 import {
+  buildInvoiceWhatsappUrl,
   createCustomerInvoice,
   getCustomerInvoiceSummary,
   getCustomerInvoices,
@@ -24,6 +25,7 @@ import {
   type CustomerInvoiceDto,
   type CustomerInvoiceSummaryDto,
   type InvoicePaymentMethod,
+  type InvoicePaymentShareInfo,
   type RecurringFrequency,
 } from '../../services/invoiceService'
 import {
@@ -704,19 +706,51 @@ export function DashboardInvoiceSection({
             </div>
           </div>
 
-          {createdInvoice && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#0A6EBD]/30 bg-white px-3 py-2 text-[12px]">
-              <span className="font-bold text-[#063A5E]">
-                Kuitansi {createdInvoice.invoice_no} untuk {createdInvoice.customer_name} berhasil dibuat!
-              </span>
-              <Link
-                to="/app/invoices"
-                className="inline-flex min-h-[38px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white"
-              >
-                Cetak A4 / Kirim WA &rarr;
-              </Link>
-            </div>
-          )}
+          {createdInvoice && (() => {
+            const shareInfo: InvoicePaymentShareInfo = {
+              bankName: bootstrap?.settings.bank_name || user?.tenant?.bank_name || null,
+              bankAccountNumber:
+                bootstrap?.settings.bank_account_number || user?.tenant?.bank_account_number || null,
+              bankAccountHolder:
+                bootstrap?.settings.bank_account_holder || user?.tenant?.bank_account_holder || null,
+              paymentAccounts: bootstrap?.payment_accounts || null,
+              hasQris: Boolean(bootstrap?.settings.qris_image_url || user?.tenant?.qris_image_url),
+              qrisImageUrl:
+                bootstrap?.settings.qris_image_url || user?.tenant?.qris_image_url || null,
+              paymentGateways:
+                bootstrap?.active_payment_gateways || user?.tenant?.active_payment_gateways || null,
+            }
+            const waHref = buildInvoiceWhatsappUrl(
+              createdInvoice,
+              bootstrap?.settings.farm_name || user?.tenant?.name || 'Niatra Farm',
+              bootstrap?.settings.store_whatsapp ?? null,
+              shareInfo,
+            )
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#0A6EBD]/30 bg-white px-3 py-2 text-[12px]">
+                <span className="font-bold text-[#063A5E]">
+                  Kuitansi {createdInvoice.invoice_no} untuk {createdInvoice.customer_name} berhasil dibuat!
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="dashboard-created-invoice-wa-btn"
+                    className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD] bg-[#E6F4FB] px-3 text-[11.5px] font-extrabold text-[#063A5E]"
+                  >
+                    Kirim WhatsApp
+                  </a>
+                  <Link
+                    to="/app/invoices"
+                    className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-extrabold text-white"
+                  >
+                    Cetak A4 / Daftar &rarr;
+                  </Link>
+                </div>
+              </div>
+            )
+          })()}
 
           {wizardError && (
             <p className="rounded-[10px] bg-[#FEE2E2] px-3 py-2 text-[12px] font-bold text-[#DC2626]">
@@ -951,6 +985,11 @@ export function DashboardInvoiceSection({
                       null
                     }
                     amount={Number(initialPaidInput) > 0 ? Number(initialPaidInput) : stepTotalAmount}
+                    paymentGateways={
+                      bootstrap?.active_payment_gateways ||
+                      user?.tenant?.active_payment_gateways ||
+                      null
+                    }
                     farmName={bootstrap?.settings.farm_name || user?.tenant?.name}
                     customerName={customerName}
                     customerWhatsapp={customerWhatsapp}

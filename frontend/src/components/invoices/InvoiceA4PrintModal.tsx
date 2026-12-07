@@ -2,12 +2,19 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   RECURRING_FREQUENCY_LABELS,
+  buildInvoicePaymentInfoLines,
   buildInvoiceThermalReceiptPayload,
   buildInvoiceWhatsappUrl,
   formatInvoicePaymentMethodLabel,
   type CustomerInvoiceDto,
+  type InvoicePaymentShareInfo,
 } from '../../services/invoiceService'
-import { triggerReceiptPrint, type PosBootstrapReceiptSettings } from '../../services/posService'
+import {
+  triggerReceiptPrint,
+  type PosBootstrapPaymentAccount,
+  type PosBootstrapReceiptSettings,
+} from '../../services/posService'
+import type { ActivePaymentGatewaySummary, TenantSummary } from '../../types/niatra'
 import { buildQrSvgModel } from '../../utils/barcodeQrSvg'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
@@ -22,6 +29,9 @@ interface InvoiceA4PrintModalProps {
   invoice: CustomerInvoiceDto | null
   settings: PosBootstrapReceiptSettings | null
   fallbackFarmName: string
+  paymentAccounts?: PosBootstrapPaymentAccount[]
+  paymentGateways?: ActivePaymentGatewaySummary[]
+  tenantFallback?: TenantSummary | null
   onClose: () => void
   onModeChange?: (mode: InvoicePrintMode) => void
   onThermalNotice?: (msg: string) => void
@@ -43,6 +53,9 @@ export function InvoiceA4PrintModal({
   invoice,
   settings,
   fallbackFarmName,
+  paymentAccounts,
+  paymentGateways,
+  tenantFallback,
   onClose,
   onModeChange,
   onThermalNotice,
@@ -87,7 +100,22 @@ export function InvoiceA4PrintModal({
       ? 'CICILAN / DP'
       : 'BELUM LUNAS'
   const paperWidthMm = settings?.receipt_paper_size === '80mm' ? '80mm' : '58mm'
-  const whatsappUrl = buildInvoiceWhatsappUrl(invoice, vendorName, settings?.store_whatsapp ?? null)
+  const paymentShareInfo: InvoicePaymentShareInfo = {
+    bankName: settings?.bank_name || tenantFallback?.bank_name || null,
+    bankAccountNumber: settings?.bank_account_number || tenantFallback?.bank_account_number || null,
+    bankAccountHolder: settings?.bank_account_holder || tenantFallback?.bank_account_holder || null,
+    paymentAccounts: paymentAccounts || null,
+    hasQris: Boolean(settings?.qris_image_url || tenantFallback?.qris_image_url),
+    qrisImageUrl: settings?.qris_image_url || tenantFallback?.qris_image_url || null,
+    paymentGateways: paymentGateways || tenantFallback?.active_payment_gateways || null,
+  }
+  const paymentInfoLines = buildInvoicePaymentInfoLines(paymentShareInfo)
+  const whatsappUrl = buildInvoiceWhatsappUrl(
+    invoice,
+    vendorName,
+    settings?.store_whatsapp ?? null,
+    paymentShareInfo,
+  )
 
   function handleThermalPrintClick() {
     if (!invoice) return
@@ -225,7 +253,7 @@ export function InvoiceA4PrintModal({
             data-testid="invoice-modal-wa-btn"
             className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
           >
-            Kirim WA
+            Kirim WhatsApp
           </a>
 
           <button
@@ -539,6 +567,21 @@ export function InvoiceA4PrintModal({
                     <p className="mt-0.5 whitespace-pre-wrap text-[11.5px] text-[#0B2A3F]">
                       {invoice.notes}
                     </p>
+                  </div>
+                )}
+                {!isPaid && paymentInfoLines.length > 0 && (
+                  <div
+                    data-testid="invoice-modal-payment-channels"
+                    className="border-t border-dashed border-[#BCD8EA] pt-2"
+                  >
+                    <p className="text-[10.5px] font-extrabold uppercase text-[#0A6EBD]">
+                      Info Pembayaran Outlet
+                    </p>
+                    <ul className="mt-1 space-y-0.5 text-[11px] font-semibold text-[#063A5E]">
+                      {paymentInfoLines.map((line, idx) => (
+                        <li key={idx}>{line.replace(/\*/g, '')}</li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </div>
