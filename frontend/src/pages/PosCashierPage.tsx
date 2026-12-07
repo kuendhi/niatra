@@ -74,9 +74,11 @@ interface CartLineItem {
   useExistingStock?: boolean
   itemName: string
   qty: number
+  unitLabel?: string | null
   unitHppCents: number
   unitPriceCents: number
   attachmentUrl?: string | null
+  itemCode?: string | null
   barcode?: string | null
   isListedOnline?: boolean
 }
@@ -116,8 +118,11 @@ export function PosCashierPage() {
   const [scanDirectNoWarehouse, setScanDirectNoWarehouse] = useState(true)
   const [directName, setDirectName] = useState('')
   const [directQty, setDirectQty] = useState('1')
+  const [directUnit, setDirectUnit] = useState('pcs')
   const [directHpp, setDirectHpp] = useState('')
   const [directPrice, setDirectPrice] = useState('')
+  const [directBarcode, setDirectBarcode] = useState<string | null>(null)
+  const [directItemCode, setDirectItemCode] = useState<string | null>(null)
   const [directAttachmentUrl, setDirectAttachmentUrl] = useState<string | null>(null)
   const [directListedOnline, setDirectListedOnline] = useState(true)
   const [directImageBusy, setDirectImageBusy] = useState(false)
@@ -565,8 +570,10 @@ export function PosCashierPage() {
           useExistingStock: Boolean(linkWarehouse && !match.koi_item_public_id),
           itemName: match.item_name,
           qty: 1,
+          unitLabel: match.unit_label || 'pcs',
           unitHppCents: hppCents,
           unitPriceCents: priceCents,
+          itemCode: match.match_source === 'master_item' ? match.sku_or_code || null : null,
           barcode: scannedCode || match.barcode || null,
         },
       ])
@@ -575,8 +582,11 @@ export function PosCashierPage() {
     setClientRequestId(generateClientRequestId())
     setDirectName('')
     setDirectQty('1')
+    setDirectUnit('pcs')
     setDirectHpp('')
     setDirectPrice('')
+    setDirectBarcode(null)
+    setDirectItemCode(null)
     setDirectStockLink(null)
     setSuccessMsg(
       scannedCode
@@ -643,6 +653,9 @@ export function PosCashierPage() {
       return
     }
     setDirectName(item.name)
+    setDirectUnit(item.unit_label || 'pcs')
+    setDirectBarcode(item.barcode || null)
+    setDirectItemCode(item.item_code || null)
     if (hppCents > 0) setDirectHpp(String(Math.round(hppCents / 100)))
     window.requestAnimationFrame(() => {
       const priceEl = document.querySelector<HTMLInputElement>(
@@ -692,17 +705,23 @@ export function PosCashierPage() {
         useExistingStock: directStockLink ? directStockLink.useExistingStock : false,
         itemName: trimmedName,
         qty: qtyNum,
+        unitLabel: directUnit.trim() || 'pcs',
         unitHppCents: hppCents,
         unitPriceCents: priceCents,
         attachmentUrl: directAttachmentUrl,
+        itemCode: directItemCode || null,
+        barcode: directBarcode || null,
         isListedOnline: directListedOnline,
       },
     ])
     setClientRequestId(generateClientRequestId())
     setDirectName('')
     setDirectQty('1')
+    setDirectUnit('pcs')
     setDirectHpp('')
     setDirectPrice('')
+    setDirectBarcode(null)
+    setDirectItemCode(null)
     setDirectAttachmentUrl(null)
     setDirectListedOnline(true)
     setDirectStockLink(null)
@@ -716,6 +735,7 @@ export function PosCashierPage() {
     }
     const st = choice.stockItem
     setDirectName(st.item_name)
+    setDirectUnit(st.unit_label || 'pcs')
     if (st.unit_cost && canViewCost) {
       setDirectHpp(String(Math.round(Number(st.unit_cost))))
     }
@@ -853,6 +873,9 @@ export function PosCashierPage() {
   function resetTransactionForm() {
     setCart([])
     setClientRequestId(generateClientRequestId())
+    setDirectBarcode(null)
+    setDirectItemCode(null)
+    setDirectUnit('pcs')
     setCustomerPublicId(null)
     setCustomerName('Pelanggan Umum')
     setMatchedCustomerCredit(null)
@@ -970,6 +993,9 @@ export function PosCashierPage() {
           source_mode: line.sourceMode,
           koi_item_public_id: line.koiItemPublicId,
           warehouse_public_id: line.warehousePublicId,
+          item_code: line.itemCode ?? null,
+          barcode: line.barcode ?? null,
+          unit_label: line.unitLabel ?? null,
           item_name: line.itemName,
           qty: line.qty,
           unit_hpp:
@@ -1110,7 +1136,8 @@ export function PosCashierPage() {
                           {line.itemName}
                         </p>
                         <p className="pond-meta text-[var(--text-muted)]">
-                          {formatRupiah(line.unitPriceCents / 100)} x {line.qty} ={' '}
+                          {formatRupiah(line.unitPriceCents / 100)} x {line.qty}
+                          {line.unitLabel ? ` ${line.unitLabel}` : ''} ={' '}
                           <strong className="text-[var(--blue-deep)]">
                             {formatRupiah((line.unitPriceCents * line.qty) / 100)}
                           </strong>
@@ -1672,8 +1699,13 @@ export function PosCashierPage() {
                             if (directStockLink && nextVal.trim() !== directName.trim()) {
                               setDirectStockLink(null)
                             }
+                            if (directItemCode && nextVal.trim() !== directName.trim()) {
+                              setDirectItemCode(null)
+                            }
                           }}
                           onSelectMasterItem={handleSmartMasterItemSelect}
+                          showAutoSaveNewHint={!directStockLink}
+                          autoSaveHintText="Barang baru — otomatis tersimpan ke Master Barang & Gudang outlet saat nota diproses."
                           onEnterWithoutSelection={(raw) => {
                             const clean = normalizeBarcodeInput(raw)
                             if (!clean) return
@@ -1709,6 +1741,23 @@ export function PosCashierPage() {
                             </button>
                           }
                         />
+                        {directBarcode && (
+                          <div
+                            data-testid="pos-direct-barcode-pill"
+                            className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#0A6EBD]/30 bg-[#D9F0FB] px-2.5 py-1.5"
+                          >
+                            <span className="text-[11.5px] font-bold text-[#063A5E]">
+                              Barcode disiapkan untuk barang baru: <strong>{directBarcode}</strong>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setDirectBarcode(null)}
+                              className="min-h-[32px] rounded-[8px] bg-white px-2.5 text-[11px] font-bold text-[#0A6EBD]"
+                            >
+                              Lepas Kode
+                            </button>
+                          </div>
+                        )}
                         {unregisteredBarcodeNotice && (
                           <div
                             role="alert"
@@ -1716,22 +1765,38 @@ export function PosCashierPage() {
                             className="mt-1.5 flex flex-col gap-1.5 rounded-[12px] border border-[#F59E0B] bg-[#FEF3C7] p-2.5 text-[#0B2A3F]"
                           >
                             <p className="text-[12px] font-extrabold text-[#92400E]">
-                              Kode "{unregisteredBarcodeNotice.code}" belum terdata di barang toko/gudang.
+                              Kode "{unregisteredBarcodeNotice.code}" belum ada di Master Barang / Gudang.
                             </p>
                             <p className="text-[11.5px] font-medium text-[#0B2A3F]">
-                              Ketik <strong>minimal 2 karakter</strong> nama item pada Smart Search untuk memilih dari <strong>Master Barang</strong>, lalu isi harga &amp; jumlahnya.
+                              Pakai kode ini untuk <strong>catat barang baru</strong> (otomatis disimpan ke Master Barang &amp; Gudang saat nota diproses), atau cari nama item yang sudah ada.
                             </p>
                             <div className="flex flex-wrap gap-1.5">
                               <button
                                 type="button"
+                                data-testid="pos-barcode-register-new-btn"
                                 onClick={() => {
+                                  const scanned = unregisteredBarcodeNotice.code
                                   setUnregisteredBarcodeNotice(null)
+                                  setDirectBarcode(scanned)
+                                  setDirectItemCode(null)
                                   setDirectName('')
                                   focusSmartSearch()
                                 }}
                                 className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-bold text-white"
                               >
-                                Cari di Master Barang (Min. 2 Huruf)
+                                Pakai Kode untuk Barang Baru
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setUnregisteredBarcodeNotice(null)
+                                  setDirectBarcode(null)
+                                  setDirectName('')
+                                  focusSmartSearch()
+                                }}
+                                className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/40 bg-white px-3 text-[12px] font-bold text-[#063A5E]"
+                              >
+                                Cari Nama Lain
                               </button>
                               <button
                                 type="button"
@@ -1745,17 +1810,43 @@ export function PosCashierPage() {
                         )}
                       </div>
 
-                      <div>
-                        <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                          Qty (Ekor / Unit)
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={directQty}
-                          onChange={(e) => setDirectQty(e.target.value)}
-                          className="pond-input mt-0.5 w-full px-2.5"
-                        />
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                            Qty (Jumlah)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={directQty}
+                            onChange={(e) => setDirectQty(e.target.value)}
+                            className="pond-input mt-0.5 min-h-[44px] w-full px-2.5"
+                          />
+                        </div>
+                        <div>
+                          <label className="pond-meta font-bold text-[var(--blue-navy-text)]">
+                            Satuan
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={24}
+                            list="pos-direct-unit-options"
+                            data-testid="pos-direct-unit-input"
+                            value={directUnit}
+                            onChange={(e) => setDirectUnit(e.target.value)}
+                            placeholder="pcs / ekor / kg"
+                            className="pond-input mt-0.5 min-h-[44px] w-full px-2.5"
+                          />
+                          <datalist id="pos-direct-unit-options">
+                            <option value="pcs" />
+                            <option value="ekor" />
+                            <option value="kg" />
+                            <option value="sak" />
+                            <option value="botol" />
+                            <option value="pack" />
+                            <option value="unit" />
+                          </datalist>
+                        </div>
                       </div>
 
                       {canViewCost && (
@@ -1948,6 +2039,7 @@ export function PosCashierPage() {
                               <p className="truncate text-[12px] font-bold">{line.itemName}</p>
                               <p className="pond-meta text-[var(--text-muted)]">
                                 {formatRupiah(line.unitPriceCents / 100)} x {line.qty}
+                                {line.unitLabel ? ` ${line.unitLabel}` : ''}
                               </p>
                             </div>
                             <div className="flex shrink-0 items-center gap-1">

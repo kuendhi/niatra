@@ -9,7 +9,11 @@ import {
   type Ref,
 } from 'react'
 import { DIRECT_SALE_ITEM_SUGGESTIONS } from '../data/directSaleItemSuggestions'
-import { lookupMasterItems, type MasterItemLookupDto } from '../services/masterItemService'
+import {
+  lookupMasterItems,
+  MASTER_ITEMS_MUTATED_EVENT,
+  type MasterItemLookupDto,
+} from '../services/masterItemService'
 import { lookupWarehouseAndHarvestStock, type StockLookupItemDto } from '../services/posService'
 import { formatRupiah } from '../utils/formatters'
 
@@ -32,6 +36,8 @@ interface SmartItemNameInputProps {
   required?: boolean
   enableStockDetection?: boolean
   enableMasterLookup?: boolean
+  showAutoSaveNewHint?: boolean
+  autoSaveHintText?: string
   stockContextLabel?: string
   activeStockBadge?: string | null
   onClearStockLink?: () => void
@@ -157,6 +163,8 @@ export function SmartItemNameInput({
   required = false,
   enableStockDetection = true,
   enableMasterLookup = true,
+  showAutoSaveNewHint = false,
+  autoSaveHintText = 'Barang baru — otomatis tersimpan ke Master Barang & Gudang outlet saat transaksi disimpan.',
   stockContextLabel,
   activeStockBadge = null,
   onClearStockLink,
@@ -172,9 +180,11 @@ export function SmartItemNameInput({
   const [activeIndex, setActiveIndex] = useState(-1)
 
   const [masterMatches, setMasterMatches] = useState<MasterItemLookupDto[]>([])
+  const [masterSettledQuery, setMasterSettledQuery] = useState<string>('')
   const [stockMatches, setStockMatches] = useState<StockLookupItemDto[]>([])
   const [selectedStockIdx, setSelectedStockIdx] = useState(0)
   const [dismissedForQuery, setDismissedForQuery] = useState<string | null>(null)
+  const [lookupRefreshTick, setLookupRefreshTick] = useState(0)
 
   const trimmedQuery = value.trim()
   const trimmedLen = trimmedQuery.length
@@ -191,12 +201,21 @@ export function SmartItemNameInput({
   const showDropdown = isOpen && !disabled && trimmedLen >= 2 && matches.length > 0
 
   useEffect(() => {
+    function handleItemsMutated() {
+      setLookupRefreshTick((n) => n + 1)
+    }
+    window.addEventListener(MASTER_ITEMS_MUTATED_EVENT, handleItemsMutated)
+    return () => window.removeEventListener(MASTER_ITEMS_MUTATED_EVENT, handleItemsMutated)
+  }, [])
+
+  useEffect(() => {
     setActiveIndex(-1)
   }, [value])
 
   useEffect(() => {
     if (!enableMasterLookup || disabled || trimmedLen < 2) {
       setMasterMatches([])
+      setMasterSettledQuery('')
       return
     }
     let active = true
@@ -204,13 +223,14 @@ export function SmartItemNameInput({
       void lookupMasterItems(trimmedQuery, Math.max(8, maxResults)).then((res) => {
         if (!active) return
         setMasterMatches(res.items || [])
+        setMasterSettledQuery(normalizedQuery)
       })
     }, 180)
     return () => {
       active = false
       window.clearTimeout(timer)
     }
-  }, [disabled, enableMasterLookup, maxResults, trimmedLen, trimmedQuery])
+  }, [disabled, enableMasterLookup, lookupRefreshTick, maxResults, normalizedQuery, trimmedLen, trimmedQuery])
 
   useEffect(() => {
     if (!enableStockDetection || disabled || Boolean(activeStockBadge) || trimmedLen < 2) {
@@ -230,7 +250,7 @@ export function SmartItemNameInput({
       active = false
       window.clearTimeout(timer)
     }
-  }, [activeStockBadge, disabled, enableStockDetection, trimmedLen, trimmedQuery])
+  }, [activeStockBadge, disabled, enableStockDetection, lookupRefreshTick, trimmedLen, trimmedQuery])
 
   useEffect(() => {
     function handleOutsidePointer(ev: MouseEvent | TouchEvent) {
@@ -298,6 +318,24 @@ export function SmartItemNameInput({
     trimmedLen >= 2 &&
     activeMatch !== null &&
     dismissedForQuery !== normalizedQuery
+  const hasExactMasterMatch = masterMatches.some((m) => {
+    const normName = m.name.trim().toLowerCase()
+    const normBarcode = (m.barcode || '').trim().toLowerCase()
+    const normCode = (m.item_code || '').trim().toLowerCase()
+    return (
+      normName === normalizedQuery ||
+      (normBarcode !== '' && normBarcode === normalizedQuery) ||
+      (normCode !== '' && normCode === normalizedQuery)
+    )
+  })
+  const showNewItemAutoSaveBanner =
+    showAutoSaveNewHint &&
+    !disabled &&
+    !activeStockBadge &&
+    !showStockBanner &&
+    trimmedLen >= 2 &&
+    masterSettledQuery === normalizedQuery &&
+    !hasExactMasterMatch
 
   return (
     <div ref={containerRef} className="relative">
@@ -469,6 +507,21 @@ export function SmartItemNameInput({
               Catat Item / Transaksi Baru
             </button>
           </div>
+        </div>
+      )}
+
+      {showNewItemAutoSaveBanner && (
+        <div
+          data-testid="new-item-autosave-hint"
+          className="anim-panel-enter mt-1.5 flex items-start gap-1.5 rounded-[10px] border border-[#2EC5E6]/65 bg-[#EFF8FD] px-2.5 py-1.5 text-[11px] font-semibold text-[#063A5E]"
+        >
+          <span
+            aria-hidden="true"
+            className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#0A6EBD] text-[10px] font-extrabold text-white"
+          >
+            +
+          </span>
+          <span>{autoSaveHintText}</span>
         </div>
       )}
     </div>

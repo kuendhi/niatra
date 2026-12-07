@@ -43,6 +43,8 @@ def _parse_strict_decimal(value: Any, *, field_name: str, allow_zero: bool = Tru
 
 class CustomerInvoiceItemInput(BaseModel):
     koi_item_public_id: Optional[str] = Field(default=None, max_length=36)
+    item_code: Optional[str] = Field(default=None, max_length=60)
+    barcode: Optional[str] = Field(default=None, max_length=80)
     item_name: str = Field(min_length=2, max_length=150)
     item_notes: Optional[str] = Field(default=None, max_length=500)
     item_type: InvoiceItemType = "goods"

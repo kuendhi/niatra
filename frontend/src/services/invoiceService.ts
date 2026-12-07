@@ -1,4 +1,5 @@
 import { apiRequest } from './api'
+import { notifyMasterItemsMutated } from './masterItemService'
 import {
   type PosBootstrapReceiptSettings,
   type PosSaleItemDto,
@@ -57,6 +58,8 @@ export const RECURRING_FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
 
 export interface CustomerInvoiceItemInputPayload {
   koi_item_public_id?: string | null
+  item_code?: string | null
+  barcode?: string | null
   item_name: string
   item_notes?: string | null
   item_type: InvoiceItemType
@@ -330,10 +333,12 @@ export async function getCustomerInvoiceDetail(publicId: string): Promise<Custom
 export async function createCustomerInvoice(
   payload: CustomerInvoiceCreatePayload,
 ): Promise<CustomerInvoiceDto> {
-  return apiRequest<CustomerInvoiceDto>('/v1/invoices', {
+  const created = await apiRequest<CustomerInvoiceDto>('/v1/invoices', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
+  notifyMasterItemsMutated()
+  return created
 }
 
 export async function payCustomerInvoice(

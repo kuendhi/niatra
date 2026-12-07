@@ -502,6 +502,8 @@ export function CustomerInvoicesPage() {
         client_request_id: generateClientRequestId(),
         items: validItems.map((it) => ({
           koi_item_public_id: it.koiItemPublicId,
+          item_code: it.itemCode || null,
+          barcode: it.barcode || null,
           item_name: it.itemName.trim(),
           item_notes: it.itemNotes.trim() || null,
           item_type: it.itemType,
@@ -1470,6 +1472,7 @@ export function CustomerInvoicesPage() {
                 rows={draftItems}
                 itemSuggestions={itemSuggestions}
                 canViewCost={docMode === 'invoice' && canViewCost}
+                isEstimateMode={docMode === 'estimate'}
                 onChangeRows={setDraftItems}
               />
 

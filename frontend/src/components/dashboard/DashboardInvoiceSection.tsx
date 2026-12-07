@@ -443,6 +443,8 @@ export function DashboardInvoiceSection({
         client_request_id: generateClientRequestId(),
         items: validDraftItems.map((it) => ({
           koi_item_public_id: it.koiItemPublicId,
+          item_code: it.itemCode || null,
+          barcode: it.barcode || null,
           item_name: it.itemName.trim(),
           item_notes: it.itemNotes.trim() || null,
           item_type: it.itemType,

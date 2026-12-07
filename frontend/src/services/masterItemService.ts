@@ -131,23 +131,35 @@ export async function lookupMasterItems(
   }
 }
 
+export const MASTER_ITEMS_MUTATED_EVENT = 'niatra-master-items-mutated'
+
+export function notifyMasterItemsMutated(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(MASTER_ITEMS_MUTATED_EVENT))
+  }
+}
+
 export async function createMasterItem(
   payload: MasterItemCreatePayload,
 ): Promise<MasterItemDto> {
-  return apiRequest<MasterItemDto>('/v1/master-items', {
+  const created = await apiRequest<MasterItemDto>('/v1/master-items', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
+  notifyMasterItemsMutated()
+  return created
 }
 
 export async function updateMasterItem(
   publicId: string,
   payload: MasterItemUpdatePayload,
 ): Promise<MasterItemDto> {
-  return apiRequest<MasterItemDto>(`/v1/master-items/${encodeURIComponent(publicId)}`, {
+  const updated = await apiRequest<MasterItemDto>(`/v1/master-items/${encodeURIComponent(publicId)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   })
+  notifyMasterItemsMutated()
+  return updated
 }
 
 export async function updateMasterItemMarketplace(
@@ -180,8 +192,12 @@ export async function importMasterItemsExcel(
   if (options?.defaultCategory) qs.set('default_category', options.defaultCategory)
   if (options?.defaultUnit) qs.set('default_unit', options.defaultUnit)
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  return apiRequest<MasterItemImportResultDto>(`/v1/master-items/import-excel${suffix}`, {
+  const res = await apiRequest<MasterItemImportResultDto>(`/v1/master-items/import-excel${suffix}`, {
     method: 'POST',
     body: formData,
   })
+  if (!options?.dryRun) {
+    notifyMasterItemsMutated()
+  }
+  return res
 }

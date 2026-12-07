@@ -44,6 +44,7 @@ from app.services.addon_registry_service import (
     BRIDGE_POND_CULTIVATION,
     BRIDGE_WAREHOUSE,
 )
+from app.services.auto_item_registry_service import ensure_transaction_item_registered
 from app.services.audit_service import log_audit
 from app.services.customer_service import (
     clean_customer_display_name,
@@ -389,15 +390,36 @@ def _resolve_warehouse_and_process_item(
         )
         return inv_item, ZERO_MONEY, cogs_total
 
+    reg_info = ensure_transaction_item_registered(
+        db,
+        tenant_id=tenant_id,
+        branch_id=branch_id,
+        item_name=clean_name,
+        item_code=item_input.item_code,
+        barcode=item_input.barcode,
+        category="Umum",
+        unit_label=item_input.unit.strip()[:30] or "unit",
+        cost_price=unit_cost,
+        sell_price=unit_price,
+        source_tag="auto_invoice",
+        warehouse=default_wh,
+        warehouse_movement_handled=True,
+        reference_type="customer_invoice",
+        reference_id=invoice_public_id,
+        qty=qty_int,
+        is_listed_online=True,
+    )
+    canonical_name = str(reg_info.get("canonical_name") or clean_name)[:150]
+
     available_qty, latest_cost, matched_wh_id, matched_mod, matched_ref = (
-        compute_warehouse_item_available_qty(db, tenant_id, item_name=clean_name)
+        compute_warehouse_item_available_qty(db, tenant_id, item_name=canonical_name)
     )
     if available_qty >= qty_int:
         target_wh_id = matched_wh_id if matched_wh_id is not None else default_wh.id
         eff_cost = latest_cost if latest_cost > ZERO_MONEY else unit_cost
         cogs_total = _q2(eff_cost * qty)
         src_mod = matched_mod or BRIDGE_WAREHOUSE
-        src_ref = (matched_ref or f"wh:{target_wh_id}:{clean_name.lower()[:32]}")[:64]
+        src_ref = (matched_ref or f"wh:{target_wh_id}:{canonical_name.lower()[:32]}")[:64]
 
         db.add(
             InventoryMovement(
@@ -405,7 +427,7 @@ def _resolve_warehouse_and_process_item(
                 branch_id=branch_id,
                 warehouse_id=target_wh_id,
                 koi_item_id=None,
-                item_name=clean_name,
+                item_name=canonical_name,
                 movement_type="sale_out",
                 qty=qty_int,
                 unit_cost=eff_cost,
@@ -420,7 +442,7 @@ def _resolve_warehouse_and_process_item(
         inv_item = CustomerInvoiceItem(
             tenant_id=tenant_id,
             item_id=None,
-            item_name=clean_name,
+            item_name=canonical_name,
             item_notes=clean_item_notes,
             item_type="goods",
             qty=qty,
@@ -435,14 +457,14 @@ def _resolve_warehouse_and_process_item(
 
     # Item barang belum ada / stok kosong di gudang -> otomatis buat aset gudang baru + catat keluar
     asset_cost_total = _q2(unit_cost * qty)
-    src_ref = f"inv_asset:{clean_name.lower()[:40]}"[:64]
+    src_ref = f"inv_asset:{canonical_name.lower()[:40]}"[:64]
     db.add(
         InventoryMovement(
             tenant_id=tenant_id,
             branch_id=branch_id,
             warehouse_id=default_wh.id,
             koi_item_id=None,
-            item_name=clean_name,
+            item_name=canonical_name,
             movement_type="auto_in",
             qty=qty_int,
             unit_cost=unit_cost,
@@ -460,7 +482,7 @@ def _resolve_warehouse_and_process_item(
             branch_id=branch_id,
             warehouse_id=default_wh.id,
             koi_item_id=None,
-            item_name=clean_name,
+            item_name=canonical_name,
             movement_type="sale_out",
             qty=qty_int,
             unit_cost=unit_cost,
@@ -475,7 +497,7 @@ def _resolve_warehouse_and_process_item(
     inv_item = CustomerInvoiceItem(
         tenant_id=tenant_id,
         item_id=None,
-        item_name=clean_name,
+        item_name=canonical_name,
         item_notes=clean_item_notes,
         item_type="goods",
         qty=qty,

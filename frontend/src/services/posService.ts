@@ -1,4 +1,5 @@
 import { apiRequest } from './api'
+import { notifyMasterItemsMutated } from './masterItemService'
 import {
   readCachedCustomerSuggestions,
   refreshCustomerSuggestionsCache,
@@ -36,6 +37,9 @@ export interface PosSaleItemCreatePayload {
   source_mode: SaleSourceMode
   koi_item_public_id?: string | null
   warehouse_public_id?: string | null
+  item_code?: string | null
+  barcode?: string | null
+  unit_label?: string | null
   item_name?: string | null
   qty: number
   unit_hpp?: string | null
@@ -677,6 +681,7 @@ export async function createPosSale(payload: PosSaleCreatePayload): Promise<PosS
       body: JSON.stringify(finalPayload),
     })
     void refreshCustomerSuggestionsCache()
+    notifyMasterItemsMutated()
     return saved
   } catch (err) {
     if (isNetworkDisconnectError(err)) {

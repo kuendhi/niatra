@@ -67,6 +67,7 @@ from app.services.barcode_service import (
     resolve_movement_barcodes,
 )
 from app.services.master_item_import_service import normalize_item_name
+from app.services.auto_item_registry_service import ensure_transaction_item_registered
 from app.services.customer_service import resolve_or_create_tenant_customer
 from app.services.entitlement_service import get_effective_permissions
 from app.services.inventory_service import (
@@ -744,6 +745,13 @@ def create_pos_sale(
             "_is_listed_online",
             True if item_in.is_listed_online is None else bool(item_in.is_listed_online),
         )
+        setattr(sale_item_row, "_item_code", item_in.item_code)
+        setattr(sale_item_row, "_barcode", item_in.barcode)
+        setattr(
+            sale_item_row,
+            "_unit_label",
+            (item_in.unit_label or "").strip()[:30] or "pcs",
+        )
         prepared_items.append(sale_item_row)
 
     subtotal_sales = subtotal_sales.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -1016,6 +1024,30 @@ def create_pos_sale(
         db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    auto_registered_master_items: List[str] = []
+    for line_item in prepared_items:
+        if line_item.source_mode == "direct":
+            reg = ensure_transaction_item_registered(
+                db,
+                tenant_id=tenant_id,
+                branch_id=branch.public_id,
+                item_name=line_item.item_name,
+                item_code=getattr(line_item, "_item_code", None),
+                barcode=getattr(line_item, "_barcode", None),
+                unit_label=getattr(line_item, "_unit_label", "pcs"),
+                cost_price=line_item.unit_hpp,
+                sell_price=line_item.unit_price,
+                source_tag="auto_pos",
+                warehouse=default_wh,
+                warehouse_movement_handled=True,
+                reference_type="pos_sale",
+                reference_id=sale.public_id,
+                qty=line_item.qty,
+                is_listed_online=bool(getattr(line_item, "_is_listed_online", True)),
+            )
+            if reg.get("master_created") and reg.get("canonical_name"):
+                auto_registered_master_items.append(str(reg["canonical_name"]))
+
     log_audit(
         db,
         user_id=current_user.id,
@@ -1033,6 +1065,7 @@ def create_pos_sale(
             "payment_method": sale.payment_method,
             "payment_status": sale.payment_status,
             "attachment_url": sale.attachment_url,
+            "auto_registered_master_items": auto_registered_master_items,
         },
         ip_address=client_ip(request),
     )

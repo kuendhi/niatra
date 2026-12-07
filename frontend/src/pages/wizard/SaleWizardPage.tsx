@@ -66,10 +66,12 @@ interface WizardSaleRow {
   maxStock: number | null
   itemName: string
   qty: number
+  unitLabel: string
   unitPrice: string
   unitHpp: string
   attachmentUrl: string | null
   showCatalogPicker: boolean
+  itemCode?: string | null
   scannedBarcode?: string | null
   isListedOnline: boolean
 }
@@ -87,10 +89,12 @@ function makeEmptyRow(): WizardSaleRow {
     maxStock: null,
     itemName: '',
     qty: 1,
+    unitLabel: 'pcs',
     unitPrice: '',
     unitHpp: '',
     attachmentUrl: null,
     showCatalogPicker: false,
+    itemCode: null,
     isListedOnline: true,
   }
 }
@@ -390,9 +394,11 @@ export function SaleWizardPage() {
         ? `Terhubung: ${match.warehouse_name || 'Gudang'} · Sisa ${match.available_qty} ${match.unit_label}`
         : null,
       qty: 1,
+      unitLabel: match.unit_label || 'pcs',
       unitPrice: nextPriceStr,
       unitHpp: nextHppStr,
       showCatalogPicker: false,
+      itemCode: match.match_source === 'master_item' ? match.sku_or_code || null : null,
       scannedBarcode: cleanScan || null,
     })
     focusWizardQtyOrPrice(rowId, priceCents > 0)
@@ -444,9 +450,11 @@ export function SaleWizardPage() {
       maxStock: null,
       stockBadge: null,
       qty: 1,
+      unitLabel: item.unit_label || 'pcs',
       unitPrice: priceCents > 0 ? String(Math.round(priceCents / 100)) : '',
       unitHpp: hppCents > 0 ? String(Math.round(hppCents / 100)) : '',
-      scannedBarcode: item.barcode || item.item_code || null,
+      itemCode: item.item_code || null,
+      scannedBarcode: item.barcode || null,
     })
     focusWizardQtyOrPrice(rowId, priceCents > 0)
   }
@@ -561,6 +569,9 @@ export function SaleWizardPage() {
           source_mode: r.sourceMode,
           koi_item_public_id: r.sourceMode === 'catalog' ? r.koiItemPublicId : null,
           warehouse_public_id: r.warehousePublicId,
+          item_code: r.itemCode || null,
+          barcode: r.scannedBarcode || null,
+          unit_label: r.unitLabel.trim() || 'pcs',
           item_name: r.itemName.trim(),
           qty: Math.max(1, r.qty),
           unit_hpp:
@@ -927,6 +938,7 @@ export function SaleWizardPage() {
                           sourceMode: 'catalog',
                           koiItemPublicId: koi.public_id,
                           itemName: `${koi.name} (${koi.size_cm}cm)`,
+                          unitLabel: 'ekor',
                           unitPrice: String(Math.round(Number(koi.promo_price || koi.sell_price))),
                           unitHpp: koi.cost_price ? String(Math.round(Number(koi.cost_price))) : '',
                           showCatalogPicker: false,
@@ -954,9 +966,18 @@ export function SaleWizardPage() {
                     Nama Barang / Ikan atau Scan Barcode/QR
                   </label>
                   {row.scannedBarcode && (
-                    <span className="pond-chip bg-[#D9F0FB] px-2 py-0.5 text-[10px] font-bold text-[#063A5E]">
-                      Scan: {row.scannedBarcode} ·{' '}
-                      {row.useExistingStock ? 'Potong Gudang' : 'Tanpa Potong Gudang'}
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#D9F0FB] px-2 py-0.5 text-[10px] font-bold text-[#063A5E]">
+                      <span>
+                        Kode: {row.scannedBarcode} ·{' '}
+                        {row.useExistingStock ? 'Potong Gudang' : 'Ikut Tersimpan ke Master'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateRow(row.rowId, { scannedBarcode: null })}
+                        className="ml-0.5 rounded px-1 text-[#0A6EBD] underline"
+                      >
+                        Lepas
+                      </button>
                     </span>
                   )}
                 </div>
@@ -967,6 +988,8 @@ export function SaleWizardPage() {
                     rowSearchRefs.current[row.rowId] = el
                   }}
                   value={row.itemName}
+                  showAutoSaveNewHint={row.sourceMode === 'direct' && !row.stockBadge}
+                  autoSaveHintText="Barang baru — otomatis tersimpan ke Master Barang & Gudang outlet saat nota disimpan."
                   onChange={(nextName) => {
                     setActiveRowId(row.rowId)
                     if (
@@ -985,7 +1008,7 @@ export function SaleWizardPage() {
                       useExistingStock: false,
                       stockBadge: null,
                       maxStock: null,
-                      scannedBarcode: null,
+                      itemCode: null,
                     })
                   }}
                   onSelectMasterItem={(item) => handleWizardMasterItemSelect(row.rowId, item)}
@@ -1058,6 +1081,7 @@ export function SaleWizardPage() {
                       sourceRefId: st.source_ref_id,
                       useExistingStock: st.stock_source === 'warehouse_stock',
                       maxStock: st.available_qty,
+                      unitLabel: st.unit_label || row.unitLabel || 'pcs',
                       stockBadge: `Terhubung: ${st.source_badge} (${st.warehouse_name || 'Gudang'}) · Sisa ${st.available_qty} ${st.unit_label}`,
                       unitPrice:
                         st.sell_price && Number(st.sell_price) > 0
@@ -1082,20 +1106,34 @@ export function SaleWizardPage() {
                       Kode "{unregisteredBarcodeNotice.code}" belum terdata di barang toko/gudang.
                     </p>
                     <p className="text-[11.5px] font-medium text-[#0B2A3F]">
-                      Ketik <strong>minimal 2 karakter</strong> nama barang di kotak atas untuk mencari dari <strong>Master Barang</strong>, lalu isi harga &amp; jumlahnya.
+                      Pakai kode ini untuk <strong>catat barang baru</strong> (otomatis disimpan ke Master Barang &amp; Gudang saat nota disimpan), atau cari nama item lain.
                     </p>
                     <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        data-testid={`wizard-barcode-register-new-${idx}`}
+                        onClick={() => {
+                          const targetRowId = row.rowId
+                          const scanned = unregisteredBarcodeNotice.code
+                          setUnregisteredBarcodeNotice(null)
+                          updateRow(targetRowId, { itemName: '', scannedBarcode: scanned })
+                          focusWizardRowSearch(targetRowId)
+                        }}
+                        className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-bold text-white"
+                      >
+                        Pakai Kode untuk Barang Baru
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
                           const targetRowId = row.rowId
                           setUnregisteredBarcodeNotice(null)
-                          updateRow(targetRowId, { itemName: '' })
+                          updateRow(targetRowId, { itemName: '', scannedBarcode: null })
                           focusWizardRowSearch(targetRowId)
                         }}
-                        className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-bold text-white"
+                        className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/40 bg-white px-3 text-[12px] font-bold text-[#063A5E]"
                       >
-                        Ketik Nama Item (Min. 2 Huruf)
+                        Cari Nama Lain
                       </button>
                       <button
                         type="button"
@@ -1109,9 +1147,9 @@ export function SaleWizardPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-2">
-                <div>
-                  <label className="pond-meta font-bold text-[#0B2A3F]">Jumlah (Ekor / Buah)</label>
+              <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-12">
+                <div className="sm:col-span-5">
+                  <label className="pond-meta font-bold text-[#0B2A3F]">Jumlah</label>
                   <div className="mt-0.5 flex items-center gap-1.5">
                     <button
                       type="button"
@@ -1153,9 +1191,22 @@ export function SaleWizardPage() {
                   </div>
                 </div>
 
-                <div>
+                <div className="sm:col-span-2">
+                  <label className="pond-meta font-bold text-[#0B2A3F]">Satuan</label>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    data-testid={`wizard-sale-item-unit-${idx}`}
+                    value={row.unitLabel}
+                    onChange={(e) => updateRow(row.rowId, { unitLabel: e.target.value })}
+                    placeholder="pcs / ekor"
+                    className="pond-input mt-0.5 min-h-[46px] w-full px-2.5 text-center text-[13px] font-bold"
+                  />
+                </div>
+
+                <div className="sm:col-span-5">
                   <label className="pond-meta font-bold text-[#0B2A3F]">
-                    Harga Jual per Buah
+                    Harga Jual per {row.unitLabel.trim() || 'Satuan'}
                   </label>
                   <RupiahInput
                     testId={`wizard-sale-item-price-${idx}`}

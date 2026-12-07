@@ -2,11 +2,14 @@ import { RupiahInput } from '../RupiahInput'
 import { SmartItemNameInput, type StockChoiceResult } from '../SmartItemNameInput'
 import { VoiceMicButton } from '../VoiceMicButton'
 import { type InvoiceItemType } from '../../services/invoiceService'
+import { type MasterItemLookupDto } from '../../services/masterItemService'
 import { formatRupiah } from '../../utils/formatters'
 
 export interface InvoiceDraftItemRow {
   rowKey: string
   koiItemPublicId: string | null
+  itemCode?: string | null
+  barcode?: string | null
   itemName: string
   itemNotes: string
   itemType: InvoiceItemType
@@ -21,6 +24,8 @@ export function createEmptyInvoiceDraftRow(): InvoiceDraftItemRow {
   return {
     rowKey: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     koiItemPublicId: null,
+    itemCode: null,
+    barcode: null,
     itemName: '',
     itemNotes: '',
     itemType: 'goods',
@@ -37,6 +42,7 @@ interface InvoiceItemsEditorProps {
   itemSuggestions?: string[]
   canViewCost?: boolean
   compact?: boolean
+  isEstimateMode?: boolean
   onChangeRows: (updater: (prev: InvoiceDraftItemRow[]) => InvoiceDraftItemRow[]) => void
 }
 
@@ -45,33 +51,73 @@ export function InvoiceItemsEditor({
   itemSuggestions = [],
   canViewCost = false,
   compact = false,
+  isEstimateMode = false,
   onChangeRows,
 }: InvoiceItemsEditorProps) {
   function updateRow(rowKey: string, patch: Partial<InvoiceDraftItemRow>) {
     onChangeRows((prev) => prev.map((r) => (r.rowKey === rowKey ? { ...r, ...patch } : r)))
   }
 
+  function handleMasterItemChoice(rowKey: string, item: MasterItemLookupDto) {
+    const sellRounded = Math.round(Number(item.default_sell_price || 0))
+    const costRounded =
+      canViewCost && item.default_cost_price
+        ? Math.round(Number(item.default_cost_price || 0))
+        : 0
+    const stockNote =
+      item.default_stock_qty > 0
+        ? `Master Barang · Stok ${item.default_stock_qty} ${item.unit_label || 'unit'}`
+        : 'Terhubung ke Master Barang (berlaku semua outlet)'
+    onChangeRows((prev) =>
+      prev.map((r) => {
+        if (r.rowKey !== rowKey) return r
+        return {
+          ...r,
+          itemName: item.name,
+          itemType: 'goods',
+          koiItemPublicId: null,
+          itemCode: item.item_code || null,
+          barcode: item.barcode || null,
+          unit: item.unit_label || r.unit || 'unit',
+          unitPriceInput: sellRounded > 0 ? String(sellRounded) : r.unitPriceInput,
+          unitCostInput: costRounded > 0 ? String(costRounded) : r.unitCostInput,
+          stockBadge: stockNote,
+        }
+      }),
+    )
+  }
+
   function handleStockChoice(rowKey: string, choice: StockChoiceResult) {
     if (choice.action === 'use_stock' && choice.stockItem) {
       const stock = choice.stockItem
-      updateRow(rowKey, {
-        itemName: choice.itemName,
-        itemType: 'goods',
-        koiItemPublicId: stock.koi_item_public_id,
-        unit: stock.unit_label || 'unit',
-        unitPriceInput: stock.sell_price
-          ? String(Math.round(Number(stock.sell_price)))
-          : undefined,
-        unitCostInput: stock.unit_cost
-          ? String(Math.round(Number(stock.unit_cost)))
-          : '0',
-        stockBadge: `Ambil stok ${stock.source_badge} (sisa ${stock.available_qty})`,
-      })
+      onChangeRows((prev) =>
+        prev.map((r) => {
+          if (r.rowKey !== rowKey) return r
+          return {
+            ...r,
+            itemName: choice.itemName,
+            itemType: 'goods',
+            koiItemPublicId: stock.koi_item_public_id,
+            itemCode: null,
+            barcode: null,
+            unit: stock.unit_label || r.unit || 'unit',
+            unitPriceInput: stock.sell_price
+              ? String(Math.round(Number(stock.sell_price)))
+              : r.unitPriceInput,
+            unitCostInput: stock.unit_cost
+              ? String(Math.round(Number(stock.unit_cost)))
+              : '0',
+            stockBadge: `Ambil stok ${stock.source_badge} (sisa ${stock.available_qty})`,
+          }
+        }),
+      )
     } else {
       updateRow(rowKey, {
         itemName: choice.itemName,
         koiItemPublicId: null,
-        stockBadge: 'Belum ada di gudang -> otomatis dibuatkan aset gudang baru (jika Barang)',
+        stockBadge: !isEstimateMode
+          ? 'Item baru — otomatis tersimpan ke Master Barang & Gudang outlet'
+          : null,
       })
     }
   }
@@ -139,7 +185,9 @@ export function InvoiceItemsEditor({
                           koiItemPublicId: kind === 'goods' ? row.koiItemPublicId : null,
                           stockBadge:
                             kind === 'goods'
-                              ? row.stockBadge
+                              ? row.koiItemPublicId || row.itemCode || row.barcode
+                                ? row.stockBadge
+                                : null
                               : 'Tanpa potong stok fisik gudang',
                         })
                       }
@@ -175,29 +223,34 @@ export function InvoiceItemsEditor({
                     <SmartItemNameInput
                       value={row.itemName}
                       suggestions={itemSuggestions}
-                      enableStockDetection={row.itemType === 'goods'}
+                      enableStockDetection={row.itemType === 'goods' && !isEstimateMode}
+                      showAutoSaveNewHint={row.itemType === 'goods' && !isEstimateMode}
+                      autoSaveHintText="Barang baru — otomatis tersimpan ke Master Barang & Gudang outlet saat disimpan."
                       stockContextLabel="kuitansi"
                       activeStockBadge={row.stockBadge}
                       onClearStockLink={() =>
                         updateRow(row.rowKey, {
                           koiItemPublicId: null,
+                          itemCode: null,
+                          barcode: null,
                           stockBadge: null,
                         })
                       }
+                      onSelectMasterItem={(item) => handleMasterItemChoice(row.rowKey, item)}
                       onSelectStockAction={(choice) => handleStockChoice(row.rowKey, choice)}
                       onChange={(val) =>
                         updateRow(row.rowKey, {
                           itemName: val,
                           koiItemPublicId: null,
+                          itemCode: null,
+                          barcode: null,
                           stockBadge:
                             row.itemType !== 'goods'
                               ? 'Tanpa potong stok fisik gudang'
-                              : val.trim().length >= 2
-                                ? 'Bila belum ada di gudang, otomatis jadi aset gudang baru'
-                                : null,
+                              : null,
                         })
                       }
-                      placeholder="Ketik pakan, koi, pompa, jasa kolam, dll."
+                      placeholder="Ketik barang baru atau pilih dari Master (min. 2 huruf)"
                       className="pond-input min-h-[44px] w-full px-3"
                     />
                   </div>
