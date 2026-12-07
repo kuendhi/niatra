@@ -8,6 +8,7 @@ import {
   DashboardInvoiceSection,
   ReceiptPaymentWidgetCard,
 } from '../components/dashboard/DashboardInvoiceSection'
+import { OldestReceivablesCard } from '../components/dashboard/OldestReceivablesCard'
 import { type CustomerInvoiceSummaryDto } from '../services/invoiceService'
 import {
   SevenDayCashflowChart,
@@ -247,8 +248,9 @@ export function DashboardPage() {
         />
 
         {!canViewFinance ? (
-          /* Tampilan Ringkas Khusus Peran Non-Keuangan (Kasir/Seller) */
-          <section className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
+          <>
+            {/* Tampilan Ringkas Khusus Peran Non-Keuangan (Kasir/Seller) */}
+            <section className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
             {canViewPos && (
               <Link
                 to="/app/pos"
@@ -294,6 +296,8 @@ export function DashboardPage() {
               <ReceiptPaymentWidgetCard summary={fallbackReceiptSummary} loading={false} />
             )}
           </section>
+          <OldestReceivablesCard />
+        </>
         ) : (
           <>
             {(!isOnline || summary?.is_cached_offline || pendingCount > 0 || syncing) && (
@@ -620,6 +624,9 @@ export function DashboardPage() {
                 />
               )}
             </section>
+
+            {/* 5 Pelanggan Berpiutang Terlama dengan Tautan ke Detail & Halaman Pelanggan */}
+            <OldestReceivablesCard />
 
             {/* Rekapitulasi Kegiatan Hari Ini (AI — Maks 3x/Hari) */}
             <AiRecapDashboardCard />
