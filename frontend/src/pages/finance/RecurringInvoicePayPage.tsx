@@ -26,7 +26,7 @@ export function RecurringInvoicePayPage() {
   const canEdit = canAccess('finance_sak', 'create_edit')
 
   const [doc, setDoc] = useState<RecurringInvoiceDocumentDto | null>(null)
-  const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('transfer')
+  const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('cash')
   const [selectedAccountId, setSelectedAccountId] = useState('')
   const [paymentDate, setPaymentDate] = useState(() => getDatePresetRange('today').endDate)
   const [paymentNotes, setPaymentNotes] = useState('')

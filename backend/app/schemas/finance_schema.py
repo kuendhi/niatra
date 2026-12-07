@@ -457,7 +457,7 @@ class TaxSummaryResponse(BaseModel):
 class TaxPaymentConfirmPayload(BaseModel):
     paid_at: Optional[datetime] = None
     paid_amount: Decimal = Field(..., gt=Decimal("0.00"))
-    payment_method: CashPaymentMethod = "transfer"
+    payment_method: CashPaymentMethod = "cash"
     payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
     payment_account_id: Optional[int] = Field(default=None, ge=1)
     payment_notes: Optional[str] = Field(default=None, max_length=1000)
@@ -476,7 +476,7 @@ class TaxPaymentConfirmPayload(BaseModel):
         return normalize_payment_method(
             str(value) if value is not None else None,
             allowed=_CASH_METHODS_TUPLE,
-            default="transfer",
+            default="cash",
         )
 
     @field_validator("paid_at", mode="before")

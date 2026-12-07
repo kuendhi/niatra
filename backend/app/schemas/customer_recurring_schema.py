@@ -353,7 +353,7 @@ class RecurringInvoiceDocumentResponse(BaseModel):
 class RecurringInvoicePayPayload(BaseModel):
     client_request_id: Optional[str] = Field(default=None, min_length=8, max_length=36)
     payment_date: Optional[date] = None
-    payment_method: CashPaymentMethod = "transfer"
+    payment_method: CashPaymentMethod = "cash"
     payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
     payment_account_id: Optional[int] = Field(default=None, ge=1)
     payment_notes: Optional[str] = Field(default=None, max_length=255)
@@ -370,7 +370,7 @@ class RecurringInvoicePayPayload(BaseModel):
         return normalize_payment_method(
             str(value) if value is not None else None,
             allowed=("cash", "transfer", "qris", "payment_gateway"),
-            default="transfer",
+            default="cash",
         )
 
 

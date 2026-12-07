@@ -222,7 +222,7 @@ export function DashboardInvoiceSection({
   const [bootstrap, setBootstrap] = useState<PosBootstrapDto | null>(null)
 
   const [initialPaidInput, setInitialPaidInput] = useState('0')
-  const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('transfer')
+  const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('cash')
   const [notes, setNotes] = useState('')
   const [paymentProofUrl, setPaymentProofUrl] = useState<string | null>(null)
   const [paymentProofBusy, setPaymentProofBusy] = useState(false)
@@ -405,7 +405,7 @@ export function DashboardInvoiceSection({
     }
   }
 
-  async function handleSaveWizardInvoice() {
+  async function handleSaveWizardInvoice(openReceivePayment = false) {
     setWizardError('')
     if (customerName.trim().length < 2 && customerWhatsapp.trim().length < 6) {
       setWizardError('Isi nama atau No. WA pelanggan di Langkah 1.')
@@ -454,6 +454,7 @@ export function DashboardInvoiceSection({
       setCustomerWhatsapp('')
       setDraftItems([createEmptyInvoiceDraftRow()])
       setInitialPaidInput('0')
+      setPaymentMethod('cash')
       setNotes('')
       setPaymentProofUrl(null)
       setStep(1)
@@ -462,6 +463,11 @@ export function DashboardInvoiceSection({
       }
       await loadSummary()
       onInvoiceMutated?.()
+      if (openReceivePayment && inv.status !== 'paid' && Number(inv.remaining_amount) > 0) {
+        navigate(`/app/invoices?pay=${encodeURIComponent(inv.public_id)}`, {
+          state: { invoice: inv },
+        })
+      }
     } catch (err) {
       setWizardError(err instanceof Error ? err.message : 'Gagal membuat tagihan cepat.')
     } finally {
@@ -737,6 +743,16 @@ export function DashboardInvoiceSection({
                   Kuitansi {createdInvoice.invoice_no} untuk {createdInvoice.customer_name} berhasil dibuat!
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {createdInvoice.status !== 'paid' && Number(createdInvoice.remaining_amount) > 0 && (
+                    <Link
+                      to={`/app/invoices?pay=${encodeURIComponent(createdInvoice.public_id)}`}
+                      state={{ invoice: createdInvoice }}
+                      data-testid="dashboard-created-invoice-pay-btn"
+                      className="anim-bounce-btn inline-flex min-h-[44px] items-center rounded-[10px] border-2 border-[#0A6EBD] bg-white px-3 text-[11.5px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+                    >
+                      Terima Bayar
+                    </Link>
+                  )}
                   <a
                     href={waHref}
                     target="_blank"
@@ -942,9 +958,9 @@ export function DashboardInvoiceSection({
                     onChange={(e) => setPaymentMethod(e.target.value as InvoicePaymentMethod)}
                     className="pond-input min-h-[44px] w-full px-3"
                   >
-                    <option value="qris">QRIS</option>
                     <option value="cash">Tunai</option>
                     <option value="transfer">Transfer Bank</option>
+                    <option value="qris">QRIS</option>
                     <option value="payment_gateway">Payment Gateway</option>
                     <option value="other">Lainnya</option>
                   </select>
@@ -1014,7 +1030,7 @@ export function DashboardInvoiceSection({
                 )
               })()}
 
-              <div className="flex justify-between gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <button
                   type="button"
                   onClick={() => setStep(2)}
@@ -1022,14 +1038,25 @@ export function DashboardInvoiceSection({
                 >
                   &larr; Kembali
                 </button>
-                <button
-                  type="button"
-                  disabled={submitting || paymentProofBusy}
-                  onClick={() => void handleSaveWizardInvoice()}
-                  className="pond-btn-primary min-h-[44px] px-6 text-[13px] font-extrabold disabled:opacity-55"
-                >
-                  {submitting ? 'Menyimpan...' : 'Simpan Kuitansi Sekarang'}
-                </button>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <button
+                    type="button"
+                    disabled={submitting || paymentProofBusy}
+                    data-testid="dashboard-save-and-receive-pay-btn"
+                    onClick={() => void handleSaveWizardInvoice(true)}
+                    className="anim-bounce-btn inline-flex min-h-[48px] items-center justify-center rounded-[12px] border-2 border-[#0A6EBD] bg-white px-4 text-[13px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB] disabled:opacity-55"
+                  >
+                    {submitting ? 'Memproses...' : 'Simpan & Terima Bayar'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting || paymentProofBusy}
+                    onClick={() => void handleSaveWizardInvoice(false)}
+                    className="pond-btn-primary anim-bounce-btn min-h-[48px] px-6 text-[13px] font-extrabold disabled:opacity-55"
+                  >
+                    {submitting ? 'Menyimpan...' : 'Simpan Kuitansi Sekarang'}
+                  </button>
+                </div>
               </div>
             </div>
           )}

@@ -197,7 +197,11 @@ export function PosCashierPage() {
       const data = await getPosBootstrap()
       setBootstrap(data)
       if (data.active_payment_methods.length > 0) {
-        setPaymentMethod(data.active_payment_methods[0])
+        setPaymentMethod(
+          data.active_payment_methods.includes('cash')
+            ? 'cash'
+            : data.active_payment_methods[0],
+        )
       }
       if (data.payment_accounts.length > 0) {
         setSelectedAccountPublicId(data.payment_accounts[0].public_id)
@@ -869,7 +873,11 @@ export function PosCashierPage() {
     setPaymentProofUrl(null)
     setDueDate(defaultDueDate())
     if (bootstrap?.active_payment_methods.length) {
-      setPaymentMethod(bootstrap.active_payment_methods[0])
+      setPaymentMethod(
+        bootstrap.active_payment_methods.includes('cash')
+          ? 'cash'
+          : bootstrap.active_payment_methods[0],
+      )
     }
   }
 

@@ -138,7 +138,7 @@ export function CustomerInvoicesPage() {
     createEmptyInvoiceDraftRow(),
   ])
   const [initialPaidInput, setInitialPaidInput] = useState('0')
-  const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('transfer')
+  const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('cash')
   const [paymentMethodLabel, setPaymentMethodLabel] = useState('')
   const [paymentAccountId, setPaymentAccountId] = useState('')
   const [notes, setNotes] = useState('')
@@ -162,7 +162,7 @@ export function CustomerInvoicesPage() {
   } | null>(null)
   const [payTarget, setPayTarget] = useState<CustomerInvoiceDto | null>(null)
   const [payAmountInput, setPayAmountInput] = useState('0')
-  const [payMethod, setPayMethod] = useState<InvoicePaymentMethod>('qris')
+  const [payMethod, setPayMethod] = useState<InvoicePaymentMethod>('cash')
   const [payMethodLabel, setPayMethodLabel] = useState('')
   const [payAccountId, setPayAccountId] = useState('')
   const [payNotes, setPayNotes] = useState('')
@@ -279,7 +279,7 @@ export function CustomerInvoicesPage() {
       if (canCreateEdit && inv.status !== 'paid' && Number(inv.remaining_amount) > 0) {
         setPayTarget(inv)
         setPayAmountInput(String(Math.round(Number(inv.remaining_amount) || 0)))
-        setPayMethod('qris')
+        setPayMethod('cash')
         setPayMethodLabel('')
         setPayNotes('')
       } else if (inv.status === 'paid' || Number(inv.remaining_amount) <= 0) {
@@ -372,9 +372,8 @@ export function CustomerInvoicesPage() {
     }, 0)
   }, [draftItems])
 
-  async function handleCreateSubmit(e: FormEvent) {
-    e.preventDefault()
-    if (!canCreateEdit) return
+  async function submitInvoiceDraft(openReceivePaymentAfterCreate: boolean) {
+    if (!canCreateEdit || submitting) return
     setErrorMsg('')
     setNoticeMsg('')
 
@@ -434,6 +433,15 @@ export function CustomerInvoicesPage() {
       return
     }
 
+    if (
+      !customerPublicId &&
+      customerName.trim().length < 2 &&
+      customerWhatsapp.trim().length < 6
+    ) {
+      setErrorMsg('Isi nama pelanggan (minimal 2 huruf) atau nomor WhatsApp sebelum menyimpan tagihan.')
+      return
+    }
+
     setSubmitting(true)
     try {
       const created = await createCustomerInvoice({
@@ -484,9 +492,24 @@ export function CustomerInvoicesPage() {
       const extraMemberMsg = created.auto_created_customer
         ? ` Pelanggan "${created.customer_name}" otomatis didaftarkan sebagai Member baru.`
         : ''
-      setNoticeMsg(
-        `Kuitansi ${created.invoice_no} berhasil dibuat & tersambung ke laporan keuangan!${extraMemberMsg}`,
-      )
+      const willOpenPay =
+        openReceivePaymentAfterCreate &&
+        created.status !== 'paid' &&
+        Number(created.remaining_amount) > 0
+
+      if (openReceivePaymentAfterCreate && !willOpenPay) {
+        setNoticeMsg(
+          `Kuitansi ${created.invoice_no} berhasil dibuat & sudah berstatus Lunas!${extraMemberMsg}`,
+        )
+      } else if (willOpenPay) {
+        setNoticeMsg(
+          `Kuitansi ${created.invoice_no} disimpan. Silakan terima pembayaran di bawah.${extraMemberMsg}`,
+        )
+      } else {
+        setNoticeMsg(
+          `Kuitansi ${created.invoice_no} berhasil dibuat & tersambung ke laporan keuangan!${extraMemberMsg}`,
+        )
+      }
 
       // Reset form & refresh daftar
       setCustomerName('')
@@ -497,6 +520,7 @@ export function CustomerInvoicesPage() {
       setDueDate('')
       setDraftItems([createEmptyInvoiceDraftRow()])
       setInitialPaidInput('0')
+      setPaymentMethod('cash')
       setPaymentMethodLabel('')
       setNotes('')
       setCreateProofUrl(null)
@@ -510,11 +534,20 @@ export function CustomerInvoicesPage() {
         void refreshCustomerSuggestionsCache()
       }
       await loadData(true)
+
+      if (willOpenPay) {
+        openPayModal(created)
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan tagihan pelanggan.')
     } finally {
       setSubmitting(false)
     }
+  }
+
+  function handleCreateSubmit(e: FormEvent) {
+    e.preventDefault()
+    void submitInvoiceDraft(false)
   }
 
   function handleConvertEstimateToInvoice(est: PriceEstimateDto) {
@@ -590,7 +623,7 @@ export function CustomerInvoicesPage() {
   function openPayModal(inv: CustomerInvoiceDto) {
     setPayTarget(inv)
     setPayAmountInput(String(Math.round(Number(inv.remaining_amount) || 0)))
-    setPayMethod('qris')
+    setPayMethod('cash')
     setPayMethodLabel('')
     setPayNotes('')
     setPayProofUrl(null)
@@ -1449,9 +1482,9 @@ export function CustomerInvoicesPage() {
                     onChange={(e) => setPaymentMethod(e.target.value as InvoicePaymentMethod)}
                     className="pond-input min-h-[44px] w-full px-3"
                   >
-                    <option value="qris">QRIS</option>
                     <option value="cash">Tunai</option>
                     <option value="transfer">Transfer Bank</option>
+                    <option value="qris">QRIS</option>
                     <option value="payment_gateway">Payment Gateway</option>
                     <option value="other">Lainnya</option>
                   </select>
@@ -1573,7 +1606,7 @@ export function CustomerInvoicesPage() {
               </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-4 py-3">
+              <div className="flex flex-col gap-3 rounded-[14px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="pond-meta font-bold text-[#5B7A8C]">
                     {docMode === 'estimate' ? 'Total Perkiraan Harga' : 'Total Tagihan'}
@@ -1582,18 +1615,31 @@ export function CustomerInvoicesPage() {
                     {formatRupiah(draftTotalAmount)}
                   </p>
                 </div>
-                <button
-                  type="submit"
-                  disabled={submitting || createProofBusy}
-                  data-testid="invoice-submit-btn"
-                  className="pond-btn-primary min-h-[48px] px-6 text-[13.5px] font-extrabold disabled:opacity-55"
-                >
-                  {submitting
-                    ? 'Menyimpan...'
-                    : docMode === 'estimate'
-                      ? 'Terbitkan & Cetak Perkiraan Harga'
-                      : 'Simpan & Terbitkan Tagihan'}
-                </button>
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                  {docMode === 'invoice' && (
+                    <button
+                      type="button"
+                      disabled={submitting || createProofBusy}
+                      data-testid="invoice-submit-receive-payment-btn"
+                      onClick={() => void submitInvoiceDraft(true)}
+                      className="anim-bounce-btn inline-flex min-h-[48px] items-center justify-center rounded-[12px] border-2 border-[#0A6EBD] bg-white px-5 text-[13.5px] font-extrabold text-[#063A5E] shadow-xs hover:bg-[#D9F0FB] disabled:opacity-55"
+                    >
+                      {submitting ? 'Memproses...' : 'Simpan & Terima Bayar'}
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={submitting || createProofBusy}
+                    data-testid="invoice-submit-btn"
+                    className="pond-btn-primary anim-bounce-btn min-h-[48px] px-6 text-[13.5px] font-extrabold disabled:opacity-55"
+                  >
+                    {submitting
+                      ? 'Menyimpan...'
+                      : docMode === 'estimate'
+                        ? 'Terbitkan & Cetak Perkiraan Harga'
+                        : 'Simpan & Terbitkan Tagihan'}
+                  </button>
+                </div>
               </div>
             </form>
           )}
@@ -2170,7 +2216,7 @@ export function CustomerInvoicesPage() {
                       Pilih Cara Bayar *
                     </label>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {(['qris', 'cash', 'transfer', 'payment_gateway', 'other'] as InvoicePaymentMethod[]).map(
+                      {(['cash', 'transfer', 'qris', 'payment_gateway', 'other'] as InvoicePaymentMethod[]).map(
                         (method) => {
                           const active = payMethod === method
                           return (

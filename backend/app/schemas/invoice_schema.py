@@ -83,7 +83,7 @@ class CustomerInvoiceCreate(BaseModel):
     is_recurring_active: bool = True
 
     initial_paid_amount: Decimal = Decimal("0.00")
-    payment_method: InvoicePaymentMethod = "transfer"
+    payment_method: InvoicePaymentMethod = "cash"
     payment_method_label: Optional[str] = Field(default=None, max_length=80)
     payment_account_id: Optional[str] = Field(default=None, max_length=36)
     notes: Optional[str] = Field(default=None, max_length=1000)
@@ -109,7 +109,7 @@ class CustomerInvoiceCreate(BaseModel):
         return normalize_payment_method(
             str(v) if v is not None else None,
             allowed=_INVOICE_METHODS_TUPLE,
-            default="transfer",
+            default="cash",
         )
 
     @model_validator(mode="after")
@@ -136,7 +136,7 @@ class CustomerInvoiceCreate(BaseModel):
 
 class CustomerInvoicePayPayload(BaseModel):
     amount: Decimal
-    payment_method: InvoicePaymentMethod = "transfer"
+    payment_method: InvoicePaymentMethod = "cash"
     payment_method_label: Optional[str] = Field(default=None, max_length=80)
     payment_account_id: Optional[str] = Field(default=None, max_length=36)
     payment_date: Optional[date] = None
@@ -159,7 +159,7 @@ class CustomerInvoicePayPayload(BaseModel):
         return normalize_payment_method(
             str(v) if v is not None else None,
             allowed=_INVOICE_METHODS_TUPLE,
-            default="transfer",
+            default="cash",
         )
 
 

@@ -170,7 +170,11 @@ export function SaleWizardPage() {
       .then((res) => {
         setBoot(res)
         if (res.active_payment_methods.length > 0) {
-          setPaymentMethod(res.active_payment_methods[0])
+          setPaymentMethod(
+            res.active_payment_methods.includes('cash')
+              ? 'cash'
+              : res.active_payment_methods[0],
+          )
         }
         if (res.payment_accounts.length > 0) {
           setSelectedAccountId(res.payment_accounts[0].public_id)
@@ -600,7 +604,11 @@ export function SaleWizardPage() {
     setEstimatedArrivalDate('')
     setShippingReceiptUrl(null)
     setDiscountInput('')
-    setPaymentMethod(boot?.active_payment_methods[0] || 'cash')
+    setPaymentMethod(
+      boot?.active_payment_methods.includes('cash')
+        ? 'cash'
+        : boot?.active_payment_methods[0] || 'cash',
+    )
     setDpAmountInput('')
     setPaymentProofUrl(null)
     setCreatedSale(null)

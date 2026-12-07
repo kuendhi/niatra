@@ -11,9 +11,9 @@ export const CASH_PAYMENT_METHOD_OPTIONS: readonly CanonicalCashPaymentMethod[] 
 ]
 
 export const INVOICE_PAYMENT_METHOD_OPTIONS: readonly CanonicalInvoicePaymentMethod[] = [
-  'qris',
   'cash',
   'transfer',
+  'qris',
   'payment_gateway',
   'other',
 ]

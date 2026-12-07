@@ -660,7 +660,13 @@ export function buildInvoiceThermalReceiptPayload(
       grand_total: invoice.total_amount,
       total_hpp: null,
       gross_profit: null,
-      payment_method: invoice.status === 'paid' ? 'transfer' : 'tempo',
+      payment_method:
+        invoice.last_payment_method &&
+        invoice.last_payment_method !== 'other'
+          ? invoice.last_payment_method
+          : invoice.status === 'paid'
+            ? 'cash'
+            : 'tempo',
       payment_account_id: null,
       paid_amount: invoice.paid_amount,
       remaining_debt: invoice.remaining_amount,

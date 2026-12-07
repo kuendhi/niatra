@@ -1362,7 +1362,7 @@ def process_due_recurring_invoices(
                 invoice=child_inv,
                 customer_name=customer.name,
                 items=child_items,
-                payment_method="transfer",
+                payment_method="cash",
                 payment_method_label=None,
                 payment_account_id=None,
                 initial_received=ZERO_MONEY,
