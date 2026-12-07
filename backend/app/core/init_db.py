@@ -1056,6 +1056,21 @@ def _ensure_phase67a_business_mode_column() -> None:
             )
 
 
+def _ensure_phase74a_branch_business_mode_column() -> None:
+    """Tambahkan kolom opsional branches.business_mode secara idempoten untuk override mode per outlet."""
+    inspector = inspect(engine)
+    if not inspector.has_table("branches"):
+        return
+    b_cols = {c["name"] for c in inspector.get_columns("branches")}
+    if "business_mode" not in b_cols:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE branches ADD COLUMN business_mode VARCHAR(32) NULL"
+                )
+            )
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1088,6 +1103,7 @@ def run_migrations() -> None:
     _ensure_phase64a_branch_logo_column()
     _ensure_phase65a_signature_columns()
     _ensure_phase67a_business_mode_column()
+    _ensure_phase74a_branch_business_mode_column()
     _ensure_all_tenants_coa()
 
 

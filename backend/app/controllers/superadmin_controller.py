@@ -1,5 +1,5 @@
 from datetime import timedelta
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select, update
@@ -10,7 +10,12 @@ from app.middlewares.auth_guard import compute_days_remaining, require_roles
 from app.models.branch import Branch
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
-from app.models.tenant_entitlement import SubscriptionPlan, TenantAddon
+from app.models.tenant_entitlement import (
+    RentalPricingRule,
+    SubscriptionPlan,
+    TenantAddon,
+    VendorRentalContract,
+)
 from app.models.user import User
 from app.controllers.rbac_addons_controller import _serialize_addons_summary
 from app.schemas.rbac_addons_schema import (
@@ -26,17 +31,29 @@ from app.schemas.rbac_addons_schema import (
 )
 from app.schemas.superadmin_schema import (
     CreateVendorRequest,
+    RentalContractAssignRequest,
+    RentalDurationPresetResponse,
+    RentalPricingCatalogResponse,
+    RentalPricingRuleResponse,
+    RentalPricingRuleUpsertRequest,
+    RentalQuoteRequest,
+    RentalQuoteResponse,
     ResetOwnerPasswordRequest,
+    SuperAdminBranchItemResponse,
     SuperAdminTenantResponse,
+    UpdateBranchBusinessModeRequest,
     UpdateVendorBusinessModeRequest,
     UpdateVendorSubscriptionRequest,
+    VendorRentalContractResponse,
 )
 from app.services.accounting_service import ensure_tenant_coa
 from app.services.audit_service import log_audit
 from app.services.business_mode_service import (
     normalize_business_mode,
+    resolve_effective_business_mode,
     sync_addons_with_business_mode,
     validate_business_mode,
+    validate_optional_branch_business_mode,
 )
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
 from app.services.inventory_service import get_or_create_default_warehouse
@@ -52,6 +69,15 @@ from app.services.package_catalog_service import (
     update_addon_catalog_item,
     update_subscription_plan,
 )
+from app.services.rental_package_service import (
+    RENTAL_DURATION_CATALOG,
+    assign_vendor_rental_contract,
+    compute_rental_quote,
+    ensure_default_rental_rules,
+    serialize_rental_contract,
+    serialize_rental_rule,
+    upsert_rental_pricing_rule,
+)
 from app.services.security_utils import ensure_utc, hash_password, is_valid_pin_6, slugify_name, utcnow
 
 router = APIRouter(prefix="/api/superadmin", tags=["SuperAdmin"])
@@ -64,17 +90,46 @@ def _client_ip(request: Request) -> Optional[str]:
     return request.client.host[:45] if request.client else None
 
 
+def _serialize_superadmin_branch(
+    branch: Branch, tenant_mode: str
+) -> SuperAdminBranchItemResponse:
+    raw_override = getattr(branch, "business_mode", None)
+    clean_override = (
+        str(raw_override).strip().lower()
+        if raw_override and str(raw_override).strip()
+        else None
+    )
+    effective_mode = resolve_effective_business_mode(tenant_mode, clean_override)
+    return SuperAdminBranchItemResponse(
+        public_id=branch.public_id,
+        tenant_id=branch.tenant_id,
+        name=branch.name,
+        is_main=branch.is_main,
+        is_active=branch.is_active,
+        business_mode=clean_override,
+        effective_business_mode=effective_mode,
+        uses_vendor_default=clean_override is None,
+    )
+
+
 def _to_superadmin_tenant_response(
     db: Session, tenant: Tenant
 ) -> SuperAdminTenantResponse:
-    branch_count = db.execute(
-        select(func.count(Branch.id)).where(Branch.tenant_id == tenant.public_id)
-    ).scalar_one()
+    branch_rows = (
+        db.execute(
+            select(Branch)
+            .where(Branch.tenant_id == tenant.public_id)
+            .order_by(Branch.is_main.desc(), Branch.id.asc())
+        )
+        .scalars()
+        .all()
+    )
     owner = db.execute(
         select(User)
         .where(User.tenant_id == tenant.public_id, User.role == "owner")
         .order_by(User.id.asc())
     ).scalars().first()
+    vendor_mode = normalize_business_mode(getattr(tenant, "business_mode", None))
 
     return SuperAdminTenantResponse(
         public_id=tenant.public_id,
@@ -89,13 +144,14 @@ def _to_superadmin_tenant_response(
         subscription_expires_at=ensure_utc(tenant.subscription_expires_at),
         days_remaining=compute_days_remaining(tenant.subscription_expires_at),
         max_branches=tenant.max_branches,
-        branch_count=int(branch_count or 0),
-        business_mode=normalize_business_mode(getattr(tenant, "business_mode", None)),
+        branch_count=len(branch_rows),
+        business_mode=vendor_mode,
         is_public_marketplace=tenant.is_public_marketplace,
         is_active=tenant.is_active,
         notes=tenant.notes,
         owner_name=owner.full_name if owner else None,
         owner_identifier=owner.identifier if owner else None,
+        branches=[_serialize_superadmin_branch(b, vendor_mode) for b in branch_rows],
         created_at=ensure_utc(tenant.created_at),
     )
 
@@ -400,6 +456,126 @@ def superadmin_patch_tenant_business_mode(
     db: Session = Depends(get_db),
 ) -> SuperAdminTenantResponse:
     return _handle_update_business_mode(public_id, payload, request, admin, db)
+
+
+@router.get("/tenants/{public_id}/branches", response_model=List[SuperAdminBranchItemResponse])
+def superadmin_list_tenant_branches(
+    public_id: str,
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> List[SuperAdminBranchItemResponse]:
+    """Daftar outlet/cabang milik vendor tertentu beserta mode usaha efektif & fallback vendor."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vendor tidak ditemukan.",
+        )
+    vendor_mode = normalize_business_mode(getattr(tenant, "business_mode", None))
+    rows = (
+        db.execute(
+            select(Branch)
+            .where(Branch.tenant_id == tenant.public_id)
+            .order_by(Branch.is_main.desc(), Branch.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    return [_serialize_superadmin_branch(b, vendor_mode) for b in rows]
+
+
+def _handle_update_branch_business_mode(
+    public_id: str,
+    branch_public_id: str,
+    payload: UpdateBranchBusinessModeRequest,
+    request: Request,
+    admin: User,
+    db: Session,
+) -> SuperAdminBranchItemResponse:
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vendor tidak ditemukan.",
+        )
+
+    branch = db.execute(
+        select(Branch).where(
+            Branch.public_id == branch_public_id,
+            Branch.tenant_id == tenant.public_id,
+        )
+    ).scalar_one_or_none()
+    if branch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Outlet/cabang tidak ditemukan pada vendor ini.",
+        )
+
+    before_mode = getattr(branch, "business_mode", None)
+    try:
+        next_override = validate_optional_branch_business_mode(payload.business_mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    branch.business_mode = next_override
+    vendor_mode = normalize_business_mode(getattr(tenant, "business_mode", None))
+    effective_mode = resolve_effective_business_mode(vendor_mode, next_override)
+
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=tenant.public_id,
+        action="SUPERADMIN_UPDATE_BRANCH_BUSINESS_MODE",
+        entity_type="branch",
+        entity_public_id=branch.public_id,
+        before_data={"business_mode": before_mode},
+        after_data={
+            "business_mode": next_override,
+            "effective_business_mode": effective_mode,
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(branch)
+    return _serialize_superadmin_branch(branch, vendor_mode)
+
+
+@router.put(
+    "/tenants/{public_id}/branches/{branch_public_id}/business-mode",
+    response_model=SuperAdminBranchItemResponse,
+)
+def superadmin_put_branch_business_mode(
+    public_id: str,
+    branch_public_id: str,
+    payload: UpdateBranchBusinessModeRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SuperAdminBranchItemResponse:
+    return _handle_update_branch_business_mode(
+        public_id, branch_public_id, payload, request, admin, db
+    )
+
+
+@router.patch(
+    "/tenants/{public_id}/branches/{branch_public_id}/business-mode",
+    response_model=SuperAdminBranchItemResponse,
+)
+def superadmin_patch_branch_business_mode(
+    public_id: str,
+    branch_public_id: str,
+    payload: UpdateBranchBusinessModeRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SuperAdminBranchItemResponse:
+    return _handle_update_branch_business_mode(
+        public_id, branch_public_id, payload, request, admin, db
+    )
 
 
 @router.post("/tenants/{public_id}/reset-owner-password")
@@ -738,3 +914,243 @@ def superadmin_apply_package_to_tenant(
     )
     db.commit()
     return _serialize_addons_summary(db, tenant)
+
+
+@router.get("/rental-pricing", response_model=RentalPricingCatalogResponse)
+def superadmin_list_rental_pricing(
+    tenant_id: Optional[str] = None,
+    scope_type: Optional[str] = None,
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> RentalPricingCatalogResponse:
+    """Daftar durasi sewa fleksibel & aturan variasi harga (mode, add-on, outlet, vendor)."""
+    ensure_default_rental_rules(db)
+    db.commit()
+
+    stmt = select(RentalPricingRule).order_by(
+        RentalPricingRule.scope_type.asc(),
+        RentalPricingRule.duration_days.asc(),
+        RentalPricingRule.id.asc(),
+    )
+    if scope_type and scope_type.strip():
+        stmt = stmt.where(RentalPricingRule.scope_type == scope_type.strip().lower())
+    if tenant_id and tenant_id.strip():
+        clean_tid = tenant_id.strip()
+        stmt = stmt.where(
+            (RentalPricingRule.tenant_id.is_(None))
+            | (RentalPricingRule.tenant_id == clean_tid)
+        )
+    rows = db.execute(stmt).scalars().all()
+    return RentalPricingCatalogResponse(
+        durations=[RentalDurationPresetResponse(**d) for d in RENTAL_DURATION_CATALOG],
+        rules=[RentalPricingRuleResponse(**serialize_rental_rule(r)) for r in rows],
+    )
+
+
+@router.post(
+    "/rental-pricing",
+    response_model=RentalPricingRuleResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def superadmin_upsert_rental_pricing(
+    payload: RentalPricingRuleUpsertRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> RentalPricingRuleResponse:
+    """Tambah atau perbarui aturan harga & ketentuan sewa per mode, add-on, outlet, atau vendor."""
+    try:
+        rule = upsert_rental_pricing_rule(
+            db,
+            scope_type=payload.scope_type,
+            scope_target=payload.scope_target,
+            tenant_id=payload.tenant_id,
+            rule_name=payload.rule_name,
+            duration_code=payload.duration_code,
+            duration_days=payload.duration_days,
+            price_amount=payload.price_amount,
+            terms_note=payload.terms_note,
+            is_active=payload.is_active,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    serialized = serialize_rental_rule(rule)
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=rule.tenant_id,
+        action="SUPERADMIN_UPSERT_RENTAL_RULE",
+        entity_type="rental_pricing_rule",
+        entity_public_id=rule.public_id,
+        after_data={
+            **serialized,
+            "price_amount": str(serialized["price_amount"]),
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return RentalPricingRuleResponse(**serialized)
+
+
+@router.delete("/rental-pricing/{public_id}")
+def superadmin_delete_rental_pricing(
+    public_id: str,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> Dict[str, str]:
+    rule = db.execute(
+        select(RentalPricingRule).where(RentalPricingRule.public_id == public_id)
+    ).scalar_one_or_none()
+    if rule is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Aturan harga sewa tidak ditemukan.",
+        )
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=rule.tenant_id,
+        action="SUPERADMIN_DELETE_RENTAL_RULE",
+        entity_type="rental_pricing_rule",
+        entity_public_id=rule.public_id,
+        before_data={
+            "scope_type": rule.scope_type,
+            "scope_target": rule.scope_target,
+            "duration_code": rule.duration_code,
+            "price_amount": str(rule.price_amount),
+        },
+        ip_address=_client_ip(request),
+    )
+    db.delete(rule)
+    db.commit()
+    return {"status": "ok"}
+
+
+@router.post("/tenants/{public_id}/rental-quote", response_model=RentalQuoteResponse)
+def superadmin_preview_rental_quote(
+    public_id: str,
+    payload: RentalQuoteRequest,
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> RentalQuoteResponse:
+    """Simulasi perhitungan harga sewa Decimal(18,2) sesuai durasi, mode, add-on, & outlet/vendor."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor tidak ditemukan.")
+    try:
+        quote = compute_rental_quote(
+            db,
+            tenant=tenant,
+            plan_code=payload.plan_code,
+            duration_code=payload.duration_code,
+            duration_days=payload.duration_days,
+            business_mode=payload.business_mode,
+            branch_public_id=payload.branch_public_id,
+            addon_codes=payload.addon_codes,
+            start_at=payload.start_at,
+            custom_override_total=payload.custom_override_total,
+            extra_adjustment=payload.extra_adjustment,
+            custom_terms_notes=payload.custom_terms_notes,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    db.commit()
+    return RentalQuoteResponse(**quote)
+
+
+@router.get(
+    "/tenants/{public_id}/rental-contracts",
+    response_model=List[VendorRentalContractResponse],
+)
+def superadmin_list_vendor_rental_contracts(
+    public_id: str,
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> List[VendorRentalContractResponse]:
+    """Daftar kontrak sewa paket fleksibel milik vendor tertentu (terisolasi tenant_id)."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor tidak ditemukan.")
+    rows = (
+        db.execute(
+            select(VendorRentalContract)
+            .where(VendorRentalContract.tenant_id == tenant.public_id)
+            .order_by(VendorRentalContract.id.desc())
+            .limit(30)
+        )
+        .scalars()
+        .all()
+    )
+    return [VendorRentalContractResponse(**serialize_rental_contract(r)) for r in rows]
+
+
+@router.post(
+    "/tenants/{public_id}/rental-contracts",
+    response_model=VendorRentalContractResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def superadmin_assign_vendor_rental_contract(
+    public_id: str,
+    payload: RentalContractAssignRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> VendorRentalContractResponse:
+    """Tetapkan paket sewa, durasi, harga & ketentuan khusus ke vendor/outlet."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor tidak ditemukan.")
+    try:
+        contract = assign_vendor_rental_contract(
+            db,
+            tenant=tenant,
+            admin_user_id=admin.id,
+            plan_code=payload.plan_code,
+            duration_code=payload.duration_code,
+            duration_days=payload.duration_days,
+            business_mode=payload.business_mode,
+            branch_public_id=payload.branch_public_id,
+            addon_codes=payload.addon_codes,
+            start_at=payload.start_at,
+            override_max_branches=payload.override_max_branches,
+            custom_override_total=payload.custom_override_total,
+            extra_adjustment=payload.extra_adjustment,
+            custom_terms_notes=payload.custom_terms_notes,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    serialized = serialize_rental_contract(contract)
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=tenant.public_id,
+        action="SUPERADMIN_ASSIGN_RENTAL_CONTRACT",
+        entity_type="vendor_rental_contract",
+        entity_public_id=contract.public_id,
+        after_data={
+            "plan_code": contract.plan_code,
+            "branch_public_id": contract.branch_public_id,
+            "business_mode": contract.business_mode,
+            "duration_code": contract.duration_code,
+            "duration_days": contract.duration_days,
+            "final_total_price": str(contract.final_total_price),
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return VendorRentalContractResponse(**serialized)

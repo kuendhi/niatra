@@ -2,7 +2,13 @@ import { apiRequest } from './api'
 import type {
   AddonCatalogItem,
   PackagesCatalogResponse,
+  RentalDurationCode,
+  RentalPricingCatalogResponse,
+  RentalPricingRule,
+  RentalQuote,
+  RentalScopeType,
   SubscriptionPlanItem,
+  VendorRentalContract,
 } from '../types/niatra'
 
 export interface PackageFeatureSelectionPayload {
@@ -124,6 +130,84 @@ export function updateSuperAdminAddonCatalog(
     `/superadmin/addons-catalog/${encodeURIComponent(addonCode)}`,
     {
       method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function fetchRentalPricingCatalog(
+  tenantId?: string,
+): Promise<RentalPricingCatalogResponse> {
+  const qs = tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''
+  return apiRequest<RentalPricingCatalogResponse>(`/superadmin/rental-pricing${qs}`)
+}
+
+export function upsertRentalPricingRule(payload: {
+  scope_type: RentalScopeType
+  scope_target: string
+  tenant_id?: string | null
+  rule_name: string
+  duration_code: RentalDurationCode
+  duration_days?: number
+  price_amount: string
+  terms_note: string
+  is_active?: boolean
+}): Promise<RentalPricingRule> {
+  return apiRequest<RentalPricingRule>('/superadmin/rental-pricing', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteRentalPricingRule(publicId: string): Promise<{ status: string }> {
+  return apiRequest<{ status: string }>(
+    `/superadmin/rental-pricing/${encodeURIComponent(publicId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export interface RentalContractPayload {
+  plan_code: string
+  duration_code: RentalDurationCode
+  duration_days?: number
+  business_mode?: string
+  branch_public_id?: string | null
+  addon_codes?: string[]
+  custom_override_total?: string | null
+  extra_adjustment?: string
+  custom_terms_notes?: string
+  override_max_branches?: number
+}
+
+export function previewVendorRentalQuote(
+  tenantPublicId: string,
+  payload: RentalContractPayload,
+): Promise<RentalQuote> {
+  return apiRequest<RentalQuote>(
+    `/superadmin/tenants/${encodeURIComponent(tenantPublicId)}/rental-quote`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function fetchVendorRentalContracts(
+  tenantPublicId: string,
+): Promise<VendorRentalContract[]> {
+  return apiRequest<VendorRentalContract[]>(
+    `/superadmin/tenants/${encodeURIComponent(tenantPublicId)}/rental-contracts`,
+  )
+}
+
+export function assignVendorRentalContract(
+  tenantPublicId: string,
+  payload: RentalContractPayload,
+): Promise<VendorRentalContract> {
+  return apiRequest<VendorRentalContract>(
+    `/superadmin/tenants/${encodeURIComponent(tenantPublicId)}/rental-contracts`,
+    {
+      method: 'POST',
       body: JSON.stringify(payload),
     },
   )

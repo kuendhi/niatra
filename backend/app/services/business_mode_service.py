@@ -76,6 +76,27 @@ def validate_business_mode(raw: Optional[str]) -> str:
     return cleaned
 
 
+def validate_optional_branch_business_mode(raw: Optional[str]) -> Optional[str]:
+    """Validasi mode usaha opsional tingkat outlet; None/kosong/'inherit' berarti ikut mode vendor."""
+    if raw is None:
+        return None
+    cleaned = str(raw).strip().lower()
+    if not cleaned or cleaned in ("inherit", "default", "vendor"):
+        return None
+    return validate_business_mode(cleaned)
+
+
+def resolve_effective_business_mode(
+    tenant_mode: Optional[str], branch_mode: Optional[str] = None
+) -> str:
+    """Kembalikan mode usaha efektif outlet dengan fallback aman ke mode usaha vendor."""
+    if branch_mode is not None:
+        cleaned = str(branch_mode).strip().lower()
+        if cleaned in VALID_BUSINESS_MODES:
+            return cleaned
+    return normalize_business_mode(tenant_mode)
+
+
 BUSINESS_MODE_HIDDEN_ADDONS: Dict[str, Tuple[str, ...]] = {
     "koi_farm": ("land_orchard", "palawija_cultivation"),
     "nila_farm": ("land_orchard", "palawija_cultivation"),

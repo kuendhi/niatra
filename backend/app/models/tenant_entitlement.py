@@ -173,3 +173,80 @@ class SubscriptionPlanFeature(Base):
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
 
     plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan", back_populates="features")
+
+
+class RentalPricingRule(Base):
+    """Aturan variasi harga & ketentuan sewa per cakupan (mode, add-on, outlet, vendor) & durasi."""
+
+    __tablename__ = "rental_pricing_rules"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.public_id"], ondelete="CASCADE"),
+        UniqueConstraint(
+            "scope_type",
+            "scope_target",
+            "duration_code",
+            name="uq_rental_pricing_scope_duration",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(
+        String(36), unique=True, nullable=False, default=generate_uuid, index=True
+    )
+    scope_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    scope_target: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    tenant_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    rule_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    duration_code: Mapped[str] = mapped_column(String(30), nullable=False, default="1_month")
+    duration_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    price_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    terms_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
+class VendorRentalContract(TenantMixin, Base):
+    """Riwayat penetapan paket sewa fleksibel per vendor/outlet beserta ketentuan & total Decimal(18,2)."""
+
+    __tablename__ = "vendor_rental_contracts"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.public_id"], ondelete="CASCADE"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    branch_public_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    plan_code: Mapped[str] = mapped_column(String(50), nullable=False)
+    business_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="koi_farm")
+    addon_codes_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    duration_code: Mapped[str] = mapped_column(String(30), nullable=False, default="1_month")
+    duration_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    base_plan_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    mode_adjustment_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    addons_total_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    outlet_adjustment_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    vendor_adjustment_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    final_total_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal("0.00")
+    )
+    terms_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="AKTIF")
+    created_by_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)

@@ -91,6 +91,8 @@ class UserProfileResponse(BaseModel):
     branch_id: Optional[str] = None
     branch_name: Optional[str] = None
     branch_logo_url: Optional[str] = None
+    vendor_business_mode: Optional[str] = None
+    branch_business_mode: Optional[str] = None
     signature_url: Optional[str] = None
     owner_signature_url: Optional[str] = None
     owner_signer_name: Optional[str] = None

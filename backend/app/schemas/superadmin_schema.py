@@ -1,6 +1,7 @@
 from datetime import datetime
-from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from typing import Any, List, Literal, Optional
+from pydantic import BaseModel, Field, field_validator
 
 from app.services.business_mode_service import BusinessModeCode
 
@@ -37,6 +38,21 @@ class UpdateVendorBusinessModeRequest(BaseModel):
     business_mode: BusinessModeCode
 
 
+class UpdateBranchBusinessModeRequest(BaseModel):
+    business_mode: Optional[str] = Field(default=None, max_length=32)
+
+
+class SuperAdminBranchItemResponse(BaseModel):
+    public_id: str
+    tenant_id: str
+    name: str
+    is_main: bool
+    is_active: bool
+    business_mode: Optional[str] = None
+    effective_business_mode: str = "koi_farm"
+    uses_vendor_default: bool = True
+
+
 class ResetOwnerPasswordRequest(BaseModel):
     new_pin: Optional[str] = Field(default=None, min_length=6, max_length=6)
     new_password: Optional[str] = Field(default=None, min_length=6, max_length=128)
@@ -62,4 +78,137 @@ class SuperAdminTenantResponse(BaseModel):
     notes: Optional[str]
     owner_name: Optional[str]
     owner_identifier: Optional[str]
+    branches: List[SuperAdminBranchItemResponse] = Field(default_factory=list)
     created_at: datetime
+
+
+def _coerce_decimal_signed(value: Any, label: str = "Nominal") -> Decimal:
+    if isinstance(value, (bool, float)):
+        raise ValueError(f"{label} wajib menggunakan angka/string Decimal presisi, bukan float.")
+    try:
+        dec = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{label} tidak valid.")
+    if not dec.is_finite():
+        raise ValueError(f"{label} harus berupa angka hingga.")
+    return dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+class RentalDurationPresetResponse(BaseModel):
+    duration_code: str
+    label: str
+    days: int
+    months: int
+
+
+class RentalPricingRuleResponse(BaseModel):
+    public_id: str
+    scope_type: Literal["mode", "addon", "outlet", "vendor"]
+    scope_target: str
+    tenant_id: Optional[str] = None
+    rule_name: str
+    duration_code: str
+    duration_days: int
+    price_amount: Decimal
+    terms_note: str = ""
+    is_active: bool = True
+    updated_at: Optional[datetime] = None
+
+
+class RentalPricingCatalogResponse(BaseModel):
+    durations: List[RentalDurationPresetResponse]
+    rules: List[RentalPricingRuleResponse]
+
+
+class RentalPricingRuleUpsertRequest(BaseModel):
+    scope_type: Literal["mode", "addon", "outlet", "vendor"]
+    scope_target: str = Field(..., min_length=1, max_length=80)
+    tenant_id: Optional[str] = Field(default=None, max_length=36)
+    rule_name: str = Field(..., min_length=2, max_length=120)
+    duration_code: Literal["1_month", "3_months", "6_months", "1_year", "custom"] = "1_month"
+    duration_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    price_amount: Decimal
+    terms_note: str = Field(default="", max_length=1000)
+    is_active: bool = True
+
+    @field_validator("price_amount", mode="before")
+    @classmethod
+    def _val_price_amount(cls, value: Any) -> Decimal:
+        return _coerce_decimal_signed(value, "Harga aturan sewa")
+
+
+class RentalQuoteRequest(BaseModel):
+    plan_code: str = Field(..., min_length=2, max_length=50)
+    duration_code: Literal["1_month", "3_months", "6_months", "1_year", "custom"] = "1_month"
+    duration_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    business_mode: Optional[BusinessModeCode] = None
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    addon_codes: Optional[List[str]] = None
+    start_at: Optional[datetime] = None
+    custom_override_total: Optional[Decimal] = None
+    extra_adjustment: Decimal = Decimal("0.00")
+    custom_terms_notes: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("custom_override_total", mode="before")
+    @classmethod
+    def _val_override(cls, value: Any) -> Optional[Decimal]:
+        if value is None or str(value).strip() == "":
+            return None
+        dec = _coerce_decimal_signed(value, "Total harga kustom")
+        if dec < Decimal("0.00"):
+            raise ValueError("Total harga kustom tidak boleh negatif.")
+        return dec
+
+    @field_validator("extra_adjustment", mode="before")
+    @classmethod
+    def _val_extra_adj(cls, value: Any) -> Decimal:
+        if value is None or str(value).strip() == "":
+            return Decimal("0.00")
+        return _coerce_decimal_signed(value, "Penyesuaian harga")
+
+
+class RentalContractAssignRequest(RentalQuoteRequest):
+    override_max_branches: Optional[int] = Field(default=None, ge=1, le=200)
+
+
+class RentalQuoteResponse(BaseModel):
+    tenant_public_id: str
+    branch_public_id: Optional[str] = None
+    plan_code: str
+    plan_name: str
+    business_mode: str
+    addon_codes: List[str] = Field(default_factory=list)
+    duration_code: str
+    duration_days: int
+    start_at: datetime
+    end_at: datetime
+    base_plan_price: Decimal
+    mode_adjustment_price: Decimal
+    addons_total_price: Decimal
+    outlet_adjustment_price: Decimal
+    vendor_adjustment_price: Decimal
+    final_total_price: Decimal
+    terms_notes: str = ""
+    applied_rules: List[str] = Field(default_factory=list)
+
+
+class VendorRentalContractResponse(BaseModel):
+    public_id: str
+    tenant_id: str
+    branch_public_id: Optional[str] = None
+    plan_code: str
+    business_mode: str
+    addon_codes: List[str] = Field(default_factory=list)
+    duration_code: str
+    duration_days: int
+    start_at: datetime
+    end_at: datetime
+    base_plan_price: Decimal
+    mode_adjustment_price: Decimal
+    addons_total_price: Decimal
+    outlet_adjustment_price: Decimal
+    vendor_adjustment_price: Decimal
+    final_total_price: Decimal
+    terms_notes: str = ""
+    status: str = "AKTIF"
+    created_at: Optional[datetime] = None

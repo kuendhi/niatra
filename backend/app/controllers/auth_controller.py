@@ -40,7 +40,11 @@ from app.schemas.auth_schema import (
     UserProfileResponse,
 )
 from app.services.audit_service import log_audit
-from app.services.business_mode_service import normalize_business_mode
+from app.services.business_mode_service import (
+    normalize_business_mode,
+    resolve_effective_business_mode,
+    validate_optional_branch_business_mode,
+)
 from app.services.entitlement_service import get_active_addons_summary, get_effective_permissions
 from app.services.integration_tester import get_active_payment_gateway_summaries
 from app.services.pos_finance_helpers import resolve_tenant_signer
@@ -169,11 +173,41 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
     effective_bio, tenant_bio, branch_bio = resolve_user_biometric_policy(db, user)
     owner_signature_url: Optional[str] = None
     owner_signer_name: Optional[str] = None
+
+    user_branch: Optional[Branch] = None
+    active_branch_name: Optional[str] = None
+    active_branch_logo_url: Optional[str] = None
+    branch_mode_override: Optional[str] = None
+    vendor_mode: Optional[str] = None
+
+    if user.tenant_id and user.branch_id:
+        user_branch = db.execute(
+            select(Branch).where(
+                Branch.tenant_id == user.tenant_id,
+                Branch.public_id == user.branch_id,
+            )
+        ).scalar_one_or_none()
+        if user_branch is not None:
+            active_branch_name = user_branch.name
+            raw_b_logo = (getattr(user_branch, "logo_path", None) or "").strip()
+            if raw_b_logo:
+                active_branch_logo_url = f"/{raw_b_logo.lstrip('/')}"
+            try:
+                branch_mode_override = validate_optional_branch_business_mode(
+                    getattr(user_branch, "business_mode", None)
+                )
+            except ValueError:
+                branch_mode_override = None
+
     if user.tenant_id:
         tenant = db.execute(
             select(Tenant).where(Tenant.public_id == user.tenant_id)
         ).scalar_one_or_none()
         if tenant is not None:
+            vendor_mode = normalize_business_mode(getattr(tenant, "business_mode", None))
+            effective_mode = resolve_effective_business_mode(
+                vendor_mode, branch_mode_override
+            )
             owner_sig_info = resolve_tenant_signer(
                 db,
                 tenant.public_id,
@@ -182,7 +216,9 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
             )
             owner_signature_url = owner_sig_info.get("signature_url")
             owner_signer_name = owner_sig_info.get("signer_name")
-            active_addons, effective_max_branches, _ = get_active_addons_summary(db, tenant)
+            active_addons, effective_max_branches, _ = get_active_addons_summary(
+                db, tenant, branch_business_mode=branch_mode_override
+            )
             setting_row = db.execute(
                 select(TenantSetting).where(TenantSetting.tenant_id == tenant.public_id)
             ).scalar_one_or_none()
@@ -207,7 +243,7 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
                 subscription_expires_at=ensure_utc(tenant.subscription_expires_at),
                 days_remaining=compute_days_remaining(tenant.subscription_expires_at),
                 max_branches=effective_max_branches,
-                business_mode=normalize_business_mode(getattr(tenant, "business_mode", None)),
+                business_mode=effective_mode,
                 is_public_marketplace=tenant.is_public_marketplace,
                 biometric_login_enabled=bool(getattr(tenant, "biometric_login_enabled", False)),
                 logo_url=f"/{tenant.logo_path.lstrip('/')}" if tenant.logo_path else None,
@@ -219,20 +255,6 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
             )
 
     effective_permissions, custom_role_name = get_effective_permissions(db, user)
-    active_branch_name: Optional[str] = None
-    active_branch_logo_url: Optional[str] = None
-    if user.tenant_id and user.branch_id:
-        user_branch = db.execute(
-            select(Branch).where(
-                Branch.tenant_id == user.tenant_id,
-                Branch.public_id == user.branch_id,
-            )
-        ).scalar_one_or_none()
-        if user_branch is not None:
-            active_branch_name = user_branch.name
-            raw_b_logo = (getattr(user_branch, "logo_path", None) or "").strip()
-            if raw_b_logo:
-                active_branch_logo_url = f"/{raw_b_logo.lstrip('/')}"
     resolved_email = user.email.strip().lower() if user.email else (
         user.identifier.strip().lower() if "@" in user.identifier else None
     )
@@ -257,6 +279,8 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
         branch_id=user.branch_id,
         branch_name=active_branch_name,
         branch_logo_url=active_branch_logo_url,
+        vendor_business_mode=vendor_mode,
+        branch_business_mode=branch_mode_override,
         signature_url=user_sig_url,
         owner_signature_url=owner_signature_url,
         owner_signer_name=owner_signer_name,

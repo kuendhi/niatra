@@ -20,6 +20,7 @@ import { MarketplacePage } from './pages/MarketplacePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PondsPage } from './pages/PondsPage'
 import { PosCashierPage } from './pages/PosCashierPage'
+import { SuperAdminModeAddonsPage } from './pages/SuperAdminModeAddonsPage'
 import { SuperAdminPackagesPage } from './pages/SuperAdminPackagesPage'
 import { SuperAdminPage } from './pages/SuperAdminPage'
 import { SyncQueuePage } from './pages/SyncQueuePage'
@@ -93,6 +94,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['superadmin']}>
                 <SuperAdminPackagesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/superadmin/mode-addons"
+            element={
+              <ProtectedRoute allowedRoles={['superadmin']}>
+                <SuperAdminModeAddonsPage />
               </ProtectedRoute>
             }
           />

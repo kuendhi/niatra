@@ -11,6 +11,10 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.branch_schema import BranchCreateRequest, BranchResponse, BranchUpdateRequest
 from app.services.audit_service import log_audit
+from app.services.business_mode_service import (
+    resolve_effective_business_mode,
+    validate_optional_branch_business_mode,
+)
 from app.services.entitlement_service import get_active_addons_summary
 from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.media_service import delete_uploaded_media_file, validate_and_save_branding_webp
@@ -25,14 +29,21 @@ def _client_ip(request: Request) -> Optional[str]:
     return request.client.host[:45] if request.client else None
 
 
-def _to_branch_response(branch: Branch) -> BranchResponse:
+def _to_branch_response(
+    branch: Branch, tenant_business_mode: Optional[str] = None
+) -> BranchResponse:
     raw_logo = (getattr(branch, "logo_path", None) or "").strip()
+    raw_mode = validate_optional_branch_business_mode(getattr(branch, "business_mode", None))
     return BranchResponse(
         public_id=branch.public_id,
         name=branch.name,
         address=branch.address,
         phone=branch.phone,
         logo_url=f"/{raw_logo.lstrip('/')}" if raw_logo else None,
+        business_mode=raw_mode,
+        effective_business_mode=resolve_effective_business_mode(
+            tenant_business_mode, raw_mode
+        ),
         is_main=branch.is_main,
         is_active=branch.is_active,
         biometric_login_enabled=branch.biometric_login_enabled,
@@ -41,15 +52,25 @@ def _to_branch_response(branch: Branch) -> BranchResponse:
     )
 
 
+def _to_branch_response_with_db(db: Session, branch: Branch) -> BranchResponse:
+    tenant_mode = db.execute(
+        select(Tenant.business_mode).where(Tenant.public_id == branch.tenant_id)
+    ).scalar_one_or_none()
+    return _to_branch_response(branch, tenant_mode)
+
+
 @router.get("", response_model=List[BranchResponse])
 def list_branches(
     current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
     db: Session = Depends(get_db),
 ) -> List[BranchResponse]:
+    tenant_mode = db.execute(
+        select(Tenant.business_mode).where(Tenant.public_id == current_user.tenant_id)
+    ).scalar_one_or_none()
     repo = TenantScopedRepository(db, Branch, current_user.tenant_id)
     stmt = repo.base_query().order_by(Branch.is_main.desc(), Branch.created_at.asc())
     rows = db.execute(stmt).scalars().all()
-    return [_to_branch_response(row) for row in rows]
+    return [_to_branch_response(row, tenant_mode) for row in rows]
 
 
 @router.post("", response_model=BranchResponse, status_code=status.HTTP_201_CREATED)
@@ -105,7 +126,7 @@ def create_branch(
     )
     db.commit()
     db.refresh(branch)
-    return _to_branch_response(branch)
+    return _to_branch_response_with_db(db, branch)
 
 
 @router.patch("/{public_id}", response_model=BranchResponse)
@@ -164,7 +185,7 @@ def update_branch(
     )
     db.commit()
     db.refresh(branch)
-    return _to_branch_response(branch)
+    return _to_branch_response_with_db(db, branch)
 
 
 @router.post("/{public_id}/logo", response_model=BranchResponse)
@@ -201,7 +222,7 @@ async def upload_branch_logo(
     db.refresh(branch)
     if old_path and old_path != new_path:
         delete_uploaded_media_file(old_path)
-    return _to_branch_response(branch)
+    return _to_branch_response_with_db(db, branch)
 
 
 @router.delete("/{public_id}/logo", response_model=BranchResponse)
@@ -234,7 +255,7 @@ def reset_branch_logo(
     db.refresh(branch)
     if old_path:
         delete_uploaded_media_file(old_path)
-    return _to_branch_response(branch)
+    return _to_branch_response_with_db(db, branch)
 
 
 @router.delete("/{public_id}")

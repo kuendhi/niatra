@@ -19,6 +19,7 @@ class Branch(TenantMixin, Base):
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     logo_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    business_mode: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, default=None)
     is_main: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     biometric_login_enabled: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=None)

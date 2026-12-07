@@ -9,6 +9,7 @@ from app.models.user import User
 from app.services.business_mode_service import (
     is_addon_allowed_for_business_mode,
     normalize_business_mode,
+    resolve_effective_business_mode,
 )
 from app.services.security_utils import slugify_name, utcnow, ensure_utc
 
@@ -182,10 +183,17 @@ def is_addon_enabled(db: Session, tenant_id: str, addon_code: str) -> Tuple[bool
     return True, "Aktif."
 
 
-def get_active_addons_summary(db: Session, tenant: Tenant) -> Tuple[List[str], int, List[TenantAddon]]:
+def get_active_addons_summary(
+    db: Session,
+    tenant: Tenant,
+    *,
+    branch_business_mode: Optional[str] = None,
+) -> Tuple[List[str], int, List[TenantAddon]]:
     """Kembalikan daftar kode add-on aktif serta batas maksimum cabang efektif."""
     addons = ensure_tenant_addons(db, tenant)
-    mode = normalize_business_mode(getattr(tenant, "business_mode", None))
+    mode = resolve_effective_business_mode(
+        getattr(tenant, "business_mode", None), branch_business_mode
+    )
     now = utcnow()
     active_codes: List[str] = []
     effective_max_branches = 1

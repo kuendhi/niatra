@@ -68,6 +68,8 @@ export interface UserProfile {
   branch_id: string | null
   branch_name?: string | null
   branch_logo_url?: string | null
+  vendor_business_mode?: BusinessMode | string | null
+  branch_business_mode?: BusinessMode | string | null
   is_active: boolean
   last_login_at: string | null
   tenant: TenantSummary | null
@@ -79,6 +81,17 @@ export interface UserProfile {
   biometric_login_enabled?: boolean
   tenant_biometric_enabled?: boolean
   branch_biometric_enabled?: boolean | null
+}
+
+export interface SuperAdminBranchItem {
+  public_id: string
+  tenant_id: string
+  name: string
+  is_main: boolean
+  is_active: boolean
+  business_mode: BusinessMode | string | null
+  effective_business_mode: BusinessMode | string
+  uses_vendor_default: boolean
 }
 
 export interface SuperAdminTenant {
@@ -101,6 +114,7 @@ export interface SuperAdminTenant {
   notes: string | null
   owner_name: string | null
   owner_identifier: string | null
+  branches?: SuperAdminBranchItem[]
   created_at: string
 }
 
@@ -418,6 +432,78 @@ export interface TenantAddonsSummary {
   addons: TenantAddonItem[]
   available_plans?: SubscriptionPlanItem[]
   catalog_addons?: AddonCatalogItem[]
+}
+
+export type RentalScopeType = 'mode' | 'addon' | 'outlet' | 'vendor'
+export type RentalDurationCode = '1_month' | '3_months' | '6_months' | '1_year' | 'custom'
+
+export interface RentalDurationPreset {
+  duration_code: RentalDurationCode
+  label: string
+  days: number
+  months: number
+}
+
+export interface RentalPricingRule {
+  public_id: string
+  scope_type: RentalScopeType
+  scope_target: string
+  tenant_id: string | null
+  rule_name: string
+  duration_code: RentalDurationCode
+  duration_days: number
+  price_amount: string | number
+  terms_note: string
+  is_active: boolean
+  updated_at: string | null
+}
+
+export interface RentalPricingCatalogResponse {
+  durations: RentalDurationPreset[]
+  rules: RentalPricingRule[]
+}
+
+export interface RentalQuote {
+  tenant_public_id: string
+  branch_public_id: string | null
+  plan_code: string
+  plan_name: string
+  business_mode: string
+  addon_codes: string[]
+  duration_code: RentalDurationCode
+  duration_days: number
+  start_at: string
+  end_at: string
+  base_plan_price: string | number
+  mode_adjustment_price: string | number
+  addons_total_price: string | number
+  outlet_adjustment_price: string | number
+  vendor_adjustment_price: string | number
+  final_total_price: string | number
+  terms_notes: string
+  applied_rules: string[]
+}
+
+export interface VendorRentalContract {
+  public_id: string
+  tenant_id: string
+  branch_public_id: string | null
+  plan_code: string
+  business_mode: string
+  addon_codes: string[]
+  duration_code: RentalDurationCode
+  duration_days: number
+  start_at: string
+  end_at: string
+  base_plan_price: string | number
+  mode_adjustment_price: string | number
+  addons_total_price: string | number
+  outlet_adjustment_price: string | number
+  vendor_adjustment_price: string | number
+  final_total_price: string | number
+  terms_notes: string
+  status: string
+  created_at: string | null
 }
 
 export interface AiProviderItem {
