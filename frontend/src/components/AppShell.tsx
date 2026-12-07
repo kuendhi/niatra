@@ -343,7 +343,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             <Link
               to="/app/sync-queue"
               aria-label={`Antrean Sinkronisasi (${pendingCount})`}
-              className={`inline-flex h-[28px] shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold ${syncBadgeClass}`}
+              className={`anim-bounce-btn inline-flex h-[28px] shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold ${syncBadgeClass}`}
             >
               {syncing ? (
                 <NiatraLogoLoader size="xs" showLabel={false} label="Menyinkronkan data..." />
@@ -367,7 +367,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             to="/app/account"
             data-testid="header-account-avatar-mobile"
             aria-label="Profil Akun Saya"
-            className="inline-flex h-[32px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--blue-water-bg-2)] pl-0.5 pr-2 hover:bg-[var(--aqua-soft)]"
+            className="anim-bounce-btn inline-flex h-[32px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--blue-water-bg-2)] pl-0.5 pr-2 hover:bg-[var(--aqua-soft)]"
           >
             {avatarSrc && !avatarBroken ? (
               <img
@@ -388,7 +388,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="inline-flex h-[32px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+            className="anim-bounce-btn inline-flex h-[32px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
           >
             Keluar
           </button>
@@ -405,7 +405,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       >
         <div className="flex min-h-0 flex-1 flex-col justify-start gap-1 overflow-y-auto overscroll-contain p-3.5">
           {/* Identitas Brand & Akun Sidebar PC */}
-          <div className="mb-3 hidden rounded-[14px] p-3.5 text-white lg:flex lg:flex-col lg:gap-2.5 pond-hero">
+          <div className="pond-hero anim-panel-enter mb-3 hidden rounded-[14px] p-3.5 text-white lg:flex lg:flex-col lg:gap-2.5">
             <div className="flex items-center gap-2.5">
               <img
                 src={effectiveLogoSrc}
@@ -426,7 +426,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             <Link
               to="/app/account"
               data-testid="header-account-avatar-desktop"
-              className="flex items-center gap-2 rounded-[10px] bg-white/12 px-2.5 py-1.5 transition hover:bg-white/20"
+              className="anim-bounce-btn flex items-center gap-2 rounded-[10px] bg-white/12 px-2.5 py-1.5 hover:bg-white/20"
             >
               {avatarSrc && !avatarBroken ? (
                 <img
@@ -454,7 +454,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           {showSyncBadge && (
             <Link
               to="/app/sync-queue"
-              className={`mb-2 hidden h-[28px] items-center justify-between rounded-full px-3 text-[11.5px] font-bold lg:flex ${syncBadgeClass}`}
+              className={`anim-bounce-btn mb-2 hidden h-[28px] items-center justify-between rounded-full px-3 text-[11.5px] font-bold lg:flex ${syncBadgeClass}`}
             >
               <span className="flex items-center gap-1.5">
                 {syncing ? (
@@ -509,7 +509,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                 key={item.to}
                 to={item.to}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex min-h-[44px] min-w-[60px] flex-1 shrink-0 flex-col items-center justify-center gap-0.5 px-1 text-[9.5px] leading-none transition lg:min-w-0 lg:flex-none lg:flex-row lg:justify-start lg:gap-2.5 lg:rounded-[12px] lg:px-3.5 lg:py-2 lg:text-[13.5px] ${
+                className={`anim-bounce-btn flex min-h-[44px] min-w-[60px] flex-1 shrink-0 flex-col items-center justify-center gap-0.5 px-1 text-[9.5px] leading-none lg:min-w-0 lg:flex-none lg:flex-row lg:justify-start lg:gap-2.5 lg:rounded-[12px] lg:px-3.5 lg:py-2 lg:text-[13.5px] ${
                   isActive
                     ? 'border-t-[3px] border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)] lg:border-t-0 lg:border-l-4'
                     : 'border-t-[3px] border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)] lg:border-t-0 lg:border-l-4 lg:border-l-transparent'
@@ -537,7 +537,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                       key={sub.to}
                       to={sub.to}
                       aria-current={subActive ? 'page' : undefined}
-                      className={`rounded-[10px] border-l-4 px-3 py-1.5 text-[12.5px] transition ${
+                      className={`anim-bounce-btn rounded-[10px] border-l-4 px-3 py-1.5 text-[12.5px] ${
                         subActive
                           ? 'border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)]'
                           : 'border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)]'
@@ -558,13 +558,13 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                 type="button"
                 aria-expanded={settingsMenuOpen}
                 onClick={() => setSettingsMenuOpen((prev) => !prev)}
-                className="flex w-full items-center justify-between px-3 py-1 text-left text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--blue-navy-text)]"
+                className="anim-bounce-btn flex w-full items-center justify-between px-3 py-1 text-left text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--blue-navy-text)]"
               >
                 <span>Pengaturan</span>
                 <span className="text-[11px]">{settingsMenuOpen ? '−' : '+'}</span>
               </button>
               {settingsMenuOpen && (
-                <div className="mt-1 flex flex-col gap-0.5">
+                <div className="anim-panel-enter mt-1 flex flex-col gap-0.5">
                   {desktopSettingsItems.map((sub) => {
                     const subActive =
                       sub.to === '/app/settings'
@@ -576,7 +576,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                         key={sub.to}
                         to={sub.to}
                         aria-current={subActive ? 'page' : undefined}
-                        className={`rounded-[10px] border-l-4 px-3 py-1.5 text-[12.5px] transition ${
+                        className={`anim-bounce-btn rounded-[10px] border-l-4 px-3 py-1.5 text-[12.5px] ${
                           subActive
                             ? 'border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)]'
                             : 'border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)]'
@@ -597,13 +597,13 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           <div className="flex items-center justify-between gap-1.5">
             <Link
               to="/terms-and-conditions"
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-2 text-center text-[11px] font-bold text-[#063A5E] hover:border-[#0A6EBD] hover:text-[#0A6EBD]"
+              className="anim-bounce-btn inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-2 text-center text-[11px] font-bold text-[#063A5E] hover:border-[#0A6EBD] hover:text-[#0A6EBD]"
             >
               T&amp;C
             </Link>
             <Link
               to="/terms-of-service"
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-2 text-center text-[11px] font-bold text-[#063A5E] hover:border-[#0A6EBD] hover:text-[#0A6EBD]"
+              className="anim-bounce-btn inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-2 text-center text-[11px] font-bold text-[#063A5E] hover:border-[#0A6EBD] hover:text-[#0A6EBD]"
             >
               ToS
             </Link>
@@ -611,7 +611,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="flex min-h-[44px] w-full items-center justify-center rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 text-[13px] font-bold text-[var(--danger)] hover:brightness-95"
+            className="anim-bounce-btn flex min-h-[44px] w-full items-center justify-center rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 text-[13px] font-bold text-[var(--danger)] hover:brightness-95"
           >
             Keluar Aplikasi
           </button>
@@ -624,7 +624,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           {sessionNeedsReauth ? (
             <div
               data-testid="shell-reauth-banner"
-              className="mb-3 flex flex-col gap-2 rounded-[14px] border border-[#F59E0B]/70 bg-[#FFFBEB] px-3.5 py-2.5 text-[#78350F] sm:flex-row sm:items-center sm:justify-between"
+              className="anim-panel-enter mb-3 flex flex-col gap-2 rounded-[14px] border border-[#F59E0B]/70 bg-[#FFFBEB] px-3.5 py-2.5 text-[#78350F] sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
                 <p className="text-[13px] font-extrabold leading-snug">
@@ -636,7 +636,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               </div>
               <Link
                 to="/login"
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-bold text-white hover:bg-[#063A5E]"
+                className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-bold text-white hover:bg-[#063A5E]"
               >
                 Login Ulang Sekarang
               </Link>
@@ -644,7 +644,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           ) : (!isOnline || isOfflineSession) ? (
             <div
               data-testid="shell-offline-banner"
-              className="mb-3 flex items-center justify-between gap-2 rounded-[14px] border border-[#2EC5E6]/60 bg-[#063A5E] px-3.5 py-2 text-white"
+              className="anim-panel-enter mb-3 flex items-center justify-between gap-2 rounded-[14px] border border-[#2EC5E6]/60 bg-[#063A5E] px-3.5 py-2 text-white"
             >
               <div className="min-w-0">
                 <p className="text-[12.5px] font-extrabold leading-snug">
@@ -656,7 +656,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               </div>
               <Link
                 to="/app/sync-queue"
-                className="inline-flex min-h-[40px] shrink-0 items-center rounded-[10px] bg-white/15 px-3 text-[11.5px] font-bold text-white hover:bg-white/25"
+                className="anim-bounce-btn inline-flex min-h-[40px] shrink-0 items-center rounded-[10px] bg-white/15 px-3 text-[11.5px] font-bold text-white hover:bg-white/25"
               >
                 Antrean ({pendingCount})
               </Link>

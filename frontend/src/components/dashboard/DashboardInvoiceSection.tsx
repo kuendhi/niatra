@@ -82,7 +82,7 @@ export function ReceiptPaymentWidgetCard({
   return (
     <div
       data-testid="widget-receipt-payments"
-      className="pond-card col-span-2 flex flex-col gap-2.5 border-[#0A6EBD]/25 bg-white p-3 lg:col-span-3 lg:p-4"
+      className="pond-card anim-panel-enter col-span-2 flex flex-col gap-2.5 border-[#0A6EBD]/25 bg-white p-3 lg:col-span-3 lg:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
@@ -105,7 +105,7 @@ export function ReceiptPaymentWidgetCard({
         <Link
           to="/app/invoices"
           data-testid="widget-receipt-open-invoices-btn"
-          className="pond-btn-secondary inline-flex min-h-[44px] shrink-0 items-center px-3.5 text-[12px]"
+          className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center px-3.5 text-[12px]"
         >
           Kelola Kuitansi &rarr;
         </Link>
@@ -116,7 +116,7 @@ export function ReceiptPaymentWidgetCard({
         <Link
           to="/app/invoices?mode=recurring"
           data-testid="widget-receipt-recurring-box"
-          className="flex items-center justify-between gap-2 rounded-[12px] border border-[#2EC5E6]/50 bg-[#EFF8FD] px-3 py-2.5 transition hover:border-[#0A6EBD]"
+          className="anim-bounce-card flex items-center justify-between gap-2 rounded-[12px] border border-[#2EC5E6]/50 bg-[#EFF8FD] px-3 py-2.5 hover:border-[#0A6EBD]"
         >
           <div className="min-w-0">
             <p className="pond-meta font-extrabold text-[#063A5E]">Rutin / Bulanan</p>
@@ -140,7 +140,7 @@ export function ReceiptPaymentWidgetCard({
         <Link
           to="/app/invoices?mode=one_time"
           data-testid="widget-receipt-onetime-box"
-          className="flex items-center justify-between gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#F8FCFF] px-3 py-2.5 transition hover:border-[#0A6EBD]"
+          className="anim-bounce-card flex items-center justify-between gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#F8FCFF] px-3 py-2.5 hover:border-[#0A6EBD]"
         >
           <div className="min-w-0">
             <p className="pond-meta font-extrabold text-[#063A5E]">Sekali Bayar</p>
@@ -499,7 +499,7 @@ export function DashboardInvoiceSection({
                   setQuickPayError('')
                 }}
                 data-testid="dashboard-quick-pay-toggle"
-                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] px-3.5 text-[12px] font-extrabold transition ${
+                className={`anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] px-3.5 text-[12px] font-extrabold ${
                   quickPayOpen
                     ? 'border border-[#063A5E] bg-[#D9F0FB] text-[#063A5E]'
                     : 'bg-[#063A5E] text-white shadow-sm hover:bg-[#0A6EBD]'
@@ -533,14 +533,14 @@ export function DashboardInvoiceSection({
                   setWizardError('')
                 }}
                 data-testid="dashboard-invoice-wizard-toggle"
-                className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center px-3.5 text-[12px] font-extrabold"
+                className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] items-center justify-center px-3.5 text-[12px] font-extrabold"
               >
                 {wizardOpen ? 'Tutup Buat Kuitansi' : '+ Buat Kuitansi'}
               </button>
               <Link
                 to="/app/invoices?estimate=1"
                 data-testid="dashboard-estimate-shortcut"
-                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/40 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+                className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/40 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
               >
                 Perkiraan Harga
               </Link>
@@ -548,7 +548,7 @@ export function DashboardInvoiceSection({
           )}
           <Link
             to="/app/invoices"
-            className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
+            className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
           >
             Daftar Kuitansi &rarr;
           </Link>
@@ -565,7 +565,7 @@ export function DashboardInvoiceSection({
       {quickPayOpen && canCreateInvoices && (
         <div
           data-testid="dashboard-quick-pay-box"
-          className="mt-3 space-y-2.5 rounded-[14px] border border-[#2EC5E6] bg-[#EFF8FD] p-3 lg:p-4"
+          className="anim-panel-enter mt-3 space-y-2.5 rounded-[14px] border border-[#2EC5E6] bg-[#EFF8FD] p-3 lg:p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -638,7 +638,7 @@ export function DashboardInvoiceSection({
                         state: { quickPayInvoice: inv },
                       })
                     }
-                    className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[12px] border border-[#D6EBF7] bg-white px-3 py-2 text-left transition hover:border-[#0A6EBD] hover:bg-[#F5FBFE]"
+                    className="anim-bounce-btn flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[12px] border border-[#D6EBF7] bg-white px-3 py-2 text-left hover:border-[#0A6EBD] hover:bg-[#F5FBFE]"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -687,7 +687,7 @@ export function DashboardInvoiceSection({
       {wizardOpen && canCreateInvoices && (
         <div
           data-testid="dashboard-invoice-wizard-box"
-          className="mt-3 space-y-3 rounded-[14px] border border-[#2EC5E6] bg-[#EFF8FD] p-3 lg:p-4"
+          className="anim-panel-enter mt-3 space-y-3 rounded-[14px] border border-[#2EC5E6] bg-[#EFF8FD] p-3 lg:p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[13px] font-extrabold text-[#063A5E]">

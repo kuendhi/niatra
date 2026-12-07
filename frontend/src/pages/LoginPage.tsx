@@ -644,7 +644,7 @@ export function LoginPage() {
           </p>
         </div>
 
-        <div className="space-y-2 rounded-[16px] bg-white/10 p-5">
+        <div className="anim-panel-enter space-y-2 rounded-[16px] bg-white/10 p-5">
           <p className="text-[13.5px] font-bold text-white">Siap langsung dipakai:</p>
           <ul className="space-y-1 text-[13px] text-[var(--aqua-soft)]">
             <li>• Login cepat 6 angka PIN otomatis masuk di kotak terakhir</li>
@@ -660,20 +660,20 @@ export function LoginPage() {
             <Link
               to="/"
               data-testid="login-back-home"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[var(--blue-deep)] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--blue-pond)] hover:text-[var(--blue-pond)] lg:text-[13px]"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[var(--blue-deep)] shadow-[var(--shadow-card)] hover:border-[var(--blue-pond)] hover:text-[var(--blue-pond)] lg:text-[13px]"
             >
               <span aria-hidden="true">&larr;</span>
               <span>Kembali ke Beranda</span>
             </Link>
             <Link
               to="/marketplace"
-              className="inline-flex min-h-[44px] items-center rounded-[12px] px-3 text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)] lg:text-[13px]"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center rounded-[12px] px-3 text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)] lg:text-[13px]"
             >
               Marketplace &rarr;
             </Link>
           </div>
 
-          <div className="pond-card-lg p-3.5 lg:p-7">
+          <div className="pond-card-lg anim-panel-enter p-3.5 lg:p-7">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <NiatraBrandMark sizeClass="h-9 w-9 p-1" />
@@ -686,7 +686,7 @@ export function LoginPage() {
                   type="button"
                   data-testid="login-clear-saved"
                   onClick={handleClearSavedIdentity}
-                  className="inline-flex min-h-[36px] items-center rounded-[10px] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+                  className="anim-bounce-btn inline-flex min-h-[36px] items-center rounded-[10px] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
                 >
                   Ganti akun
                 </button>
@@ -703,7 +703,7 @@ export function LoginPage() {
             {sessionNeedsReauth && (
               <div
                 data-testid="login-reauth-hint"
-                className="mt-2 rounded-[12px] border border-[#F59E0B]/70 bg-[#FFFBEB] px-3 py-2 text-[12px] font-semibold text-[#78350F]"
+                className="anim-panel-enter mt-2 rounded-[12px] border border-[#F59E0B]/70 bg-[#FFFBEB] px-3 py-2 text-[12px] font-semibold text-[#78350F]"
               >
                 <p className="font-extrabold">Perbarui Sesi Login Online</p>
                 <p className="mt-0.5 text-[11.5px] font-medium">
@@ -715,7 +715,7 @@ export function LoginPage() {
             {isOffline && (
               <div
                 data-testid="login-offline-hint"
-                className="mt-2 rounded-[12px] border border-[#2EC5E6]/70 bg-[#EFF8FD] px-3 py-2 text-[12px] font-semibold text-[#063A5E]"
+                className="anim-panel-enter mt-2 rounded-[12px] border border-[#2EC5E6]/70 bg-[#EFF8FD] px-3 py-2 text-[12px] font-semibold text-[#063A5E]"
               >
                 <p className="font-extrabold">Sedang Tidak Ada Internet (Mode Offline)</p>
                 <p className="mt-0.5 text-[11.5px] font-medium">
@@ -744,7 +744,7 @@ export function LoginPage() {
                             data-testid="login-saved-profile"
                             aria-pressed={isActive}
                             onClick={() => handleSelectSavedProfile(profile)}
-                            className={`flex min-h-[56px] w-full items-center gap-3 rounded-[14px] border-[1.5px] px-3 py-2 text-left transition ${
+                            className={`anim-bounce-card flex min-h-[56px] w-full items-center gap-3 rounded-[14px] border-[1.5px] px-3 py-2 text-left ${
                               isActive
                                 ? 'border-[#0A6EBD] bg-[#E6F4FB]'
                                 : 'border-[var(--border)] bg-white hover:border-[#0A6EBD]'
@@ -787,7 +787,7 @@ export function LoginPage() {
                       type="button"
                       data-testid="login-other-account"
                       onClick={handleUseOtherAccount}
-                      className="inline-flex min-h-[44px] items-center rounded-[10px] px-2 text-[12.5px] font-extrabold text-[#0A6EBD] underline underline-offset-4 hover:text-[#063A5E]"
+                      className="anim-bounce-btn inline-flex min-h-[44px] items-center rounded-[10px] px-2 text-[12.5px] font-extrabold text-[#0A6EBD] underline underline-offset-4 hover:text-[#063A5E]"
                     >
                       Ganti Akun / Input Akun Lain
                     </button>
@@ -799,7 +799,7 @@ export function LoginPage() {
                           type="button"
                           data-testid="login-forget-profile"
                           onClick={() => handleForgetSavedProfile(p)}
-                          className="inline-flex min-h-[44px] items-center rounded-[10px] px-2 text-[12px] font-bold text-[var(--text-muted)] hover:text-[var(--danger)]"
+                          className="anim-bounce-btn inline-flex min-h-[44px] items-center rounded-[10px] px-2 text-[12px] font-bold text-[var(--text-muted)] hover:text-[var(--danger)]"
                         >
                           Hapus dari HP ini
                         </button>
@@ -832,7 +832,7 @@ export function LoginPage() {
                       type="button"
                       data-testid="login-back-saved"
                       onClick={handleBackToSavedProfiles}
-                      className="inline-flex min-h-[44px] items-center self-start rounded-[10px] px-2 text-[12.5px] font-extrabold text-[#0A6EBD] underline underline-offset-4 hover:text-[#063A5E]"
+                      className="anim-bounce-btn inline-flex min-h-[44px] items-center self-start rounded-[10px] px-2 text-[12.5px] font-extrabold text-[#0A6EBD] underline underline-offset-4 hover:text-[#063A5E]"
                     >
                       Pilih Akun Tersimpan
                     </button>
@@ -850,7 +850,7 @@ export function LoginPage() {
                     data-testid="login-toggle-pin"
                     aria-pressed={showPinDigits}
                     onClick={() => setShowPinDigits((prev) => !prev)}
-                    className="inline-flex min-h-[36px] items-center rounded-lg px-2.5 text-[11.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+                    className="anim-bounce-btn inline-flex min-h-[36px] items-center rounded-lg px-2.5 text-[11.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
                   >
                     {showPinDigits ? 'Sembunyikan PIN' : 'Lihat PIN'}
                   </button>
@@ -919,7 +919,7 @@ export function LoginPage() {
                   role="alert"
                   aria-live="polite"
                   data-testid="login-error-alert"
-                  className="pond-body rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] p-2.5 font-semibold text-[var(--danger)]"
+                  className="anim-panel-enter pond-body rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] p-2.5 font-semibold text-[var(--danger)]"
                 >
                   {errorMessage}
                 </div>
@@ -932,7 +932,7 @@ export function LoginPage() {
                     data-testid="login-biometric-btn"
                     disabled={biometricBusy || submitting}
                     onClick={() => void handleBiometricLoginClick()}
-                    className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-[14px] border-[1.5px] border-[#0A6EBD] bg-[#E6F4FB] px-4 text-[13.5px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECFA] disabled:opacity-60"
+                    className="anim-bounce-btn flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-[14px] border-[1.5px] border-[#0A6EBD] bg-[#E6F4FB] px-4 text-[13.5px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA] disabled:opacity-60"
                   >
                     <svg
                       viewBox="0 0 24 24"

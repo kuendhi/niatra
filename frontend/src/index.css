@@ -42,6 +42,13 @@
   --shadow-card: 0 2px 12px rgba(6, 58, 94, 0.06);
   --shadow-card-hover: 0 8px 24px rgba(6, 58, 94, 0.10);
   --shadow-sticky: 0 -4px 20px rgba(6, 58, 94, 0.10);
+  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-bounce: linear(0, 0.43 13%, 0.91 31%, 1.07 49%, 1.02 68%, 0.99 84%, 1);
+  }
 }
 
 html {
@@ -528,4 +535,100 @@ dialog.niatra-native-dialog::backdrop {
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+/* Fondasi Animasi Bounce Ringan: Compositor-Only (transform & opacity — TASK_58A) */
+@keyframes niatraPanelTransform {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.98);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes niatraPanelOpacity {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.anim-bounce-btn {
+  touch-action: manipulation;
+  transition-property: transform, opacity;
+  transition-duration: 170ms, 140ms;
+  transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1), ease-out;
+  transition-timing-function: var(--ease-bounce), ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .anim-bounce-btn:hover:not(:disabled):not([aria-disabled="true"]) {
+    transform: translate3d(0, -1px, 0) scale(1.015);
+  }
+}
+
+.anim-bounce-btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.96);
+  transition-duration: 110ms, 110ms;
+}
+
+.anim-bounce-card {
+  touch-action: manipulation;
+  transition-property: transform, opacity;
+  transition-duration: 200ms, 160ms;
+  transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1), ease-out;
+  transition-timing-function: var(--ease-bounce), ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .anim-bounce-card:hover {
+    transform: translate3d(0, -2px, 0) scale(1.01);
+  }
+}
+
+.anim-bounce-card:active {
+  transform: scale(0.985);
+  transition-duration: 120ms, 120ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .anim-panel-enter {
+    animation:
+      niatraPanelTransform 220ms var(--ease-bounce) both,
+      niatraPanelOpacity 160ms ease-out both;
+  }
+
+  .anim-drawer-sheet {
+    transition-property: transform, opacity;
+    transition-duration: 210ms, 150ms;
+    transition-timing-function: var(--ease-bounce), ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-bounce-btn,
+  .anim-bounce-card {
+    transition-property: opacity;
+    transition-duration: 140ms;
+    transition-timing-function: ease-out;
+    transform: none !important;
+  }
+  .anim-bounce-btn:hover,
+  .anim-bounce-btn:active,
+  .anim-bounce-card:hover,
+  .anim-bounce-card:active {
+    transform: none !important;
+  }
+  .anim-panel-enter {
+    animation: niatraPanelOpacity 140ms ease-out both;
+  }
+  .anim-drawer-sheet {
+    transition-property: opacity;
+    transition-duration: 140ms;
+    transition-timing-function: ease-out;
+    transform: none !important;
+  }
 }

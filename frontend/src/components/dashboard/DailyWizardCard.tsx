@@ -105,7 +105,7 @@ export function DailyWizardCard() {
     return (
       <section
         data-testid="daily-wizard-collapsed"
-        className="pond-card flex items-center justify-between gap-2 px-3 py-2"
+        className="pond-card anim-panel-enter flex items-center justify-between gap-2 px-3 py-2"
       >
         <p className="text-[12.5px] font-bold text-[#063A5E]">
           Panduan Catat Harian disembunyikan
@@ -113,7 +113,7 @@ export function DailyWizardCard() {
         <button
           type="button"
           onClick={() => toggleHidden(false)}
-          className="inline-flex min-h-[34px] items-center rounded-[10px] bg-[#D9F0FB] px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#2EC5E6]/30"
+          className="anim-bounce-btn inline-flex min-h-[34px] items-center rounded-[10px] bg-[#D9F0FB] px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#2EC5E6]/30"
         >
           Tampilkan Wizard
         </button>
@@ -125,7 +125,7 @@ export function DailyWizardCard() {
     <section
       data-testid="daily-wizard-card"
       aria-label="Panduan Catat Harian"
-      className="rounded-[16px] border border-[#2EC5E6] bg-gradient-to-br from-[#EFF8FD] to-white p-[8px] shadow-[var(--shadow-card)] sm:p-3 lg:rounded-[20px] lg:p-4"
+      className="anim-panel-enter rounded-[16px] border border-[#2EC5E6] bg-gradient-to-br from-[#EFF8FD] to-white p-[8px] shadow-[var(--shadow-card)] sm:p-3 lg:rounded-[20px] lg:p-4"
     >
       <div className="flex items-start justify-between gap-2 px-0.5">
         <div className="min-w-0">
@@ -139,7 +139,7 @@ export function DailyWizardCard() {
         <button
           type="button"
           onClick={() => toggleHidden(true)}
-          className="shrink-0 rounded-[8px] px-2 py-1 text-[11px] font-bold text-[#5B7A8C] hover:bg-[#D9F0FB] hover:text-[#063A5E]"
+          className="anim-bounce-btn shrink-0 rounded-[8px] px-2 py-1 text-[11px] font-bold text-[#5B7A8C] hover:bg-[#D9F0FB] hover:text-[#063A5E]"
         >
           Sembunyikan
         </button>
@@ -147,7 +147,7 @@ export function DailyWizardCard() {
 
       <div className="mt-2.5 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3 lg:gap-3">
         {canSale && (
-          <div className="flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm transition hover:border-[#0A6EBD]">
+          <div className="anim-bounce-card flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm hover:border-[#0A6EBD]">
             <Link
               to="/app/wizard/sale"
               data-testid="wizard-btn-sale"
@@ -183,7 +183,7 @@ export function DailyWizardCard() {
         )}
 
         {canFinance && (
-          <div className="flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm transition hover:border-[#0284C7]">
+          <div className="anim-bounce-card flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm hover:border-[#0284C7]">
             <Link
               to="/app/wizard/income"
               data-testid="wizard-btn-income"
@@ -219,7 +219,7 @@ export function DailyWizardCard() {
         )}
 
         {canFinance && (
-          <div className="flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm transition hover:border-[#063A5E]">
+          <div className="anim-bounce-card flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm hover:border-[#063A5E]">
             <Link
               to="/app/wizard/expense"
               data-testid="wizard-btn-expense"

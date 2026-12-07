@@ -461,7 +461,7 @@ export function MobileBottomNavModal() {
         aria-modal="true"
         aria-labelledby={titleId}
         aria-hidden={!menuOpen}
-        className={`fixed inset-x-0 bottom-[52px] z-50 max-h-[68vh] overflow-y-auto overscroll-contain rounded-t-[16px] border-t border-[#D2E8F5] bg-white px-[8px] pt-[8px] pb-[10px] shadow-[0_-8px_24px_rgba(6,58,94,0.16)] transition-all duration-[180ms] ease-out ${
+        className={`anim-drawer-sheet fixed inset-x-0 bottom-[52px] z-50 max-h-[68vh] overflow-y-auto overscroll-contain rounded-t-[16px] border-t border-[#D2E8F5] bg-white px-[8px] pt-[8px] pb-[10px] shadow-[0_-8px_24px_rgba(6,58,94,0.16)] ${
           menuOpen
             ? 'pointer-events-auto translate-y-0 opacity-100'
             : 'pointer-events-none translate-y-4 opacity-0'
@@ -476,7 +476,7 @@ export function MobileBottomNavModal() {
           <button
             type="button"
             onClick={() => setMenuOpen(false)}
-            className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#E6F4FB] px-3.5 text-[12px] font-bold text-[#0A6EBD]"
+            className="anim-bounce-btn inline-flex min-h-[44px] items-center rounded-[10px] bg-[#E6F4FB] px-3.5 text-[12px] font-bold text-[#0A6EBD]"
           >
             Tutup
           </button>
@@ -491,7 +491,7 @@ export function MobileBottomNavModal() {
                 to={item.to}
                 tabIndex={menuOpen ? 0 : -1}
                 onClick={() => setMenuOpen(false)}
-                className="flex min-h-[68px] flex-col items-center justify-start rounded-[12px] py-1.5 transition hover:bg-[#EFF8FD]"
+                className="anim-bounce-card flex min-h-[68px] flex-col items-center justify-start rounded-[12px] py-1.5 hover:bg-[#EFF8FD]"
               >
                 <span
                   className={`mx-auto flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-xl transition ${
@@ -526,7 +526,7 @@ export function MobileBottomNavModal() {
                 title={item.label}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => setMenuOpen(false)}
-                className={`relative flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[12px] transition ${
+                className={`anim-bounce-btn relative flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[12px] ${
                   active
                     ? 'bg-[#E6F4FB] text-[#0A6EBD]'
                     : 'text-[#5B7A90] hover:bg-[#EFF8FD]'
@@ -556,7 +556,7 @@ export function MobileBottomNavModal() {
               ? { backgroundColor: '#063A5E' }
               : { background: 'linear-gradient(135deg, #063A5E, #0A6EBD)' }
           }
-          className="-mt-3 ml-1 flex h-[46px] w-[46px] shrink-0 flex-col items-center justify-center rounded-full border-2 border-white text-white shadow-[0_4px_12px_rgba(6,58,94,0.28)] transition-transform duration-[180ms] active:scale-95"
+          className="anim-bounce-btn -mt-3 ml-1 flex h-[46px] w-[46px] shrink-0 flex-col items-center justify-center rounded-full border-2 border-white text-white shadow-[0_4px_12px_rgba(6,58,94,0.28)]"
         >
           {menuOpen ? (
             <svg

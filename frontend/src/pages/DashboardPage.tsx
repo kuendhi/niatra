@@ -133,7 +133,7 @@ export function DashboardPage() {
     >
       <div className="flex flex-col gap-[8px] lg:gap-4">
         {/* Hero Owner & Pintas Utama Langsung ke Arus Kas */}
-        <section className="pond-hero rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
+        <section className="pond-hero anim-panel-enter rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
               <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
@@ -153,7 +153,7 @@ export function DashboardPage() {
                 <Link
                   to="/app/finance"
                   data-testid="dashboard-cashflow-shortcut"
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-white px-4 text-[13px] font-extrabold text-[#063A5E] shadow-sm transition hover:bg-[#D9F0FB] sm:flex-none"
+                  className="anim-bounce-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-white px-4 text-[13px] font-extrabold text-[#063A5E] shadow-sm hover:bg-[#D9F0FB] sm:flex-none"
                 >
                   <svg
                     aria-hidden="true"
@@ -176,7 +176,7 @@ export function DashboardPage() {
               {canViewPos && (
                 <Link
                   to="/app/pos"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/45 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                  className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/45 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                 >
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1">
                     <rect x="3" y="4" width="18" height="14" rx="2" />
@@ -190,13 +190,13 @@ export function DashboardPage() {
                 <>
                   <Link
                     to="/app/finance/incomes/new"
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
                     + Pemasukan
                   </Link>
                   <Link
                     to="/app/finance/expenses/new"
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
                     + Pengeluaran
                   </Link>
@@ -207,7 +207,7 @@ export function DashboardPage() {
                 <>
                   <Link
                     to="/app/invoices?new=1"
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
                     <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6" />
@@ -216,7 +216,7 @@ export function DashboardPage() {
                   </Link>
                   <Link
                     to="/app/customers/receivables"
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                   >
                     <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1">
                       <circle cx="12" cy="12" r="9" />
@@ -245,7 +245,7 @@ export function DashboardPage() {
             {canViewPos && (
               <Link
                 to="/app/pos"
-                className="pond-card flex min-h-[82px] flex-col justify-between p-3 hover:shadow-[var(--shadow-card-hover)]"
+                className="pond-card anim-bounce-card flex min-h-[82px] flex-col justify-between p-3 hover:shadow-[var(--shadow-card-hover)]"
               >
                 <span className="pond-chip pond-meta w-fit bg-[#0A6EBD] px-2 py-0.5 font-bold text-white">
                   Kasir
@@ -259,7 +259,7 @@ export function DashboardPage() {
             {canViewInventory && (
               <Link
                 to="/app/koi"
-                className="pond-card flex min-h-[82px] flex-col justify-between p-3 hover:shadow-[var(--shadow-card-hover)]"
+                className="pond-card anim-bounce-card flex min-h-[82px] flex-col justify-between p-3 hover:shadow-[var(--shadow-card-hover)]"
               >
                 <span className="pond-chip pond-meta w-fit bg-[#D9F0FB] px-2 py-0.5 font-bold text-[#0A6EBD]">
                   Stok Koi
@@ -270,7 +270,7 @@ export function DashboardPage() {
                 </div>
               </Link>
             )}
-            <div className="pond-card flex min-h-[82px] flex-col justify-between p-3">
+            <div className="pond-card anim-panel-enter flex min-h-[82px] flex-col justify-between p-3">
               <span className="pond-chip pond-meta w-fit bg-[#E6F4FB] px-2 py-0.5 font-bold text-[#063A5E]">
                 Status Akun
               </span>
@@ -290,7 +290,7 @@ export function DashboardPage() {
             {(!isOnline || summary?.is_cached_offline || pendingCount > 0 || syncing) && (
               <div
                 data-testid="dashboard-sync-status"
-                className="flex flex-col gap-2 rounded-[14px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3.5 py-2.5 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+                className="anim-panel-enter flex flex-col gap-2 rounded-[14px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3.5 py-2.5 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
                   <p className="text-[12.5px] font-extrabold leading-snug">
@@ -313,7 +313,7 @@ export function DashboardPage() {
                   {pendingCount > 0 && (
                     <Link
                       to="/app/sync-queue"
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                      className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
                     >
                       Antrean ({pendingCount})
                     </Link>
@@ -322,7 +322,7 @@ export function DashboardPage() {
                     type="button"
                     onClick={() => void loadSummary(true)}
                     disabled={refreshingStats}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E] disabled:opacity-60"
+                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E] disabled:opacity-60"
                   >
                     {refreshingStats ? 'Memuat...' : 'Segarkan'}
                   </button>
@@ -346,7 +346,7 @@ export function DashboardPage() {
             ) : (
               <section
                 data-testid="dashboard-net-card"
-                className={`pond-card border p-3 lg:p-4 ${
+                className={`pond-card anim-panel-enter border p-3 lg:p-4 ${
                   grossTodayStatus === 'loss'
                     ? 'border-[#DC2626]/35 bg-[#FEE2E2]/70'
                     : grossTodayStatus === 'profit'
@@ -452,7 +452,7 @@ export function DashboardPage() {
                   </p>
                   <Link
                     to="/app/finance/profit-loss"
-                    className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
+                    className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
                   >
                     Lihat Laba Rugi &rarr;
                   </Link>
@@ -483,7 +483,7 @@ export function DashboardPage() {
                 <Link
                   to="/app/pos"
                   data-testid="metric-today-sales"
-                  className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  className="pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Transaksi Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
@@ -502,7 +502,7 @@ export function DashboardPage() {
                 <Link
                   to="/app/finance/cash-flow"
                   data-testid="metric-today-cash"
-                  className="pond-card flex flex-col justify-between border border-[#2EC5E6]/50 bg-[#EFF8FD] p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  className="pond-card anim-bounce-card flex flex-col justify-between border border-[#2EC5E6]/50 bg-[#EFF8FD] p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#063A5E]">Pemasukan Cash Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#0A6EBD] lg:text-[19px]">
@@ -521,7 +521,7 @@ export function DashboardPage() {
                 <Link
                   to="/app/finance/incomes"
                   data-testid="metric-today-income"
-                  className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  className="pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Pemasukan Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
@@ -538,7 +538,7 @@ export function DashboardPage() {
                 <Link
                   to="/app/finance/expenses"
                   data-testid="metric-today-expense"
-                  className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  className="pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Pengeluaran Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#B45309] lg:text-[19px]">
@@ -555,7 +555,7 @@ export function DashboardPage() {
                 <Link
                   to="/app/customers/receivables"
                   data-testid="metric-total-receivables"
-                  className={`pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4 ${
+                  className={`pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4 ${
                     (summary?.overdue_customers_count ?? 0) > 0
                       ? 'border-[#DC2626]/35 bg-[#FEE2E2]/45'
                       : ''
@@ -589,7 +589,7 @@ export function DashboardPage() {
                 <Link
                   to="/app/finance/recurring-expenses"
                   data-testid="metric-monthly-obligations"
-                  className="pond-card flex flex-col justify-between p-2.5 transition hover:shadow-[var(--shadow-card-hover)] lg:p-4"
+                  className="pond-card anim-bounce-card flex flex-col justify-between p-2.5 hover:shadow-[var(--shadow-card-hover)] lg:p-4"
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Tanggungan / Bulan</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">

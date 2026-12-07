@@ -32,7 +32,7 @@ export function BottomSheetModal({ open, title, onClose, children }: BottomSheet
       }}
     >
       <div
-        className="flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[16px] bg-[var(--white)] shadow-[var(--shadow-card-hover)] md:max-w-xl md:rounded-[20px]"
+        className="anim-panel-enter flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[16px] bg-[var(--white)] shadow-[var(--shadow-card-hover)] md:max-w-xl md:rounded-[20px]"
       >
         <div className="flex flex-col border-b border-[var(--border)] px-2.5 pt-2 pb-2 md:px-6 md:pt-4 md:pb-3">
           <div
@@ -47,7 +47,7 @@ export function BottomSheetModal({ open, title, onClose, children }: BottomSheet
               type="button"
               onClick={onClose}
               aria-label="Tutup jendela"
-              className="inline-flex h-[36px] items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)] lg:h-[40px] lg:text-[13px]"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)] lg:text-[13px]"
             >
               Tutup
             </button>
