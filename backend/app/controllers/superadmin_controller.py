@@ -28,10 +28,15 @@ from app.schemas.superadmin_schema import (
     CreateVendorRequest,
     ResetOwnerPasswordRequest,
     SuperAdminTenantResponse,
+    UpdateVendorBusinessModeRequest,
     UpdateVendorSubscriptionRequest,
 )
 from app.services.accounting_service import ensure_tenant_coa
 from app.services.audit_service import log_audit
+from app.services.business_mode_service import (
+    normalize_business_mode,
+    validate_business_mode,
+)
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
 from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.package_catalog_service import (
@@ -84,6 +89,7 @@ def _to_superadmin_tenant_response(
         days_remaining=compute_days_remaining(tenant.subscription_expires_at),
         max_branches=tenant.max_branches,
         branch_count=int(branch_count or 0),
+        business_mode=normalize_business_mode(getattr(tenant, "business_mode", None)),
         is_public_marketplace=tenant.is_public_marketplace,
         is_active=tenant.is_active,
         notes=tenant.notes,
@@ -145,6 +151,7 @@ def create_vendor_tenant(
         subscription_start_at=now,
         subscription_expires_at=now + timedelta(days=payload.duration_days),
         max_branches=payload.max_branches,
+        business_mode=validate_business_mode(payload.business_mode),
         notes=payload.notes.strip() if payload.notes else None,
         is_public_marketplace=False,
         is_active=True,
@@ -222,6 +229,7 @@ def create_vendor_tenant(
             "subscription_plan": tenant.subscription_plan,
             "subscription_expires_at": tenant.subscription_expires_at,
             "max_branches": tenant.max_branches,
+            "business_mode": tenant.business_mode,
             "owner_identifier": owner.identifier,
         },
         ip_address=_client_ip(request),
@@ -253,6 +261,7 @@ def update_vendor_subscription(
         "subscription_status": tenant.subscription_status,
         "subscription_expires_at": ensure_utc(tenant.subscription_expires_at),
         "max_branches": tenant.max_branches,
+        "business_mode": normalize_business_mode(getattr(tenant, "business_mode", None)),
         "is_active": tenant.is_active,
         "notes": tenant.notes,
     }
@@ -282,6 +291,8 @@ def update_vendor_subscription(
         if mb_addon is not None:
             mb_addon.is_enabled = payload.max_branches > 1
             mb_addon.max_branches = max(1, payload.max_branches)
+    if payload.business_mode is not None:
+        tenant.business_mode = validate_business_mode(payload.business_mode)
     if payload.is_active is not None:
         tenant.is_active = payload.is_active
     if payload.notes is not None:
@@ -307,6 +318,7 @@ def update_vendor_subscription(
         "subscription_status": tenant.subscription_status,
         "subscription_expires_at": ensure_utc(tenant.subscription_expires_at),
         "max_branches": tenant.max_branches,
+        "business_mode": normalize_business_mode(getattr(tenant, "business_mode", None)),
         "is_active": tenant.is_active,
         "notes": tenant.notes,
     }
@@ -324,6 +336,63 @@ def update_vendor_subscription(
     db.commit()
     db.refresh(tenant)
     return _to_superadmin_tenant_response(db, tenant)
+
+
+def _handle_update_business_mode(
+    public_id: str,
+    payload: UpdateVendorBusinessModeRequest,
+    request: Request,
+    admin: User,
+    db: Session,
+) -> SuperAdminTenantResponse:
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vendor tidak ditemukan.",
+        )
+
+    before_mode = normalize_business_mode(getattr(tenant, "business_mode", None))
+    next_mode = validate_business_mode(payload.business_mode)
+    tenant.business_mode = next_mode
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=tenant.public_id,
+        action="SUPERADMIN_UPDATE_TENANT_BUSINESS_MODE",
+        entity_type="tenant",
+        entity_public_id=tenant.public_id,
+        before_data={"business_mode": before_mode},
+        after_data={"business_mode": next_mode},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(tenant)
+    return _to_superadmin_tenant_response(db, tenant)
+
+
+@router.put("/tenants/{public_id}/business-mode", response_model=SuperAdminTenantResponse)
+def superadmin_put_tenant_business_mode(
+    public_id: str,
+    payload: UpdateVendorBusinessModeRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SuperAdminTenantResponse:
+    return _handle_update_business_mode(public_id, payload, request, admin, db)
+
+
+@router.patch("/tenants/{public_id}/business-mode", response_model=SuperAdminTenantResponse)
+def superadmin_patch_tenant_business_mode(
+    public_id: str,
+    payload: UpdateVendorBusinessModeRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SuperAdminTenantResponse:
+    return _handle_update_business_mode(public_id, payload, request, admin, db)
 
 
 @router.post("/tenants/{public_id}/reset-owner-password")

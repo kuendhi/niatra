@@ -1,3 +1,5 @@
+import type { BusinessMode } from '../utils/businessModeConfig'
+
 export type UserRole = 'superadmin' | 'owner' | 'branch_admin' | 'staff'
 export type SubscriptionStatus = 'AKTIF' | 'EXPIRED' | 'SUSPENDED'
 export type PondWarehouseType = 'KOLAM' | 'GUDANG'
@@ -14,6 +16,7 @@ export interface TenantSummary {
   subscription_expires_at: string
   days_remaining: number
   max_branches: number
+  business_mode?: BusinessMode | string
   is_public_marketplace: boolean
   biometric_login_enabled?: boolean
   logo_url?: string | null
@@ -92,6 +95,7 @@ export interface SuperAdminTenant {
   days_remaining: number
   max_branches: number
   branch_count: number
+  business_mode?: BusinessMode | string
   is_public_marketplace: boolean
   is_active: boolean
   notes: string | null
@@ -112,6 +116,7 @@ export interface TenantSettings {
   subscription_expires_at: string
   days_remaining: number
   max_branches: number
+  business_mode?: BusinessMode | string
   is_public_marketplace: boolean
   biometric_login_enabled?: boolean
   logo_url?: string | null
@@ -196,6 +201,7 @@ export interface MarketplaceSettings {
   store_slug: string | null
   store_city: string | null
   store_whatsapp: string | null
+  business_mode?: BusinessMode | string
   owner_signature_url?: string | null
   owner_signer_name?: string | null
 }
@@ -260,6 +266,7 @@ export interface ProfileSettings {
   store_slug: string | null
   store_city: string | null
   store_whatsapp: string | null
+  business_mode?: BusinessMode | string
   owner_signature_url?: string | null
   owner_signer_name?: string | null
 }

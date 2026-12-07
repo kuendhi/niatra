@@ -66,6 +66,7 @@ class TenantSummary(BaseModel):
     subscription_expires_at: datetime
     days_remaining: int
     max_branches: int
+    business_mode: str = "koi_farm"
     is_public_marketplace: bool
     biometric_login_enabled: bool = False
     logo_url: Optional[str] = None

@@ -30,6 +30,7 @@ class ProfileSettingsResponse(BaseModel):
     store_slug: Optional[str]
     store_city: Optional[str]
     store_whatsapp: Optional[str]
+    business_mode: str = "koi_farm"
     owner_signature_url: Optional[str] = None
     owner_signer_name: Optional[str] = None
     active_payment_gateways: List[ActivePaymentGatewaySummary] = Field(default_factory=list)

@@ -33,6 +33,7 @@ class Tenant(Base):
     subscription_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     subscription_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     max_branches: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    business_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="koi_farm")
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     is_public_marketplace: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

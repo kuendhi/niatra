@@ -37,6 +37,7 @@ from app.schemas.settings_schema import (
 )
 from app.services.ai_recap_service import resolve_tenant_ai_credentials
 from app.services.audit_service import log_audit
+from app.services.business_mode_service import normalize_business_mode
 from app.services.entitlement_service import get_effective_permissions
 from app.services.integration_tester import get_active_payment_gateway_summaries
 from app.services.media_service import (
@@ -148,6 +149,7 @@ def _to_profile_response(
         store_slug=tenant.store_slug or tenant.slug,
         store_city=tenant.store_city or tenant.city,
         store_whatsapp=tenant.store_whatsapp or tenant.phone_wa,
+        business_mode=normalize_business_mode(getattr(tenant, "business_mode", None)),
         owner_signature_url=owner_sig_url,
         owner_signer_name=owner_signer_name,
         active_payment_gateways=active_payment_gateways or [],

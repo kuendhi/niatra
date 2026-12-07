@@ -1041,6 +1041,21 @@ def _ensure_phase65a_signature_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase67a_business_mode_column() -> None:
+    """Tambahkan kolom tenants.business_mode secara idempoten dengan default aman 'koi_farm'."""
+    inspector = inspect(engine)
+    if not inspector.has_table("tenants"):
+        return
+    t_cols = {c["name"] for c in inspector.get_columns("tenants")}
+    if "business_mode" not in t_cols:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE tenants ADD COLUMN business_mode VARCHAR(32) NOT NULL DEFAULT 'koi_farm'"
+                )
+            )
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1072,6 +1087,7 @@ def run_migrations() -> None:
     _ensure_phase55a_attachment_columns()
     _ensure_phase64a_branch_logo_column()
     _ensure_phase65a_signature_columns()
+    _ensure_phase67a_business_mode_column()
     _ensure_all_tenants_coa()
 
 

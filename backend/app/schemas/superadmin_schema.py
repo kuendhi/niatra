@@ -2,6 +2,8 @@ from datetime import datetime
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
+from app.services.business_mode_service import BusinessModeCode
+
 
 class CreateVendorRequest(BaseModel):
     farm_name: str = Field(..., min_length=2, max_length=150)
@@ -16,6 +18,7 @@ class CreateVendorRequest(BaseModel):
     subscription_plan: str = Field(default="BASIC", min_length=2, max_length=50)
     duration_days: int = Field(default=30, ge=1, le=3650)
     max_branches: int = Field(default=1, ge=1, le=100)
+    business_mode: BusinessModeCode = "koi_farm"
     notes: Optional[str] = Field(default=None, max_length=1000)
 
 
@@ -25,8 +28,13 @@ class UpdateVendorSubscriptionRequest(BaseModel):
     subscription_expires_at: Optional[datetime] = None
     extend_days: Optional[int] = Field(default=None, ge=1, le=3650)
     max_branches: Optional[int] = Field(default=None, ge=1, le=100)
+    business_mode: Optional[BusinessModeCode] = None
     is_active: Optional[bool] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class UpdateVendorBusinessModeRequest(BaseModel):
+    business_mode: BusinessModeCode
 
 
 class ResetOwnerPasswordRequest(BaseModel):
@@ -48,6 +56,7 @@ class SuperAdminTenantResponse(BaseModel):
     days_remaining: int
     max_branches: int
     branch_count: int
+    business_mode: str = "koi_farm"
     is_public_marketplace: bool
     is_active: bool
     notes: Optional[str]

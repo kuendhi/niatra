@@ -40,6 +40,7 @@ from app.schemas.auth_schema import (
     UserProfileResponse,
 )
 from app.services.audit_service import log_audit
+from app.services.business_mode_service import normalize_business_mode
 from app.services.entitlement_service import get_active_addons_summary, get_effective_permissions
 from app.services.integration_tester import get_active_payment_gateway_summaries
 from app.services.pos_finance_helpers import resolve_tenant_signer
@@ -206,6 +207,7 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
                 subscription_expires_at=ensure_utc(tenant.subscription_expires_at),
                 days_remaining=compute_days_remaining(tenant.subscription_expires_at),
                 max_branches=effective_max_branches,
+                business_mode=normalize_business_mode(getattr(tenant, "business_mode", None)),
                 is_public_marketplace=tenant.is_public_marketplace,
                 biometric_login_enabled=bool(getattr(tenant, "biometric_login_enabled", False)),
                 logo_url=f"/{tenant.logo_path.lstrip('/')}" if tenant.logo_path else None,

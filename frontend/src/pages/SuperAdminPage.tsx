@@ -4,6 +4,11 @@ import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { ApiError, apiRequest } from '../services/api'
+import {
+  BUSINESS_MODE_OPTIONS,
+  getBusinessModeConfig,
+  type BusinessMode,
+} from '../utils/businessModeConfig'
 import { formatRupiah } from '../utils/formatters'
 import { useAuth } from '../stores/authStore'
 import type {
@@ -30,8 +35,10 @@ export function SuperAdminPage() {
   const [ownerIdentifier, setOwnerIdentifier] = useState('')
   const [ownerPassword, setOwnerPassword] = useState('')
   const [subscriptionPlan, setSubscriptionPlan] = useState('BASIC')
+  const [businessMode, setBusinessMode] = useState<BusinessMode>('koi_farm')
   const [durationDays, setDurationDays] = useState('30')
   const [maxBranches, setMaxBranches] = useState('1')
+  const [updatingModeId, setUpdatingModeId] = useState<string | null>(null)
 
   // State Reset Sandi Bottom-Sheet
   const [resetTarget, setResetTarget] = useState<SuperAdminTenant | null>(null)
@@ -100,6 +107,7 @@ export function SuperAdminPage() {
           owner_identifier: ownerIdentifier,
           owner_pin: ownerPassword,
           subscription_plan: subscriptionPlan,
+          business_mode: businessMode,
           duration_days: Number(durationDays) || 30,
           max_branches: Number(maxBranches) || 1,
         }),
@@ -112,6 +120,7 @@ export function SuperAdminPage() {
       setOwnerName('')
       setOwnerIdentifier('')
       setOwnerPassword('')
+      setBusinessMode('koi_farm')
       setDurationDays('30')
       setMaxBranches('1')
       setShowCreateModal(false)
@@ -476,16 +485,76 @@ export function SuperAdminPage() {
                           Owner: {tenant.owner_name || '-'} ({tenant.owner_identifier || '-'})
                         </p>
                       </div>
-                      <span
-                        className={`pond-chip pond-meta shrink-0 px-2 py-0.5 font-bold ${
-                          isHealthy
-                            ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
-                            : 'bg-[var(--danger-bg)] text-[var(--danger)]'
-                        }`}
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <span
+                          className={`pond-chip pond-meta px-2 py-0.5 font-bold ${
+                            isHealthy
+                              ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
+                              : 'bg-[var(--danger-bg)] text-[var(--danger)]'
+                          }`}
+                        >
+                          {tenant.subscription_status}
+                          {!tenant.is_active ? ' (Off)' : ''}
+                        </span>
+                        <span className="pond-chip pond-meta bg-[#EFF8FD] px-2 py-0.5 font-bold text-[#063A5E]">
+                          {getBusinessModeConfig(tenant.business_mode).label}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[#F7FBFE] px-2.5 py-2">
+                      <label
+                        htmlFor={`mode-${tenant.public_id}`}
+                        className="text-[11.5px] font-bold text-[#063A5E]"
                       >
-                        {tenant.subscription_status}
-                        {!tenant.is_active ? ' (Off)' : ''}
-                      </span>
+                        Mode Usaha:
+                      </label>
+                      <select
+                        id={`mode-${tenant.public_id}`}
+                        data-testid={`superadmin-business-mode-${tenant.public_id}`}
+                        disabled={updatingModeId === tenant.public_id}
+                        value={getBusinessModeConfig(tenant.business_mode).mode}
+                        onChange={async (e) => {
+                          const nextMode = e.target.value as BusinessMode
+                          setUpdatingModeId(tenant.public_id)
+                          setFeedback(null)
+                          try {
+                            const updated = await apiRequest<SuperAdminTenant>(
+                              `/superadmin/tenants/${tenant.public_id}/business-mode`,
+                              {
+                                method: 'PUT',
+                                body: JSON.stringify({ business_mode: nextMode }),
+                              },
+                            )
+                            setTenants((prev) =>
+                              prev.map((row) =>
+                                row.public_id === updated.public_id ? updated : row,
+                              ),
+                            )
+                            setFeedback({
+                              type: 'ok',
+                              text: `Mode usaha "${tenant.name}" diubah ke ${getBusinessModeConfig(nextMode).label}.`,
+                            })
+                          } catch (err) {
+                            setFeedback({
+                              type: 'err',
+                              text:
+                                err instanceof ApiError
+                                  ? err.message
+                                  : 'Gagal memperbarui mode usaha vendor.',
+                            })
+                          } finally {
+                            setUpdatingModeId(null)
+                          }
+                        }}
+                        className="pond-input min-h-[44px] min-w-[170px] flex-1 px-2.5 text-[12.5px] font-bold text-[#063A5E] disabled:opacity-60 sm:flex-initial"
+                      >
+                        {BUSINESS_MODE_OPTIONS.map((opt) => (
+                          <option key={opt.mode} value={opt.mode}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div className="mt-2 grid grid-cols-3 gap-1 rounded-[12px] bg-[var(--blue-water-bg-2)] p-2 text-center">
@@ -710,6 +779,24 @@ export function SuperAdminPage() {
                 ).map((plan) => (
                   <option key={plan.plan_code} value={plan.plan_code}>
                     {plan.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="business_mode" className="text-xs font-bold text-[var(--blue-navy-text)]">
+                Mode Usaha Vendor *
+              </label>
+              <select
+                id="business_mode"
+                name="business_mode"
+                value={businessMode}
+                onChange={(e) => setBusinessMode(e.target.value as BusinessMode)}
+                className="pond-input min-h-[44px] px-3 py-2"
+              >
+                {BUSINESS_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.mode} value={opt.mode}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
