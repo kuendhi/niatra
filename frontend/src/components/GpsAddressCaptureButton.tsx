@@ -267,7 +267,7 @@ export function GpsAddressCaptureButton({
         onClick={() => void handleCapture()}
         disabled={disabled || isCapturing}
         title="Ambil titik koordinat & alamat otomatis dari GPS HP"
-        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 py-2 text-sm font-semibold text-[#063A5E] transition-colors hover:bg-[#D5ECFA] disabled:cursor-not-allowed disabled:opacity-50"
+        className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#0A6EBD]/30 bg-[#E6F4FB] px-3.5 py-2 text-sm font-semibold text-[#063A5E] hover:bg-[#D5ECFA] disabled:cursor-not-allowed disabled:opacity-50"
       >
         <svg
           viewBox="0 0 24 24"

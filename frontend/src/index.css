@@ -150,15 +150,23 @@ p, li {
   border-radius: var(--radius-button);
   min-height: 42px;
   font-weight: 700;
-  transition: filter 150ms ease, transform 120ms ease;
+  touch-action: manipulation;
+  transition-property: transform, opacity;
+  transition-duration: 170ms, 140ms;
+  transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1), ease-out;
+  transition-timing-function: var(--ease-bounce), ease-out;
 }
 
-.pond-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .pond-btn-primary:hover:not(:disabled) {
+    opacity: 0.94;
+    transform: translate3d(0, -1px, 0) scale(1.012);
+  }
 }
 
 .pond-btn-primary:active:not(:disabled) {
-  transform: scale(0.99);
+  transform: scale(0.965);
+  transition-duration: 110ms, 110ms;
 }
 
 .pond-btn-secondary {
@@ -168,10 +176,23 @@ p, li {
   border-radius: var(--radius-button);
   min-height: 42px;
   font-weight: 700;
+  touch-action: manipulation;
+  transition-property: transform, opacity, background-color;
+  transition-duration: 170ms, 140ms, 140ms;
+  transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1), ease-out, ease-out;
+  transition-timing-function: var(--ease-bounce), ease-out, ease-out;
 }
 
-.pond-btn-secondary:hover:not(:disabled) {
-  background-color: var(--blue-water-bg-2);
+@media (hover: hover) and (pointer: fine) {
+  .pond-btn-secondary:hover:not(:disabled) {
+    background-color: var(--blue-water-bg-2);
+    transform: translate3d(0, -1px, 0) scale(1.012);
+  }
+}
+
+.pond-btn-secondary:active:not(:disabled) {
+  transform: scale(0.965);
+  transition-duration: 110ms, 110ms, 110ms;
 }
 
 .pond-card {
@@ -237,6 +258,17 @@ p, li {
   .no-print * {
     display: none !important;
     visibility: hidden !important;
+  }
+
+  .anim-bounce-btn,
+  .anim-bounce-card,
+  .anim-panel-enter,
+  .anim-drawer-sheet,
+  .pond-btn-primary,
+  .pond-btn-secondary {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
   }
 
   html:has(#niatra-a4-document),
@@ -610,7 +642,9 @@ dialog.niatra-native-dialog::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   .anim-bounce-btn,
-  .anim-bounce-card {
+  .anim-bounce-card,
+  .pond-btn-primary,
+  .pond-btn-secondary {
     transition-property: opacity;
     transition-duration: 140ms;
     transition-timing-function: ease-out;
@@ -619,7 +653,11 @@ dialog.niatra-native-dialog::backdrop {
   .anim-bounce-btn:hover,
   .anim-bounce-btn:active,
   .anim-bounce-card:hover,
-  .anim-bounce-card:active {
+  .anim-bounce-card:active,
+  .pond-btn-primary:hover,
+  .pond-btn-primary:active,
+  .pond-btn-secondary:hover,
+  .pond-btn-secondary:active {
     transform: none !important;
   }
   .anim-panel-enter {

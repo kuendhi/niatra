@@ -53,7 +53,7 @@ export function PublicLegalFooter({
           <Link
             to="/terms-and-conditions"
             data-testid={tcTestId}
-            className="inline-flex min-h-[44px] items-center justify-center px-1 text-[12px] font-bold text-[#0A6EBD] underline underline-offset-4 transition hover:text-[#063A5E]"
+            className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center px-1 text-[12px] font-bold text-[#0A6EBD] underline underline-offset-4 hover:text-[#063A5E]"
           >
             Terms &amp; Conditions
           </Link>
@@ -63,7 +63,7 @@ export function PublicLegalFooter({
           <Link
             to="/terms-of-service"
             data-testid={tosTestId}
-            className="inline-flex min-h-[44px] items-center justify-center px-1 text-[12px] font-bold text-[#0A6EBD] underline underline-offset-4 transition hover:text-[#063A5E]"
+            className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center px-1 text-[12px] font-bold text-[#0A6EBD] underline underline-offset-4 hover:text-[#063A5E]"
           >
             Terms of Service
           </Link>

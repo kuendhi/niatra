@@ -66,8 +66,8 @@ export function SakReconcileAction({ onReconciled, compact = false }: SakReconci
         }}
         className={
           compact
-            ? 'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[#0A6EBD]/40 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] transition hover:bg-[#D5ECF8]'
-            : 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white shadow-sm transition hover:bg-[#063A5E]'
+            ? 'anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[#0A6EBD]/40 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D5ECF8]'
+            : 'anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white shadow-sm hover:bg-[#063A5E]'
         }
       >
         <svg
@@ -176,7 +176,7 @@ export function SakReconcileAction({ onReconciled, compact = false }: SakReconci
               data-testid="sak-reconcile-confirm-btn"
               disabled={busyMode !== 'idle'}
               onClick={() => void runReconcile(false)}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white transition hover:bg-[#063A5E] disabled:opacity-60"
+              className="anim-bounce-btn inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#063A5E] disabled:opacity-60"
             >
               {busyMode === 'apply' ? 'Sedang Menyinkronkan...' : 'Ya, Sinkronkan Sekarang'}
             </button>
@@ -185,7 +185,7 @@ export function SakReconcileAction({ onReconciled, compact = false }: SakReconci
               data-testid="sak-reconcile-preview-btn"
               disabled={busyMode !== 'idle'}
               onClick={() => void runReconcile(true)}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/40 bg-[#E6F4FB] px-3.5 text-[12.5px] font-bold text-[#063A5E] transition hover:bg-[#D5ECF8] disabled:opacity-60"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/40 bg-[#E6F4FB] px-3.5 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#D5ECF8] disabled:opacity-60"
             >
               {busyMode === 'preview' ? 'Memeriksa...' : 'Cek Dulu (Pratinjau)'}
             </button>
@@ -193,7 +193,7 @@ export function SakReconcileAction({ onReconciled, compact = false }: SakReconci
               type="button"
               disabled={busyMode !== 'idle'}
               onClick={() => setModalOpen(false)}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[var(--border)] bg-white px-3.5 text-[12.5px] font-bold text-[#0B2A3F] hover:bg-[#E6F4FB]/50 disabled:opacity-60"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[var(--border)] bg-white px-3.5 text-[12.5px] font-bold text-[#0B2A3F] hover:bg-[#E6F4FB]/50 disabled:opacity-60"
             >
               Batal
             </button>

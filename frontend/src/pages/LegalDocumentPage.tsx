@@ -143,7 +143,7 @@ export function LegalDocumentPage({ initialDoc }: LegalDocumentPageProps) {
         >
           <Link
             to="/"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[var(--border)] bg-white px-3.5 text-[12.5px] font-bold text-[var(--blue-deep)] shadow-[var(--shadow-card)] transition hover:border-[var(--blue-pond)] hover:text-[var(--blue-pond)]"
+            className="anim-bounce-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[var(--border)] bg-white px-3.5 text-[12.5px] font-bold text-[var(--blue-deep)] shadow-[var(--shadow-card)] hover:border-[var(--blue-pond)] hover:text-[var(--blue-pond)]"
           >
             <span aria-hidden="true">&larr;</span>
             <span>Beranda</span>
@@ -152,7 +152,7 @@ export function LegalDocumentPage({ initialDoc }: LegalDocumentPageProps) {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/marketplace"
-              className="inline-flex min-h-[44px] items-center rounded-[12px] border border-[var(--border)] bg-white px-3.5 text-[12.5px] font-bold text-[var(--blue-deep)] shadow-[var(--shadow-card)] transition hover:border-[var(--blue-pond)] hover:text-[var(--blue-pond)]"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center rounded-[12px] border border-[var(--border)] bg-white px-3.5 text-[12.5px] font-bold text-[var(--blue-deep)] shadow-[var(--shadow-card)] hover:border-[var(--blue-pond)] hover:text-[var(--blue-pond)]"
             >
               Marketplace
             </Link>
@@ -166,7 +166,7 @@ export function LegalDocumentPage({ initialDoc }: LegalDocumentPageProps) {
         </nav>
 
         {/* Hero Judul & Switch Tab Terms & Conditions <-> Terms of Service */}
-        <header className="pond-hero rounded-[18px] p-4 text-white lg:p-6">
+        <header className="pond-hero anim-panel-enter rounded-[18px] p-4 text-white lg:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="pond-chip inline-flex items-center bg-white/15 px-3 py-1 text-[11px] font-bold text-[var(--aqua-soft)]">
               Dokumen Legal Publik &bull; Akses Terbuka
@@ -192,7 +192,7 @@ export function LegalDocumentPage({ initialDoc }: LegalDocumentPageProps) {
               to="/terms-and-conditions"
               data-testid="legal-tab-tc"
               aria-current={isTermsConditions ? 'page' : undefined}
-              className={`inline-flex min-h-[44px] items-center justify-center rounded-[12px] px-4 text-[13px] font-extrabold transition ${
+              className={`anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] px-4 text-[13px] font-extrabold ${
                 isTermsConditions
                   ? 'bg-white text-[#063A5E] shadow-sm'
                   : 'border border-white/30 bg-white/10 text-white hover:bg-white/20'
@@ -204,7 +204,7 @@ export function LegalDocumentPage({ initialDoc }: LegalDocumentPageProps) {
               to="/terms-of-service"
               data-testid="legal-tab-tos"
               aria-current={!isTermsConditions ? 'page' : undefined}
-              className={`inline-flex min-h-[44px] items-center justify-center rounded-[12px] px-4 text-[13px] font-extrabold transition ${
+              className={`anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] px-4 text-[13px] font-extrabold ${
                 !isTermsConditions
                   ? 'bg-white text-[#063A5E] shadow-sm'
                   : 'border border-white/30 bg-white/10 text-white hover:bg-white/20'

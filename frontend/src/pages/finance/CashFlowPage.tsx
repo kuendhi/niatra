@@ -142,7 +142,7 @@ export function CashFlowPage() {
                 data-testid="cashflow-export-pdf-btn"
                 disabled={exportingPdf || loading}
                 onClick={() => void handleExportPdf()}
-                className="pond-btn-primary inline-flex min-h-[44px] items-center gap-1.5 px-4 text-[13px] font-extrabold disabled:opacity-60"
+                className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] items-center gap-1.5 px-4 text-[13px] font-extrabold disabled:opacity-60"
               >
                 <svg
                   aria-hidden="true"
@@ -164,7 +164,7 @@ export function CashFlowPage() {
           />
 
           {/* Filter Tambahan: Jenis Arus, Akun, & Pencarian */}
-          <section className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:px-4">
+          <section className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-2.5 lg:px-4">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -177,7 +177,7 @@ export function CashFlowPage() {
                   key={opt.key}
                   type="button"
                   onClick={() => setFlowType(opt.key)}
-                  className={`min-h-[38px] rounded-full px-3 text-[11.5px] font-extrabold transition ${
+                  className={`anim-bounce-btn min-h-[38px] rounded-full px-3 text-[11.5px] font-extrabold ${
                     flowType === opt.key
                       ? 'bg-[#063A5E] text-white'
                       : 'border border-[var(--border)] bg-white text-[#0B2A3F] hover:bg-[#E6F4FB]'

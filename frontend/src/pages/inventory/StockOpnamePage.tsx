@@ -459,8 +459,8 @@ export function StockOpnamePage() {
               </div>
               <button
                 type="button"
-                onClick={() => void loadAll()}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+              onClick={() => void loadAll()}
+                className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
               >
                 Segarkan
               </button>
@@ -511,7 +511,7 @@ export function StockOpnamePage() {
                             type="button"
                             data-testid={`opname-source-${src.code}`}
                             onClick={() => handleSelectSource(src.code)}
-                            className={`min-h-[44px] rounded-[12px] border px-3.5 py-2 text-left text-[12.5px] font-extrabold transition ${
+                            className={`anim-bounce-btn min-h-[44px] rounded-[12px] border px-3.5 py-2 text-left text-[12.5px] font-extrabold ${
                               active
                                 ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white shadow-sm'
                                 : 'border-[var(--border)] bg-[#EFF8FD] text-[#063A5E] hover:bg-[#D9F0FB]'
@@ -542,7 +542,7 @@ export function StockOpnamePage() {
                           <button
                             type="button"
                             onClick={handleAddAllInSource}
-                            className="min-h-[36px] rounded-[10px] border border-[#0A6EBD] bg-white px-2.5 text-[11px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                            className="anim-bounce-btn min-h-[36px] rounded-[10px] border border-[#0A6EBD] bg-white px-2.5 text-[11px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
                           >
                             + Pilih Semua
                           </button>
@@ -550,7 +550,7 @@ export function StockOpnamePage() {
                         <button
                           type="button"
                           onClick={() => setShowCustomForm((v) => !v)}
-                          className="min-h-[36px] rounded-[10px] border border-[#D6EBF7] bg-white px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                          className="anim-bounce-btn min-h-[36px] rounded-[10px] border border-[#D6EBF7] bg-white px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
                         >
                           {showCustomForm ? 'Tutup Form Baru' : '+ Item Baru Belum Tercatat'}
                         </button>

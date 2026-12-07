@@ -317,7 +317,7 @@ export function BarcodeCameraScannerModal({
       aria-labelledby={titleId}
       className="niatra-native-dialog m-auto w-[min(94vw,420px)] rounded-[20px] border border-[#D6EBF7] bg-white p-0 text-[#0B2A3F] shadow-[0_14px_40px_rgba(6,58,94,0.22)]"
     >
-      <div className="flex flex-col gap-2.5 p-3.5 sm:p-4">
+      <div className="anim-panel-enter flex flex-col gap-2.5 p-3.5 sm:p-4">
         <div className="flex items-start justify-between gap-2 border-b border-[#EAF4FA] pb-2">
           <div className="min-w-0">
             <h1 id={titleId} className="text-[15px] font-extrabold text-[#063A5E]">
@@ -331,7 +331,7 @@ export function BarcodeCameraScannerModal({
               stopCameraResources()
               onClose()
             }}
-            className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-[10px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+            className="anim-bounce-btn inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-[10px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
           >
             Tutup
           </button>

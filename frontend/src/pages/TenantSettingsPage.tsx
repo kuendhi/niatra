@@ -176,7 +176,7 @@ export function TenantSettingsPage() {
                   tabIndex={selected ? 0 : -1}
                   onClick={() => selectTab(tab.id)}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  className={`relative h-[34px] shrink-0 rounded-[10px] border px-3 text-[12.5px] font-bold whitespace-nowrap transition lg:px-4 lg:text-[13px] ${
+                  className={`anim-bounce-btn relative h-[34px] shrink-0 rounded-[10px] border px-3 text-[12.5px] font-bold whitespace-nowrap lg:px-4 lg:text-[13px] ${
                     selected
                       ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white shadow-sm'
                       : 'border-[var(--border)] bg-white text-[var(--blue-navy-text)] hover:border-[var(--blue-pond)]/40'
@@ -212,7 +212,7 @@ export function TenantSettingsPage() {
         {loading ? (
           <CardLoadingSkeleton variant="detail" label="Menyiapkan pengaturan Farm / Usaha..." />
         ) : (
-          <div role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`}>
+          <div role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} className="anim-panel-enter">
             {activeTab === 'profile' && (
               <ProfileSettingsTab
                 profile={profile}

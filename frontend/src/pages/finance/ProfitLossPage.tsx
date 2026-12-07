@@ -133,7 +133,7 @@ export function ProfitLossPage() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
+              <div className="anim-panel-enter grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4">
                 <div className="pond-card p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Pendapatan Usaha</p>
                   <p className="mt-0.5 text-[15px] font-extrabold text-[var(--blue-deep)] lg:text-[20px]">

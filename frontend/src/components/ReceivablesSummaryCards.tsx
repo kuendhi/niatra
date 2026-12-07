@@ -99,7 +99,7 @@ export function ReceivablesSummaryCards({
   let cumulativeOffset = 0
 
   return (
-    <div className="flex flex-col gap-[8px] lg:gap-3" data-testid="receivables-summary-cards">
+    <div className="anim-panel-enter flex flex-col gap-[8px] lg:gap-3" data-testid="receivables-summary-cards">
       {/* 3 Kartu Metrik Utama */}
       <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-3">
         {/* Sudah Lunas */}

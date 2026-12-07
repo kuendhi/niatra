@@ -123,7 +123,7 @@ export function BalanceSheetPage() {
           ) : (
             <>
               {/* Kartu Ringkasan Atas selaras dengan urutan rincian bawah */}
-              <div className="grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-4">
+              <div className="anim-panel-enter grid grid-cols-1 gap-[6px] sm:grid-cols-3 lg:gap-4">
                 <div className="pond-card p-2.5 lg:p-4">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Total Aset</p>
                   <p className="mt-0.5 text-[16px] font-extrabold text-[var(--blue-pond)] lg:text-[21px]">

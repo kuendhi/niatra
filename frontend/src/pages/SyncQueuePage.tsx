@@ -208,11 +208,11 @@ export function SyncQueuePage() {
     <AppShell title="Data Lokal & Antrean" subtitle="Penyimpanan Offline">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-[8px] lg:gap-4">
         {/* Header Halaman Penuh */}
-        <section className="pond-card flex flex-wrap items-center justify-between gap-2 p-[8px] lg:p-4">
+        <section className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-[8px] lg:p-4">
           <div className="flex min-w-0 items-center gap-2">
             <Link
               to="/app"
-              className="inline-flex min-h-[44px] shrink-0 items-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+              className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[12px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
             >
               &larr; Kembali
             </Link>
@@ -229,7 +229,7 @@ export function SyncQueuePage() {
             disabled={syncing}
             data-testid="sync-now-manual-btn"
             onClick={() => void handleManualSync()}
-            className="pond-btn-primary inline-flex min-h-[46px] w-full items-center justify-center gap-2 px-4 text-[13px] font-extrabold disabled:opacity-55 sm:w-auto"
+            className="pond-btn-primary anim-bounce-btn inline-flex min-h-[46px] w-full items-center justify-center gap-2 px-4 text-[13px] font-extrabold disabled:opacity-55 sm:w-auto"
           >
             {syncing && <NiatraLogoLoader size="xs" showLabel={false} label="Sedang menyinkronkan..." />}
             <span>{syncing ? 'Menyinkronkan...' : 'Sinkronisasi Sekarang'}</span>
@@ -240,7 +240,7 @@ export function SyncQueuePage() {
         <section
           aria-label="Pengaturan Auto Sinkronisasi"
           data-testid="auto-sync-control-card"
-          className="pond-card flex flex-col gap-2.5 border-[#0A6EBD]/25 bg-white p-3 lg:p-4"
+          className="pond-card anim-panel-enter flex flex-col gap-2.5 border-[#0A6EBD]/25 bg-white p-3 lg:p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0 flex-1">

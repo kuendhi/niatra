@@ -44,7 +44,7 @@ export function SevenDayCashflowChart({ series }: SevenDayChartProps) {
   return (
     <div
       data-testid="dashboard-7d-chart"
-      className="pond-card flex flex-col gap-2.5 p-3 lg:p-4"
+      className="pond-card anim-panel-enter flex flex-col gap-2.5 p-3 lg:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -213,7 +213,7 @@ export function TodayCashVsReceivableChart({
   return (
     <div
       data-testid="dashboard-cash-debt-chart"
-      className="pond-card flex flex-col justify-between gap-2.5 p-3 lg:p-4"
+      className="pond-card anim-panel-enter flex flex-col justify-between gap-2.5 p-3 lg:p-4"
     >
       <div>
         <h2 className="text-[14px] font-extrabold text-[#063A5E] lg:text-[15.5px]">

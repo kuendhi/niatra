@@ -209,7 +209,7 @@ export function AiRecapLogPage() {
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
           {/* Header Sederhana & 2 Tombol Insight Terpisah */}
-          <section className="pond-card flex flex-col gap-3 bg-[#E6F4FB] p-3 lg:p-4">
+          <section className="pond-card anim-panel-enter flex flex-col gap-3 bg-[#E6F4FB] p-3 lg:p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -251,7 +251,7 @@ export function AiRecapLogPage() {
                 <button
                   type="button"
                   onClick={() => void loadData()}
-                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+                  className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
                 >
                   Segarkan
                 </button>

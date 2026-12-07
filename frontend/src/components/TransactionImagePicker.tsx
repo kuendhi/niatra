@@ -259,7 +259,7 @@ export function TransactionImagePicker({
               type="button"
               data-testid={`${testId}-camera-btn`}
               onClick={() => cameraInputRef.current?.click()}
-              className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[12px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 font-bold text-[#063A5E] transition hover:bg-[#D9F0FB] ${
+              className={`anim-bounce-btn flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[12px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 font-bold text-[#063A5E] hover:bg-[#D9F0FB] ${
                 compact ? 'text-[12px]' : 'text-[12.5px]'
               }`}
             >
@@ -283,7 +283,7 @@ export function TransactionImagePicker({
               type="button"
               data-testid={`${testId}-btn`}
               onClick={() => galleryInputRef.current?.click()}
-              className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-[#2EC5E6] bg-white px-3 font-bold text-[#063A5E] transition hover:border-[#0A6EBD] hover:bg-[#EFF8FD] ${
+              className={`anim-bounce-btn flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-[#2EC5E6] bg-white px-3 font-bold text-[#063A5E] hover:border-[#0A6EBD] hover:bg-[#EFF8FD] ${
                 compact ? 'text-[12px]' : 'text-[12.5px]'
               }`}
             >
@@ -309,7 +309,7 @@ export function TransactionImagePicker({
                 type="button"
                 onClick={() => setCropSquare((prev) => !prev)}
                 aria-pressed={cropSquare}
-                className={`min-h-[44px] shrink-0 rounded-[12px] border px-2.5 text-[11px] font-bold transition ${
+                className={`anim-bounce-btn min-h-[44px] shrink-0 rounded-[12px] border px-2.5 text-[11px] font-bold ${
                   cropSquare
                     ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                     : 'border-[var(--border)] bg-white text-[#5B7A8C] hover:bg-[#EFF8FD]'
@@ -333,7 +333,7 @@ export function TransactionImagePicker({
       ) : (
         <div
           data-testid={`${testId}-preview-card`}
-          className="flex items-center gap-2.5 rounded-[12px] border border-[var(--border)] bg-[#F4FAFE] p-2"
+          className="anim-panel-enter flex items-center gap-2.5 rounded-[12px] border border-[var(--border)] bg-[#F4FAFE] p-2"
         >
           <img
             src={previewSrc}
@@ -357,14 +357,14 @@ export function TransactionImagePicker({
               <button
                 type="button"
                 onClick={() => cameraInputRef.current?.click()}
-                className="inline-flex min-h-[34px] items-center rounded-[8px] border border-[var(--border)] bg-white px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                className="anim-bounce-btn inline-flex min-h-[34px] items-center rounded-[8px] border border-[var(--border)] bg-white px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
               >
                 Foto Ulang
               </button>
               <button
                 type="button"
                 onClick={() => galleryInputRef.current?.click()}
-                className="inline-flex min-h-[34px] items-center rounded-[8px] border border-[var(--border)] bg-white px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                className="anim-bounce-btn inline-flex min-h-[34px] items-center rounded-[8px] border border-[var(--border)] bg-white px-2.5 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
               >
                 Pilih Galeri
               </button>
@@ -372,7 +372,7 @@ export function TransactionImagePicker({
                 type="button"
                 data-testid={`${testId}-remove-btn`}
                 onClick={handleRemove}
-                className="inline-flex min-h-[34px] items-center rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-2.5 text-[11px] font-bold text-[var(--danger)]"
+                className="anim-bounce-btn inline-flex min-h-[34px] items-center rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-2.5 text-[11px] font-bold text-[var(--danger)]"
               >
                 Hapus
               </button>

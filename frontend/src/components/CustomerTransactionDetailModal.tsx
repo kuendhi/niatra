@@ -114,14 +114,14 @@ export function CustomerTransactionDetailModal({
             type="button"
             data-testid="detail-modal-print-btn"
             onClick={() => window.print()}
-            className="min-h-[38px] rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-extrabold text-white hover:bg-[#1982D6]"
+            className="anim-bounce-btn min-h-[38px] rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-extrabold text-white hover:bg-[#1982D6]"
           >
             Cetak Rincian
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] rounded-[10px] border border-white/30 bg-white/10 px-3 text-[12px] font-bold text-white hover:bg-white/20"
+            className="anim-bounce-btn min-h-[38px] rounded-[10px] border border-white/30 bg-white/10 px-3 text-[12px] font-bold text-white hover:bg-white/20"
           >
             Tutup
           </button>

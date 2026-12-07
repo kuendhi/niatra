@@ -110,7 +110,7 @@ export function BranchesPage() {
   return (
     <AppShell title="Cabang Farm" subtitle={`Kuota ${branches.length}/${maxBranches} cabang`}>
       <div className="flex flex-col gap-[8px] lg:gap-4">
-        <section className="grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
+        <section className="anim-panel-enter grid grid-cols-2 gap-[6px] lg:grid-cols-3 lg:gap-4">
           <div className="pond-card p-2.5 lg:p-4">
             <p className="pond-meta font-semibold text-[var(--text-muted)]">Cabang Terpakai</p>
             <p className="pond-h1 mt-0.5 text-[var(--blue-pond)]">{branches.length}</p>

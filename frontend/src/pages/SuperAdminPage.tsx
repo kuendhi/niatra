@@ -293,7 +293,7 @@ export function SuperAdminPage() {
   return (
     <AppShell title="Panel Super Admin" subtitle={user?.full_name || 'Pemilik SaaS Niatra'}>
       <div className="flex flex-col gap-[8px] lg:gap-4">
-        <section className="pond-hero rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:flex lg:items-center lg:justify-between lg:rounded-[20px] lg:p-5">
+        <section className="pond-hero anim-panel-enter rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:flex lg:items-center lg:justify-between lg:rounded-[20px] lg:p-5">
           <div>
             <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
               Kontrol Vendor &amp; Masa Sewa SaaS
@@ -303,7 +303,7 @@ export function SuperAdminPage() {
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            className="mt-2.5 flex min-h-[42px] w-full items-center justify-center rounded-[14px] bg-[var(--white)] px-4 py-2 text-[12px] font-extrabold text-[var(--blue-pond)] shadow-sm hover:bg-[var(--aqua-soft)] lg:mt-0 lg:w-auto lg:text-[14px]"
+            className="anim-bounce-btn mt-2.5 flex min-h-[42px] w-full items-center justify-center rounded-[14px] bg-[var(--white)] px-4 py-2 text-[12px] font-extrabold text-[var(--blue-pond)] shadow-sm hover:bg-[var(--aqua-soft)] lg:mt-0 lg:w-auto lg:text-[14px]"
           >
             + Tambah Vendor Baru
           </button>
@@ -335,7 +335,7 @@ export function SuperAdminPage() {
             <button
               type="button"
               onClick={() => setShowPackagesPanel((prev) => !prev)}
-              className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
+              className="anim-bounce-btn flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
             >
               <div className="min-w-0">
                 <p className="text-[13.5px] font-extrabold text-[var(--blue-navy-text)]">
@@ -351,7 +351,7 @@ export function SuperAdminPage() {
             </button>
 
             {showPackagesPanel && (
-              <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-3">
+              <div className="anim-panel-enter mt-3 space-y-3 border-t border-[var(--border)] pt-3">
                 <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
                   {packagesCatalog.plans.map((plan) => {
                     const readyCount = plan.features.filter(
@@ -814,7 +814,7 @@ export function SuperAdminPage() {
                   type="button"
                   disabled={submitting}
                   onClick={() => void handleApplyPackage()}
-                  className="min-h-[44px] shrink-0 rounded-[12px] bg-[var(--blue-pond)] px-4 text-[12.5px] font-extrabold text-white hover:bg-[var(--blue-deep)] disabled:opacity-60"
+                  className="anim-bounce-btn min-h-[44px] shrink-0 rounded-[12px] bg-[var(--blue-pond)] px-4 text-[12.5px] font-extrabold text-white hover:bg-[var(--blue-deep)] disabled:opacity-60"
                 >
                   Terapkan Paket
                 </button>

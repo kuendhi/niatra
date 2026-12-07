@@ -149,7 +149,7 @@ export function FinanceHubPage() {
         />
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
-          <section className="pond-hero rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
+          <section className="pond-hero anim-panel-enter rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
@@ -162,13 +162,13 @@ export function FinanceHubPage() {
                   <>
                     <Link
                       to="/app/finance/incomes/new"
-                      className="inline-flex min-h-[38px] items-center rounded-[12px] bg-white px-3 text-[12px] font-extrabold text-[var(--blue-pond)] shadow-sm hover:bg-[var(--aqua-soft)]"
+                      className="anim-bounce-btn inline-flex min-h-[38px] items-center rounded-[12px] bg-white px-3 text-[12px] font-extrabold text-[var(--blue-pond)] shadow-sm hover:bg-[var(--aqua-soft)]"
                     >
                       + Catat Pemasukan
                     </Link>
                     <Link
                       to="/app/finance/expenses/new"
-                      className="inline-flex min-h-[38px] items-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                      className="anim-bounce-btn inline-flex min-h-[38px] items-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
                     >
                       + Catat Biaya
                     </Link>
@@ -181,7 +181,7 @@ export function FinanceHubPage() {
           {canViewFinance && (
             <section
               aria-label="Ringkasan Keuangan Bulan Ini"
-              className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4"
+              className="anim-panel-enter grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-4"
             >
               <div className="pond-card p-2.5 lg:p-4">
                 <p className="pond-meta font-semibold text-[var(--text-muted)]">Omzet Bulan Ini</p>
@@ -262,7 +262,7 @@ export function FinanceHubPage() {
               <Link
                 key={card.to}
                 to={card.to}
-                className="pond-card flex min-h-[88px] flex-col justify-between p-2.5 transition hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[112px] lg:p-4"
+                className="pond-card anim-bounce-card flex min-h-[88px] flex-col justify-between p-2.5 hover:border-[var(--blue-pond)] hover:shadow-[var(--shadow-card-hover)] lg:min-h-[112px] lg:p-4"
               >
                 <span className="pond-chip pond-meta w-fit bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
                   {card.badge}

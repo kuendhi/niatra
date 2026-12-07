@@ -349,7 +349,7 @@ export function InventoryPage() {
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
           {/* Header Ringkas */}
-          <div className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
+          <div className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
             <div className="min-w-0">
               <h1 className="pond-h1 text-[var(--blue-navy-text)]">Kartu Stok &amp; Penggudangan</h1>
               <p className="pond-meta text-[var(--text-muted)]">
@@ -397,7 +397,7 @@ export function InventoryPage() {
               </div>
               <Link
                 to="/app/settings/profile"
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+                className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
               >
                 Atur Toko
               </Link>

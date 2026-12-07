@@ -317,7 +317,7 @@ export function MasterItemsPage() {
       ) : (
         <div className="flex flex-col gap-[8px] lg:gap-4">
           {/* Header Ringkas */}
-          <div className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
+          <div className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <h1 className="pond-h1 text-[var(--blue-navy-text)]">Master Barang Utama</h1>

@@ -206,7 +206,7 @@ export function SaleShippingSection({
             data-testid={`${testIdPrefix}-toggle-off`}
             aria-pressed={!hasShipping}
             onClick={() => handleToggleShipping(false)}
-            className={`min-h-[42px] rounded-[10px] px-2.5 text-[12px] font-bold transition ${
+            className={`anim-bounce-btn min-h-[42px] rounded-[10px] px-2.5 text-[12px] font-bold ${
               !hasShipping
                 ? 'bg-[#0A6EBD] text-white shadow-sm'
                 : 'text-[#5B7A8C] hover:bg-white/70'
@@ -219,7 +219,7 @@ export function SaleShippingSection({
             data-testid={`${testIdPrefix}-toggle-on`}
             aria-pressed={hasShipping}
             onClick={() => handleToggleShipping(true)}
-            className={`min-h-[42px] rounded-[10px] px-2.5 text-[12px] font-bold transition ${
+            className={`anim-bounce-btn min-h-[42px] rounded-[10px] px-2.5 text-[12px] font-bold ${
               hasShipping
                 ? 'bg-[#0A6EBD] text-white shadow-sm'
                 : 'text-[#5B7A8C] hover:bg-white/70'
@@ -231,7 +231,7 @@ export function SaleShippingSection({
       </div>
 
       {hasShipping && (
-        <div className="flex flex-col gap-2.5 border-t border-[var(--border-soft)] pt-2.5">
+        <div className="anim-panel-enter flex flex-col gap-2.5 border-t border-[var(--border-soft)] pt-2.5">
           {/* Ongkos Kirim & Penanggung */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-1">
@@ -255,7 +255,7 @@ export function SaleShippingSection({
                       onShippingProviderChange(rate.provider_name)
                       onShippingFeeChange(String(Math.round(Number(rate.base_fee))))
                     }}
-                    className="pond-chip border border-[var(--border)] bg-[#EFF8FD] px-2.5 py-1 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                    className="pond-chip anim-bounce-btn border border-[var(--border)] bg-[#EFF8FD] px-2.5 py-1 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
                   >
                     {rate.provider_name} · {formatRupiah(rate.base_fee)}
                   </button>
@@ -334,7 +334,7 @@ export function SaleShippingSection({
                       onPackingNameChange(pack.pack_name)
                       onPackingFeeChange(String(Math.round(Number(pack.fee_amount))))
                     }}
-                    className="pond-chip border border-[var(--border)] bg-[#EFF8FD] px-2.5 py-1 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                    className="pond-chip anim-bounce-btn border border-[var(--border)] bg-[#EFF8FD] px-2.5 py-1 text-[11px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
                   >
                     {pack.pack_name} · {formatRupiah(pack.fee_amount)}
                   </button>

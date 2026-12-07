@@ -237,7 +237,7 @@ export function TaxReportPage() {
           {(!isOnline || data?.is_cached_offline || pendingCount > 0 || syncing) && (
             <div
               data-testid="tax-sync-banner"
-              className="flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3 py-2 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+              className="anim-panel-enter flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/60 bg-[#E6F4FB] px-3 py-2 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
                 <p className="text-[12px] font-extrabold">
@@ -256,7 +256,7 @@ export function TaxReportPage() {
               <button
                 type="button"
                 onClick={() => void loadReport()}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
+                className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
               >
                 Segarkan
               </button>
@@ -293,7 +293,7 @@ export function TaxReportPage() {
               {activeRec && !activeRec.is_paid && activeRec.is_overdue && (
                 <div
                   data-testid="tax-overdue-banner"
-                  className="rounded-[12px] border border-[#DC2626]/40 bg-[#FEE2E2] px-3 py-2.5 text-[12px] text-[#991B1B]"
+                  className="anim-panel-enter rounded-[12px] border border-[#DC2626]/40 bg-[#FEE2E2] px-3 py-2.5 text-[12px] text-[#991B1B]"
                 >
                   <p className="font-extrabold text-[#DC2626]">
                     Pajak Periode Ini Lewat Jatuh Tempo ({activeRec.overdue_days} Hari)

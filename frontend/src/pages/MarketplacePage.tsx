@@ -129,7 +129,7 @@ export function MarketplacePage() {
   return (
     <div className="min-h-dvh bg-[var(--blue-water-bg)] text-[var(--blue-navy-text)]">
       {/* Hero Gradasi Biru Kolam: Ultra-Compact di HP, Lega di PC */}
-      <header className="pond-hero px-[8px] py-2 shadow-[var(--shadow-card)] lg:px-[24px] lg:py-5">
+      <header className="pond-hero anim-panel-enter px-[8px] py-2 shadow-[var(--shadow-card)] lg:px-[24px] lg:py-5">
         <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-1.5 lg:gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -143,7 +143,7 @@ export function MarketplacePage() {
             </div>
             <Link
               to={user ? (user.role === 'superadmin' ? '/superadmin' : '/app') : '/login'}
-              className="pond-chip pond-meta inline-flex min-h-[32px] shrink-0 items-center bg-white/15 px-3 py-1 font-bold text-white hover:bg-white/25 lg:min-h-[38px] lg:px-4 lg:text-[13px]"
+              className="pond-chip pond-meta anim-bounce-btn inline-flex min-h-[32px] shrink-0 items-center bg-white/15 px-3 py-1 font-bold text-white hover:bg-white/25 lg:min-h-[38px] lg:px-4 lg:text-[13px]"
             >
               {user ? 'Dashboard' : 'Masuk Petani'}
             </Link>

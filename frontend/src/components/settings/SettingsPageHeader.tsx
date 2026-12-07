@@ -17,11 +17,11 @@ export function SettingsPageHeader({
   rightSlot,
 }: SettingsPageHeaderProps) {
   return (
-    <section className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
+    <section className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
       <div className="flex min-w-0 items-center gap-2">
         <Link
           to={backTo}
-          className="inline-flex min-h-[36px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11.5px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+          className="anim-bounce-btn inline-flex min-h-[36px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11.5px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
         >
           &larr; {backLabel}
         </Link>

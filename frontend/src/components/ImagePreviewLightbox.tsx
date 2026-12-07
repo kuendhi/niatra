@@ -28,7 +28,7 @@ export function AttachmentThumbnail({
       title={`Lihat ${label}`}
       aria-label={`Lihat ${label}`}
       onClick={handleClick}
-      className="group relative h-[32px] w-[32px] shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-white shadow-xs transition hover:border-[#0A6EBD] hover:ring-2 hover:ring-[#2EC5E6]/50"
+      className="anim-bounce-btn group relative h-[32px] w-[32px] shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-white shadow-xs hover:border-[#0A6EBD] hover:ring-2 hover:ring-[#2EC5E6]/50"
     >
       <img
         src={resolved}
@@ -76,7 +76,7 @@ export function ImagePreviewLightbox({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-[18px] border border-[#D2E8F5] bg-white shadow-xl"
+        className="anim-panel-enter w-full max-w-lg overflow-hidden rounded-[18px] border border-[#D2E8F5] bg-white shadow-xl"
       >
         <div className="flex items-center justify-between gap-2 border-b border-[var(--border-soft)] bg-[#EFF8FD] px-3.5 py-2.5">
           <p className="truncate text-[13px] font-extrabold text-[#063A5E]">{title}</p>
@@ -84,7 +84,7 @@ export function ImagePreviewLightbox({
             type="button"
             data-testid="lightbox-close-btn"
             onClick={onClose}
-            className="inline-flex min-h-[34px] items-center rounded-[10px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+            className="anim-bounce-btn inline-flex min-h-[34px] items-center rounded-[10px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
           >
             Tutup
           </button>

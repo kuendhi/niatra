@@ -157,7 +157,7 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
               canEdit ? (
                 <Link
                   to={createTo}
-                  className="pond-btn-primary inline-flex min-h-[42px] items-center justify-center px-3.5 text-[12.5px]"
+                  className="pond-btn-primary anim-bounce-btn inline-flex min-h-[42px] items-center justify-center px-3.5 text-[12.5px]"
                 >
                   {createLabel}
                 </Link>
@@ -178,7 +178,7 @@ export function RecurringLedgerBoard({ mode }: RecurringLedgerBoardProps) {
           )}
 
           {/* Ringkasan Tagihan */}
-          <section className="grid grid-cols-2 gap-[6px] lg:gap-4">
+          <section className="anim-panel-enter grid grid-cols-2 gap-[6px] lg:gap-4">
             <div className="pond-card p-2.5 lg:p-4">
               <p className="pond-meta font-semibold text-[var(--text-muted)]">
                 Belum Lunas ({invoices.filter((i) => i.status === 'unpaid').length})

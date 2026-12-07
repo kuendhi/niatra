@@ -118,7 +118,7 @@ export function AnalyticsReportPage() {
       ) : (
         <div className="flex flex-col gap-[10px] lg:gap-4">
           {/* Header & Filter */}
-          <section className="pond-card flex flex-col gap-2.5 bg-[#E6F4FB] p-3 lg:p-4">
+          <section className="pond-card anim-panel-enter flex flex-col gap-2.5 bg-[#E6F4FB] p-3 lg:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h1 className="pond-h1 text-[#063A5E]">Laporan Analitik Item &amp; Pelanggan</h1>
@@ -133,7 +133,7 @@ export function AnalyticsReportPage() {
                   data-testid="analytics-export-pdf-btn"
                   disabled={exportingPdf || loading}
                   onClick={() => void handleExportPdf()}
-                  className="pond-btn-primary inline-flex min-h-[44px] items-center gap-1.5 px-3.5 text-[12.5px] font-extrabold disabled:opacity-60"
+                  className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] items-center gap-1.5 px-3.5 text-[12.5px] font-extrabold disabled:opacity-60"
                 >
                   <svg
                     aria-hidden="true"

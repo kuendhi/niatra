@@ -325,12 +325,12 @@ export function AccountProfilePage() {
     >
       <div className="flex flex-col gap-[6px] lg:gap-3">
         {/* Header Halaman Ringkas */}
-        <div className="pond-card flex items-center justify-between gap-2 p-2.5 lg:p-4">
+        <div className="pond-card anim-panel-enter flex items-center justify-between gap-2 p-2.5 lg:p-4">
           <div className="flex min-w-0 items-center gap-2">
             <Link
               to={backTarget}
               data-testid="account-back-btn"
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[12px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)] lg:px-3 lg:text-[13px]"
+              className="anim-bounce-btn inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[12px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)] lg:px-3 lg:text-[13px]"
             >
               <span aria-hidden="true">&larr;</span>
               <span>Kembali</span>
@@ -413,7 +413,7 @@ export function AccountProfilePage() {
                   data-testid="account-avatar-upload-btn"
                   disabled={avatarBusy}
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex min-h-[40px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#0E7CC7] disabled:opacity-60 lg:text-[13px]"
+                  className="anim-bounce-btn inline-flex min-h-[40px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#0E7CC7] disabled:opacity-60 lg:text-[13px]"
                 >
                   {avatarBusy ? 'Mengunggah...' : 'Ganti Foto'}
                 </button>
@@ -423,7 +423,7 @@ export function AccountProfilePage() {
                     data-testid="account-avatar-delete-btn"
                     disabled={avatarBusy}
                     onClick={() => void handleDeleteAvatar()}
-                    className="inline-flex min-h-[40px] items-center rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-3 text-[12px] font-bold text-[var(--danger)] hover:brightness-95 disabled:opacity-60"
+                    className="anim-bounce-btn inline-flex min-h-[40px] items-center rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-3 text-[12px] font-bold text-[var(--danger)] hover:brightness-95 disabled:opacity-60"
                   >
                     Hapus Foto
                   </button>

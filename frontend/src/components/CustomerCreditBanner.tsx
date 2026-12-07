@@ -114,7 +114,7 @@ export function CustomerCreditBanner({
       <div
         role="alert"
         data-testid={testId}
-        className="niatra-kol-alert-danger mt-2 rounded-[12px] border-2 border-[#DC2626] bg-[#FEE2E2] p-2.5 text-[#7F1D1D]"
+        className="niatra-kol-alert-danger anim-panel-enter mt-2 rounded-[12px] border-2 border-[#DC2626] bg-[#FEE2E2] p-2.5 text-[#7F1D1D]"
       >
         <div className="flex items-start gap-2">
           <svg
@@ -154,7 +154,7 @@ export function CustomerCreditBanner({
       <div
         role="alert"
         data-testid={testId}
-        className="niatra-kol-alert-warning mt-2 rounded-[12px] border border-[#D97706] bg-[#FEF3C7] p-2.5 text-[#78350F]"
+        className="niatra-kol-alert-warning anim-panel-enter mt-2 rounded-[12px] border border-[#D97706] bg-[#FEF3C7] p-2.5 text-[#78350F]"
       >
         <div className="flex items-start gap-2">
           <svg

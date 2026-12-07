@@ -129,7 +129,7 @@ export function GeneralLedgerPage() {
           />
 
           {/* Filter COA */}
-          <div className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 lg:px-4">
+          <div className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-2.5 lg:px-4">
             <label htmlFor="coa-filter" className="pond-meta font-bold text-[var(--blue-deep)]">
               Filter Akun COA (Opsional):
             </label>

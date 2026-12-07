@@ -56,12 +56,12 @@ export function FinancePageHeader({
   const isAllTimeActive = allowAllTime && !startDate && !endDate
 
   return (
-    <section className="pond-card flex flex-col gap-2 p-2.5 lg:p-4">
+    <section className="pond-card anim-panel-enter flex flex-col gap-2 p-2.5 lg:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <Link
             to={backTo}
-            className="inline-flex min-h-[36px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11.5px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+            className="anim-bounce-btn inline-flex min-h-[36px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11.5px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
           >
             &larr; {backLabel}
           </Link>
@@ -80,7 +80,7 @@ export function FinancePageHeader({
               data-testid="finance-export-pdf-btn"
               disabled={exportingPdf}
               onClick={onExportPdf}
-              className="pond-btn-primary inline-flex min-h-[44px] items-center gap-1.5 px-3.5 text-[12.5px] font-extrabold disabled:opacity-60"
+              className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] items-center gap-1.5 px-3.5 text-[12.5px] font-extrabold disabled:opacity-60"
             >
               <svg
                 aria-hidden="true"
@@ -104,7 +104,7 @@ export function FinancePageHeader({
               type="button"
               disabled={exportingCsv}
               onClick={onExportCsv}
-              className="pond-btn-secondary min-h-[44px] px-3 text-[12px] disabled:opacity-55"
+              className="pond-btn-secondary anim-bounce-btn min-h-[44px] px-3 text-[12px] disabled:opacity-55"
             >
               {exportingCsv ? 'Mengunduh...' : exportLabel}
             </button>
@@ -121,7 +121,7 @@ export function FinancePageHeader({
                 type="button"
                 data-testid="finance-preset-all-time"
                 onClick={() => applyPreset('all_time')}
-                className={`pond-chip min-h-[34px] border px-2.5 text-[11px] font-bold transition ${
+                className={`pond-chip anim-bounce-btn min-h-[34px] border px-2.5 text-[11px] font-bold ${
                   isAllTimeActive
                     ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                     : 'border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
@@ -133,21 +133,21 @@ export function FinancePageHeader({
             <button
               type="button"
               onClick={() => applyPreset('today')}
-              className="pond-chip min-h-[34px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+              className="pond-chip anim-bounce-btn min-h-[34px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
             >
               Hari Ini
             </button>
             <button
               type="button"
               onClick={() => applyPreset('this_month')}
-              className="pond-chip min-h-[34px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+              className="pond-chip anim-bounce-btn min-h-[34px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
             >
               Bulan Ini
             </button>
             <button
               type="button"
               onClick={() => applyPreset('last_month')}
-              className="pond-chip min-h-[34px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+              className="pond-chip anim-bounce-btn min-h-[34px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
             >
               Bulan Lalu
             </button>

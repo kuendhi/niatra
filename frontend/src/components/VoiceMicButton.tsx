@@ -464,7 +464,7 @@ export function VoiceMicButton({
               ? 'Tekan untuk menghentikan mikrofon'
               : 'Bicara untuk mengisi catatan otomatis'
         }
-        className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
           isListening
             ? 'border-[#DC2626] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2]'
             : 'border-[#0A6EBD]/30 bg-[#E6F4FB] text-[#063A5E] hover:bg-[#D5ECFA]'

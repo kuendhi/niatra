@@ -404,7 +404,7 @@ export function KoiCatalogPage() {
     <AppShell title="Katalog Koi" subtitle={`${items.length} Ikan Koi`}>
       <div className="flex flex-col gap-[8px] lg:gap-4">
         {/* Panel Kontrol Lapis 1 Marketplace Toko */}
-        <section className="pond-card p-2.5 lg:p-4">
+        <section className="pond-card anim-bounce-card p-2.5 lg:p-4">
           <div className="mb-1.5 flex items-center justify-between gap-2 lg:mb-2">
             <h1 className="pond-h1 text-[var(--blue-navy-text)]">Katalog Koi</h1>
             <span className="pond-meta font-semibold text-[var(--text-muted)]">
@@ -438,7 +438,7 @@ export function KoiCatalogPage() {
                   type="button"
                   disabled={submitting}
                   onClick={() => void handleToggleLayer1()}
-                  className={`min-h-[42px] rounded-[12px] px-3 py-1.5 text-[12px] font-bold lg:text-[13px] ${
+                  className={`anim-bounce-btn min-h-[42px] rounded-[12px] px-3 py-1.5 text-[12px] font-bold lg:text-[13px] ${
                     mktSettings.is_public_marketplace
                       ? 'bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
                       : 'pond-btn-primary'

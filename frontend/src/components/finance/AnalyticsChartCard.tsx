@@ -31,7 +31,7 @@ export function HorizontalBarChartCard({
   return (
     <div
       data-testid={testId}
-      className="pond-card flex flex-col gap-2 border border-[var(--border)] bg-[#EFF8FD] p-2.5 lg:p-3.5"
+      className="pond-card anim-panel-enter flex flex-col gap-2 border border-[var(--border)] bg-[#EFF8FD] p-2.5 lg:p-3.5"
     >
       <div>
         <h3 className="text-[13px] font-extrabold text-[#063A5E]">{title}</h3>

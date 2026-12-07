@@ -206,7 +206,7 @@ export function NotFoundPage() {
             type="button"
             data-testid="notfound-back-btn"
             onClick={() => navigate(-1)}
-            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[14px] border border-[#D2E8F5] bg-[#EFF8FD] px-4 text-[13px] font-bold text-[#063A5E] transition hover:border-[#0A6EBD] hover:bg-[#D9F0FB] sm:w-auto"
+            className="anim-bounce-btn inline-flex min-h-[44px] w-full items-center justify-center rounded-[14px] border border-[#D2E8F5] bg-[#EFF8FD] px-4 text-[13px] font-bold text-[#063A5E] hover:border-[#0A6EBD] hover:bg-[#D9F0FB] sm:w-auto"
           >
             &larr; Kembali
           </button>
@@ -215,7 +215,7 @@ export function NotFoundPage() {
             <Link
               to={dashboardPath}
               data-testid="notfound-dashboard-btn"
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[14px] bg-[#0A6EBD] px-5 text-[13.5px] font-extrabold text-white shadow-[var(--shadow-card)] transition hover:bg-[#0E7CC7] sm:w-auto"
+              className="anim-bounce-btn inline-flex min-h-[44px] w-full items-center justify-center rounded-[14px] bg-[#0A6EBD] px-5 text-[13.5px] font-extrabold text-white shadow-[var(--shadow-card)] hover:bg-[#0E7CC7] sm:w-auto"
             >
               Ke Dashboard
             </Link>
@@ -224,7 +224,7 @@ export function NotFoundPage() {
           <Link
             to="/"
             data-testid="notfound-home-btn"
-            className={`inline-flex min-h-[44px] w-full items-center justify-center rounded-[14px] px-5 text-[13.5px] font-bold transition sm:w-auto ${
+            className={`anim-bounce-btn inline-flex min-h-[44px] w-full items-center justify-center rounded-[14px] px-5 text-[13.5px] font-bold sm:w-auto ${
               user
                 ? 'border border-[#D2E8F5] bg-white text-[#0A6EBD] hover:bg-[#EFF8FD]'
                 : 'bg-[#0A6EBD] font-extrabold text-white shadow-[var(--shadow-card)] hover:bg-[#0E7CC7]'

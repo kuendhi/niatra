@@ -87,7 +87,7 @@ export function AiRecapDashboardCard() {
   return (
     <section
       data-testid="dashboard-ai-recap-card"
-      className="pond-card flex flex-col gap-2.5 border border-[#0A6EBD]/30 bg-white p-3 lg:p-4"
+      className="pond-card anim-panel-enter flex flex-col gap-2.5 border border-[#0A6EBD]/30 bg-white p-3 lg:p-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -121,7 +121,7 @@ export function AiRecapDashboardCard() {
         <Link
           to="/app/ai-recaps"
           data-testid="ai-recap-log-link"
-          className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3 text-[12px] font-bold text-[#0A6EBD]"
+          className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3 text-[12px] font-bold text-[#0A6EBD]"
         >
           Log &amp; Cetak A4 &rarr;
         </Link>
@@ -173,13 +173,13 @@ export function AiRecapDashboardCard() {
             </button>
             <Link
               to="/app/settings/profile"
-              className="pond-btn-primary inline-flex min-h-[38px] items-center px-3.5 text-[12px] font-extrabold"
+              className="pond-btn-primary anim-bounce-btn inline-flex min-h-[38px] items-center px-3.5 text-[12px] font-extrabold"
             >
               Atur API AI di Pengaturan
             </Link>
             <Link
               to="/app/ai-recaps"
-              className="pond-btn-secondary inline-flex min-h-[38px] items-center px-3 text-[12px] font-bold"
+              className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[38px] items-center px-3 text-[12px] font-bold"
             >
               Buka Log
             </Link>
@@ -207,7 +207,7 @@ export function AiRecapDashboardCard() {
                 disabled={Boolean(generatingType) || remainingQuota <= 0}
                 onClick={() => void handleGenerate('daily_summary')}
                 data-testid="ai-recap-generate-btn"
-                className="pond-btn-primary min-h-[44px] px-3.5 text-[12px] font-extrabold disabled:opacity-55"
+                className="pond-btn-primary anim-bounce-btn min-h-[44px] px-3.5 text-[12px] font-extrabold disabled:opacity-55"
               >
                 {generatingType === 'daily_summary'
                   ? 'Menganalisa...'
@@ -218,7 +218,7 @@ export function AiRecapDashboardCard() {
                 disabled={Boolean(generatingType) || remainingQuota <= 0}
                 onClick={() => void handleGenerate('spending_expansion')}
                 data-testid="ai-spending-generate-btn"
-                className="min-h-[44px] rounded-[12px] border border-[#063A5E] bg-[#063A5E] px-3.5 text-[12px] font-extrabold text-white transition hover:bg-[#0A6EBD] disabled:opacity-55"
+                className="anim-bounce-btn min-h-[44px] rounded-[12px] border border-[#063A5E] bg-[#063A5E] px-3.5 text-[12px] font-extrabold text-white hover:bg-[#0A6EBD] disabled:opacity-55"
               >
                 {generatingType === 'spending_expansion'
                   ? 'Menganalisa...'

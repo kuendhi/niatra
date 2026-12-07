@@ -338,7 +338,7 @@ export function SmartItemNameInput({
         <ul
           id={listboxId}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-[260px] overflow-y-auto overscroll-contain rounded-[12px] border border-[#D2E8F5] bg-white p-1 shadow-[0_8px_24px_rgba(6,58,94,0.12)]"
+          className="anim-panel-enter absolute left-0 right-0 top-full z-40 mt-1 max-h-[260px] overflow-y-auto overscroll-contain rounded-[12px] border border-[#D2E8F5] bg-white p-1 shadow-[0_8px_24px_rgba(6,58,94,0.12)]"
         >
           {matches.map((item, idx) => {
             const highlighted = idx === activeIndex
@@ -381,14 +381,14 @@ export function SmartItemNameInput({
       {activeStockBadge && (
         <div
           data-testid="stock-link-active-pill"
-          className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#0A6EBD]/30 bg-[#D9F0FB] px-2.5 py-1.5"
+          className="anim-panel-enter mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#0A6EBD]/30 bg-[#D9F0FB] px-2.5 py-1.5"
         >
           <span className="text-[11.5px] font-bold text-[#063A5E]">{activeStockBadge}</span>
           {onClearStockLink && (
             <button
               type="button"
               onClick={onClearStockLink}
-              className="rounded-[8px] bg-white px-2 py-0.5 text-[11px] font-bold text-[#0A6EBD] hover:bg-[#EFF8FD]"
+              className="anim-bounce-btn rounded-[8px] bg-white px-2 py-0.5 text-[11px] font-bold text-[#0A6EBD] hover:bg-[#EFF8FD]"
             >
               Lepas Tautan Stok
             </button>
@@ -399,7 +399,7 @@ export function SmartItemNameInput({
       {showStockBanner && activeMatch && (
         <div
           data-testid="stock-detection-card"
-          className="mt-1.5 rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] p-2.5 shadow-[0_2px_10px_rgba(6,58,94,0.06)]"
+          className="anim-panel-enter mt-1.5 rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] p-2.5 shadow-[0_2px_10px_rgba(6,58,94,0.06)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <p className="text-[12px] font-extrabold text-[#063A5E]">
@@ -424,7 +424,7 @@ export function SmartItemNameInput({
                   key={`${m.stock_source}-${m.item_name}-${idx}`}
                   type="button"
                   onClick={() => setSelectedStockIdx(idx)}
-                  className={`rounded-[8px] border px-2 py-1 text-[10.5px] font-bold transition ${
+                  className={`anim-bounce-btn rounded-[8px] border px-2 py-1 text-[10.5px] font-bold ${
                     idx === selectedStockIdx
                       ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                       : 'border-[#D6EBF7] bg-white text-[#063A5E]'
@@ -464,7 +464,7 @@ export function SmartItemNameInput({
                   itemName: trimmedQuery,
                 })
               }}
-              className="min-h-[44px] rounded-[12px] border border-[#D6EBF7] bg-white px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+              className="anim-bounce-btn min-h-[44px] rounded-[12px] border border-[#D6EBF7] bg-white px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
             >
               Catat Item / Transaksi Baru
             </button>

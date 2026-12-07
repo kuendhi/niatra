@@ -269,7 +269,7 @@ export function SmartCustomerNameInput({
         <ul
           id={listboxId}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-[240px] overflow-y-auto overscroll-contain rounded-[12px] border border-[#D2E8F5] bg-white p-1 shadow-[0_8px_24px_rgba(6,58,94,0.12)]"
+          className="anim-panel-enter absolute left-0 right-0 top-full z-40 mt-1 max-h-[240px] overflow-y-auto overscroll-contain rounded-[12px] border border-[#D2E8F5] bg-white p-1 shadow-[0_8px_24px_rgba(6,58,94,0.12)]"
         >
           {matches.map((cust, idx) => {
             const highlighted = idx === activeIndex

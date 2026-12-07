@@ -152,7 +152,7 @@ export function CustomersPage() {
                   type="button"
                   data-testid="customers-filter-all"
                   onClick={() => setFilterMode('all')}
-                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
+                  className={`pond-chip anim-bounce-btn min-h-[36px] border px-3 text-[11px] font-bold ${
                     filterMode === 'all'
                       ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                       : 'border-[var(--border)] bg-white text-[#0B2A3F]'
@@ -164,7 +164,7 @@ export function CustomersPage() {
                   type="button"
                   data-testid="customers-filter-debt"
                   onClick={() => setFilterMode('has_debt')}
-                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
+                  className={`pond-chip anim-bounce-btn min-h-[36px] border px-3 text-[11px] font-bold ${
                     filterMode === 'has_debt'
                       ? 'border-[#D97706] bg-[#D97706] text-white'
                       : 'border-[#D97706]/40 bg-[#FEF3C7] text-[#B45309]'
@@ -176,7 +176,7 @@ export function CustomersPage() {
                   type="button"
                   data-testid="customers-filter-overdue"
                   onClick={() => setFilterMode('overdue')}
-                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
+                  className={`pond-chip anim-bounce-btn min-h-[36px] border px-3 text-[11px] font-bold ${
                     filterMode === 'overdue'
                       ? 'border-[#DC2626] bg-[#DC2626] text-white'
                       : 'border-[#DC2626]/40 bg-[#FEE2E2] text-[#DC2626]'
@@ -188,7 +188,7 @@ export function CustomersPage() {
                   type="button"
                   data-testid="customers-filter-recommended"
                   onClick={() => setFilterMode('recommended')}
-                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
+                  className={`pond-chip anim-bounce-btn min-h-[36px] border px-3 text-[11px] font-bold ${
                     filterMode === 'recommended'
                       ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                       : 'border-[#0A6EBD]/35 bg-[#E6F4FB] text-[#0A6EBD]'
@@ -200,7 +200,7 @@ export function CustomersPage() {
                   type="button"
                   data-testid="customers-filter-incomplete"
                   onClick={() => setFilterMode('incomplete')}
-                  className={`pond-chip min-h-[36px] border px-3 text-[11px] font-bold transition ${
+                  className={`pond-chip anim-bounce-btn min-h-[36px] border px-3 text-[11px] font-bold ${
                     filterMode === 'incomplete'
                       ? 'border-[#063A5E] bg-[#063A5E] text-white'
                       : 'border-[var(--border)] bg-[#EFF8FD] text-[#063A5E]'
