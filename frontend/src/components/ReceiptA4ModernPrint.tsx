@@ -1,9 +1,14 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   type CustomerDto,
   type CustomerPosSaleHistoryDto,
 } from '../services/customerService'
+import { buildPosReceiptA4PdfBlob } from '../utils/a4ReceiptPdfBuilder'
+import {
+  isRunningInsideNiatraApp,
+  savePdfDocumentWithFeedback,
+} from '../utils/androidBridge'
 import { buildQrSvgModel } from '../utils/barcodeQrSvg'
 import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
@@ -31,6 +36,13 @@ export function ReceiptA4ModernPrint({
   customer,
   onClose,
 }: ReceiptA4ModernPrintProps) {
+  const [savingPdf, setSavingPdf] = useState(false)
+  const [pdfNotice, setPdfNotice] = useState('')
+
+  useEffect(() => {
+    setPdfNotice('')
+  }, [open, sale?.public_id])
+
   useEffect(() => {
     if (!open || !sale) return undefined
     document.body.classList.add('niatra-a4-receipt-active')
@@ -146,22 +158,58 @@ export function ReceiptA4ModernPrint({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={savingPdf}
             data-testid="a4-receipt-print-btn"
-            onClick={() => window.print()}
-            className="min-h-[40px] rounded-[10px] bg-[#0A6EBD] px-3.5 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#1982D6]"
+            onClick={async () => {
+              if (!sale || savingPdf) return
+              setSavingPdf(true)
+              setPdfNotice('Menyiapkan file PDF kuitansi A4...')
+              try {
+                const blob = buildPosReceiptA4PdfBlob(sale, customer)
+                const safeNo = invoiceNo.replace(/[^a-zA-Z0-9_-]+/g, '_')
+                const res = await savePdfDocumentWithFeedback(blob, `Nota_${safeNo}_A4.pdf`)
+                setPdfNotice(res.message)
+              } catch (err) {
+                setPdfNotice(
+                  err instanceof Error ? err.message : 'Gagal menyimpan file PDF A4.',
+                )
+              } finally {
+                setSavingPdf(false)
+              }
+            }}
+            className="min-h-[44px] rounded-[10px] bg-[#0A6EBD] px-3.5 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#1982D6] disabled:opacity-60"
           >
-            Cetak / Simpan PDF (A4)
+            {savingPdf ? 'Menyimpan PDF...' : 'Simpan PDF (A4)'}
           </button>
+          {!isRunningInsideNiatraApp() && (
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="min-h-[44px] rounded-[10px] border border-white/30 bg-white/15 px-3 text-[12.5px] font-bold text-white hover:bg-white/25"
+            >
+              Cetak Langsung
+            </button>
+          )}
           <button
             type="button"
             data-testid="a4-receipt-close-btn"
             onClick={onClose}
-            className="min-h-[40px] rounded-[10px] border border-white/30 bg-white/10 px-3 text-[12.5px] font-bold text-white hover:bg-white/20"
+            className="min-h-[44px] rounded-[10px] border border-white/30 bg-white/10 px-3 text-[12.5px] font-bold text-white hover:bg-white/20"
           >
             Tutup
           </button>
         </div>
       </div>
+
+      {pdfNotice && (
+        <div
+          role="status"
+          onClick={(e) => e.stopPropagation()}
+          className="border-b border-[#2EC5E6]/40 bg-[#EFF8FD] px-4 py-2 text-center text-[12px] font-bold text-[#063A5E]"
+        >
+          {pdfNotice}
+        </div>
+      )}
 
       {/* Konten Kuitansi A4 Modern */}
       <div

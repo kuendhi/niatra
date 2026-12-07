@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { hasAndroidBarcodeScanner, requestAndroidBarcodeScan } from '../utils/androidBridge'
+import {
+  ensureDevicePermissionBeforeFeature,
+  hasAndroidBarcodeScanner,
+  isRunningInsideNiatraApp,
+  openAndroidAppPermissionSettings,
+  requestAndroidBarcodeScan,
+} from '../utils/androidBridge'
 import {
   detectBarcodeFormatClient,
   formatBarcodeLabel,
@@ -397,13 +403,27 @@ export function BarcodeCameraScannerModal({
         )}
 
         {!isAndroidNative && cameraState === 'error' && (
-          <button
-            type="button"
-            onClick={() => void startWebCameraScanner()}
-            className="pond-btn-secondary min-h-[44px] w-full text-[12.5px]"
-          >
-            Coba Nyalakan Kamera Lagi
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={async () => {
+                await ensureDevicePermissionBeforeFeature('camera')
+                await startWebCameraScanner()
+              }}
+              className="pond-btn-secondary min-h-[44px] w-full text-[12.5px]"
+            >
+              Coba Nyalakan Kamera Lagi
+            </button>
+            {isRunningInsideNiatraApp() && (
+              <button
+                type="button"
+                onClick={() => openAndroidAppPermissionSettings()}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#B91C1C]/30 bg-[#FEF2F2] px-3 py-2 text-[12.5px] font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
+              >
+                Buka Pengaturan Izin Kamera HP
+              </button>
+            )}
+          </div>
         )}
 
         {/* Fallback Manual Kode Barcode / QR */}

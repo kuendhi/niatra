@@ -203,8 +203,16 @@ declare global {
       clearTenantLocalCache?: (tenantId: string) => boolean
       getLocalStorageSummary?: (tenantId: string) => string
       saveOrOpenPdfBase64?: (filename: string, base64Data: string, mimeType: string) => boolean
+      savePdfBase64?: (filename: string, base64Data: string, mimeType: string) => boolean
+      savePdfToDownloads?: (filename: string, base64Data: string, mimeType: string) => boolean
+      saveFileBase64?: (filename: string, base64Data: string, mimeType: string) => boolean
       downloadPdfFromUrl?: (fullUrl: string, filename: string) => boolean
       openPdfUrl?: (fullUrl: string, filename: string) => boolean
+      checkPermissionStatus?: (permissionName: string) => string
+      checkAllPermissions?: () => string
+      requestPermission?: (permissionName: string) => string | boolean
+      requestAllPermissions?: () => string | boolean
+      openAppSettings?: () => boolean
       isSpeechRecognitionAvailable?: () => boolean
       startSpeechRecognition?: (langCode: string) => boolean
       stopSpeechRecognition?: () => boolean
@@ -234,6 +242,7 @@ declare global {
     onNiatraSpeechError?: (detail: NativeSpeechErrorDetail | string) => void
     onNiatraSpeechState?: (detail: NativeSpeechStateDetail | string) => void
     onNiatraGpsResult?: (result: NativeGpsCaptureResult | string) => void
+    onNiatraPermissionResult?: (result: unknown) => void
   }
 }
 
@@ -955,32 +964,55 @@ export async function dispatchPdfToAndroidOrBrowser(
   absoluteUrl: string,
   filename: string,
 ): Promise<'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'> {
-  if (isAndroidHybridApp()) {
+  if (isRunningInsideNiatraApp()) {
     try {
-      if (typeof window.NiatraBridge?.saveOrOpenPdfBase64 === 'function') {
+      const bridge = window.NiatraBridge
+      if (
+        bridge &&
+        (typeof bridge.saveOrOpenPdfBase64 === 'function' ||
+          typeof bridge.savePdfBase64 === 'function' ||
+          typeof bridge.savePdfToDownloads === 'function' ||
+          typeof bridge.saveFileBase64 === 'function')
+      ) {
         const b64 = await blobToPureBase64(blob)
-        if (window.NiatraBridge.saveOrOpenPdfBase64(filename, b64, 'application/pdf')) {
+        const saved =
+          bridge.saveOrOpenPdfBase64?.(filename, b64, 'application/pdf') ||
+          bridge.savePdfBase64?.(filename, b64, 'application/pdf') ||
+          bridge.savePdfToDownloads?.(filename, b64, 'application/pdf') ||
+          bridge.saveFileBase64?.(filename, b64, 'application/pdf')
+        if (saved) {
           return 'android_bridge'
         }
       }
-      if (typeof window.NiatraBridge?.downloadPdfFromUrl === 'function') {
-        if (window.NiatraBridge.downloadPdfFromUrl(absoluteUrl, filename)) {
+      if (absoluteUrl && typeof bridge?.downloadPdfFromUrl === 'function') {
+        if (bridge.downloadPdfFromUrl(absoluteUrl, filename)) {
           return 'android_url'
         }
       }
-      if (typeof window.NiatraBridge?.openPdfUrl === 'function') {
-        if (window.NiatraBridge.openPdfUrl(absoluteUrl, filename)) {
+      if (absoluteUrl && typeof bridge?.openPdfUrl === 'function') {
+        if (bridge.openPdfUrl(absoluteUrl, filename)) {
           return 'android_url'
         }
       }
     } catch {
-      // Lanjut fallback URL langsung WebView
+      // Lanjut fallback unduh Blob atau URL WebView
     }
-    const opened = window.open(absoluteUrl, '_blank', 'noopener')
-    if (!opened) {
-      window.location.assign(absoluteUrl)
+    if (absoluteUrl) {
+      const opened = window.open(absoluteUrl, '_blank', 'noopener')
+      if (!opened) {
+        window.location.assign(absoluteUrl)
+      }
+      return 'android_url'
     }
-    return 'android_url'
+    const blobUrl = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = blobUrl
+    anchor.download = filename
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 8000)
+    return 'browser_download'
   }
 
   const objectUrl = URL.createObjectURL(blob)
@@ -998,6 +1030,28 @@ export async function dispatchPdfToAndroidOrBrowser(
   anchor.remove()
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 3000)
   return 'browser_download'
+}
+
+export async function savePdfDocumentWithFeedback(
+  blob: Blob,
+  filename: string,
+  absoluteUrl = '',
+): Promise<{
+  mode: 'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'
+  filename: string
+  message: string
+}> {
+  const mode = await dispatchPdfToAndroidOrBrowser(blob, absoluteUrl, filename)
+  const message =
+    mode === 'android_bridge'
+      ? `File PDF "${filename}" disimpan di HP (folder Unduhan / Dokumen) & siap dibuka.`
+      : mode === 'android_url'
+        ? `File PDF "${filename}" dikirim ke Aplikasi Android untuk disimpan.`
+        : mode === 'browser_download'
+          ? `File PDF "${filename}" berhasil diunduh ke folder Unduhan perangkat.`
+          : `Pratinjau PDF "${filename}" terbuka — silakan simpan atau cetak.`
+  showNiatraToast(message, 'info')
+  return { mode, filename, message }
 }
 
 export function showAndroidPrinterToast(result: PrinterTestResult): void {
@@ -1418,4 +1472,251 @@ export function requestAndroidBarcodeScan(timeoutMs = 60000): Promise<AndroidBar
       })
     }
   })
+}
+
+export type DevicePermissionKey = 'gps' | 'camera' | 'microphone' | 'gallery_storage'
+export type DevicePermissionState = 'granted' | 'denied' | 'prompt' | 'unsupported'
+
+export interface DevicePermissionAuditItem {
+  key: DevicePermissionKey
+  label: string
+  purpose: string
+  status: DevicePermissionState
+  guidance: string
+}
+
+const PERMISSION_META: Record<
+  DevicePermissionKey,
+  { label: string; purpose: string; guidance: string }
+> = {
+  gps: {
+    label: 'Lokasi / GPS',
+    purpose: 'Isi otomatis titik koordinat & alamat pengiriman/kolam.',
+    guidance:
+      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Lokasi (GPS), lalu coba lagi.',
+  },
+  camera: {
+    label: 'Kamera',
+    purpose: 'Scan barcode barang/koi dan ambil foto nota/QRIS langsung.',
+    guidance:
+      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Kamera agar pemindai & foto langsung bekerja.',
+  },
+  microphone: {
+    label: 'Mikrofon (Input Suara)',
+    purpose: 'Catat transaksi, keterangan item, & catatan kuitansi lewat suara.',
+    guidance:
+      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Mikrofon untuk dikte suara.',
+  },
+  gallery_storage: {
+    label: 'Galeri Foto & Penyimpanan PDF',
+    purpose: 'Pilih gambar QRIS/bukti bayar dari galeri & simpan file kuitansi PDF A4.',
+    guidance:
+      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Foto/Media & Penyimpanan File.',
+  },
+}
+
+function normalizeBridgePermissionState(raw: unknown): DevicePermissionState | null {
+  if (raw === true) return 'granted'
+  if (raw === false) return 'denied'
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase()
+    if (clean === 'granted' || clean === 'true' || clean === 'ok') return 'granted'
+    if (clean === 'denied' || clean === 'false' || clean === 'blocked') return 'denied'
+    if (clean === 'prompt' || clean === 'ask') return 'prompt'
+    if (clean.startsWith('{')) {
+      const parsed = parseJsonObjectSafe<{ status?: unknown; granted?: unknown }>(clean)
+      if (parsed) {
+        if (parsed.granted === true) return 'granted'
+        if (parsed.granted === false) return 'denied'
+        return normalizeBridgePermissionState(parsed.status)
+      }
+    }
+  }
+  return null
+}
+
+async function queryWebPermission(
+  name: 'geolocation' | 'camera' | 'microphone',
+): Promise<DevicePermissionState | null> {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
+    return null
+  }
+  try {
+    const res = await navigator.permissions.query({ name: name as PermissionName })
+    if (res.state === 'granted' || res.state === 'denied' || res.state === 'prompt') {
+      return res.state
+    }
+  } catch {
+    // Beberapa WebView tidak mendukung permissions.query untuk kamera/mic
+  }
+  return null
+}
+
+export async function checkDevicePermission(
+  key: DevicePermissionKey,
+): Promise<DevicePermissionState> {
+  if (typeof window === 'undefined') return 'unsupported'
+
+  try {
+    const bridge = window.NiatraBridge
+    if (isAndroidHybridApp() && bridge) {
+      if (typeof bridge.checkAllPermissions === 'function') {
+        const allMap = parseJsonObjectSafe<Record<string, unknown>>(bridge.checkAllPermissions())
+        const val = allMap?.[key] ?? allMap?.[key === 'gallery_storage' ? 'storage' : key]
+        const norm = normalizeBridgePermissionState(val)
+        if (norm) return norm
+      }
+      if (typeof bridge.checkPermissionStatus === 'function') {
+        const norm = normalizeBridgePermissionState(bridge.checkPermissionStatus(key))
+        if (norm) return norm
+      }
+    }
+  } catch {
+    // Lanjut pengecekan Web API standar
+  }
+
+  if (key === 'gps') {
+    if (hasAndroidNativeGpsBridge()) return 'prompt'
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return 'unsupported'
+    return (await queryWebPermission('geolocation')) ?? 'prompt'
+  }
+  if (key === 'camera') {
+    if (hasAndroidBarcodeScanner()) return 'prompt'
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return 'unsupported'
+    }
+    return (await queryWebPermission('camera')) ?? 'prompt'
+  }
+  if (key === 'microphone') {
+    if (hasAndroidNativeSpeechBridge()) return 'prompt'
+    const win = window as unknown as {
+      SpeechRecognition?: unknown
+      webkitSpeechRecognition?: unknown
+    }
+    if (!win.SpeechRecognition && !win.webkitSpeechRecognition && !navigator.mediaDevices?.getUserMedia) {
+      return 'unsupported'
+    }
+    return (await queryWebPermission('microphone')) ?? 'prompt'
+  }
+
+  return 'granted'
+}
+
+export async function requestDevicePermission(
+  key: DevicePermissionKey,
+): Promise<DevicePermissionState> {
+  if (typeof window === 'undefined') return 'unsupported'
+
+  try {
+    const bridge = window.NiatraBridge
+    if (isAndroidHybridApp() && typeof bridge?.requestPermission === 'function') {
+      const raw = bridge.requestPermission(key)
+      const norm = normalizeBridgePermissionState(raw)
+      if (norm) return norm
+    }
+  } catch {
+    // Fallback ke prompt Web/WebView
+  }
+
+  if (key === 'gps') {
+    if (hasAndroidNativeGpsBridge()) {
+      const res = await requestAndroidGpsAddress(8000)
+      if (res.success) return 'granted'
+      if ((res.message || '').toLowerCase().includes('ditolak')) return 'denied'
+      return 'prompt'
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return 'unsupported'
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        () => resolve('granted'),
+        (err) => resolve(err.code === 1 ? 'denied' : 'prompt'),
+        { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 },
+      )
+    })
+  }
+
+  if (key === 'camera') {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return hasAndroidBarcodeScanner() ? 'granted' : 'unsupported'
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+      stream.getTracks().forEach((t) => t.stop())
+      return 'granted'
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        return 'denied'
+      }
+      return 'unsupported'
+    }
+  }
+
+  if (key === 'microphone') {
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+        stream.getTracks().forEach((t) => t.stop())
+        return 'granted'
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'NotAllowedError') {
+          return 'denied'
+        }
+      }
+    }
+    return hasAndroidNativeSpeechBridge() ? 'prompt' : 'unsupported'
+  }
+
+  return 'granted'
+}
+
+export async function ensureDevicePermissionBeforeFeature(
+  key: DevicePermissionKey,
+): Promise<{ ok: boolean; status: DevicePermissionState; message?: string }> {
+  const current = await checkDevicePermission(key)
+  if (current === 'granted') {
+    return { ok: true, status: 'granted' }
+  }
+  if (current === 'denied') {
+    return {
+      ok: false,
+      status: 'denied',
+      message: PERMISSION_META[key].guidance,
+    }
+  }
+  if (current === 'prompt') {
+    const requested = await requestDevicePermission(key)
+    if (requested === 'denied') {
+      return {
+        ok: false,
+        status: 'denied',
+        message: PERMISSION_META[key].guidance,
+      }
+    }
+    return { ok: true, status: requested }
+  }
+  return { ok: true, status: current }
+}
+
+export async function auditAllDevicePermissions(): Promise<DevicePermissionAuditItem[]> {
+  const keys: DevicePermissionKey[] = ['gps', 'camera', 'microphone', 'gallery_storage']
+  const states = await Promise.all(keys.map((k) => checkDevicePermission(k)))
+  return keys.map((k, idx) => ({
+    key: k,
+    label: PERMISSION_META[k].label,
+    purpose: PERMISSION_META[k].purpose,
+    status: states[idx],
+    guidance: PERMISSION_META[k].guidance,
+  }))
+}
+
+export function openAndroidAppPermissionSettings(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    if (typeof window.NiatraBridge?.openAppSettings === 'function') {
+      return Boolean(window.NiatraBridge.openAppSettings())
+    }
+  } catch {
+    // Abaikan error membuka settings native
+  }
+  return false
 }

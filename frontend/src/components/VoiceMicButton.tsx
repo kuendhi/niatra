@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ensureDevicePermissionBeforeFeature,
   hasAndroidNativeSpeechBridge,
+  isRunningInsideNiatraApp,
+  openAndroidAppPermissionSettings,
   startAndroidSpeechRecognition,
   stopAndroidSpeechRecognition,
 } from '../utils/androidBridge'
@@ -430,7 +433,7 @@ export function VoiceMicButton({
     }
   }, [teardownActiveEngines])
 
-  const handleToggle = () => {
+  const handleToggle = async () => {
     if (disabled) return
     if (isListening) {
       stopListening(true)
@@ -441,6 +444,14 @@ export function VoiceMicButton({
       return
     }
     setErrorMessage(null)
+    const micPerm = await ensureDevicePermissionBeforeFeature('microphone')
+    if (!micPerm.ok) {
+      setErrorMessage(
+        micPerm.message ||
+          'Izin mikrofon belum aktif. Izinkan Mikrofon HP saat diminta agar bisa mendikte transaksi.',
+      )
+      return
+    }
     silentRestartsRef.current = 0
     lastAndroidSeqRef.current = -1
     pendingInterimRef.current = ''
@@ -454,7 +465,7 @@ export function VoiceMicButton({
     <div className={`inline-flex flex-col gap-1.5 ${className}`}>
       <button
         type="button"
-        onClick={handleToggle}
+        onClick={() => void handleToggle()}
         disabled={disabled}
         aria-pressed={isListening}
         title={
@@ -502,7 +513,18 @@ export function VoiceMicButton({
       ) : null}
 
       {errorMessage ? (
-        <p className="text-xs font-medium text-[#B91C1C]">{errorMessage}</p>
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-[#B91C1C]">{errorMessage}</p>
+          {isRunningInsideNiatraApp() ? (
+            <button
+              type="button"
+              onClick={() => openAndroidAppPermissionSettings()}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#B91C1C]/30 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
+            >
+              Buka Pengaturan Izin HP
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )

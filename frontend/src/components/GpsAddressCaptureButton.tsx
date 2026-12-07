@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  ensureDevicePermissionBeforeFeature,
   hasAndroidNativeGpsBridge,
   isDeviceOffline,
+  isRunningInsideNiatraApp,
+  openAndroidAppPermissionSettings,
   requestAndroidGpsAddress,
 } from '../utils/androidBridge'
 
@@ -186,6 +189,15 @@ export function GpsAddressCaptureButton({
     setStatusMessage(null)
 
     try {
+      const permCheck = await ensureDevicePermissionBeforeFeature('gps')
+      if (!permCheck.ok) {
+        setErrorMessage(
+          permCheck.message ||
+            'Izin lokasi (GPS) belum aktif. Izinkan Lokasi HP saat diminta lalu coba lagi.',
+        )
+        return
+      }
+
       let latitude: number | undefined
       let longitude: number | undefined
       let resolvedAddress: string | undefined
@@ -289,7 +301,18 @@ export function GpsAddressCaptureButton({
         <p className="text-xs font-medium text-[#0A6EBD]">{statusMessage}</p>
       ) : null}
       {errorMessage ? (
-        <p className="text-xs font-medium text-[#B91C1C]">{errorMessage}</p>
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-[#B91C1C]">{errorMessage}</p>
+          {isRunningInsideNiatraApp() ? (
+            <button
+              type="button"
+              onClick={() => openAndroidAppPermissionSettings()}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#B91C1C]/30 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
+            >
+              Buka Pengaturan Izin HP
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )

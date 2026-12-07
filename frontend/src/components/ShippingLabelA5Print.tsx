@@ -1,9 +1,14 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   type PosBootstrapReceiptSettings,
   type PosSaleDto,
 } from '../services/posService'
+import { buildShippingLabelA5PdfBlob } from '../utils/a4ReceiptPdfBuilder'
+import {
+  isRunningInsideNiatraApp,
+  savePdfDocumentWithFeedback,
+} from '../utils/androidBridge'
 import { buildCode128SvgModel, buildQrSvgModel } from '../utils/barcodeQrSvg'
 import { formatTanggalId } from '../utils/dateId'
 import { resolveMediaUrl } from '../utils/media'
@@ -25,6 +30,13 @@ export function ShippingLabelA5Print({
   settings,
   onClose,
 }: ShippingLabelA5PrintProps) {
+  const [savingPdf, setSavingPdf] = useState(false)
+  const [pdfNotice, setPdfNotice] = useState('')
+
+  useEffect(() => {
+    setPdfNotice('')
+  }, [open, sale?.public_id])
+
   useEffect(() => {
     if (!open || !sale) return undefined
     document.body.classList.add('niatra-a5-print-active')
@@ -152,22 +164,58 @@ export function ShippingLabelA5Print({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={savingPdf}
             data-testid="a5-print-confirm-btn"
-            onClick={() => window.print()}
-            className="min-h-[40px] rounded-[10px] bg-[#0A6EBD] px-3.5 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#1982D6]"
+            onClick={async () => {
+              if (!sale || savingPdf) return
+              setSavingPdf(true)
+              setPdfNotice('Menyiapkan file PDF resi A5...')
+              try {
+                const blob = buildShippingLabelA5PdfBlob(sale, settings)
+                const safeCode = transactionCode.replace(/[^a-zA-Z0-9_-]+/g, '_')
+                const res = await savePdfDocumentWithFeedback(blob, `Resi_${safeCode}_A5.pdf`)
+                setPdfNotice(res.message)
+              } catch (err) {
+                setPdfNotice(
+                  err instanceof Error ? err.message : 'Gagal menyimpan file PDF resi.',
+                )
+              } finally {
+                setSavingPdf(false)
+              }
+            }}
+            className="min-h-[44px] rounded-[10px] bg-[#0A6EBD] px-3.5 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#1982D6] disabled:opacity-60"
           >
-            Cetak / Simpan PDF (A5 Landscape)
+            {savingPdf ? 'Menyimpan PDF...' : 'Simpan PDF (A5)'}
           </button>
+          {!isRunningInsideNiatraApp() && (
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="min-h-[44px] rounded-[10px] border border-white/30 bg-white/15 px-3 text-[12.5px] font-bold text-white hover:bg-white/25"
+            >
+              Cetak Langsung
+            </button>
+          )}
           <button
             type="button"
             data-testid="a5-print-close-btn"
             onClick={onClose}
-            className="min-h-[40px] rounded-[10px] border border-white/30 bg-white/10 px-3 text-[12.5px] font-bold text-white hover:bg-white/20"
+            className="min-h-[44px] rounded-[10px] border border-white/30 bg-white/10 px-3 text-[12.5px] font-bold text-white hover:bg-white/20"
           >
             Tutup
           </button>
         </div>
       </div>
+
+      {pdfNotice && (
+        <div
+          role="status"
+          onClick={(e) => e.stopPropagation()}
+          className="border-b border-[#2EC5E6]/40 bg-[#EFF8FD] px-4 py-2 text-center text-[12px] font-bold text-[#063A5E]"
+        >
+          {pdfNotice}
+        </div>
+      )}
 
       {/* Area Pratinjau Kertas A5 Landscape */}
       <div

@@ -15,6 +15,11 @@ import {
   type PosBootstrapReceiptSettings,
 } from '../../services/posService'
 import type { ActivePaymentGatewaySummary, TenantSummary } from '../../types/niatra'
+import { buildCustomerInvoiceA4PdfBlob } from '../../utils/a4ReceiptPdfBuilder'
+import {
+  isRunningInsideNiatraApp,
+  savePdfDocumentWithFeedback,
+} from '../../utils/androidBridge'
 import { buildQrSvgModel } from '../../utils/barcodeQrSvg'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
@@ -61,6 +66,7 @@ export function InvoiceA4PrintModal({
   onThermalNotice,
 }: InvoiceA4PrintModalProps) {
   const [modalNotice, setModalNotice] = useState('')
+  const [savingPdf, setSavingPdf] = useState(false)
 
   useEffect(() => {
     setModalNotice('')
@@ -133,6 +139,29 @@ export function InvoiceA4PrintModal({
       const sendingMsg = 'Mengirim ping bangun & data kuitansi ke printer Bluetooth...'
       setModalNotice(sendingMsg)
       onThermalNotice?.(sendingMsg)
+    }
+  }
+
+  async function handleSaveA4PdfClick() {
+    if (!invoice || savingPdf) return
+    setSavingPdf(true)
+    setModalNotice('Menyiapkan file PDF kuitansi ukuran A4...')
+    try {
+      const blob = buildCustomerInvoiceA4PdfBlob(invoice, {
+        settings,
+        fallbackFarmName,
+        paymentShareInfo,
+      })
+      const safeNo = (invoice.invoice_no || 'kuitansi').replace(/[^a-zA-Z0-9_-]+/g, '_')
+      const res = await savePdfDocumentWithFeedback(blob, `Kuitansi_${safeNo}_A4.pdf`)
+      setModalNotice(res.message)
+      onThermalNotice?.(res.message)
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal membuat atau menyimpan file PDF A4.'
+      setModalNotice(msg)
+    } finally {
+      setSavingPdf(false)
     }
   }
 
@@ -227,14 +256,26 @@ export function InvoiceA4PrintModal({
           )}
 
           {mode === 'a4' ? (
-            <button
-              type="button"
-              onClick={() => window.print()}
-              data-testid="invoice-a4-print-btn"
-              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#2EC5E6] hover:text-[#063A5E]"
-            >
-              Cetak / Simpan PDF (A4)
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={savingPdf}
+                onClick={() => void handleSaveA4PdfClick()}
+                data-testid="invoice-a4-print-btn"
+                className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#2EC5E6] hover:text-[#063A5E] disabled:opacity-60"
+              >
+                {savingPdf ? 'Menyimpan PDF...' : 'Simpan PDF (A4)'}
+              </button>
+              {!isRunningInsideNiatraApp() && (
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/30 bg-white/15 px-3.5 text-[12.5px] font-bold text-white hover:bg-white/25"
+                >
+                  Cetak Langsung
+                </button>
+              )}
+            </>
           ) : (
             <button
               type="button"

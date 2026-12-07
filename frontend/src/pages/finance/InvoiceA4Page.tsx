@@ -11,6 +11,11 @@ import {
 } from '../../services/recurringService'
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
+import { buildRecurringInvoiceA4PdfBlob } from '../../utils/a4ReceiptPdfBuilder'
+import {
+  isRunningInsideNiatraApp,
+  savePdfDocumentWithFeedback,
+} from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import { resolveMediaUrl } from '../../utils/media'
@@ -63,6 +68,8 @@ export function InvoiceA4Page() {
   const [doc, setDoc] = useState<RecurringInvoiceDocumentDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
+  const [savingPdf, setSavingPdf] = useState(false)
+  const [pdfNotice, setPdfNotice] = useState('')
 
   useEffect(() => {
     if (!canView || !publicId) {
@@ -167,15 +174,53 @@ export function InvoiceA4Page() {
                 )}
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#085A9C]"
+                  disabled={savingPdf}
+                  onClick={async () => {
+                    if (!doc || savingPdf) return
+                    setSavingPdf(true)
+                    setPdfNotice('Menyiapkan file PDF A4...')
+                    try {
+                      const blob = buildRecurringInvoiceA4PdfBlob(doc)
+                      const safeNo = (doc.invoice.invoice_number || 'tagihan').replace(
+                        /[^a-zA-Z0-9_-]+/g,
+                        '_',
+                      )
+                      const res = await savePdfDocumentWithFeedback(blob, `Tagihan_${safeNo}_A4.pdf`)
+                      setPdfNotice(res.message)
+                    } catch (err) {
+                      setPdfNotice(
+                        err instanceof Error ? err.message : 'Gagal menyimpan file PDF A4.',
+                      )
+                    } finally {
+                      setSavingPdf(false)
+                    }
+                  }}
+                  className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[12.5px] font-extrabold text-white shadow-sm hover:bg-[#085A9C] disabled:opacity-60"
                 >
-                  Cetak / Simpan PDF A4
+                  {savingPdf ? 'Menyimpan PDF...' : 'Simpan PDF (A4)'}
                 </button>
+                {!isRunningInsideNiatraApp() && (
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="pond-btn-secondary inline-flex min-h-[44px] items-center justify-center px-3 text-[12px]"
+                  >
+                    Cetak Langsung
+                  </button>
+                )}
               </div>
               )
             })()}
           </div>
+
+          {pdfNotice && (
+            <div
+              role="status"
+              className="no-print rounded-[12px] border border-[#2EC5E6]/50 bg-[#EFF8FD] px-3 py-2 text-[12px] font-bold text-[#063A5E]"
+            >
+              {pdfNotice}
+            </div>
+          )}
 
           <p className="no-print text-center text-[11px] font-medium text-[var(--text-muted)] lg:hidden">
             Pratinjau menyesuaikan layar HP — saat klik Cetak / Simpan PDF otomatis berukuran A4 penuh.

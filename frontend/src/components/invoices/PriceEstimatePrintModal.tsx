@@ -6,6 +6,11 @@ import {
   type PriceEstimateDto,
 } from '../../services/invoiceService'
 import { triggerReceiptPrint, type PosBootstrapReceiptSettings } from '../../services/posService'
+import { buildPriceEstimateA4PdfBlob } from '../../utils/a4ReceiptPdfBuilder'
+import {
+  isRunningInsideNiatraApp,
+  savePdfDocumentWithFeedback,
+} from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import { resolveMediaUrl } from '../../utils/media'
@@ -39,6 +44,7 @@ export function PriceEstimatePrintModal({
   onThermalNotice,
 }: PriceEstimatePrintModalProps) {
   const [modalNotice, setModalNotice] = useState('')
+  const [savingPdf, setSavingPdf] = useState(false)
 
   useEffect(() => {
     setModalNotice('')
@@ -188,14 +194,52 @@ export function PriceEstimatePrintModal({
           )}
 
           {mode === 'a4' ? (
-            <button
-              type="button"
-              onClick={() => window.print()}
-              data-testid="estimate-a4-print-btn"
-              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#2EC5E6] hover:text-[#063A5E]"
-            >
-              Cetak / Simpan PDF (A4)
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={savingPdf}
+                onClick={async () => {
+                  if (!estimate || savingPdf) return
+                  setSavingPdf(true)
+                  setModalNotice('Menyiapkan file PDF perkiraan harga A4...')
+                  try {
+                    const blob = buildPriceEstimateA4PdfBlob(estimate, {
+                      settings,
+                      fallbackFarmName,
+                    })
+                    const safeNo = (estimate.estimate_no || 'perkiraan').replace(
+                      /[^a-zA-Z0-9_-]+/g,
+                      '_',
+                    )
+                    const res = await savePdfDocumentWithFeedback(
+                      blob,
+                      `Perkiraan_Harga_${safeNo}_A4.pdf`,
+                    )
+                    setModalNotice(res.message)
+                    onThermalNotice?.(res.message)
+                  } catch (err) {
+                    setModalNotice(
+                      err instanceof Error ? err.message : 'Gagal menyimpan file PDF A4.',
+                    )
+                  } finally {
+                    setSavingPdf(false)
+                  }
+                }}
+                data-testid="estimate-a4-print-btn"
+                className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#2EC5E6] hover:text-[#063A5E] disabled:opacity-60"
+              >
+                {savingPdf ? 'Menyimpan PDF...' : 'Simpan PDF (A4)'}
+              </button>
+              {!isRunningInsideNiatraApp() && (
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/30 bg-white/15 px-3.5 text-[12.5px] font-bold text-white hover:bg-white/25"
+                >
+                  Cetak Langsung
+                </button>
+              )}
+            </>
           ) : (
             <button
               type="button"
