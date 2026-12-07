@@ -497,6 +497,7 @@ def _post_customer_invoice_issue_journal(
     overpaid_amount: Decimal,
     auto_in_cost_total: Decimal,
     cogs_out_total: Decimal,
+    attachment_url: Optional[str] = None,
     created_by: Optional[int],
 ) -> Optional[JournalEntry]:
     """Catat jurnal akrual/tunai tagihan pelanggan SAK seimbang ke Jurnal Umum & Laporan Keuangan."""
@@ -616,6 +617,7 @@ def _post_customer_invoice_issue_journal(
         reference_id=invoice.public_id,
         description=inv_desc,
         lines=lines,
+        attachment_url=attachment_url,
         created_by=created_by,
     )
 
@@ -633,6 +635,7 @@ def _post_customer_invoice_payment_journal(
     payment_account_id: Optional[int],
     payment_date: date,
     pay_ref_id: str,
+    attachment_url: Optional[str] = None,
     created_by: Optional[int],
 ) -> JournalEntry:
     cash_code = _resolve_cash_coa_code(
@@ -677,6 +680,7 @@ def _post_customer_invoice_payment_journal(
         reference_id=pay_ref_id,
         description=f"Pembayaran ({method_desc}) tagihan {invoice.invoice_no} - {customer_name}",
         lines=lines,
+        attachment_url=attachment_url,
         created_by=created_by,
     )
 
@@ -753,6 +757,7 @@ def serialize_customer_invoice(
                 else None
             ),
             notes=pay.notes,
+            attachment_url=pay.attachment_url,
             created_at=ensure_utc(pay.created_at) or utcnow(),
         )
         for pay in (invoice.payments or [])
@@ -761,6 +766,10 @@ def serialize_customer_invoice(
         invoice.last_payment_method
         if invoice.last_payment_method in _ALLOWED_PAYMENT_METHODS
         else None
+    )
+    last_payment_att = next(
+        (p.attachment_url for p in reversed(payment_responses) if p.attachment_url),
+        None,
     )
     return CustomerInvoiceResponse(
         public_id=invoice.public_id,
@@ -785,6 +794,7 @@ def serialize_customer_invoice(
         customer_deposit_balance=cust_deposit,
         last_payment_method=last_method,  # type: ignore[arg-type]
         last_payment_method_label=invoice.last_payment_method_label,
+        last_payment_attachment_url=last_payment_att,
         status=invoice.status,  # type: ignore[arg-type]
         notes=invoice.notes,
         created_at=ensure_utc(invoice.created_at) or utcnow(),
@@ -957,6 +967,7 @@ def create_customer_invoice(
         overpaid_amount=overpaid_init,
         auto_in_cost_total=auto_in_cost_total,
         cogs_out_total=cogs_out_total,
+        attachment_url=payload.attachment_url if initial_paid > ZERO_MONEY else None,
         created_by=current_user.id,
     )
 
@@ -976,6 +987,7 @@ def create_customer_invoice(
                 payment_account_id=payment_account.id if payment_account else None,
                 journal_entry_id=issue_journal.id if issue_journal else None,
                 notes="Pembayaran awal / DP saat tagihan dibuat.",
+                attachment_url=payload.attachment_url,
                 created_by=current_user.id,
             )
         )
@@ -1126,6 +1138,7 @@ def pay_customer_invoice(
         payment_account_id=payment_account.id if payment_account else None,
         payment_date=pay_date,
         pay_ref_id=f"{invoice.public_id}:{uuid.uuid4().hex[:8]}"[:36],
+        attachment_url=payload.attachment_url,
         created_by=current_user.id,
     )
 
@@ -1145,6 +1158,7 @@ def pay_customer_invoice(
                 payment_account_id=payment_account.id if payment_account else None,
                 journal_entry_id=pay_journal.id,
                 notes=(payload.notes or "").strip() or None,
+                attachment_url=payload.attachment_url,
                 created_by=current_user.id,
             )
         )

@@ -47,6 +47,8 @@ export function ReceivablePayPage() {
   const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('cash')
   const [selectedAccountId, setSelectedAccountId] = useState('')
   const [notes, setNotes] = useState('')
+  const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
+  const [proofBusy, setProofBusy] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [clientRequestId] = useState(() => generateClientRequestId())
 
@@ -124,6 +126,8 @@ export function ReceivablePayPage() {
         payment_account_public_id:
           paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
         notes: notes.trim() || null,
+        attachment_url:
+          paymentMethod === 'qris' || paymentMethod === 'transfer' ? attachmentUrl : null,
       })
       navigate('/app/finance/receivables', {
         replace: true,
@@ -307,6 +311,14 @@ export function ReceivablePayPage() {
                     customerWhatsapp={item.customer_whatsapp}
                     referenceLabel={item.invoice_number}
                     compact
+                    proofAttachmentUrl={attachmentUrl}
+                    onProofAttachmentChange={
+                      paymentMethod === 'qris' || paymentMethod === 'transfer'
+                        ? setAttachmentUrl
+                        : undefined
+                    }
+                    onProofProcessingChange={setProofBusy}
+                    proofTestId="receivable-pay-proof-picker"
                   />
                 )
               })()}
@@ -332,7 +344,7 @@ export function ReceivablePayPage() {
 
               <button
                 type="submit"
-                disabled={submitting || Number(item.remaining_debt) <= 0}
+                disabled={submitting || proofBusy || Number(item.remaining_debt) <= 0}
                 className="pond-btn-primary mt-1 min-h-[44px] w-full px-4 text-[13.5px] disabled:opacity-55"
               >
                 {submitting ? 'Menyimpan Pembayaran...' : 'Simpan Pembayaran'}

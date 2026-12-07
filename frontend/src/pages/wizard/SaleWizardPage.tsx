@@ -154,6 +154,8 @@ export function SaleWizardPage() {
   })
 
   const [submitting, setSubmitting] = useState(false)
+  const [paymentProofUrl, setPaymentProofUrl] = useState<string | null>(null)
+  const [paymentProofBusy, setPaymentProofBusy] = useState(false)
   const [imageBusyCount, setImageBusyCount] = useState(0)
   const [errorMsg, setErrorMsg] = useState('')
   const [createdSale, setCreatedSale] = useState<PosSaleDto | null>(null)
@@ -543,7 +545,14 @@ export function SaleWizardPage() {
             : centsToDecimalString(grandTotalCents),
         due_date:
           paymentMethod === 'tempo' ? dueDate || getDatePresetRange('today').endDate : null,
-        attachment_url: firstRowAttachment,
+        attachment_url:
+          (paymentMethod === 'qris' ||
+          paymentMethod === 'transfer' ||
+          (paymentMethod === 'tempo' &&
+            (dpChannel === 'qris' || dpChannel === 'transfer') &&
+            toMoneyCents(dpAmountInput) > 0)
+            ? paymentProofUrl
+            : null) || firstRowAttachment,
         items: rows.map((r) => ({
           source_mode: r.sourceMode,
           koi_item_public_id: r.sourceMode === 'catalog' ? r.koiItemPublicId : null,
@@ -593,6 +602,7 @@ export function SaleWizardPage() {
     setDiscountInput('')
     setPaymentMethod(boot?.active_payment_methods[0] || 'cash')
     setDpAmountInput('')
+    setPaymentProofUrl(null)
     setCreatedSale(null)
     setPrintFeedback('')
     setErrorMsg('')
@@ -1495,6 +1505,18 @@ export function SaleWizardPage() {
                 farmName={boot?.settings.farm_name || user?.tenant?.name}
                 customerName={matchedCustomerCredit?.name || customerName}
                 customerWhatsapp={customerWa}
+                proofAttachmentUrl={paymentProofUrl}
+                onProofAttachmentChange={
+                  paymentMethod === 'qris' ||
+                  paymentMethod === 'transfer' ||
+                  (paymentMethod === 'tempo' &&
+                    (dpChannel === 'qris' || dpChannel === 'transfer') &&
+                    Number(dpAmountInput) > 0)
+                    ? setPaymentProofUrl
+                    : undefined
+                }
+                onProofProcessingChange={setPaymentProofBusy}
+                proofTestId="wizard-payment-proof-picker"
               />
             )
           })()}
@@ -1585,7 +1607,8 @@ export function SaleWizardPage() {
               saleAntiLoss.isLoss ||
               hasAnyRowAntiLoss ||
               hasInvalidShippingDate ||
-              shippingImageBusy
+              shippingImageBusy ||
+              paymentProofBusy
             }
             onClick={() => void handleSaveSale()}
             className="pond-btn-primary mt-1 min-h-[48px] w-full px-4 text-[15px] disabled:cursor-not-allowed disabled:opacity-55"

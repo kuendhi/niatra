@@ -169,6 +169,8 @@ export function PosCashierPage() {
   const [paidAmountInput, setPaidAmountInput] = useState('0')
   const [dueDate, setDueDate] = useState(defaultDueDate)
   const [notes, setNotes] = useState('')
+  const [paymentProofUrl, setPaymentProofUrl] = useState<string | null>(null)
+  const [paymentProofBusy, setPaymentProofBusy] = useState(false)
   const [submittingSale, setSubmittingSale] = useState(false)
 
   const [mobilePaySheetOpen, setMobilePaySheetOpen] = useState(false)
@@ -864,6 +866,7 @@ export function PosCashierPage() {
     setDiscountInput('0')
     setPaidAmountInput('0')
     setNotes('')
+    setPaymentProofUrl(null)
     setDueDate(defaultDueDate())
     if (bootstrap?.active_payment_methods.length) {
       setPaymentMethod(bootstrap.active_payment_methods[0])
@@ -887,8 +890,8 @@ export function PosCashierPage() {
       setErrorMsg('Perkiraan tanggal sampai tidak boleh lebih awal dari tanggal pengiriman.')
       return
     }
-    if (shippingImageBusy) {
-      setErrorMsg('Tunggu proses kompresi foto resi selesai.')
+    if (shippingImageBusy || paymentProofBusy) {
+      setErrorMsg('Tunggu proses kompresi gambar selesai terlebih dahulu.')
       return
     }
     if (cartTotals.grandTotalCents <= 0) {
@@ -942,7 +945,16 @@ export function PosCashierPage() {
             : centsToDecimalString(cartTotals.grandTotalCents),
         due_date: paymentMethod === 'tempo' ? dueDate || null : null,
         notes: notes.trim() || null,
-        attachment_url: cart.find((line) => Boolean(line.attachmentUrl))?.attachmentUrl ?? null,
+        attachment_url:
+          (paymentMethod === 'qris' ||
+          paymentMethod === 'transfer' ||
+          (paymentMethod === 'tempo' &&
+            (dpChannel === 'qris' || dpChannel === 'transfer') &&
+            cartTotals.paidCents > 0)
+            ? paymentProofUrl
+            : null) ||
+          cart.find((line) => Boolean(line.attachmentUrl))?.attachmentUrl ||
+          null,
         items: cart.map((line) => ({
           source_mode: line.sourceMode,
           koi_item_public_id: line.koiItemPublicId,
@@ -1312,6 +1324,18 @@ export function PosCashierPage() {
               customerWhatsapp={customerWhatsapp}
               onZoomQris={() => setQrisModalOpen(true)}
               compact
+              proofAttachmentUrl={paymentProofUrl}
+              onProofAttachmentChange={
+                paymentMethod === 'qris' ||
+                paymentMethod === 'transfer' ||
+                (paymentMethod === 'tempo' &&
+                  (dpChannel === 'qris' || dpChannel === 'transfer') &&
+                  Number(paidAmountInput) > 0)
+                  ? setPaymentProofUrl
+                  : undefined
+              }
+              onProofProcessingChange={setPaymentProofBusy}
+              proofTestId="pos-payment-proof-picker"
             />
           )}
 
@@ -1399,7 +1423,8 @@ export function PosCashierPage() {
               !canCreateSale ||
               cartAntiLoss.isLoss ||
               hasInvalidShippingDate ||
-              shippingImageBusy
+              shippingImageBusy ||
+              paymentProofBusy
             }
             onClick={() => void handleSubmitSale()}
             className="pond-btn-primary w-full min-h-[44px] px-4 text-[13.5px] disabled:cursor-not-allowed disabled:opacity-55"

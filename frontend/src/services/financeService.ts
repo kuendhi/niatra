@@ -29,6 +29,7 @@ export interface ReceivablePaymentHistoryDto {
   payment_method: CashPaymentMethod
   payment_account_id: number | null
   notes: string | null
+  attachment_url?: string | null
   created_at: string
   offline_queued?: boolean
 }
@@ -64,6 +65,7 @@ export interface ReceivablePaymentCreatePayload {
   payment_method: CashPaymentMethod
   payment_account_public_id?: string | null
   notes?: string | null
+  attachment_url?: string | null
 }
 
 export interface OperationalExpenseDto {

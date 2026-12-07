@@ -893,6 +893,7 @@ def post_receivable_payment_journal(
                 "memo": f"Pengurangan piutang {ref_label}",
             },
         ],
+        attachment_url=payment.attachment_url,
         created_by=created_by if created_by is not None else payment.created_by,
     )
 
@@ -1137,6 +1138,7 @@ def post_recurring_invoice_accrual_journal(
         reference_id=invoice.public_id,
         description=desc,
         lines=lines,
+        attachment_url=invoice.attachment_url,
         created_by=created_by,
     )
 
@@ -1212,6 +1214,7 @@ def post_recurring_invoice_payment_journal(
         reference_id=invoice.public_id,
         description=desc,
         lines=lines,
+        attachment_url=invoice.attachment_url,
         created_by=created_by,
     )
 

@@ -6,6 +6,7 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.finance_schema import CashPaymentMethod
+from app.services.media_service import sanitize_internal_attachment_url
 from app.services.payment_method_service import normalize_payment_method
 
 EMAIL_SIMPLE_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -312,6 +313,7 @@ class RecurringInvoiceResponse(BaseModel):
     payment_method: Optional[CashPaymentMethod] = None
     payment_account_id: Optional[int] = None
     payment_notes: Optional[str] = None
+    attachment_url: Optional[str] = None
     created_at: datetime
 
 
@@ -355,6 +357,12 @@ class RecurringInvoicePayPayload(BaseModel):
     payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
     payment_account_id: Optional[int] = Field(default=None, ge=1)
     payment_notes: Optional[str] = Field(default=None, max_length=255)
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
+
+    @field_validator("attachment_url", mode="before")
+    @classmethod
+    def _val_rec_attachment_url(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(value)
 
     @field_validator("payment_method", mode="before")
     @classmethod

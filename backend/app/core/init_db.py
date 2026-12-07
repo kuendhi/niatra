@@ -972,6 +972,29 @@ def _ensure_phase53a_payment_method_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase55a_attachment_columns() -> None:
+    """Tambahkan kolom opsional attachment_url pada tabel pelunasan piutang, cicilan kuitansi, & tagihan tetap."""
+    inspector = inspect(engine)
+    target_tables = (
+        "receivable_payments",
+        "customer_invoice_payments",
+        "recurring_invoices",
+    )
+    statements = []
+    for table_name in target_tables:
+        if not inspector.has_table(table_name):
+            continue
+        cols = {c["name"] for c in inspector.get_columns(table_name)}
+        if "attachment_url" not in cols:
+            statements.append(
+                f"ALTER TABLE {table_name} ADD COLUMN attachment_url VARCHAR(255) NULL"
+            )
+    if statements:
+        with engine.begin() as conn:
+            for sql in statements:
+                conn.execute(text(sql))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1000,6 +1023,7 @@ def run_migrations() -> None:
     _ensure_phase43a_marketplace_item_columns()
     _ensure_phase51a_tenant_bank_columns()
     _ensure_phase53a_payment_method_columns()
+    _ensure_phase55a_attachment_columns()
     _ensure_all_tenants_coa()
 
 

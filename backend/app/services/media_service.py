@@ -28,7 +28,7 @@ MAX_AVATAR_RAW_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_TRANSACTION_RAW_BYTES = 20 * 1024 * 1024  # 20 MB
 MAX_QRIS_RAW_BYTES = 20 * 1024 * 1024  # 20 MB
 MAX_WEBP_BYTES = 150 * 1024  # < 150 KB
-MAX_TRANSACTION_WEBP_BYTES = 200 * 1024  # <= 200 KB (204800 bytes)
+MAX_TRANSACTION_WEBP_BYTES = 199_680  # < 200.000 bytes (195 KB <= 200 KB)
 MAX_QRIS_WEBP_BYTES = 200 * 1024  # <= 200 KB agar garis QR tetap tajam
 MAX_DIMENSION_PX = 1080
 MAX_AVATAR_DIMENSION_PX = 512
@@ -292,18 +292,20 @@ def validate_and_save_transaction_webp(raw_bytes: bytes, tenant_public_id: str) 
     )
 
 
-def save_transaction_proof_base64(data_url: str, tenant_public_id: str) -> str:
-    """Validasi & simpan bukti bayar data URI (mode offline sync) ke WebP <= 200 KB per tenant."""
+def save_transaction_proof_base64_with_size(
+    data_url: str, tenant_public_id: str
+) -> Tuple[str, int]:
+    """Validasi & simpan bukti bayar data URI (WebView fallback / offline) ke WebP < 200 KB per tenant."""
     cleaned = (data_url or "").strip()
     match = re.match(
-        r"^data:image/(?:webp|jpeg|jpg|png);base64,([A-Za-z0-9+/=\s]+)$",
+        r"^data:(?:image/(?:webp|jpeg|jpg|png|bmp|gif|mpo)|application/octet-stream);base64,([A-Za-z0-9+/=\s]+)$",
         cleaned,
         re.IGNORECASE,
     )
     if not match:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Format bukti pembayaran offline tidak valid.",
+            detail="Format bukti pembayaran tidak valid. Gunakan foto/screenshot JPG, PNG, atau WebP.",
         )
     b64_body = re.sub(r"\s+", "", match.group(1))
     try:
@@ -313,8 +315,16 @@ def save_transaction_proof_base64(data_url: str, tenant_public_id: str) -> str:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Data gambar bukti pembayaran rusak.",
         ) from exc
-    rel_path, _size = validate_and_save_transaction_webp(raw_bytes, tenant_public_id)
-    return f"/{rel_path}"
+    rel_path, size_bytes = validate_and_save_transaction_webp(raw_bytes, tenant_public_id)
+    return f"/{rel_path}", size_bytes
+
+
+def save_transaction_proof_base64(data_url: str, tenant_public_id: str) -> str:
+    """Validasi & simpan bukti bayar data URI (mode offline sync) ke WebP < 200 KB per tenant."""
+    attachment_url, _size_bytes = save_transaction_proof_base64_with_size(
+        data_url, tenant_public_id
+    )
+    return attachment_url
 
 
 def sanitize_internal_attachment_url(raw_url: Optional[str]) -> Optional[str]:

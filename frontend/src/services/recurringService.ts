@@ -99,6 +99,7 @@ export interface RecurringInvoiceDto {
   payment_method: CashPaymentMethod | null
   payment_account_id: number | null
   payment_notes: string | null
+  attachment_url?: string | null
   created_at: string
 }
 
@@ -141,6 +142,7 @@ export interface RecurringInvoicePayPayload {
   payment_method: CashPaymentMethod
   payment_account_public_id?: string | null
   payment_notes?: string | null
+  attachment_url?: string | null
 }
 
 function buildQuery(params: Record<string, string | number | boolean | undefined | null>): string {

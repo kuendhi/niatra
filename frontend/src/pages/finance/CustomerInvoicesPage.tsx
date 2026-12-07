@@ -142,6 +142,8 @@ export function CustomerInvoicesPage() {
   const [paymentMethodLabel, setPaymentMethodLabel] = useState('')
   const [paymentAccountId, setPaymentAccountId] = useState('')
   const [notes, setNotes] = useState('')
+  const [createProofUrl, setCreateProofUrl] = useState<string | null>(null)
+  const [createProofBusy, setCreateProofBusy] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   // Impor Tagihan langsung dari halaman web (CSV / XLSX / JSON)
@@ -164,6 +166,8 @@ export function CustomerInvoicesPage() {
   const [payMethodLabel, setPayMethodLabel] = useState('')
   const [payAccountId, setPayAccountId] = useState('')
   const [payNotes, setPayNotes] = useState('')
+  const [payProofUrl, setPayProofUrl] = useState<string | null>(null)
+  const [payProofBusy, setPayProofBusy] = useState(false)
   const [paying, setPaying] = useState(false)
 
   const recurringTriggeredRef = useRef(false)
@@ -453,6 +457,8 @@ export function CustomerInvoicesPage() {
             : null,
         payment_account_id: paymentMethod === 'transfer' ? paymentAccountId || null : null,
         notes: notes.trim() || null,
+        attachment_url:
+          paymentMethod === 'qris' || paymentMethod === 'transfer' ? createProofUrl : null,
         client_request_id: generateClientRequestId(),
         items: validItems.map((it) => ({
           koi_item_public_id: it.koiItemPublicId,
@@ -493,6 +499,7 @@ export function CustomerInvoicesPage() {
       setInitialPaidInput('0')
       setPaymentMethodLabel('')
       setNotes('')
+      setCreateProofUrl(null)
       setFormOpen(false)
 
       // Buka otomatis accordion hari ini agar tagihan baru langsung terlihat
@@ -586,6 +593,7 @@ export function CustomerInvoicesPage() {
     setPayMethod('qris')
     setPayMethodLabel('')
     setPayNotes('')
+    setPayProofUrl(null)
   }
 
   async function handleConfirmPayment(e: FormEvent) {
@@ -609,6 +617,7 @@ export function CustomerInvoicesPage() {
             : null,
         payment_account_id: payMethod === 'transfer' ? payAccountId || null : null,
         notes: payNotes.trim() || null,
+        attachment_url: payMethod === 'qris' || payMethod === 'transfer' ? payProofUrl : null,
       })
       const addedOverpaid = Math.max(
         0,
@@ -1531,6 +1540,14 @@ export function CustomerInvoicesPage() {
                         customerName={customerName}
                         customerWhatsapp={customerWhatsapp}
                         compact
+                        proofAttachmentUrl={createProofUrl}
+                        onProofAttachmentChange={
+                          paymentMethod === 'qris' || paymentMethod === 'transfer'
+                            ? setCreateProofUrl
+                            : undefined
+                        }
+                        onProofProcessingChange={setCreateProofBusy}
+                        proofTestId="invoice-create-proof-picker"
                       />
                     </div>
                   )
@@ -1567,7 +1584,7 @@ export function CustomerInvoicesPage() {
                 </div>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || createProofBusy}
                   data-testid="invoice-submit-btn"
                   className="pond-btn-primary min-h-[48px] px-6 text-[13.5px] font-extrabold disabled:opacity-55"
                 >
@@ -2260,6 +2277,14 @@ export function CustomerInvoicesPage() {
                         customerWhatsapp={payTarget.customer_whatsapp}
                         referenceLabel={payTarget.invoice_no}
                         compact
+                        proofAttachmentUrl={payProofUrl}
+                        onProofAttachmentChange={
+                          payMethod === 'qris' || payMethod === 'transfer'
+                            ? setPayProofUrl
+                            : undefined
+                        }
+                        onProofProcessingChange={setPayProofBusy}
+                        proofTestId="invoice-pay-proof-picker"
                       />
                     )
                   })()}
@@ -2284,7 +2309,7 @@ export function CustomerInvoicesPage() {
 
                   <button
                     type="submit"
-                    disabled={paying || enteredNum <= 0}
+                    disabled={paying || payProofBusy || enteredNum <= 0}
                     data-testid="invoice-confirm-pay-btn"
                     className="pond-btn-primary min-h-[48px] w-full px-4 text-[13.5px] font-extrabold disabled:opacity-55"
                   >

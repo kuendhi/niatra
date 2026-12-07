@@ -26,11 +26,17 @@ class ReceivablePaymentCreate(BaseModel):
     payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
     payment_account_id: Optional[int] = Field(default=None, ge=1)
     notes: Optional[str] = Field(default=None, max_length=255)
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("amount", mode="before")
     @classmethod
     def check_no_float(cls, value: object) -> object:
         return _reject_float_money(value)
+
+    @field_validator("attachment_url", mode="before")
+    @classmethod
+    def check_recv_attachment_url(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(value)
 
     @field_validator("payment_method", mode="before")
     @classmethod
@@ -51,6 +57,7 @@ class ReceivablePaymentHistoryResponse(BaseModel):
     payment_method: CashPaymentMethod
     payment_account_id: Optional[int]
     notes: Optional[str]
+    attachment_url: Optional[str] = None
     created_at: datetime
 
     @field_validator("payment_method", mode="before")

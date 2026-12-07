@@ -30,6 +30,8 @@ export function RecurringInvoicePayPage() {
   const [selectedAccountId, setSelectedAccountId] = useState('')
   const [paymentDate, setPaymentDate] = useState(() => getDatePresetRange('today').endDate)
   const [paymentNotes, setPaymentNotes] = useState('')
+  const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
+  const [proofBusy, setProofBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
@@ -84,6 +86,8 @@ export function RecurringInvoicePayPage() {
         payment_account_public_id:
           paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
         payment_notes: paymentNotes.trim() || null,
+        attachment_url:
+          paymentMethod === 'qris' || paymentMethod === 'transfer' ? attachmentUrl : null,
       })
       navigate(backPath, {
         replace: true,
@@ -255,6 +259,14 @@ export function RecurringInvoicePayPage() {
                         customerWhatsapp={doc.customer?.whatsapp || doc.customer?.phone}
                         referenceLabel={inv.title || inv.invoice_number}
                         compact
+                        proofAttachmentUrl={attachmentUrl}
+                        onProofAttachmentChange={
+                          paymentMethod === 'qris' || paymentMethod === 'transfer'
+                            ? setAttachmentUrl
+                            : undefined
+                        }
+                        onProofProcessingChange={setProofBusy}
+                        proofTestId="recurring-pay-proof-picker"
                       />
                     )
                   })()}
@@ -283,7 +295,7 @@ export function RecurringInvoicePayPage() {
 
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || proofBusy}
                     className="pond-btn-primary mt-1 min-h-[44px] w-full px-4 text-[13.5px] disabled:opacity-55"
                   >
                     {submitting ? 'Memproses Pelunasan...' : 'Konfirmasi Lunas & Catat ke SAK'}

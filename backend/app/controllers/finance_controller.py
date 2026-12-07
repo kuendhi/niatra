@@ -108,6 +108,7 @@ def _build_receivable_item(
                 payment_method=p.payment_method,  # type: ignore[arg-type]
                 payment_account_id=p.payment_account_id,
                 notes=p.notes,
+                attachment_url=p.attachment_url,
                 created_at=ensure_utc(p.created_at) or utcnow(),
             )
             for p in payments
@@ -297,6 +298,7 @@ def pay_receivable(
         payment_method=payload.payment_method,
         payment_account_id=pay_account.id if pay_account is not None else None,
         notes=payload.notes.strip() if payload.notes else None,
+        attachment_url=payload.attachment_url,
         created_by=current_user.id,
     )
     db.add(payment)
@@ -337,6 +339,7 @@ def pay_receivable(
             "remaining_debt": sale.remaining_debt,
             "payment_status": sale.payment_status,
             "payment_method": payload.payment_method,
+            "attachment_url": payment.attachment_url,
         },
         ip_address=client_ip(request),
     )

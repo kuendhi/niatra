@@ -138,6 +138,7 @@ def _serialize_invoice(
         payment_method=inv.payment_method,  # type: ignore[arg-type]
         payment_account_id=inv.payment_account_id,
         payment_notes=inv.payment_notes,
+        attachment_url=inv.attachment_url,
         created_at=ensure_utc(inv.created_at) or utcnow(),
     )
 
@@ -801,6 +802,7 @@ def pay_recurring_invoice(
     inv.payment_method = payload.payment_method
     inv.payment_account_id = pay_account.id if pay_account else None
     inv.payment_notes = payload.payment_notes.strip() if payload.payment_notes else None
+    inv.attachment_url = payload.attachment_url
     inv.client_request_id = client_req_id
     db.flush()
 
@@ -829,6 +831,7 @@ def pay_recurring_invoice(
             "status": "paid",
             "payment_method": inv.payment_method,
             "grand_total": inv.grand_total,
+            "attachment_url": inv.attachment_url,
         },
         ip_address=client_ip(request),
     )

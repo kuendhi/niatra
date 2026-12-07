@@ -4,6 +4,7 @@ from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.services.media_service import sanitize_internal_attachment_url
 from app.services.payment_method_service import normalize_payment_method
 
 BillingMode = Literal["one_time", "recurring"]
@@ -86,8 +87,14 @@ class CustomerInvoiceCreate(BaseModel):
     payment_method_label: Optional[str] = Field(default=None, max_length=80)
     payment_account_id: Optional[str] = Field(default=None, max_length=36)
     notes: Optional[str] = Field(default=None, max_length=1000)
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
     client_request_id: Optional[str] = Field(default=None, max_length=64)
     items: List[CustomerInvoiceItemInput] = Field(min_length=1)
+
+    @field_validator("attachment_url", mode="before")
+    @classmethod
+    def _val_create_attachment_url(cls, v: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(v)
 
     @field_validator("initial_paid_amount", mode="before")
     @classmethod
@@ -134,6 +141,12 @@ class CustomerInvoicePayPayload(BaseModel):
     payment_account_id: Optional[str] = Field(default=None, max_length=36)
     payment_date: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=500)
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
+
+    @field_validator("attachment_url", mode="before")
+    @classmethod
+    def _val_pay_attachment_url(cls, v: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(v)
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -178,6 +191,7 @@ class CustomerInvoicePaymentResponse(BaseModel):
     payment_method_label: Optional[str] = None
     payment_account_id: Optional[str] = None
     notes: Optional[str] = None
+    attachment_url: Optional[str] = None
     created_at: datetime
 
     @field_validator("payment_method", mode="before")
@@ -213,6 +227,7 @@ class CustomerInvoiceResponse(BaseModel):
     customer_deposit_balance: Decimal = Decimal("0.00")
     last_payment_method: Optional[InvoicePaymentMethod] = None
     last_payment_method_label: Optional[str] = None
+    last_payment_attachment_url: Optional[str] = None
     status: InvoiceStatus
     notes: Optional[str] = None
     created_at: datetime

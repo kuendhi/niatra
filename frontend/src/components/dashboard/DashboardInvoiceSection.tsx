@@ -224,6 +224,8 @@ export function DashboardInvoiceSection({
   const [initialPaidInput, setInitialPaidInput] = useState('0')
   const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('transfer')
   const [notes, setNotes] = useState('')
+  const [paymentProofUrl, setPaymentProofUrl] = useState<string | null>(null)
+  const [paymentProofBusy, setPaymentProofBusy] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [wizardError, setWizardError] = useState('')
   const [createdInvoice, setCreatedInvoice] = useState<CustomerInvoiceDto | null>(null)
@@ -431,6 +433,8 @@ export function DashboardInvoiceSection({
         initial_paid_amount: String(Math.max(0, Number(initialPaidInput) || 0)),
         payment_method: paymentMethod,
         notes: notes.trim() || null,
+        attachment_url:
+          paymentMethod === 'qris' || paymentMethod === 'transfer' ? paymentProofUrl : null,
         client_request_id: generateClientRequestId(),
         items: validDraftItems.map((it) => ({
           koi_item_public_id: it.koiItemPublicId,
@@ -451,6 +455,7 @@ export function DashboardInvoiceSection({
       setDraftItems([createEmptyInvoiceDraftRow()])
       setInitialPaidInput('0')
       setNotes('')
+      setPaymentProofUrl(null)
       setStep(1)
       if (inv.auto_created_customer) {
         void refreshCustomerSuggestionsCache()
@@ -997,6 +1002,14 @@ export function DashboardInvoiceSection({
                     customerName={customerName}
                     customerWhatsapp={customerWhatsapp}
                     compact
+                    proofAttachmentUrl={paymentProofUrl}
+                    onProofAttachmentChange={
+                      paymentMethod === 'qris' || paymentMethod === 'transfer'
+                        ? setPaymentProofUrl
+                        : undefined
+                    }
+                    onProofProcessingChange={setPaymentProofBusy}
+                    proofTestId="dashboard-invoice-proof-picker"
                   />
                 )
               })()}
@@ -1011,7 +1024,7 @@ export function DashboardInvoiceSection({
                 </button>
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || paymentProofBusy}
                   onClick={() => void handleSaveWizardInvoice()}
                   className="pond-btn-primary min-h-[44px] px-6 text-[13px] font-extrabold disabled:opacity-55"
                 >

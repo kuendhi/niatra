@@ -84,6 +84,7 @@ export interface CustomerInvoiceCreatePayload {
   payment_method_label?: string | null
   payment_account_id?: string | null
   notes?: string | null
+  attachment_url?: string | null
   client_request_id?: string | null
   items: CustomerInvoiceItemInputPayload[]
 }
@@ -95,6 +96,7 @@ export interface CustomerInvoicePayPayload {
   payment_account_id?: string | null
   payment_date?: string | null
   notes?: string | null
+  attachment_url?: string | null
 }
 
 export interface CustomerInvoicePaymentDto {
@@ -107,6 +109,7 @@ export interface CustomerInvoicePaymentDto {
   payment_method_label: string | null
   payment_account_id: string | null
   notes: string | null
+  attachment_url?: string | null
   created_at: string
 }
 
@@ -147,6 +150,7 @@ export interface CustomerInvoiceDto {
   customer_deposit_balance?: string
   last_payment_method?: InvoicePaymentMethod | null
   last_payment_method_label?: string | null
+  last_payment_attachment_url?: string | null
   status: InvoiceStatus
   notes: string | null
   created_at: string

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { ActivePaymentGatewaySummary } from '../types/niatra'
 import { formatRupiah, normalizeWhatsappNumber } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
+import { TransactionImagePicker } from './TransactionImagePicker'
 
 export interface PaymentChannelInfoBoxProps {
   method: string
@@ -19,6 +20,11 @@ export interface PaymentChannelInfoBoxProps {
   settingsProfilePath?: string
   onZoomQris?: () => void
   compact?: boolean
+  proofAttachmentUrl?: string | null
+  onProofAttachmentChange?: (url: string | null) => void
+  onProofProcessingChange?: (busy: boolean) => void
+  allowOfflineProofDataUrl?: boolean
+  proofTestId?: string
 }
 
 function parseMoneyNumber(val: number | string | null | undefined): number {
@@ -58,6 +64,11 @@ export function PaymentChannelInfoBox({
   settingsProfilePath = '/app/settings/profile',
   onZoomQris,
   compact = false,
+  proofAttachmentUrl,
+  onProofAttachmentChange,
+  onProofProcessingChange,
+  allowOfflineProofDataUrl = false,
+  proofTestId,
 }: PaymentChannelInfoBoxProps) {
   const [copiedAccount, setCopiedAccount] = useState(false)
 
@@ -201,6 +212,25 @@ export function PaymentChannelInfoBox({
           >
             <span className="font-extrabold text-[#0A6EBD]">Gateway Online Aktif:</span>{' '}
             {gatewaySummaryText}
+          </div>
+        )}
+
+        {onProofAttachmentChange && (
+          <div className="w-full rounded-[12px] border border-[#D6EBF7] bg-white p-2.5 text-left">
+            <p className="mb-1.5 text-[11px] font-extrabold text-[#063A5E]">
+              Bukti Pembayaran QRIS (Opsional)
+            </p>
+            <TransactionImagePicker
+              attachmentUrl={proofAttachmentUrl ?? null}
+              onChange={onProofAttachmentChange}
+              onProcessingChange={onProofProcessingChange}
+              label="Lampirkan foto / screenshot bukti QRIS"
+              compact={compact}
+              allowOfflineDataUrl={allowOfflineProofDataUrl}
+              showSquareCropToggle={false}
+              autoCropMode="smart"
+              testId={proofTestId || 'payment-proof-qris'}
+            />
           </div>
         )}
       </div>
@@ -350,6 +380,25 @@ export function PaymentChannelInfoBox({
               {gatewaySummaryText}
             </div>
           )}
+        </div>
+      )}
+
+      {onProofAttachmentChange && (
+        <div className="mt-2.5 w-full rounded-[12px] border border-[#D6EBF7] bg-white p-2.5 text-left">
+          <p className="mb-1.5 text-[11px] font-extrabold text-[#063A5E]">
+            Bukti Transfer Bank (Opsional)
+          </p>
+          <TransactionImagePicker
+            attachmentUrl={proofAttachmentUrl ?? null}
+            onChange={onProofAttachmentChange}
+            onProcessingChange={onProofProcessingChange}
+            label="Lampirkan foto / screenshot bukti transfer"
+            compact={compact}
+            allowOfflineDataUrl={allowOfflineProofDataUrl}
+            showSquareCropToggle={false}
+            autoCropMode="smart"
+            testId={proofTestId || 'payment-proof-transfer'}
+          />
         </div>
       )}
     </div>

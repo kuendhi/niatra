@@ -257,6 +257,7 @@ class ReceivablePayment(TenantMixin, Base):
         Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
     )
     notes: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

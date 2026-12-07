@@ -164,4 +164,5 @@ class RecurringInvoice(TenantMixin, Base):
         Integer, ForeignKey("payment_accounts.id", ondelete="SET NULL"), nullable=True
     )
     payment_notes: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     client_request_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
