@@ -74,9 +74,12 @@ export function PaymentCashSettingsTab({
   }
 
   async function handleQrisUpload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file || !canEditPos || uploadingQris) return
+    const inputEl = event.currentTarget
+    const file = inputEl.files?.[0]
+    if (!file || !canEditPos || uploadingQris) {
+      inputEl.value = ''
+      return
+    }
 
     setUploadingQris(true)
     onFeedback('ok', 'Menyiapkan dan menyimpan gambar QRIS ke WebP...')
@@ -94,6 +97,11 @@ export function PaymentCashSettingsTab({
             : 'Gagal mengunggah gambar QRIS.',
       )
     } finally {
+      try {
+        inputEl.value = ''
+      } catch {
+        // Abaikan bila WebView sudah me-reset input
+      }
       setUploadingQris(false)
     }
   }
@@ -360,7 +368,7 @@ export function PaymentCashSettingsTab({
               <label className="mt-2.5 inline-flex min-h-[44px] cursor-pointer items-center rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3.5 text-[13px] font-bold text-[var(--blue-pond)] transition hover:bg-[var(--aqua-soft)]/80">
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp,image/*"
                   onChange={handleQrisUpload}
                   disabled={uploadingQris}
                   className="hidden"

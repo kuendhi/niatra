@@ -243,7 +243,7 @@ def save_qris_base64(data_url: str, tenant_public_id: str) -> str:
     """Validasi & simpan gambar QRIS data URI (mitigasi upload WebView Android) ke WebP <= 200 KB."""
     cleaned = (data_url or "").strip()
     match = re.match(
-        r"^data:image/(?:webp|jpeg|jpg|png|bmp|gif);base64,([A-Za-z0-9+/=\s]+)$",
+        r"^data:(?:image/(?:webp|jpeg|jpg|png|bmp|gif|mpo)|application/octet-stream);base64,([A-Za-z0-9+/=\s]+)$",
         cleaned,
         re.IGNORECASE,
     )

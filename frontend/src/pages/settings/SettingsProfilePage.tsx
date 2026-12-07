@@ -138,9 +138,12 @@ export function SettingsProfilePage() {
   }
 
   async function handleQrisChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file || !canEditQris || uploadingQris) return
+    const inputEl = event.currentTarget
+    const file = inputEl.files?.[0]
+    if (!file || !canEditQris || uploadingQris) {
+      inputEl.value = ''
+      return
+    }
 
     setUploadingQris(true)
     setFeedback({ type: 'ok', text: 'Menyiapkan dan menyimpan gambar QRIS outlet ke WebP...' })
@@ -163,6 +166,11 @@ export function SettingsProfilePage() {
               : 'Gagal mengunggah gambar QRIS outlet. Pastikan file gambar valid lalu coba lagi.',
       })
     } finally {
+      try {
+        inputEl.value = ''
+      } catch {
+        // Abaikan bila WebView sudah me-reset input
+      }
       setUploadingQris(false)
     }
   }
@@ -419,7 +427,7 @@ export function SettingsProfilePage() {
                         <label className="mt-2 inline-flex min-h-[44px] cursor-pointer items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#E6F4FB]">
                           <input
                             type="file"
-                            accept="image/*"
+                            accept="image/png,image/jpeg,image/webp,image/*"
                             onChange={(e) => void handleQrisChange(e)}
                             disabled={uploadingQris}
                             data-testid="settings-qris-file-input"

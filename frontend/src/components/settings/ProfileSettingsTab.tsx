@@ -102,9 +102,12 @@ export function ProfileSettingsTab({
   }
 
   async function handleQrisChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file || !isOwner || uploadingQris) return
+    const inputEl = event.currentTarget
+    const file = inputEl.files?.[0]
+    if (!file || !isOwner || uploadingQris) {
+      inputEl.value = ''
+      return
+    }
 
     setUploadingQris(true)
     onFeedback('ok', 'Menyiapkan dan menyimpan gambar QRIS outlet ke WebP...')
@@ -130,6 +133,11 @@ export function ProfileSettingsTab({
             : 'Gagal mengunggah gambar QRIS.',
       )
     } finally {
+      try {
+        inputEl.value = ''
+      } catch {
+        // Abaikan bila WebView sudah me-reset input
+      }
       setUploadingQris(false)
     }
   }
@@ -319,7 +327,7 @@ export function ProfileSettingsTab({
                 <label className="mt-1.5 inline-flex min-h-[44px] cursor-pointer items-center rounded-[10px] border border-[#0A6EBD]/35 bg-white px-3 text-[12px] font-extrabold text-[#0A6EBD]">
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp,image/*"
                     onChange={handleQrisChange}
                     disabled={uploadingQris}
                     className="hidden"

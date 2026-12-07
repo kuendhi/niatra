@@ -299,6 +299,28 @@ def main() -> None:
             created_files.append(fourth_disk)
             assert not third_disk.exists()
 
+            # 4b. Android WebView octet-stream fallback (valid magic bytes lolos, spoof tetap 400)
+            spoof_octet = "data:application/octet-stream;base64," + base64.b64encode(b"<html>fake</html>").decode("ascii")
+            spoof_octet_res = client_a.post(
+                "/api/v1/settings/qris/fallback",
+                headers=headers_a,
+                json={"image_data_url": spoof_octet},
+            )
+            assert spoof_octet_res.status_code == 400, spoof_octet_res.text
+
+            valid_octet = "data:application/octet-stream;base64," + base64.b64encode(_make_sample_image("PNG")).decode("ascii")
+            octet_res = client_a.post(
+                "/api/v1/settings/qris/fallback",
+                headers=headers_a,
+                json={"image_data_url": valid_octet},
+            )
+            assert octet_res.status_code == 200, octet_res.text
+            fourth_rel = octet_res.json()["qris_image_path"]
+            fourth_disk_2 = uploads_root / fourth_rel[len("uploads/"):]
+            assert fourth_disk_2.is_file()
+            created_files.append(fourth_disk_2)
+            assert not fourth_disk.exists()
+
             # 5. Propagasi ke /api/auth/me dan /api/v1/pos/bootstrap
             me_res = client_a.get("/api/auth/me")
             assert me_res.status_code == 200, me_res.text
