@@ -10,6 +10,7 @@ import { RupiahInput } from '../../components/RupiahInput'
 import { SmartCustomerNameInput } from '../../components/SmartCustomerNameInput'
 import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
+import { GroupedInvoiceListSection } from '../../components/invoices/GroupedInvoiceListSection'
 import {
   InvoiceA4PrintModal,
   type InvoicePrintMode,
@@ -65,8 +66,14 @@ import {
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
 import { isAndroidHybridApp } from '../../utils/androidBridge'
-import { formatTanggalHariId, formatTanggalId } from '../../utils/dateId'
+import { formatTanggalId } from '../../utils/dateId'
 import { formatCompactItemsSummary, formatRupiah } from '../../utils/formatters'
+import {
+  extractInvoiceDateParts,
+  isRecurringCustomerInvoice,
+  type InvoiceMainCategory,
+  type InvoiceTimeViewMode,
+} from '../../utils/invoiceGrouping'
 
 function getTodayIso(): string {
   const now = new Date()
@@ -74,10 +81,6 @@ function getTodayIso(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0')
   const d = String(now.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
-}
-
-function formatDayHeading(isoDate: string): string {
-  return formatTanggalHariId(isoDate)
 }
 
 export function CustomerInvoicesPage() {
@@ -106,8 +109,14 @@ export function CustomerInvoicesPage() {
   })
   const [searchQuery, setSearchQuery] = useState('')
 
-  // Accordion hari & per tagihan (keduanya tertutup default)
-  const [openDays, setOpenDays] = useState<Record<string, boolean>>({})
+  // Pengelompokan otomatis (Berulang vs Sekali Bayar), hierarki Tanggal/Bulan/Tahun, & paginasi 10/halaman
+  const [timeViewMode, setTimeViewMode] = useState<InvoiceTimeViewMode>('date')
+  const [openMainSections, setOpenMainSections] = useState<Record<InvoiceMainCategory, boolean>>({
+    recurring: true,
+    one_time: true,
+  })
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
+  const [groupPages, setGroupPages] = useState<Record<string, number>>({})
   const [openInvoiceIds, setOpenInvoiceIds] = useState<Record<string, boolean>>({})
 
   // Form Buat Tagihan vs Perkiraan Harga (Penawaran / Non-SAK)
@@ -199,7 +208,7 @@ export function CustomerInvoicesPage() {
             status: statusFilter,
             billing_mode: modeFilter,
             q: searchQuery.trim() || undefined,
-            limit: 200,
+            limit: 500,
           }),
           getCustomerInvoiceSummary(),
           getPosBootstrap().catch(() => null),
@@ -208,7 +217,20 @@ export function CustomerInvoicesPage() {
             limit: 100,
           }).catch(() => ({ items: [], total_count: 0 })),
         ])
-        setInvoices(listRes.items)
+        let allItems = [...listRes.items]
+        while (listRes.total_count > allItems.length && allItems.length < 2000) {
+          const nextPage = await getCustomerInvoices({
+            status: statusFilter,
+            billing_mode: modeFilter,
+            q: searchQuery.trim() || undefined,
+            limit: 500,
+            offset: allItems.length,
+          })
+          if (!nextPage.items || nextPage.items.length === 0) break
+          allItems = [...allItems, ...nextPage.items]
+        }
+        setInvoices(allItems)
+        setGroupPages({})
         setSummary(sumRes)
         setEstimates(estRes.items || [])
         if (bootRes) {
@@ -274,7 +296,17 @@ export function CustomerInvoicesPage() {
     const applyDeepLinkTarget = (inv: CustomerInvoiceDto) => {
       if (cancelled) return
       handledPayIdRef.current = payId
-      setOpenDays((prev) => ({ ...prev, [inv.invoice_date]: true }))
+      const cat: InvoiceMainCategory = isRecurringCustomerInvoice(inv) ? 'recurring' : 'one_time'
+      const parts = extractInvoiceDateParts(inv)
+      setOpenMainSections((prev) => ({ ...prev, [cat]: true }))
+      setOpenGroups((prev) => ({
+        ...prev,
+        [`${cat}:by-date:date:${parts.dateKey}`]: true,
+        [`${cat}:by-month:month:${parts.monthKey}`]: true,
+        [`${cat}:by-year:year:${parts.yearKey}`]: true,
+        [`${cat}:by-year:month:${parts.monthKey}`]: true,
+        [`${cat}:ym-${parts.monthKey}:date:${parts.dateKey}`]: true,
+      }))
       setOpenInvoiceIds((prev) => ({ ...prev, [inv.public_id]: true }))
       if (canCreateEdit && inv.status !== 'paid' && Number(inv.remaining_amount) > 0) {
         setPayTarget(inv)
@@ -526,8 +558,20 @@ export function CustomerInvoicesPage() {
       setCreateProofUrl(null)
       setFormOpen(false)
 
-      // Buka otomatis accordion hari ini agar tagihan baru langsung terlihat
-      setOpenDays((prev) => ({ ...prev, [created.invoice_date]: true }))
+      // Buka otomatis kelompok & accordion tanggal/bulan/tahun tagihan baru
+      const createdCat: InvoiceMainCategory = isRecurringCustomerInvoice(created)
+        ? 'recurring'
+        : 'one_time'
+      const createdParts = extractInvoiceDateParts(created)
+      setOpenMainSections((prev) => ({ ...prev, [createdCat]: true }))
+      setOpenGroups((prev) => ({
+        ...prev,
+        [`${createdCat}:by-date:date:${createdParts.dateKey}`]: true,
+        [`${createdCat}:by-month:month:${createdParts.monthKey}`]: true,
+        [`${createdCat}:by-year:year:${createdParts.yearKey}`]: true,
+        [`${createdCat}:by-year:month:${createdParts.monthKey}`]: true,
+        [`${createdCat}:ym-${createdParts.monthKey}:date:${createdParts.dateKey}`]: true,
+      }))
       setOpenInvoiceIds((prev) => ({ ...prev, [created.public_id]: true }))
 
       if (created.auto_created_customer || readCachedCustomerSuggestions().length === 0) {
@@ -745,30 +789,17 @@ export function CustomerInvoicesPage() {
     }
   }
 
-  const groupedByDay = useMemo(() => {
-    const groups: Array<{
-      dateKey: string
-      label: string
-      totalAmount: number
-      items: CustomerInvoiceDto[]
-    }> = []
-    const byDate = new Map<string, CustomerInvoiceDto[]>()
+  const { recurringInvoices, oneTimeInvoices } = useMemo(() => {
+    const recurring: CustomerInvoiceDto[] = []
+    const oneTime: CustomerInvoiceDto[] = []
     for (const inv of invoices) {
-      const key = inv.invoice_date || inv.created_at.slice(0, 10)
-      const list = byDate.get(key)
-      if (list) list.push(inv)
-      else byDate.set(key, [inv])
+      if (isRecurringCustomerInvoice(inv)) {
+        recurring.push(inv)
+      } else {
+        oneTime.push(inv)
+      }
     }
-    for (const [dateKey, list] of byDate.entries()) {
-      groups.push({
-        dateKey,
-        label: formatDayHeading(dateKey),
-        totalAmount: list.reduce((sum, r) => sum + (Number(r.total_amount) || 0), 0),
-        items: list,
-      })
-    }
-    groups.sort((a, b) => b.dateKey.localeCompare(a.dateKey))
-    return groups
+    return { recurringInvoices: recurring, oneTimeInvoices: oneTime }
   }, [invoices])
 
   const vendorName = bootstrap?.settings?.farm_name || user?.tenant?.name || 'Niatra Farm'
@@ -1759,53 +1790,86 @@ export function CustomerInvoicesPage() {
             </section>
           )}
 
-          {/* Filter Daftar Riwayat Tagihan */}
-          <section className="pond-card flex flex-col gap-2 p-3 lg:flex-row lg:items-center lg:justify-between">
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama pelanggan atau nomor tagihan..."
-              className="pond-input min-h-[44px] flex-1 px-3"
-            />
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { val: '', label: 'Semua Status' },
-                  { val: 'unpaid', label: 'Belum Lunas' },
-                  { val: 'partial', label: 'Cicilan/DP' },
-                  { val: 'paid', label: 'Lunas' },
-                ] as Array<{ val: InvoiceStatus | ''; label: string }>
-              ).map((opt) => (
-                <button
-                  key={opt.val || 'all'}
-                  type="button"
-                  onClick={() => setStatusFilter(opt.val)}
-                  className={`anim-bounce-btn min-h-[40px] rounded-full border px-3 text-[11.5px] font-bold ${
-                    statusFilter === opt.val
-                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
-                      : 'border-[#D6EBF7] bg-white text-[#063A5E]'
-                  }`}
+          {/* Filter Daftar Riwayat Tagihan & Pemilih Tampilan Tanggal / Bulan / Tahun */}
+          <section className="pond-card flex flex-col gap-2.5 p-3">
+            <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama pelanggan atau nomor tagihan..."
+                className="pond-input min-h-[44px] flex-1 px-3"
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { val: '', label: 'Semua Status' },
+                    { val: 'unpaid', label: 'Belum Lunas' },
+                    { val: 'partial', label: 'Cicilan/DP' },
+                    { val: 'paid', label: 'Lunas' },
+                  ] as Array<{ val: InvoiceStatus | ''; label: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.val || 'all'}
+                    type="button"
+                    onClick={() => setStatusFilter(opt.val)}
+                    className={`anim-bounce-btn min-h-[40px] rounded-full border px-3 text-[11.5px] font-bold ${
+                      statusFilter === opt.val
+                        ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                        : 'border-[#D6EBF7] bg-white text-[#063A5E]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                <select
+                  value={modeFilter}
+                  onChange={(e) => setModeFilter(e.target.value as BillingMode | '')}
+                  aria-label="Filter Jenis Tagihan"
+                  className="pond-input min-h-[40px] px-2.5 text-[11.5px] font-bold"
                 >
-                  {opt.label}
-                </button>
-              ))}
-              <select
-                value={modeFilter}
-                onChange={(e) => setModeFilter(e.target.value as BillingMode | '')}
-                className="pond-input min-h-[40px] px-2.5 text-[11.5px] font-bold"
-              >
-                <option value="">Semua Jenis</option>
-                <option value="one_time">Satu Kali</option>
-                <option value="recurring">Rutin</option>
-              </select>
+                  <option value="">Semua Jenis</option>
+                  <option value="recurring">Tagihan Berulang</option>
+                  <option value="one_time">Tagihan Sekali Bayar</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAF4FA] pt-2">
+              <span className="text-[11.5px] font-extrabold text-[#063A5E]">
+                Kelompokkan Waktu:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Mode Pengelompokan Waktu">
+                {(
+                  [
+                    { mode: 'date', label: 'Per Tanggal' },
+                    { mode: 'month', label: 'Per Bulan' },
+                    { mode: 'year', label: 'Per Tahun' },
+                  ] as Array<{ mode: InvoiceTimeViewMode; label: string }>
+                ).map((tab) => (
+                  <button
+                    key={tab.mode}
+                    type="button"
+                    data-testid={`invoice-time-mode-${tab.mode}`}
+                    aria-pressed={timeViewMode === tab.mode}
+                    onClick={() => setTimeViewMode(tab.mode)}
+                    className={`anim-bounce-btn min-h-[44px] rounded-[12px] border px-3.5 text-[12px] font-extrabold ${
+                      timeViewMode === tab.mode
+                        ? 'border-[#063A5E] bg-[#063A5E] text-white shadow-xs'
+                        : 'border-[#CBE7F6] bg-[#EFF8FD] text-[#063A5E] hover:bg-[#D9F0FB]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </section>
 
-          {/* Daftar Riwayat Tagihan: Accordion per Hari -> Accordion per Item Tagihan */}
+          {/* Daftar Riwayat Tagihan Otomatis Terpisah: Tagihan Berulang & Sekali Bayar (Bertingkat Tahun/Bulan/Tanggal, 10/halaman) */}
           {loading ? (
             <CardLoadingSkeleton variant="list" rows={4} label="Memuat riwayat tagihan..." />
-          ) : groupedByDay.length === 0 ? (
+          ) : invoices.length === 0 ? (
             <div className="pond-card p-6 text-center">
               <p className="text-[14px] font-bold text-[#063A5E]">
                 Belum ada kuitansi / tagihan pelanggan yang cocok.
@@ -1815,283 +1879,313 @@ export function CustomerInvoicesPage() {
               </p>
             </div>
           ) : (
-            <section
-              aria-label="Riwayat Tagihan Per Hari"
-              className="flex flex-col gap-2 pb-4 scroll-pb-[calc(112px+env(safe-area-inset-bottom,0px))] lg:pb-0"
+            <div
+              aria-label="Riwayat Tagihan Terkelompok Otomatis"
+              className="flex flex-col gap-3 pb-4 scroll-pb-[calc(112px+env(safe-area-inset-bottom,0px))] lg:pb-0"
             >
-              {groupedByDay.map((dayGroup) => {
-                const dayOpen = Boolean(openDays[dayGroup.dateKey])
-                return (
-                  <div
-                    key={dayGroup.dateKey}
-                    className="pond-card overflow-hidden border-[#D6EBF7]"
-                  >
-                    <button
-                      type="button"
-                      aria-expanded={dayOpen}
-                      onClick={() =>
-                        setOpenDays((prev) => ({
-                          ...prev,
-                          [dayGroup.dateKey]: !prev[dayGroup.dateKey],
-                        }))
-                      }
-                      className="flex min-h-[48px] w-full items-center justify-between gap-2 bg-[#EFF8FD] px-3.5 py-2.5 text-left transition hover:bg-[#D9F0FB]/60"
+              {(() => {
+                const renderInvoiceRowCard = (
+                  inv: CustomerInvoiceDto,
+                  showDateCaption = false,
+                ) => {
+                  const invOpen = Boolean(openInvoiceIds[inv.public_id])
+                  const badge = invoiceStatusMeta(inv.status)
+                  const isPaid = inv.status === 'paid' || Number(inv.remaining_amount) <= 0
+                  const statusDotClass =
+                    inv.status === 'paid'
+                      ? 'bg-[#0A6EBD]'
+                      : inv.status === 'partial'
+                        ? 'bg-[#F59E0B]'
+                        : 'bg-[#EF4444]'
+
+                  return (
+                    <div
+                      key={inv.public_id}
+                      className="my-1.5 overflow-hidden rounded-[12px] border border-[#D6EBF7] bg-white scroll-mb-[calc(112px+env(safe-area-inset-bottom,0px))]"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-[13px] font-extrabold text-[#063A5E]">
-                          {dayGroup.label}
-                        </p>
-                        <p className="text-[11px] font-semibold text-[#5B7A8C]">
-                          {dayGroup.items.length} Tagihan &bull; Total {formatRupiah(dayGroup.totalAmount)}
-                        </p>
-                      </div>
-                      <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#0A6EBD]">
-                        {dayOpen ? 'Tutup ▲' : 'Lihat ▼'}
-                      </span>
-                    </button>
-
-                    {dayOpen && (
-                      <div className="divide-y divide-[#EAF4FA] bg-white p-2 pb-3">
-                        {dayGroup.items.map((inv) => {
-                          const invOpen = Boolean(openInvoiceIds[inv.public_id])
-                          const badge = invoiceStatusMeta(inv.status)
-                          const isPaid = inv.status === 'paid' || Number(inv.remaining_amount) <= 0
-                          const statusDotClass =
-                            inv.status === 'paid'
-                              ? 'bg-[#0A6EBD]'
-                              : inv.status === 'partial'
-                                ? 'bg-[#F59E0B]'
-                                : 'bg-[#EF4444]'
-
-                          return (
-                            <div
-                              key={inv.public_id}
-                              className="my-1.5 overflow-hidden rounded-[12px] border border-[#D6EBF7] bg-white scroll-mb-[calc(112px+env(safe-area-inset-bottom,0px))]"
-                            >
-                              {/* Accordion Item Tagihan: Nama & Total + Aksi Cepat WA Tanpa Menumpuk */}
-                              <div className="flex items-center gap-1 pr-1.5">
-                                <button
-                                  type="button"
-                                  aria-expanded={invOpen}
-                                  aria-label={`${inv.customer_name} — ${formatRupiah(inv.total_amount)} (${badge.label})`}
-                                  data-testid={`invoice-row-toggle-${inv.public_id}`}
-                                  onClick={() =>
-                                    setOpenInvoiceIds((prev) => ({
-                                      ...prev,
-                                      [inv.public_id]: !prev[inv.public_id],
-                                    }))
-                                  }
-                                  className="flex min-h-[48px] min-w-0 flex-1 items-center justify-between gap-2.5 px-3 py-2.5 text-left hover:bg-[#EFF8FD]/60"
-                                >
-                                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                                    <span
-                                      aria-hidden="true"
-                                      title={badge.label}
-                                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusDotClass}`}
-                                    />
-                                    <span className="truncate text-[13px] font-extrabold text-[#0B2A3F]">
-                                      {inv.customer_name}
-                                    </span>
-                                  </div>
-                                  <div className="flex shrink-0 items-center gap-2">
-                                    <span className="text-[13px] font-extrabold text-[#063A5E] tabular-nums">
-                                      {formatRupiah(inv.total_amount)}
-                                    </span>
-                                    <span
-                                      aria-hidden="true"
-                                      className="text-[10.5px] font-bold text-[#5B7A8C]"
-                                    >
-                                      {invOpen ? '▲' : '▼'}
-                                    </span>
-                                  </div>
-                                </button>
-                                <a
-                                  href={buildInvoiceWhatsappUrl(
-                                    inv,
-                                    vendorName,
-                                    vendorWhatsapp,
-                                    invoicePaymentShareInfo,
-                                  )}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`Kirim ringkasan ${inv.invoice_no} ke WhatsApp`}
-                                  data-testid={`invoice-quick-wa-${inv.public_id}`}
-                                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-2.5 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D5ECFA]"
-                                >
-                                  Kirim WA
-                                </a>
-                              </div>
-
-                              {invOpen && (
-                                <div className="space-y-2.5 border-t border-[#EAF4FA] bg-[#EFF8FD]/40 p-3 pb-3.5 text-[12px]">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="text-[12px] font-extrabold text-[#063A5E]">
-                                      No. {inv.invoice_no}
-                                    </span>
-                                    <span
-                                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold ${badge.className}`}
-                                    >
-                                      {badge.label}
-                                    </span>
-                                  </div>
-
-                                  <div className="space-y-0.5 text-[#355E78]">
-                                    <p>
-                                      Sudah Dibayar:{' '}
-                                      <strong className="text-[#0A6EBD]">
-                                        {formatRupiah(inv.paid_amount)}
-                                      </strong>{' '}
-                                      &bull; Sisa:{' '}
-                                      <strong className={isPaid ? 'text-[#063A5E]' : 'text-[#DC2626]'}>
-                                        {formatRupiah(inv.remaining_amount)}
-                                      </strong>
-                                    </p>
-                                    <p>
-                                      Jenis:{' '}
-                                      <strong>
-                                        {inv.billing_mode === 'recurring' && inv.recurring_frequency
-                                          ? `Rutin (${RECURRING_FREQUENCY_LABELS[inv.recurring_frequency] || inv.recurring_frequency})`
-                                          : 'Satu Kali'}
-                                      </strong>
-                                      {inv.next_run_date
-                                        ? ` • Berikutnya: ${formatTanggalId(inv.next_run_date)}`
-                                        : ''}
-                                      {inv.due_date
-                                        ? ` • Jatuh Tempo: ${formatTanggalId(inv.due_date)}`
-                                        : ''}
-                                    </p>
-                                  </div>
-
-                                  {canCreateEdit && !isPaid && (
-                                    <button
-                                      type="button"
-                                      onClick={() => openPayModal(inv)}
-                                      data-testid={`invoice-pay-btn-${inv.public_id}`}
-                                      className="pond-btn-primary inline-flex min-h-[46px] w-full items-center justify-center px-4 text-[13px] font-extrabold"
-                                    >
-                                      Bayar / Lunasi ({formatRupiah(inv.remaining_amount)})
-                                    </button>
-                                  )}
-
-                                  <ul className="space-y-1.5 rounded-[10px] border border-[#D6EBF7] bg-white p-2.5">
-                                    {inv.items.map((it) => (
-                                      <li
-                                        key={it.id}
-                                        className="flex flex-wrap items-start justify-between gap-2 text-[11.5px]"
-                                      >
-                                        <div className="min-w-0 flex-1">
-                                          <p className="font-semibold text-[#0B2A3F]">
-                                            {it.item_name} ({Number(it.qty)} {it.unit})
-                                          </p>
-                                          {it.item_notes && (
-                                            <p className="text-[11px] text-[#5B7A8C]">
-                                              Ket: {it.item_notes}
-                                            </p>
-                                          )}
-                                        </div>
-                                        <span className="font-extrabold text-[#063A5E] tabular-nums">
-                                          {formatRupiah(it.subtotal)}
-                                        </span>
-                                      </li>
-                                    ))}
-                                  </ul>
-
-                                  {inv.notes && (
-                                    <p className="rounded-[10px] bg-white px-2.5 py-1.5 text-[11.5px] text-[#355E78]">
-                                      Catatan: {inv.notes}
-                                    </p>
-                                  )}
-
-                                  {Number(inv.overpaid_amount || 0) > 0 && (
-                                    <div className="rounded-[10px] border border-[#2EC5E6]/60 bg-[#EFF8FD] px-2.5 py-2 text-[11.5px] text-[#063A5E]">
-                                      <p className="font-extrabold">
-                                        Titipan / Kelebihan Bayar: {formatRupiah(inv.overpaid_amount || '0')}
-                                      </p>
-                                      {Number(inv.customer_deposit_balance || 0) > 0 && (
-                                        <p className="mt-0.5 text-[11px] text-[#355E78]">
-                                          Total saldo titipan pelanggan ini:{' '}
-                                          <strong className="text-[#0A6EBD]">
-                                            {formatRupiah(inv.customer_deposit_balance || '0')}
-                                          </strong>
-                                        </p>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {inv.payments && inv.payments.length > 0 && (
-                                    <div className="rounded-[10px] border border-[#D6EBF7] bg-white p-2.5">
-                                      <p className="text-[11px] font-extrabold text-[#063A5E]">
-                                        Riwayat Pembayaran
-                                      </p>
-                                      <ul className="mt-1 space-y-1">
-                                        {inv.payments.map((pay) => (
-                                          <li
-                                            key={pay.public_id}
-                                            className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#EAF4FA] pt-1 text-[11px] text-[#355E78] first:border-t-0 first:pt-0"
-                                          >
-                                            <span>
-                                              {formatTanggalId(pay.payment_date)} &bull;{' '}
-                                              <strong className="text-[#063A5E]">
-                                                {formatInvoicePaymentMethodLabel(
-                                                  pay.payment_method,
-                                                  pay.payment_method_label,
-                                                )}
-                                              </strong>
-                                              {Number(pay.overpaid_amount) > 0
-                                                ? ` (Titipan +${formatRupiah(pay.overpaid_amount)})`
-                                                : ''}
-                                            </span>
-                                            <span className="font-extrabold text-[#0A6EBD] tabular-nums">
-                                              {formatRupiah(pay.amount_received)}
-                                            </span>
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                  )}
-
-                                  {/* Tombol Aksi Dokumen & WA Ramah Jempol (min-h-[44px]) */}
-                                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                                    <button
-                                      type="button"
-                                      onClick={() => setPrintState({ invoice: inv, mode: 'a4' })}
-                                      className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#E6F4FB]"
-                                    >
-                                      Cetak A4
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleThermalButton(inv)}
-                                      className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#E6F4FB]"
-                                    >
-                                      Printer Thermal
-                                    </button>
-                                    <a
-                                      href={buildInvoiceWhatsappUrl(
-                                        inv,
-                                        vendorName,
-                                        vendorWhatsapp,
-                                        invoicePaymentShareInfo,
-                                      )}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      data-testid={`invoice-expanded-wa-${inv.public_id}`}
-                                      className="col-span-2 inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3 text-[12px] font-extrabold text-white hover:bg-[#063A5E] sm:col-span-1"
-                                    >
-                                      Kirim WhatsApp
-                                    </a>
-                                  </div>
-                                </div>
+                      {/* Accordion Item Tagihan: Nama & Total + Aksi Cepat WA Tanpa Menumpuk */}
+                      <div className="flex items-center gap-1 pr-1.5">
+                        <button
+                          type="button"
+                          aria-expanded={invOpen}
+                          aria-label={`${inv.customer_name} — ${formatRupiah(inv.total_amount)} (${badge.label})`}
+                          data-testid={`invoice-row-toggle-${inv.public_id}`}
+                          onClick={() =>
+                            setOpenInvoiceIds((prev) => ({
+                              ...prev,
+                              [inv.public_id]: !prev[inv.public_id],
+                            }))
+                          }
+                          className="flex min-h-[48px] min-w-0 flex-1 items-center justify-between gap-2.5 px-3 py-2.5 text-left hover:bg-[#EFF8FD]/60"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <span
+                              aria-hidden="true"
+                              title={badge.label}
+                              className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusDotClass}`}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] font-extrabold text-[#0B2A3F]">
+                                {inv.customer_name}
+                              </span>
+                              {showDateCaption && (
+                                <span className="block truncate text-[10.5px] font-semibold text-[#5B7A8C]">
+                                  {formatTanggalId(inv.invoice_date)} &bull; {inv.invoice_no}
+                                </span>
                               )}
                             </div>
-                          )
-                        })}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="text-[13px] font-extrabold text-[#063A5E] tabular-nums">
+                              {formatRupiah(inv.total_amount)}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="text-[10.5px] font-bold text-[#5B7A8C]"
+                            >
+                              {invOpen ? '▲' : '▼'}
+                            </span>
+                          </div>
+                        </button>
+                        <a
+                          href={buildInvoiceWhatsappUrl(
+                            inv,
+                            vendorName,
+                            vendorWhatsapp,
+                            invoicePaymentShareInfo,
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Kirim ringkasan ${inv.invoice_no} ke WhatsApp`}
+                          data-testid={`invoice-quick-wa-${inv.public_id}`}
+                          className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border border-[#0A6EBD]/30 bg-[#E6F4FB] px-2.5 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D5ECFA]"
+                        >
+                          Kirim WA
+                        </a>
                       </div>
+
+                      {invOpen && (
+                        <div className="space-y-2.5 border-t border-[#EAF4FA] bg-[#EFF8FD]/40 p-3 pb-3.5 text-[12px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[12px] font-extrabold text-[#063A5E]">
+                              No. {inv.invoice_no}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold ${badge.className}`}
+                            >
+                              {badge.label}
+                            </span>
+                          </div>
+
+                          <div className="space-y-0.5 text-[#355E78]">
+                            <p>
+                              Sudah Dibayar:{' '}
+                              <strong className="text-[#0A6EBD]">
+                                {formatRupiah(inv.paid_amount)}
+                              </strong>{' '}
+                              &bull; Sisa:{' '}
+                              <strong className={isPaid ? 'text-[#063A5E]' : 'text-[#DC2626]'}>
+                                {formatRupiah(inv.remaining_amount)}
+                              </strong>
+                            </p>
+                            <p>
+                              Jenis:{' '}
+                              <strong>
+                                {inv.billing_mode === 'recurring' && inv.recurring_frequency
+                                  ? `Rutin (${RECURRING_FREQUENCY_LABELS[inv.recurring_frequency] || inv.recurring_frequency})`
+                                  : 'Satu Kali'}
+                              </strong>
+                              {inv.next_run_date
+                                ? ` • Berikutnya: ${formatTanggalId(inv.next_run_date)}`
+                                : ''}
+                              {inv.due_date
+                                ? ` • Jatuh Tempo: ${formatTanggalId(inv.due_date)}`
+                                : ''}
+                            </p>
+                          </div>
+
+                          {canCreateEdit && !isPaid && (
+                            <button
+                              type="button"
+                              onClick={() => openPayModal(inv)}
+                              data-testid={`invoice-pay-btn-${inv.public_id}`}
+                              className="pond-btn-primary inline-flex min-h-[46px] w-full items-center justify-center px-4 text-[13px] font-extrabold"
+                            >
+                              Bayar / Lunasi ({formatRupiah(inv.remaining_amount)})
+                            </button>
+                          )}
+
+                          <ul className="space-y-1.5 rounded-[10px] border border-[#D6EBF7] bg-white p-2.5">
+                            {inv.items.map((it) => (
+                              <li
+                                key={it.id}
+                                className="flex flex-wrap items-start justify-between gap-2 text-[11.5px]"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-semibold text-[#0B2A3F]">
+                                    {it.item_name} ({Number(it.qty)} {it.unit})
+                                  </p>
+                                  {it.item_notes && (
+                                    <p className="text-[11px] text-[#5B7A8C]">
+                                      Ket: {it.item_notes}
+                                    </p>
+                                  )}
+                                </div>
+                                <span className="font-extrabold text-[#063A5E] tabular-nums">
+                                  {formatRupiah(it.subtotal)}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+
+                          {inv.notes && (
+                            <p className="rounded-[10px] bg-white px-2.5 py-1.5 text-[11.5px] text-[#355E78]">
+                              Catatan: {inv.notes}
+                            </p>
+                          )}
+
+                          {Number(inv.overpaid_amount || 0) > 0 && (
+                            <div className="rounded-[10px] border border-[#2EC5E6]/60 bg-[#EFF8FD] px-2.5 py-2 text-[11.5px] text-[#063A5E]">
+                              <p className="font-extrabold">
+                                Titipan / Kelebihan Bayar: {formatRupiah(inv.overpaid_amount || '0')}
+                              </p>
+                              {Number(inv.customer_deposit_balance || 0) > 0 && (
+                                <p className="mt-0.5 text-[11px] text-[#355E78]">
+                                  Total saldo titipan pelanggan ini:{' '}
+                                  <strong className="text-[#0A6EBD]">
+                                    {formatRupiah(inv.customer_deposit_balance || '0')}
+                                  </strong>
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {inv.payments && inv.payments.length > 0 && (
+                            <div className="rounded-[10px] border border-[#D6EBF7] bg-white p-2.5">
+                              <p className="text-[11px] font-extrabold text-[#063A5E]">
+                                Riwayat Pembayaran
+                              </p>
+                              <ul className="mt-1 space-y-1">
+                                {inv.payments.map((pay) => (
+                                  <li
+                                    key={pay.public_id}
+                                    className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#EAF4FA] pt-1 text-[11px] text-[#355E78] first:border-t-0 first:pt-0"
+                                  >
+                                    <span>
+                                      {formatTanggalId(pay.payment_date)} &bull;{' '}
+                                      <strong className="text-[#063A5E]">
+                                        {formatInvoicePaymentMethodLabel(
+                                          pay.payment_method,
+                                          pay.payment_method_label,
+                                        )}
+                                      </strong>
+                                      {Number(pay.overpaid_amount) > 0
+                                        ? ` (Titipan +${formatRupiah(pay.overpaid_amount)})`
+                                        : ''}
+                                    </span>
+                                    <span className="font-extrabold text-[#0A6EBD] tabular-nums">
+                                      {formatRupiah(pay.amount_received)}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {/* Tombol Aksi Dokumen & WA Ramah Jempol (min-h-[44px]) */}
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            <button
+                              type="button"
+                              onClick={() => setPrintState({ invoice: inv, mode: 'a4' })}
+                              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#E6F4FB]"
+                            >
+                              Cetak A4
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleThermalButton(inv)}
+                              className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/30 bg-white px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#E6F4FB]"
+                            >
+                              Printer Thermal
+                            </button>
+                            <a
+                              href={buildInvoiceWhatsappUrl(
+                                inv,
+                                vendorName,
+                                vendorWhatsapp,
+                                invoicePaymentShareInfo,
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              data-testid={`invoice-expanded-wa-${inv.public_id}`}
+                              className="col-span-2 inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3 text-[12px] font-extrabold text-white hover:bg-[#063A5E] sm:col-span-1"
+                            >
+                              Kirim WhatsApp
+                            </a>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                }
+
+                return (
+                  <>
+                    {modeFilter !== 'one_time' && (
+                      <GroupedInvoiceListSection
+                        category="recurring"
+                        title="Tagihan Berulang (Rutin)"
+                        subtitle="Langganan bulanan / mingguan / berkala otomatis"
+                        items={recurringInvoices}
+                        timeViewMode={timeViewMode}
+                        sectionOpen={openMainSections.recurring}
+                        onToggleSection={() =>
+                          setOpenMainSections((prev) => ({
+                            ...prev,
+                            recurring: !prev.recurring,
+                          }))
+                        }
+                        openGroups={openGroups}
+                        onToggleGroup={(key) =>
+                          setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }))
+                        }
+                        groupPages={groupPages}
+                        onChangeGroupPage={(key, nextPage) =>
+                          setGroupPages((prev) => ({ ...prev, [key]: nextPage }))
+                        }
+                        renderInvoiceRow={renderInvoiceRowCard}
+                      />
                     )}
-                  </div>
+
+                    {modeFilter !== 'recurring' && (
+                      <GroupedInvoiceListSection
+                        category="one_time"
+                        title="Tagihan Sekali Bayar"
+                        subtitle="Kuitansi penjualan atau tagihan insidental satu kali"
+                        items={oneTimeInvoices}
+                        timeViewMode={timeViewMode}
+                        sectionOpen={openMainSections.one_time}
+                        onToggleSection={() =>
+                          setOpenMainSections((prev) => ({
+                            ...prev,
+                            one_time: !prev.one_time,
+                          }))
+                        }
+                        openGroups={openGroups}
+                        onToggleGroup={(key) =>
+                          setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }))
+                        }
+                        groupPages={groupPages}
+                        onChangeGroupPage={(key, nextPage) =>
+                          setGroupPages((prev) => ({ ...prev, [key]: nextPage }))
+                        }
+                        renderInvoiceRow={renderInvoiceRowCard}
+                      />
+                    )}
+                  </>
                 )
-              })}
-            </section>
+              })()}
+            </div>
           )}
 
           {/* Modal / Preview Cetak Invoice A4 & Thermal */}

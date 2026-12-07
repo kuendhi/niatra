@@ -286,6 +286,7 @@ export async function getCustomerInvoices(params?: {
   end_date?: string
   q?: string
   limit?: number
+  offset?: number
 }): Promise<CustomerInvoiceListResponseDto> {
   const qs = new URLSearchParams()
   if (params?.status) qs.set('status', params.status)
@@ -294,6 +295,7 @@ export async function getCustomerInvoices(params?: {
   if (params?.end_date) qs.set('end_date', params.end_date)
   if (params?.q) qs.set('q', params.q)
   if (params?.limit) qs.set('limit', String(params.limit))
+  if (params?.offset) qs.set('offset', String(params.offset))
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
 
   const hasFilter = Boolean(
@@ -302,7 +304,7 @@ export async function getCustomerInvoices(params?: {
 
   try {
     const res = await apiRequest<CustomerInvoiceListResponseDto>(`/v1/invoices${suffix}`)
-    if (!hasFilter) {
+    if (!hasFilter && !params?.offset) {
       writeTenantLocalCache(null, CACHE_NAMESPACE, CACHE_KEY_LIST, res)
     }
     return res
