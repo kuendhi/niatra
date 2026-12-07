@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.crypto_vault import decrypt_secret
 from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
 from app.models.ai_recap import AiDailyRecap
+from app.models.branch import Branch
 from app.models.core_operations import (
     OperationalExpense,
     OperationalIncome,
@@ -37,6 +38,7 @@ from app.services.integration_tester import (
     SAFE_MODEL_PATTERN,
     validate_whitelisted_url,
 )
+from app.services.pos_finance_helpers import resolve_effective_logo_url
 from app.services.security_utils import ensure_utc, utcnow
 
 MAX_RECAPS_PER_DAY = 3
@@ -67,8 +69,12 @@ def _format_rp(val: object) -> str:
     return f"Rp {whole:,}".replace(",", ".")
 
 
-def get_tenant_vendor_info(db: Session, tenant_id: str) -> Optional[AiRecapVendorInfo]:
-    """Ambil identitas resmi perusahaan/vendor/outlet untuk Kop Surat A4."""
+def get_tenant_vendor_info(
+    db: Session,
+    tenant_id: str,
+    branch: Optional[Branch] = None,
+) -> Optional[AiRecapVendorInfo]:
+    """Ambil identitas resmi perusahaan/vendor/outlet untuk Kop Surat A4 (prioritas logo outlet -> vendor)."""
     tenant = db.execute(
         select(Tenant).where(Tenant.public_id == tenant_id)
     ).scalar_one_or_none()
@@ -84,12 +90,28 @@ def get_tenant_vendor_info(db: Session, tenant_id: str) -> Optional[AiRecapVendo
         .limit(1)
     ).scalar_one_or_none()
 
-    logo_url = f"/{tenant.logo_path}" if tenant.logo_path else None
+    active_branch = branch if (branch is not None and branch.tenant_id == tenant_id) else None
+    display_name = (
+        f"{tenant.name} — {active_branch.name}"
+        if active_branch is not None and not active_branch.is_main and active_branch.name
+        else tenant.name
+    )
+    address = (
+        (active_branch.address.strip() if active_branch and active_branch.address and active_branch.address.strip() else None)
+        or tenant.farm_address
+        or tenant.address
+    )
+    phone_wa = (
+        (active_branch.phone.strip() if active_branch and active_branch.phone and active_branch.phone.strip() else None)
+        or tenant.store_whatsapp
+        or tenant.phone_wa
+    )
+    logo_url = resolve_effective_logo_url(tenant, active_branch)
     return AiRecapVendorInfo(
-        name=tenant.name,
-        address=tenant.farm_address or tenant.address,
+        name=display_name,
+        address=address,
         city=tenant.store_city or tenant.city,
-        phone_wa=tenant.store_whatsapp or tenant.phone_wa,
+        phone_wa=phone_wa,
         email=owner_email,
         logo_url=logo_url,
     )

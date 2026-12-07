@@ -74,6 +74,54 @@ def resolve_tenant_branch(
     return main_branch
 
 
+def resolve_tenant_branch_optional(
+    db: Session,
+    tenant_id: str,
+    current_user: User,
+    branch_public_id: Optional[str] = None,
+) -> Optional[Branch]:
+    """Ambil cabang aktif milik tenant (prioritas branch_public_id -> user.branch_id -> None)."""
+    branch_repo = TenantScopedRepository(db, Branch, tenant_id)
+    if branch_public_id and branch_public_id.strip():
+        return branch_repo.get_by_public_id(branch_public_id.strip())
+    if current_user.branch_id:
+        return branch_repo.get_by_public_id(current_user.branch_id)
+    return None
+
+
+def resolve_effective_logo_path(
+    tenant: Optional[Any],
+    branch: Optional[Branch] = None,
+) -> Optional[str]:
+    """
+    Prioritas logo terisolasi tenant_id:
+    1) Logo khusus outlet/cabang aktif (branch.logo_path) jika milik tenant yang sama.
+    2) Fallback logo vendor/farm utama (tenant.logo_path).
+    3) None jika belum ada logo.
+    """
+    tenant_pub = getattr(tenant, "public_id", None) if tenant is not None else None
+    if branch is not None:
+        branch_tenant = getattr(branch, "tenant_id", None)
+        if tenant_pub is None or branch_tenant == tenant_pub:
+            raw_branch_logo = (getattr(branch, "logo_path", None) or "").strip()
+            if raw_branch_logo:
+                return raw_branch_logo.lstrip("/")
+    if tenant is not None:
+        raw_tenant_logo = (getattr(tenant, "logo_path", None) or "").strip()
+        if raw_tenant_logo:
+            return raw_tenant_logo.lstrip("/")
+    return None
+
+
+def resolve_effective_logo_url(
+    tenant: Optional[Any],
+    branch: Optional[Branch] = None,
+) -> Optional[str]:
+    """URL media logo aktif (outlet/cabang terlebih dahulu, lalu fallback vendor/tenant)."""
+    rel_path = resolve_effective_logo_path(tenant, branch)
+    return f"/{rel_path}" if rel_path else None
+
+
 def resolve_payment_account(
     db: Session,
     tenant_id: str,

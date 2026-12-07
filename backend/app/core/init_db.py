@@ -1010,6 +1010,17 @@ def _ensure_phase55a_attachment_columns() -> None:
                 conn.execute(text(sql))
 
 
+def _ensure_phase64a_branch_logo_column() -> None:
+    """Tambahkan kolom opsional logo_path pada tabel branches untuk branding khusus outlet/cabang."""
+    inspector = inspect(engine)
+    if not inspector.has_table("branches"):
+        return
+    cols = {c["name"] for c in inspector.get_columns("branches")}
+    if "logo_path" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE branches ADD COLUMN logo_path VARCHAR(255) NULL"))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1039,6 +1050,7 @@ def run_migrations() -> None:
     _ensure_phase51a_tenant_bank_columns()
     _ensure_phase53a_payment_method_columns()
     _ensure_phase55a_attachment_columns()
+    _ensure_phase64a_branch_logo_column()
     _ensure_all_tenants_coa()
 
 

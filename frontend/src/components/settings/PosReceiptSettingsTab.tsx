@@ -413,7 +413,7 @@ export function PosReceiptSettingsTab({
                 <img
                   src={logoSrc}
                   alt="Logo Struk"
-                  className="mb-1.5 h-10 w-10 rounded-md object-cover"
+                  className="mb-1.5 h-10 w-10 rounded-md border border-[var(--border)] bg-white p-0.5 object-contain"
                 />
               )}
               <p className="text-[12.5px] font-extrabold uppercase">

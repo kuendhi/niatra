@@ -51,7 +51,9 @@ from app.services.entitlement_service import get_effective_permissions
 from app.services.pos_finance_helpers import (
     client_ip,
     require_user_tenant_id,
+    resolve_effective_logo_url,
     resolve_tenant_branch,
+    resolve_tenant_branch_optional,
 )
 from app.services.security_utils import ensure_utc, utcnow
 
@@ -587,7 +589,7 @@ def _build_vendor_info_for_customer_module(
         address=v_addr,
         phone=v_phone,
         whatsapp=v_phone,
-        logo_url=f"/{tenant.logo_path}" if tenant.logo_path else None,
+        logo_url=resolve_effective_logo_url(tenant, branch),
     )
 
 
@@ -791,7 +793,7 @@ def get_customer_receivables_overview(
     tenant = db.execute(
         select(Tenant).where(Tenant.public_id == tenant_id)
     ).scalar_one_or_none()
-    main_branch = (
+    main_branch = resolve_tenant_branch_optional(db, tenant_id, current_user) or (
         db.execute(
             select(Branch)
             .where(Branch.tenant_id == tenant_id, Branch.is_active.is_(True))
@@ -944,7 +946,7 @@ def get_customer_detail(
             address=v_addr,
             phone=v_phone,
             whatsapp=v_phone,
-            logo_url=f"/{tenant.logo_path}" if tenant.logo_path else None,
+            logo_url=resolve_effective_logo_url(tenant, br),
         )
 
     credit_metrics = evaluate_customer_credit_status(db, tenant_id, customer.id)

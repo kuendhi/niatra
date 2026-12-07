@@ -239,7 +239,7 @@ export interface PosBootstrapDto {
   packing_fees: PosBootstrapPackingFee[]
   receipt_template_body: string
   catalog_items: PosBootstrapCatalogItem[]
-  branches: Array<{ public_id: string; name: string; is_main: boolean }>
+  branches: Array<{ public_id: string; name: string; logo_url?: string | null; is_main: boolean }>
   warehouses: PosBootstrapWarehouseItem[]
   default_branch_id: string
   can_view_cost: boolean

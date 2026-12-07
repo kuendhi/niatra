@@ -4,12 +4,15 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
+from PIL import Image, ImageOps
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
 from app.models.branch import Branch
 from app.models.tenant import Tenant
+from app.services.media_service import resolve_upload_file
+from app.services.pos_finance_helpers import resolve_effective_logo_path
 from app.schemas.finance_schema import (
     CashFlowAccountSummary,
     CashFlowMovementItem,
@@ -122,15 +125,28 @@ def _wrap_text(text: str, max_width: float, font_size: float, bold: bool = False
     return lines or ["-"]
 
 
+def _extract_initials(name: str) -> str:
+    words = [w.strip() for w in (name or "NF").split() if w.strip()]
+    if len(words) >= 2:
+        return (words[0][0] + words[1][0]).upper()
+    if words and len(words[0]) >= 2:
+        return words[0][:2].upper()
+    return (words[0][0] if words else "N").upper()
+
+
 class _MinimalA4PdfBuilder:
     """Pembuat file PDF 1.4 ukuran A4 presisi tanpa ketergantungan library eksternal."""
 
     def __init__(self) -> None:
         self._pages: List[List[str]] = [[]]
+        self._page_images: List[List[str]] = [[]]
+        self._images: List[Tuple[int, int, bytes]] = []
+        self._logo_cache: Dict[str, Optional[str]] = {}
         self._current_page_idx = 0
 
     def new_page(self) -> None:
         self._pages.append([])
+        self._page_images.append([])
         self._current_page_idx = len(self._pages) - 1
 
     @property
@@ -212,6 +228,99 @@ class _MinimalA4PdfBuilder:
         )
         self._emit(cmd, page_idx=page_idx)
 
+    def embed_logo_from_path(
+        self, rel_path: Optional[str], size_px: int = 96
+    ) -> Optional[str]:
+        """Muat gambar logo outlet/vendor dari disk menjadi RGB XObject proporsional tanpa distorsi."""
+        clean_rel = (rel_path or "").strip()
+        if not clean_rel:
+            return None
+        if clean_rel in self._logo_cache:
+            return self._logo_cache[clean_rel]
+        try:
+            target = resolve_upload_file(clean_rel)
+            with Image.open(target) as raw_img:
+                rgba = ImageOps.exif_transpose(raw_img).convert("RGBA")
+                pad = 6
+                inner = max(24, size_px - pad * 2)
+                contained = ImageOps.contain(rgba, (inner, inner), Image.Resampling.LANCZOS)
+                canvas_img = Image.new("RGBA", (size_px, size_px), (255, 255, 255, 255))
+                ox = (size_px - contained.width) // 2
+                oy = (size_px - contained.height) // 2
+                canvas_img.paste(contained, (ox, oy), contained)
+                rgb_img = canvas_img.convert("RGB")
+                compressed = zlib.compress(rgb_img.tobytes(), level=6)
+                self._images.append((size_px, size_px, compressed))
+                ref = f"/Im{len(self._images)}"
+                self._logo_cache[clean_rel] = ref
+                return ref
+        except Exception:
+            self._logo_cache[clean_rel] = None
+            return None
+
+    def draw_image(
+        self,
+        img_ref: str,
+        x: float,
+        y_top: float,
+        w: float,
+        h: float,
+        *,
+        page_idx: Optional[int] = None,
+    ) -> None:
+        idx = self._current_page_idx if page_idx is None else page_idx
+        if img_ref not in self._page_images[idx]:
+            self._page_images[idx].append(img_ref)
+        y_pdf = A4_HEIGHT_PT - y_top - h
+        self._emit(
+            f"q {w:.2f} 0 0 {h:.2f} {x:.2f} {y_pdf:.2f} cm {img_ref} Do Q",
+            page_idx=idx,
+        )
+
+    def draw_brand_badge(
+        self,
+        x: float,
+        y_top: float,
+        size: float,
+        *,
+        logo_path: Optional[str],
+        brand_name: str,
+    ) -> None:
+        """Gambar logo outlet/vendor proporsional berbingkai putih, atau monogram rapi bila kosong."""
+        img_ref = self.embed_logo_from_path(logo_path)
+        if img_ref is not None:
+            self.draw_rect(
+                x,
+                y_top,
+                size,
+                size,
+                fill_rgb=(1.0, 1.0, 1.0),
+                stroke_rgb=(0.180, 0.773, 0.902),
+                line_width=0.9,
+            )
+            self.draw_image(img_ref, x + 2.5, y_top + 2.5, size - 5.0, size - 5.0)
+        else:
+            self.draw_rect(
+                x,
+                y_top,
+                size,
+                size,
+                fill_rgb=(0.039, 0.431, 0.741),
+                stroke_rgb=(0.180, 0.773, 0.902),
+                line_width=0.9,
+            )
+            initials = _extract_initials(brand_name)
+            self.draw_text(
+                x,
+                y_top + (size * 0.34),
+                initials,
+                size=14.0,
+                bold=True,
+                rgb=(1.0, 1.0, 1.0),
+                align="center",
+                max_width=size,
+            )
+
     def build_bytes(self) -> bytes:
         objects: List[bytes] = []
 
@@ -228,8 +337,21 @@ class _MinimalA4PdfBuilder:
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
         )
 
+        image_obj_ids: Dict[str, int] = {}
+        for idx_img, (img_w, img_h, compressed_rgb) in enumerate(self._images, start=1):
+            img_id = add_obj(
+                (
+                    f"<< /Type /XObject /Subtype /Image /Width {img_w} /Height {img_h} "
+                    f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode "
+                    f"/Length {len(compressed_rgb)} >>\nstream\n"
+                ).encode("ascii")
+                + compressed_rgb
+                + b"\nendstream"
+            )
+            image_obj_ids[f"/Im{idx_img}"] = img_id
+
         page_ids: List[int] = []
-        for cmds in self._pages:
+        for p_idx, cmds in enumerate(self._pages):
             stream_raw = "\n".join(cmds).encode("latin-1", errors="replace")
             compressed = zlib.compress(stream_raw, level=6)
             content_id = add_obj(
@@ -239,10 +361,16 @@ class _MinimalA4PdfBuilder:
                 + compressed
                 + b"\nendstream"
             )
+            xobj_refs = " ".join(
+                f"{ref} {image_obj_ids[ref]} 0 R"
+                for ref in self._page_images[p_idx]
+                if ref in image_obj_ids
+            )
+            xobj_dict = f" /XObject << {xobj_refs} >>" if xobj_refs else ""
             page_id = add_obj(
                 f"<< /Type /Page /Parent {pages_id} 0 R "
                 f"/MediaBox [0 0 {A4_WIDTH_PT:.2f} {A4_HEIGHT_PT:.2f}] "
-                f"/Resources << /Font << /F1 {font_reg_id} 0 R /F2 {font_bold_id} 0 R >> >> "
+                f"/Resources << /Font << /F1 {font_reg_id} 0 R /F2 {font_bold_id} 0 R >>{xobj_dict} >> "
                 f"/Contents {content_id} 0 R >>".encode("ascii")
             )
             page_ids.append(page_id)
@@ -667,17 +795,31 @@ def generate_cashflow_sak_a4_pdf(
     pdf.draw_rect(MARGIN_X, y, CONTENT_W, kop_h, fill_rgb=DEEP_BLUE)
     pdf.draw_rect(MARGIN_X, y + kop_h, CONTENT_W, 3.0, fill_rgb=AQUA)
 
-    vendor_name = tenant.name or "Vendor Niatra"
+    vendor_name = (
+        f"{tenant.name} - {branch.name}"
+        if branch is not None and not branch.is_main and branch.name
+        else (tenant.name or "Vendor Niatra")
+    )
     branch_line = f"Outlet / Cabang: {branch.name}" if branch is not None else "Outlet / Cabang: Semua Outlet"
     raw_addr = (branch.address if branch and branch.address else None) or tenant.farm_address or tenant.address or ""
     city_part = tenant.city or tenant.store_city or ""
     addr_line = ", ".join(part for part in (raw_addr.strip(), city_part.strip()) if part) or "-"
     phone_line = (branch.phone if branch and branch.phone else None) or tenant.phone_wa or tenant.store_whatsapp or "-"
 
-    pdf.draw_text(MARGIN_X + 12.0, y + 10.0, vendor_name.upper(), size=13.0, bold=True, rgb=WHITE)
-    pdf.draw_text(MARGIN_X + 12.0, y + 27.0, branch_line, size=8.5, bold=True, rgb=AQUA)
-    pdf.draw_text(MARGIN_X + 12.0, y + 39.0, f"Alamat: {addr_line[:75]}", size=8.0, rgb=(0.88, 0.94, 0.98))
-    pdf.draw_text(MARGIN_X + 12.0, y + 50.0, f"Telp/WA: {phone_line}", size=8.0, rgb=(0.88, 0.94, 0.98))
+    effective_logo_path = resolve_effective_logo_path(tenant, branch)
+    pdf.draw_brand_badge(
+        MARGIN_X + 10.0,
+        y + 11.0,
+        46.0,
+        logo_path=effective_logo_path,
+        brand_name=vendor_name,
+    )
+
+    text_x = MARGIN_X + 64.0
+    pdf.draw_text(text_x, y + 10.0, vendor_name.upper()[:34], size=12.0, bold=True, rgb=WHITE)
+    pdf.draw_text(text_x, y + 26.5, branch_line[:44], size=8.2, bold=True, rgb=AQUA)
+    pdf.draw_text(text_x, y + 38.5, f"Alamat: {addr_line[:48]}", size=7.6, rgb=(0.88, 0.94, 0.98))
+    pdf.draw_text(text_x, y + 49.5, f"Telp/WA: {phone_line[:32]}", size=7.6, rgb=(0.88, 0.94, 0.98))
 
     pdf.draw_text(
         MARGIN_X + CONTENT_W - 244.0,

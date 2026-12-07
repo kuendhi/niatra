@@ -80,8 +80,10 @@ from app.services.pos_finance_helpers import (
     get_user_can_view_cost,
     render_whatsapp_receipt_text,
     require_user_tenant_id,
+    resolve_effective_logo_url,
     resolve_payment_account,
     resolve_tenant_branch,
+    resolve_tenant_branch_optional,
 )
 from app.services.security_utils import ensure_utc, utcnow
 
@@ -221,7 +223,7 @@ def _build_vendor_info(
         or (branch.phone.strip() if branch and branch.phone and branch.phone.strip() else None)
         or (tenant.phone_wa.strip() if tenant.phone_wa and tenant.phone_wa.strip() else None)
     )
-    logo_url = f"/{tenant.logo_path}" if tenant.logo_path else None
+    logo_url = resolve_effective_logo_url(tenant, branch)
     return PosVendorInfo(
         name=vendor_name,
         address=vendor_address,
@@ -478,12 +480,15 @@ def get_pos_bootstrap(
     )
     db.commit()
 
+    active_outlet_branch = resolve_tenant_branch_optional(db, tenant_id, current_user) or default_branch
+    effective_logo_url = resolve_effective_logo_url(tenant, active_outlet_branch)
+
     return PosBootstrapResponse(
         settings=PosBootstrapReceiptSettings(
             farm_name=tenant.name,
             farm_address=tenant.farm_address or tenant.address,
             store_whatsapp=tenant.store_whatsapp or tenant.phone_wa,
-            logo_url=f"/{tenant.logo_path}" if tenant.logo_path else None,
+            logo_url=effective_logo_url,
             is_pkp=setting.is_pkp,
             tax_enabled=setting.tax_enabled,
             tax_percent=setting.tax_percent,
@@ -508,7 +513,15 @@ def get_pos_bootstrap(
         packing_fees=[PosBootstrapPackingFee.model_validate(p) for p in packing_fees],
         receipt_template_body=template_body,
         catalog_items=catalog_items,
-        branches=[PosBootstrapBranchItem.model_validate(b) for b in branches],
+        branches=[
+            PosBootstrapBranchItem(
+                public_id=b.public_id,
+                name=b.name,
+                logo_url=resolve_effective_logo_url(tenant, b),
+                is_main=b.is_main,
+            )
+            for b in branches
+        ],
         warehouses=[PosBootstrapWarehouseItem.model_validate(w) for w in warehouses],
         default_branch_id=default_branch.public_id,
         can_view_cost=can_view_cost,

@@ -1,11 +1,16 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { AiRecapItemDto } from '../services/aiRecapService'
 import { useAuth } from '../stores/authStore'
+import { buildAiRecapA4PdfBlob } from '../utils/a4ReceiptPdfBuilder'
+import {
+  isRunningInsideNiatraApp,
+  savePdfDocumentWithFeedback,
+} from '../utils/androidBridge'
 import { buildQrSvgModel } from '../utils/barcodeQrSvg'
 import { formatTanggalId, formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
-import { resolveMediaUrl } from '../utils/media'
+import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../utils/media'
 
 interface AiRecapA4PrintProps {
   open: boolean
@@ -23,6 +28,14 @@ function formatDateTimeId(raw?: string | null): string {
 
 export function AiRecapA4Print({ open, recap, onClose }: AiRecapA4PrintProps) {
   const { user } = useAuth()
+  const [savingPdf, setSavingPdf] = useState(false)
+  const [pdfNotice, setPdfNotice] = useState('')
+  const [logoBroken, setLogoBroken] = useState(false)
+
+  useEffect(() => {
+    setPdfNotice('')
+    setLogoBroken(false)
+  }, [open, recap?.public_id, recap?.vendor_info?.logo_url, user?.branch_logo_url, user?.tenant?.logo_url])
 
   useEffect(() => {
     if (!open || !recap) return undefined
@@ -53,7 +66,11 @@ export function AiRecapA4Print({ open, recap, onClose }: AiRecapA4PrintProps) {
   const vendorPhone =
     recap.vendor_info?.phone_wa || user?.phone || '-'
   const vendorEmail = recap.vendor_info?.email || user?.email || ''
-  const logoSrc = resolveMediaUrl(recap.vendor_info?.logo_url || user?.tenant?.logo_url)
+  const logoSrc = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: recap.vendor_info?.logo_url,
+    userBranchLogoUrl: user?.branch_logo_url,
+    tenantLogoUrl: user?.tenant?.logo_url,
+  })
 
   const isSpending = recap.recap_type === 'spending_expansion'
   const docTitle = isSpending
@@ -133,21 +150,64 @@ export function AiRecapA4Print({ open, recap, onClose }: AiRecapA4PrintProps) {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={savingPdf}
             data-testid="ai-recap-a4-print-trigger"
-            onClick={() => window.print()}
-            className="min-h-[38px] rounded-[10px] bg-white px-4 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+            onClick={async () => {
+              if (!recap || savingPdf) return
+              setSavingPdf(true)
+              setPdfNotice('Menyiapkan file PDF rekap AI A4...')
+              try {
+                const blob = await buildAiRecapA4PdfBlob(
+                  recap,
+                  vendorName,
+                  user?.branch_logo_url || user?.tenant?.logo_url,
+                )
+                const safeDate = (recap.recap_date || 'rekap').replace(/[^a-zA-Z0-9_-]+/g, '_')
+                const res = await savePdfDocumentWithFeedback(
+                  blob,
+                  `Rekap_AI_${safeDate}_${recap.run_sequence}_A4.pdf`,
+                )
+                setPdfNotice(res.message)
+              } catch (err) {
+                setPdfNotice(
+                  err instanceof Error ? err.message : 'Gagal menyimpan file PDF A4.',
+                )
+              } finally {
+                setSavingPdf(false)
+              }
+            }}
+            className="min-h-[44px] rounded-[10px] bg-white px-4 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB] disabled:opacity-60"
           >
-            Cetak Kertas A4
+            {savingPdf ? 'Menyimpan PDF...' : 'Simpan PDF (A4)'}
           </button>
+          {!isRunningInsideNiatraApp() && (
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="min-h-[44px] rounded-[10px] border border-white/35 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+            >
+              Cetak Kertas A4
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] rounded-[10px] border border-white/35 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+            className="min-h-[44px] rounded-[10px] border border-white/35 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
           >
             Tutup
           </button>
         </div>
       </div>
+
+      {pdfNotice && (
+        <div
+          role="status"
+          onClick={(e) => e.stopPropagation()}
+          className="border-b border-[#2EC5E6]/40 bg-[#EFF8FD] px-4 py-2 text-center text-[12px] font-bold text-[#063A5E]"
+        >
+          {pdfNotice}
+        </div>
+      )}
 
       {/* Lembar Kertas A4 */}
       <div
@@ -167,15 +227,16 @@ export function AiRecapA4Print({ open, recap, onClose }: AiRecapA4PrintProps) {
             className="flex items-start justify-between gap-4 border-b-[3px] border-[#063A5E] pb-3.5"
           >
             <div className="flex min-w-0 flex-1 items-start gap-3">
-              {logoSrc ? (
+              {logoSrc && !logoBroken ? (
                 <img
                   src={logoSrc}
                   alt={vendorName}
-                  className="h-[58px] w-[58px] shrink-0 rounded-[10px] border border-[#D6EBF7] object-cover"
+                  onError={() => setLogoBroken(true)}
+                  className="h-[58px] w-[58px] shrink-0 rounded-[10px] border border-[#D6EBF7] bg-white p-1 object-contain"
                 />
               ) : (
                 <div className="flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-[10px] bg-[#063A5E] text-[20px] font-extrabold text-white">
-                  {vendorName.slice(0, 2).toUpperCase()}
+                  {getBrandInitials(vendorName)}
                 </div>
               )}
               <div className="min-w-0">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
@@ -17,6 +17,7 @@ import type {
   PondWarehouseType,
 } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
+import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../../utils/media'
 
 export function SettingsBranchesPage() {
   const { user, refreshUser } = useAuth()
@@ -42,6 +43,8 @@ export function SettingsBranchesPage() {
   const [branchAddress, setBranchAddress] = useState('')
   const [branchActive, setBranchActive] = useState(true)
   const [branchBiometricMode, setBranchBiometricMode] = useState<'inherit' | 'enabled' | 'disabled'>('inherit')
+  const [branchLogoUrl, setBranchLogoUrl] = useState<string | null>(null)
+  const [uploadingBranchLogo, setUploadingBranchLogo] = useState(false)
   const [savingBranch, setSavingBranch] = useState(false)
 
   // Form Inline Kolam/Gudang
@@ -90,6 +93,7 @@ export function SettingsBranchesPage() {
     setBranchAddress('')
     setBranchActive(true)
     setBranchBiometricMode('inherit')
+    setBranchLogoUrl(null)
     setBranchFormOpen(true)
   }
 
@@ -99,6 +103,7 @@ export function SettingsBranchesPage() {
     setBranchPhone(branch.phone || '')
     setBranchAddress(branch.address || '')
     setBranchActive(branch.is_active)
+    setBranchLogoUrl(branch.logo_url || null)
     setBranchBiometricMode(
       branch.biometric_login_enabled === true
         ? 'enabled'
@@ -169,6 +174,63 @@ export function SettingsBranchesPage() {
         type: 'err',
         text: err instanceof ApiError ? err.message : 'Gagal menghapus cabang.',
       })
+    }
+  }
+
+  async function handleBranchLogoUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !isOwner || !editingBranch || uploadingBranchLogo) return
+    setUploadingBranchLogo(true)
+    setFeedback({ type: 'ok', text: 'Mengompresi & menyimpan logo outlet...' })
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const updated = await apiRequest<BranchItem>(
+        `/branches/${editingBranch.public_id}/logo`,
+        {
+          method: 'POST',
+          body: fd,
+        },
+      )
+      const busted = updated.logo_url
+        ? `${updated.logo_url}${updated.logo_url.includes('?') ? '&' : '?'}t=${Date.now()}`
+        : null
+      setBranchLogoUrl(busted)
+      setEditingBranch((prev) => (prev ? { ...prev, logo_url: busted } : prev))
+      await Promise.all([loadData(), refreshUser(true)])
+      setFeedback({ type: 'ok', text: `Logo outlet "${editingBranch.name}" berhasil disimpan.` })
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : 'Gagal mengunggah logo outlet.',
+      })
+    } finally {
+      setUploadingBranchLogo(false)
+    }
+  }
+
+  async function handleBranchLogoReset() {
+    if (!isOwner || !editingBranch || uploadingBranchLogo) return
+    setUploadingBranchLogo(true)
+    try {
+      await apiRequest<BranchItem>(`/branches/${editingBranch.public_id}/logo`, {
+        method: 'DELETE',
+      })
+      setBranchLogoUrl(null)
+      setEditingBranch((prev) => (prev ? { ...prev, logo_url: null } : prev))
+      await Promise.all([loadData(), refreshUser(true)])
+      setFeedback({
+        type: 'ok',
+        text: `Logo outlet "${editingBranch.name}" dikembalikan ke Logo Farm Utama.`,
+      })
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof ApiError ? err.message : 'Gagal mengatur ulang logo outlet.',
+      })
+    } finally {
+      setUploadingBranchLogo(false)
     }
   }
 
@@ -372,6 +434,63 @@ export function SettingsBranchesPage() {
                       </div>
                     </div>
                     {editingBranch && (
+                      <div className="space-y-2 rounded-[10px] border border-[var(--border)] bg-white p-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            {resolveOutletOrVendorLogoUrl({
+                              branchLogoUrl,
+                              tenantLogoUrl: user?.tenant?.logo_url,
+                            }) ? (
+                              <img
+                                src={resolveOutletOrVendorLogoUrl({
+                                  branchLogoUrl,
+                                  tenantLogoUrl: user?.tenant?.logo_url,
+                                })}
+                                alt={branchName || editingBranch.name}
+                                className="h-12 w-12 shrink-0 rounded-[8px] border border-[#D6EBF7] bg-white p-0.5 object-contain"
+                              />
+                            ) : (
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[8px] bg-[#063A5E] text-[14px] font-extrabold text-white">
+                                {getBrandInitials(branchName || editingBranch.name)}
+                              </div>
+                            )}
+                            <div>
+                              <p className="text-[12px] font-bold text-[var(--blue-navy-text)]">
+                                Logo Outlet / Cabang Ini (Kop A4 &amp; Nota)
+                              </p>
+                              <p className="text-[11px] text-[var(--text-muted)]">
+                                {branchLogoUrl
+                                  ? 'Memakai logo khusus outlet ini.'
+                                  : 'Belum ada logo khusus — otomatis pakai Logo Farm Utama.'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <label className="inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-[10px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 text-[12px] font-bold text-[#063A5E] hover:bg-[#D5ECFA]">
+                              {uploadingBranchLogo ? 'Mengunggah...' : branchLogoUrl ? 'Ganti Logo' : '+ Upload Logo'}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,image/*"
+                                onChange={(e) => void handleBranchLogoUpload(e)}
+                                disabled={uploadingBranchLogo}
+                                className="hidden"
+                              />
+                            </label>
+                            {branchLogoUrl && (
+                              <button
+                                type="button"
+                                onClick={() => void handleBranchLogoReset()}
+                                disabled={uploadingBranchLogo}
+                                className="min-h-[40px] rounded-[10px] border border-[#B91C1C]/30 bg-[#FEF2F2] px-2.5 text-[11.5px] font-bold text-[#991B1B]"
+                              >
+                                Pakai Logo Utama
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {editingBranch && (
                       <div className="rounded-[10px] border border-[var(--border)] bg-white p-2.5">
                         <label
                           htmlFor="branch-biometric-select"
@@ -423,21 +542,36 @@ export function SettingsBranchesPage() {
                       className="flex flex-col justify-between rounded-[14px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5 lg:p-3"
                     >
                       <div>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {branch.is_main && (
-                            <span className="pond-chip pond-meta bg-[var(--blue-pond)] px-1.5 py-0.5 font-bold text-white">
-                              Pusat
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {branch.is_main && (
+                              <span className="pond-chip pond-meta bg-[var(--blue-pond)] px-1.5 py-0.5 font-bold text-white">
+                                Pusat
+                              </span>
+                            )}
+                            <span
+                              className={`pond-chip pond-meta px-1.5 py-0.5 font-bold ${
+                                branch.is_active
+                                  ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
+                                  : 'bg-[var(--danger-bg)] text-[var(--danger)]'
+                              }`}
+                            >
+                              {branch.is_active ? 'Aktif' : 'Nonaktif'}
                             </span>
+                          </div>
+                          {resolveOutletOrVendorLogoUrl({
+                            branchLogoUrl: branch.logo_url,
+                            tenantLogoUrl: user?.tenant?.logo_url,
+                          }) && (
+                            <img
+                              src={resolveOutletOrVendorLogoUrl({
+                                branchLogoUrl: branch.logo_url,
+                                tenantLogoUrl: user?.tenant?.logo_url,
+                              })}
+                              alt={branch.name}
+                              className="h-8 w-8 shrink-0 rounded-[6px] border border-[#D6EBF7] bg-white p-0.5 object-contain"
+                            />
                           )}
-                          <span
-                            className={`pond-chip pond-meta px-1.5 py-0.5 font-bold ${
-                              branch.is_active
-                                ? 'bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
-                                : 'bg-[var(--danger-bg)] text-[var(--danger)]'
-                            }`}
-                          >
-                            {branch.is_active ? 'Aktif' : 'Nonaktif'}
-                          </span>
                         </div>
                         <p className="pond-h2 mt-1.5 line-clamp-1 text-[var(--blue-navy-text)]">
                           {branch.name}

@@ -52,6 +52,8 @@ export interface UserProfile {
   role: UserRole
   tenant_id: string | null
   branch_id: string | null
+  branch_name?: string | null
+  branch_logo_url?: string | null
   is_active: boolean
   last_login_at: string | null
   tenant: TenantSummary | null
@@ -123,6 +125,7 @@ export interface BranchItem {
   name: string
   address: string | null
   phone: string | null
+  logo_url?: string | null
   is_main: boolean
   is_active: boolean
   biometric_login_enabled?: boolean | null

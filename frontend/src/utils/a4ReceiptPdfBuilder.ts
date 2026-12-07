@@ -1,4 +1,10 @@
-import type { CustomerDto, CustomerPosSaleHistoryDto } from '../services/customerService'
+import type { AiRecapItemDto } from '../services/aiRecapService'
+import type {
+  CustomerDto,
+  CustomerPosSaleHistoryDto,
+  CustomerPosVendorInfoDto,
+  CustomerReceivableDetailRowDto,
+} from '../services/customerService'
 import type {
   CustomerInvoiceDto,
   InvoicePaymentShareInfo,
@@ -11,8 +17,9 @@ import {
 } from '../services/invoiceService'
 import type { PosBootstrapReceiptSettings, PosSaleDto } from '../services/posService'
 import type { RecurringInvoiceDocumentDto } from '../services/recurringService'
-import { formatTanggalId } from './dateId'
+import { formatTanggalId, formatTanggalJamId } from './dateId'
 import { formatRupiah } from './formatters'
+import { getBrandInitials, resolveOutletOrVendorLogoUrl } from './media'
 import { formatPaymentMethodLabel } from './paymentMethods'
 import { terbilangRupiah } from './terbilang'
 
@@ -99,12 +106,69 @@ function wrapPdfText(text: string, maxWidthPt: number, fontSize: number, bold = 
   return lines.length > 0 ? lines : ['-']
 }
 
+interface PdfRasterImage {
+  width: number
+  height: number
+  rgbBytes: Uint8Array
+}
+
+async function loadPdfLogoRaster(logoUrl?: string | null): Promise<PdfRasterImage | null> {
+  const cleanUrl = (logoUrl || '').trim()
+  if (!cleanUrl || typeof window === 'undefined' || typeof document === 'undefined') {
+    return null
+  }
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.crossOrigin = 'anonymous'
+      const timer = window.setTimeout(() => reject(new Error('timeout')), 2500)
+      el.onload = () => {
+        window.clearTimeout(timer)
+        resolve(el)
+      }
+      el.onerror = () => {
+        window.clearTimeout(timer)
+        reject(new Error('load error'))
+      }
+      el.src = cleanUrl
+    })
+    const size = 72
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fillRect(0, 0, size, size)
+    const iw = img.naturalWidth || img.width || size
+    const ih = img.naturalHeight || img.height || size
+    const pad = 4
+    const inner = size - pad * 2
+    const scale = Math.min(inner / iw, inner / ih)
+    const dw = Math.max(1, iw * scale)
+    const dh = Math.max(1, ih * scale)
+    ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh)
+    const imgData = ctx.getImageData(0, 0, size, size).data
+    const rgbBytes = new Uint8Array(size * size * 3)
+    for (let i = 0, p = 0; i < imgData.length; i += 4, p += 3) {
+      rgbBytes[p] = imgData[i]
+      rgbBytes[p + 1] = imgData[i + 1]
+      rgbBytes[p + 2] = imgData[i + 2]
+    }
+    return { width: size, height: size, rgbBytes }
+  } catch {
+    return null
+  }
+}
+
 class MinimalVectorPdfBuilder {
   readonly pageW: number
   readonly pageH: number
   readonly marginX = 28
   readonly contentW: number
   readonly pages: string[][] = [[]]
+  readonly pageImages: string[][] = [[]]
+  readonly images: Array<{ ref: string; raster: PdfRasterImage }> = []
 
   constructor(pageW = A4_WIDTH_PT, pageH = A4_HEIGHT_PT) {
     this.pageW = pageW
@@ -118,6 +182,22 @@ class MinimalVectorPdfBuilder {
 
   newPage(): void {
     this.pages.push([])
+    this.pageImages.push([])
+  }
+
+  registerImage(raster: PdfRasterImage): string {
+    const ref = `/Im${this.images.length + 1}`
+    this.images.push({ ref, raster })
+    return ref
+  }
+
+  drawImage(imgRef: string, x: number, topY: number, w: number, h: number): void {
+    const pIdx = this.pages.length - 1
+    if (!this.pageImages[pIdx].includes(imgRef)) {
+      this.pageImages[pIdx].push(imgRef)
+    }
+    const yBottom = this.pageH - (topY + h)
+    this.cmds.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${yBottom.toFixed(2)} cm ${imgRef} Do Q`)
   }
 
   private toPdfY(topY: number): number {
@@ -199,20 +279,36 @@ class MinimalVectorPdfBuilder {
 
   toPdfBlob(): Blob {
     const totalPages = this.pages.length
-    const objects: string[] = []
-    const addObj = (body: string): number => {
+    const encoder = new TextEncoder()
+    const objects: Uint8Array[] = []
+    const addObjBytes = (body: Uint8Array): number => {
       objects.push(body)
       return objects.length
     }
+    const addObjStr = (body: string): number => addObjBytes(encoder.encode(body))
 
-    const catalogId = addObj('')
-    const pagesId = addObj('')
-    const fontRegularId = addObj(
+    const catalogId = addObjStr('')
+    const pagesId = addObjStr('')
+    const fontRegularId = addObjStr(
       '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     )
-    const fontBoldId = addObj(
+    const fontBoldId = addObjStr(
       '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
     )
+
+    const imageObjMap = new Map<string, number>()
+    for (const item of this.images) {
+      const header = encoder.encode(
+        `<< /Type /XObject /Subtype /Image /Width ${item.raster.width} /Height ${item.raster.height} ` +
+          `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${item.raster.rgbBytes.length} >>\nstream\n`,
+      )
+      const tail = encoder.encode('\nendstream')
+      const body = new Uint8Array(header.length + item.raster.rgbBytes.length + tail.length)
+      body.set(header, 0)
+      body.set(item.raster.rgbBytes, header.length)
+      body.set(tail, header.length + item.raster.rgbBytes.length)
+      imageObjMap.set(item.ref, addObjBytes(body))
+    }
 
     const pageIds: number[] = []
     this.pages.forEach((cmds, idx) => {
@@ -221,38 +317,49 @@ class MinimalVectorPdfBuilder {
         `q BT /F1 8.00 Tf ${TEXT_MUTED[0].toFixed(3)} ${TEXT_MUTED[1].toFixed(3)} ${TEXT_MUTED[2].toFixed(3)} rg ` +
         `${this.marginX.toFixed(2)} 16.00 Td (${escapePdfLiteral(footerLine)}) Tj ET Q`
       const streamText = [...cmds, footerCmd].join('\n')
-      const streamByteLen = new TextEncoder().encode(streamText).length
-      const contentId = addObj(
+      const streamByteLen = encoder.encode(streamText).length
+      const contentId = addObjStr(
         `<< /Length ${streamByteLen} >>\nstream\n${streamText}\nendstream`,
       )
-      const pageId = addObj(
+      const xobjRefs = (this.pageImages[idx] || [])
+        .map((ref) => {
+          const id = imageObjMap.get(ref)
+          return id ? `${ref} ${id} 0 R` : ''
+        })
+        .filter(Boolean)
+        .join(' ')
+      const xobjClause = xobjRefs ? ` /XObject << ${xobjRefs} >>` : ''
+      const pageId = addObjStr(
         `<< /Type /Page /Parent ${pagesId} 0 R ` +
           `/MediaBox [0 0 ${this.pageW.toFixed(2)} ${this.pageH.toFixed(2)}] ` +
-          `/Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R >> >> ` +
+          `/Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R >>${xobjClause} >> ` +
           `/Contents ${contentId} 0 R >>`,
       )
       pageIds.push(pageId)
     })
 
-    objects[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`
-    objects[pagesId - 1] = `<< /Type /Pages /Count ${pageIds.length} /Kids [${pageIds
-      .map((id) => `${id} 0 R`)
-      .join(' ')}] >>`
+    objects[catalogId - 1] = encoder.encode(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`)
+    objects[pagesId - 1] = encoder.encode(
+      `<< /Type /Pages /Count ${pageIds.length} /Kids [${pageIds
+        .map((id) => `${id} 0 R`)
+        .join(' ')}] >>`,
+    )
 
-    const encoder = new TextEncoder()
     const chunks: Uint8Array[] = []
     let offset = 0
-    const pushStr = (s: string) => {
-      const bytes = encoder.encode(s)
+    const pushBytes = (bytes: Uint8Array) => {
       chunks.push(bytes)
       offset += bytes.length
     }
+    const pushStr = (s: string) => pushBytes(encoder.encode(s))
 
     pushStr('%PDF-1.4\n%NiatraPDF\n')
     const xrefOffsets: number[] = [0]
     objects.forEach((body, idx) => {
       xrefOffsets.push(offset)
-      pushStr(`${idx + 1} 0 obj\n${body}\nendobj\n`)
+      pushStr(`${idx + 1} 0 obj\n`)
+      pushBytes(body)
+      pushStr('\nendobj\n')
     })
 
     const xrefStart = offset
@@ -287,20 +394,35 @@ function drawKopHeader(
     dateLabel: string
     statusLabel: string
     statusAlert?: boolean
+    logoRaster?: PdfRasterImage | null
   },
 ): number {
   const x = pdf.marginX
   const y = 24
-  const h = 68
+  const h = 70
   pdf.drawRect(x, y, pdf.contentW, h, DEEP_BLUE)
   pdf.drawRect(x, y + h, pdf.contentW, 3, AQUA_ACCENT)
 
-  pdf.drawText(x + 12, y + 18, opts.badge, { size: 9, bold: true, rgb: AQUA_ACCENT })
-  pdf.drawText(x + 12, y + 35, opts.vendorName, { size: 15, bold: true, rgb: WHITE })
-  const addrLines = wrapPdfText(opts.vendorAddress, pdf.contentW * 0.56, 8.5)
-  pdf.drawText(x + 12, y + 48, addrLines[0] || '-', { size: 8.5, rgb: WHITE })
-  pdf.drawText(x + 12, y + 60, `Telp / WA: ${opts.vendorPhone || '-'}`, {
-    size: 8.5,
+  const boxSize = 46
+  const logoX = x + 10
+  const logoY = y + 12
+  if (opts.logoRaster) {
+    const ref = pdf.registerImage(opts.logoRaster)
+    pdf.drawRect(logoX, logoY, boxSize, boxSize, WHITE, AQUA_ACCENT, 0.9)
+    pdf.drawImage(ref, logoX + 2.5, logoY + 2.5, boxSize - 5, boxSize - 5)
+  } else {
+    pdf.drawRect(logoX, logoY, boxSize, boxSize, POND_BLUE, AQUA_ACCENT, 0.9)
+    const initials = getBrandInitials(opts.vendorName)
+    pdf.drawText(logoX + 12, logoY + 27, initials, { size: 15, bold: true, rgb: WHITE })
+  }
+
+  const textX = x + 64
+  pdf.drawText(textX, y + 17, opts.badge, { size: 8.5, bold: true, rgb: AQUA_ACCENT })
+  pdf.drawText(textX, y + 34, opts.vendorName.slice(0, 32), { size: 14, bold: true, rgb: WHITE })
+  const addrLines = wrapPdfText(opts.vendorAddress, pdf.contentW * 0.44, 8.2)
+  pdf.drawText(textX, y + 48, addrLines[0] || '-', { size: 8.2, rgb: WHITE })
+  pdf.drawText(textX, y + 61, `Telp / WA: ${opts.vendorPhone || '-'}`, {
+    size: 8.2,
     bold: true,
     rgb: AQUA_ACCENT,
   })
@@ -493,14 +615,15 @@ function drawSummaryAndNotes(
   }
 }
 
-export function buildCustomerInvoiceA4PdfBlob(
+export async function buildCustomerInvoiceA4PdfBlob(
   invoice: CustomerInvoiceDto,
   options: {
     settings: PosBootstrapReceiptSettings | null
     fallbackFarmName: string
     paymentShareInfo: InvoicePaymentShareInfo
+    logoUrl?: string | null
   },
-): Blob {
+): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
   const vendorName = options.settings?.farm_name || options.fallbackFarmName || 'Niatra Farm'
@@ -511,6 +634,11 @@ export function buildCustomerInvoiceA4PdfBlob(
   const isPaid = invoice.status === 'paid' || Number(invoice.remaining_amount) <= 0
   const isPartial = !isPaid && Number(invoice.paid_amount) > 0
   const statusLabel = isPaid ? 'LUNAS' : isPartial ? 'CICILAN / DP' : 'BELUM LUNAS'
+  const resolvedLogoUrl = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: options.logoUrl,
+    tenantLogoUrl: options.settings?.logo_url,
+  })
+  const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
 
   let y = drawKopHeader(pdf, {
     badge: 'KUITANSI / TAGIHAN RESMI',
@@ -521,6 +649,7 @@ export function buildCustomerInvoiceA4PdfBlob(
     dateLabel: `Tanggal: ${formatTanggalId(invoice.invoice_date)}`,
     statusLabel,
     statusAlert: !isPaid,
+    logoRaster,
   })
 
   // Kotak Pelanggan
@@ -609,19 +738,25 @@ export function buildCustomerInvoiceA4PdfBlob(
   return pdf.toPdfBlob()
 }
 
-export function buildPriceEstimateA4PdfBlob(
+export async function buildPriceEstimateA4PdfBlob(
   estimate: PriceEstimateDto,
   options: {
     settings: PosBootstrapReceiptSettings | null
     fallbackFarmName: string
+    logoUrl?: string | null
   },
-): Blob {
+): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
   const vendorName = options.settings?.farm_name || options.fallbackFarmName || 'Niatra Farm'
   const vendorAddress =
     options.settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = options.settings?.store_whatsapp || '-'
+  const resolvedLogoUrl = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: options.logoUrl,
+    tenantLogoUrl: options.settings?.logo_url,
+  })
+  const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
 
   let y = drawKopHeader(pdf, {
     badge: 'PERKIRAAN HARGA (BUKAN BUKTI BAYAR)',
@@ -631,6 +766,7 @@ export function buildPriceEstimateA4PdfBlob(
     docNumber: estimate.estimate_no,
     dateLabel: `Tanggal: ${formatTanggalId(estimate.estimate_date)}`,
     statusLabel: estimate.status === 'converted' ? 'Sudah Jadi Kuitansi' : 'Penawaran',
+    logoRaster,
   })
 
   const custBoxH = 40
@@ -687,10 +823,11 @@ export function buildPriceEstimateA4PdfBlob(
   return pdf.toPdfBlob()
 }
 
-export function buildPosReceiptA4PdfBlob(
+export async function buildPosReceiptA4PdfBlob(
   sale: CustomerPosSaleHistoryDto,
   customer: CustomerDto | null,
-): Blob {
+  fallbackLogoUrl?: string | null,
+): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
   const invoiceNo = sale.invoice_no || sale.invoice_number
@@ -698,6 +835,11 @@ export function buildPosReceiptA4PdfBlob(
   const vendorAddress = sale.vendor_info?.address || 'Alamat usaha belum dilengkapi'
   const vendorPhone = sale.vendor_info?.whatsapp || sale.vendor_info?.phone || '-'
   const isPaid = sale.payment_status === 'paid' || Number(sale.remaining_debt || 0) <= 0
+  const resolvedLogoUrl = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: sale.vendor_info?.logo_url,
+    fallbackLogoUrl,
+  })
+  const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
 
   let y = drawKopHeader(pdf, {
     badge: 'KUITANSI / NOTA PENJUALAN RESMI',
@@ -708,6 +850,7 @@ export function buildPosReceiptA4PdfBlob(
     dateLabel: `Tanggal: ${formatTanggalId(sale.sale_date || sale.transaction_date)}`,
     statusLabel: isPaid ? 'LUNAS' : 'BELUM LUNAS',
     statusAlert: !isPaid,
+    logoRaster,
   })
 
   const custBoxH = 42
@@ -771,12 +914,20 @@ export function buildPosReceiptA4PdfBlob(
   return pdf.toPdfBlob()
 }
 
-export function buildRecurringInvoiceA4PdfBlob(doc: RecurringInvoiceDocumentDto): Blob {
+export async function buildRecurringInvoiceA4PdfBlob(
+  doc: RecurringInvoiceDocumentDto,
+  fallbackLogoUrl?: string | null,
+): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
   const inv = doc.invoice
   const company = doc.company
   const isPaid = inv.status === 'paid'
+  const resolvedLogoUrl = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: company.logo_url,
+    fallbackLogoUrl,
+  })
+  const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
 
   let y = drawKopHeader(pdf, {
     badge: inv.invoice_type === 'income' ? 'TAGIHAN / INVOICE RESMI' : 'BUKTI PENGELUARAN',
@@ -787,6 +938,7 @@ export function buildRecurringInvoiceA4PdfBlob(doc: RecurringInvoiceDocumentDto)
     dateLabel: `Periode: ${inv.period_label}`,
     statusLabel: isPaid ? 'LUNAS' : 'BELUM LUNAS',
     statusAlert: !isPaid,
+    logoRaster,
   })
 
   const custBoxH = 42
@@ -849,16 +1001,23 @@ export function buildRecurringInvoiceA4PdfBlob(doc: RecurringInvoiceDocumentDto)
   return pdf.toPdfBlob()
 }
 
-export function buildShippingLabelA5PdfBlob(
+export async function buildShippingLabelA5PdfBlob(
   sale: PosSaleDto,
   settings?: PosBootstrapReceiptSettings | null,
-): Blob {
+  fallbackLogoUrl?: string | null,
+): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A5_LANDSCAPE_WIDTH_PT, A5_LANDSCAPE_HEIGHT_PT)
   const txCode = sale.transaction_code || sale.invoice_no || sale.invoice_number
   const vendorName = sale.vendor_info?.name || settings?.farm_name || 'Niatra Farm'
   const vendorAddress = sale.vendor_info?.address || settings?.farm_address || '-'
   const vendorPhone =
     sale.vendor_info?.whatsapp || sale.vendor_info?.phone || settings?.store_whatsapp || '-'
+  const resolvedLogoUrl = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: sale.vendor_info?.logo_url,
+    tenantLogoUrl: settings?.logo_url,
+    fallbackLogoUrl,
+  })
+  const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
 
   let y = drawKopHeader(pdf, {
     badge: 'RESI PENGIRIMAN PAKET / KOI (A5)',
@@ -868,6 +1027,7 @@ export function buildShippingLabelA5PdfBlob(
     docNumber: txCode,
     dateLabel: `Tgl Kirim: ${formatTanggalId(sale.shipping_date || sale.sale_date)}`,
     statusLabel: sale.shipping_provider || 'Ekspedisi',
+    logoRaster,
   })
 
   const x = pdf.marginX
@@ -919,6 +1079,176 @@ export function buildShippingLabelA5PdfBlob(
     y + boxH - 12,
     `Estimasi Sampai: ${formatTanggalId(sale.estimated_arrival_date)}`,
     { size: 8.2, bold: true, rgb: DEEP_BLUE },
+  )
+
+  return pdf.toPdfBlob()
+}
+
+export async function buildCustomerReceivableA4PdfBlob(
+  row: CustomerReceivableDetailRowDto,
+  vendorInfo?: CustomerPosVendorInfoDto | null,
+  fallbackLogoUrl?: string | null,
+): Promise<Blob> {
+  const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
+  const pageLimit = A4_HEIGHT_PT - 38
+  const vendorName = vendorInfo?.name || 'Niatra Farm'
+  const vendorAddress = vendorInfo?.address || 'Alamat usaha belum diisi'
+  const vendorPhone = vendorInfo?.whatsapp || vendorInfo?.phone || '-'
+  const resolvedLogoUrl = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: vendorInfo?.logo_url,
+    fallbackLogoUrl,
+  })
+  const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
+  const refNo = row.unpaid_invoices[0]?.invoice_no || row.customer_public_id.slice(0, 8)
+
+  let y = drawKopHeader(pdf, {
+    badge: 'REKAP TAGIHAN PIUTANG PELANGGAN',
+    vendorName,
+    vendorAddress,
+    vendorPhone,
+    docNumber: refNo,
+    dateLabel: `Status: ${row.collectibility_badge}`,
+    statusLabel: row.collectibility_label,
+    statusAlert: Number(row.total_debt || 0) > 0,
+    logoRaster,
+  })
+
+  const custBoxH = 44
+  pdf.drawRect(pdf.marginX, y, pdf.contentW, custBoxH, SOFT_BG, BORDER_COLOR, 0.7)
+  pdf.drawText(
+    pdf.marginX + 10,
+    y + 15,
+    `Pelanggan: ${row.name}${row.company_name ? ` (${row.company_name})` : ''}`,
+    { size: 10, bold: true, rgb: DEEP_BLUE },
+  )
+  pdf.drawText(
+    pdf.marginX + 10,
+    y + 31,
+    `WA/HP: ${row.phone || '-'}  |  Jatuh Tempo Terdekat: ${formatTanggalId(row.nearest_due_date)}`,
+    { size: 8.5, rgb: TEXT_DARK },
+  )
+  y += custBoxH + 10
+
+  y = drawItemsTable(
+    pdf,
+    y,
+    row.unpaid_invoices.map((inv) => ({
+      name: `${inv.invoice_no} (${formatTanggalId(inv.due_date)})`,
+      notes: inv.items_summary.map((it) => `${it.item_name} (${it.qty} ${it.unit})`).join(', '),
+      qtyText: `${inv.items_summary.length} item`,
+      unitPriceText: formatRupiah(inv.paid_amount),
+      subtotalText: formatRupiah(inv.remaining_debt),
+    })),
+    pageLimit,
+  )
+
+  drawSummaryAndNotes(
+    pdf,
+    y,
+    [
+      { label: 'Total Belanja', value: formatRupiah(row.total_spent) },
+      { label: 'Sudah Dibayar', value: formatRupiah(row.total_paid) },
+      {
+        label: 'TOTAL SISA HUTANG',
+        value: formatRupiah(row.total_debt),
+        bold: true,
+        alert: Number(row.total_debt || 0) > 0,
+      },
+    ],
+    [
+      `Terbilang: ${terbilangRupiah(row.total_debt)}`,
+      ...(row.address ? [`Alamat Pelanggan: ${row.address}`] : []),
+    ],
+    'Mohon konfirmasi pembayaran melalui rekening atau WhatsApp resmi kami.',
+    pageLimit,
+  )
+
+  return pdf.toPdfBlob()
+}
+
+export async function buildAiRecapA4PdfBlob(
+  recap: AiRecapItemDto,
+  fallbackVendorName = 'Niatra Farm',
+  fallbackLogoUrl?: string | null,
+): Promise<Blob> {
+  const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
+  const pageLimit = A4_HEIGHT_PT - 38
+  const vendorName = recap.vendor_info?.name || fallbackVendorName || 'Niatra Farm'
+  const vendorAddress =
+    [recap.vendor_info?.address, recap.vendor_info?.city].filter(Boolean).join(', ') ||
+    'Alamat usaha belum dilengkapi'
+  const vendorPhone = recap.vendor_info?.phone_wa || '-'
+  const resolvedLogoUrl = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: recap.vendor_info?.logo_url,
+    fallbackLogoUrl,
+  })
+  const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
+
+  const isSpending = recap.recap_type === 'spending_expansion'
+  let y = drawKopHeader(pdf, {
+    badge: isSpending ? 'ANALISA BELANJA & EKSPANSI (AI)' : 'REKAPITULASI HARIAN (AI)',
+    vendorName,
+    vendorAddress,
+    vendorPhone,
+    docNumber: `AI-${recap.public_id.slice(0, 8).toUpperCase()}`,
+    dateLabel: `Periode: ${formatTanggalId(recap.recap_date)}`,
+    statusLabel: `Generate ke-${recap.run_sequence}`,
+    logoRaster,
+  })
+
+  if (recap.summary_text) {
+    const lines = wrapPdfText(recap.summary_text, pdf.contentW - 20, 8.8)
+    const boxH = 22 + lines.length * 11
+    pdf.drawRect(pdf.marginX, y, pdf.contentW, boxH, SOFT_BG, BORDER_COLOR, 0.7)
+    pdf.drawText(pdf.marginX + 10, y + 14, 'RINGKASAN EKSEKUTIF:', {
+      size: 8.5,
+      bold: true,
+      rgb: POND_BLUE,
+    })
+    let ly = y + 27
+    for (const line of lines) {
+      pdf.drawText(pdf.marginX + 10, ly, line, { size: 8.8, rgb: TEXT_DARK })
+      ly += 11
+    }
+    y += boxH + 10
+  }
+
+  const insights = recap.insights_json
+  const sections: Array<{ title: string; body: string }> = [
+    { title: 'Analisa Penjualan', body: insights?.sales_insight || '' },
+    { title: 'Analisa Arus Kas', body: insights?.cashflow_insight || '' },
+    { title: 'Analisa Piutang Pelanggan', body: insights?.receivables_insight || '' },
+    { title: 'Saran Praktis Petani / Owner', body: insights?.farmer_advice || '' },
+  ].filter((sec) => Boolean(sec.body && sec.body.trim()))
+
+  for (const sec of sections) {
+    if (y > pageLimit - 55) {
+      pdf.newPage()
+      y = 28
+    }
+    pdf.drawRect(pdf.marginX, y, pdf.contentW, 18, DEEP_BLUE)
+    pdf.drawText(pdf.marginX + 8, y + 12, sec.title.toUpperCase(), {
+      size: 8.5,
+      bold: true,
+      rgb: WHITE,
+    })
+    y += 24
+    for (const line of wrapPdfText(sec.body, pdf.contentW - 14, 8.8)) {
+      if (y > pageLimit) {
+        pdf.newPage()
+        y = 28
+      }
+      pdf.drawText(pdf.marginX + 6, y + 8, line, { size: 8.8, rgb: TEXT_DARK })
+      y += 11.5
+    }
+    y += 6
+  }
+
+  pdf.drawText(
+    pdf.marginX,
+    Math.min(y + 10, pageLimit),
+    `Dicetak pada: ${formatTanggalJamId(recap.created_at)} | Provider: ${(recap.provider_used || 'AI').toUpperCase()}`,
+    { size: 8, rgb: TEXT_MUTED },
   )
 
   return pdf.toPdfBlob()

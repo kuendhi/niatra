@@ -26,7 +26,11 @@ from app.services.ai_recap_service import (
     serialize_ai_recap,
 )
 from app.services.dashboard_service import WIB_TZ
-from app.services.pos_finance_helpers import client_ip, require_user_tenant_id
+from app.services.pos_finance_helpers import (
+    client_ip,
+    require_user_tenant_id,
+    resolve_tenant_branch_optional,
+)
 
 router = APIRouter(prefix="/api/v1/ai-recaps", tags=["AiDailyRecap"])
 
@@ -47,7 +51,8 @@ def get_ai_recap_status(
     is_conn, provider, model, _, conn_msg = resolve_tenant_ai_credentials(db, tenant_id)
     used = get_recap_daily_count(db, tenant_id, target_day)
     remaining = max(0, MAX_RECAPS_PER_DAY - used)
-    vendor_info = get_tenant_vendor_info(db, tenant_id)
+    active_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
+    vendor_info = get_tenant_vendor_info(db, tenant_id, branch=active_branch)
 
     latest = get_latest_recap_for_date(db, tenant_id, target_day)
     latest_daily = get_latest_recap_for_date(
@@ -98,7 +103,8 @@ def create_ai_recap(
         recap_type=recap_type,
         ip_address=client_ip(request),
     )
-    vendor_info = get_tenant_vendor_info(db, tenant_id)
+    active_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
+    vendor_info = get_tenant_vendor_info(db, tenant_id, branch=active_branch)
     return serialize_ai_recap(recap, vendor_info=vendor_info)
 
 
@@ -128,7 +134,8 @@ def list_ai_recaps(
         .scalars()
         .all()
     )
-    vendor_info = get_tenant_vendor_info(db, tenant_id)
+    active_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
+    vendor_info = get_tenant_vendor_info(db, tenant_id, branch=active_branch)
     items = [serialize_ai_recap(r, vendor_info=vendor_info) for r in rows]
     return AiRecapListResponse(items=items, total=len(items))
 
@@ -152,5 +159,6 @@ def get_ai_recap_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Log Rekapitulasi AI tidak ditemukan pada farm Anda.",
         )
-    vendor_info = get_tenant_vendor_info(db, tenant_id)
+    active_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
+    vendor_info = get_tenant_vendor_info(db, tenant_id, branch=active_branch)
     return serialize_ai_recap(row, vendor_info=vendor_info)

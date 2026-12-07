@@ -206,6 +206,20 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
             )
 
     effective_permissions, custom_role_name = get_effective_permissions(db, user)
+    active_branch_name: Optional[str] = None
+    active_branch_logo_url: Optional[str] = None
+    if user.tenant_id and user.branch_id:
+        user_branch = db.execute(
+            select(Branch).where(
+                Branch.tenant_id == user.tenant_id,
+                Branch.public_id == user.branch_id,
+            )
+        ).scalar_one_or_none()
+        if user_branch is not None:
+            active_branch_name = user_branch.name
+            raw_b_logo = (getattr(user_branch, "logo_path", None) or "").strip()
+            if raw_b_logo:
+                active_branch_logo_url = f"/{raw_b_logo.lstrip('/')}"
     resolved_email = user.email.strip().lower() if user.email else (
         user.identifier.strip().lower() if "@" in user.identifier else None
     )
@@ -225,6 +239,8 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
         role=user.role,
         tenant_id=user.tenant_id,
         branch_id=user.branch_id,
+        branch_name=active_branch_name,
+        branch_logo_url=active_branch_logo_url,
         is_active=user.is_active,
         last_login_at=ensure_utc(user.last_login_at),
         tenant=tenant_summary,

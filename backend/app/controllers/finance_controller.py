@@ -70,6 +70,7 @@ from app.services.pos_finance_helpers import (
     require_user_tenant_id,
     resolve_payment_account,
     resolve_tenant_branch,
+    resolve_tenant_branch_optional,
 )
 from app.services.security_utils import ensure_utc, utcnow
 
@@ -954,6 +955,8 @@ def export_cashflow_pdf_a4(
         scoped_branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
         scoped_branch_id = scoped_branch.public_id
 
+    kop_branch = scoped_branch or resolve_tenant_branch_optional(db, tenant_id, current_user)
+
     use_all_time = bool(all_time) if all_time is not None else (start_date is None and end_date is None)
     report = compute_sak_cash_flow(
         db,
@@ -969,7 +972,7 @@ def export_cashflow_pdf_a4(
     pdf_bytes = generate_cashflow_sak_a4_pdf(
         report,
         tenant=tenant,
-        branch=scoped_branch,
+        branch=kop_branch,
         flow_type=flow_type,
         account_code=account_code,
         search_query=q,

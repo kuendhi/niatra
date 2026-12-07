@@ -1,13 +1,19 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   type CustomerPosVendorInfoDto,
   type CustomerReceivableDetailRowDto,
 } from '../services/customerService'
 import { triggerReceiptPrint, type PosSaleDto } from '../services/posService'
+import { useAuth } from '../stores/authStore'
+import { buildCustomerReceivableA4PdfBlob } from '../utils/a4ReceiptPdfBuilder'
+import {
+  isRunningInsideNiatraApp,
+  savePdfDocumentWithFeedback,
+} from '../utils/androidBridge'
 import { buildQrSvgModel } from '../utils/barcodeQrSvg'
 import { formatRupiah, normalizeWhatsappNumber } from '../utils/formatters'
-import { resolveMediaUrl } from '../utils/media'
+import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../utils/media'
 import { terbilangRupiah } from '../utils/terbilang'
 import { formatDueDateShort, formatDueStatusText } from './CustomerCreditBanner'
 
@@ -136,6 +142,16 @@ export function CustomerReceivableA4PrintModal({
   vendorInfo?: CustomerPosVendorInfoDto | null
   onClose: () => void
 }) {
+  const { user } = useAuth()
+  const [savingPdf, setSavingPdf] = useState(false)
+  const [pdfNotice, setPdfNotice] = useState('')
+  const [logoBroken, setLogoBroken] = useState(false)
+
+  useEffect(() => {
+    setPdfNotice('')
+    setLogoBroken(false)
+  }, [open, row?.customer_public_id, vendorInfo?.logo_url, user?.branch_logo_url, user?.tenant?.logo_url])
+
   useEffect(() => {
     if (!open || !row) return undefined
     document.body.classList.add('niatra-rec-a4-active')
@@ -157,7 +173,11 @@ export function CustomerReceivableA4PrintModal({
   const vendorName = vendorInfo?.name || 'Niatra Farm'
   const vendorAddr = vendorInfo?.address || 'Alamat usaha belum diisi'
   const vendorPhone = vendorInfo?.whatsapp || vendorInfo?.phone || '-'
-  const logoSrc = resolveMediaUrl(vendorInfo?.logo_url)
+  const logoSrc = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: vendorInfo?.logo_url,
+    userBranchLogoUrl: user?.branch_logo_url,
+    tenantLogoUrl: user?.tenant?.logo_url,
+  })
 
   return createPortal(
     <div
@@ -223,21 +243,61 @@ export function CustomerReceivableA4PrintModal({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={savingPdf}
             data-testid="receivable-a4-print-btn"
-            onClick={() => window.print()}
-            className="min-h-[40px] rounded-[10px] bg-[#0A6EBD] px-3.5 text-[12.5px] font-extrabold text-white hover:bg-[#1982D6]"
+            onClick={async () => {
+              if (!row || savingPdf) return
+              setSavingPdf(true)
+              setPdfNotice('Menyiapkan file PDF rekap piutang A4...')
+              try {
+                const blob = await buildCustomerReceivableA4PdfBlob(
+                  row,
+                  vendorInfo,
+                  user?.branch_logo_url || user?.tenant?.logo_url,
+                )
+                const safeSlug = row.name.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32) || 'pelanggan'
+                const res = await savePdfDocumentWithFeedback(blob, `Piutang_${safeSlug}_A4.pdf`)
+                setPdfNotice(res.message)
+              } catch (err) {
+                setPdfNotice(
+                  err instanceof Error ? err.message : 'Gagal menyimpan file PDF A4.',
+                )
+              } finally {
+                setSavingPdf(false)
+              }
+            }}
+            className="min-h-[44px] rounded-[10px] bg-[#0A6EBD] px-3.5 text-[12.5px] font-extrabold text-white hover:bg-[#1982D6] disabled:opacity-60"
           >
-            Cetak / Simpan PDF (A4)
+            {savingPdf ? 'Menyimpan PDF...' : 'Simpan PDF (A4)'}
           </button>
+          {!isRunningInsideNiatraApp() && (
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="min-h-[44px] rounded-[10px] border border-white/30 bg-white/15 px-3 text-[12.5px] font-bold text-white hover:bg-white/25"
+            >
+              Cetak Langsung
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] rounded-[10px] border border-white/30 bg-white/10 px-3 text-[12.5px] font-bold text-white hover:bg-white/20"
+            className="min-h-[44px] rounded-[10px] border border-white/30 bg-white/10 px-3 text-[12.5px] font-bold text-white hover:bg-white/20"
           >
             Tutup
           </button>
         </div>
       </div>
+
+      {pdfNotice && (
+        <div
+          role="status"
+          onClick={(e) => e.stopPropagation()}
+          className="border-b border-[#2EC5E6]/40 bg-[#EFF8FD] px-4 py-2 text-center text-[12px] font-bold text-[#063A5E]"
+        >
+          {pdfNotice}
+        </div>
+      )}
 
       <div
         id="niatra-rec-a4-scroll"
@@ -250,12 +310,17 @@ export function CustomerReceivableA4PrintModal({
         >
           <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#063A5E] pb-4">
             <div className="flex items-start gap-3">
-              {logoSrc && (
+              {logoSrc && !logoBroken ? (
                 <img
                   src={logoSrc}
                   alt={vendorName}
-                  className="h-14 w-14 shrink-0 rounded-[8px] border border-[#063A5E]/25 object-cover"
+                  onError={() => setLogoBroken(true)}
+                  className="h-14 w-14 shrink-0 rounded-[8px] border border-[#063A5E]/25 bg-white p-1 object-contain"
                 />
+              ) : (
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[8px] border border-[#063A5E]/25 bg-[#063A5E] text-[18px] font-extrabold text-white">
+                  {getBrandInitials(vendorName)}
+                </div>
               )}
               <div>
                 <span className="inline-block rounded-[4px] bg-[#063A5E] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">

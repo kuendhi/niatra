@@ -2,6 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.models.branch import Branch
 from app.models.core_operations import OperationalExpense, OperationalIncome, SalesTransaction
 from app.models.tenant import Tenant
 from app.schemas.analytics_schema import AnalyticsChartPoint, FinanceAnalyticsReportResponse
@@ -31,6 +32,7 @@ from app.services.cashflow_pdf_service import (
     _wrap_text,
 )
 from app.services.date_utils import format_tanggal_jam_wib
+from app.services.pos_finance_helpers import resolve_effective_logo_path
 from app.services.security_utils import ensure_utc
 
 DEEP_BLUE = (0.024, 0.227, 0.369)   # #063A5E
@@ -66,23 +68,51 @@ def _draw_kop_a4(
     subtitle: str,
     period_text: str,
     filter_text: str,
+    branch: Optional[Branch] = None,
 ) -> float:
     y = 26.0
-    kop_h = 66.0
+    kop_h = 68.0
     pdf.draw_rect(MARGIN_X, y, CONTENT_W, kop_h, fill_rgb=DEEP_BLUE)
     pdf.draw_rect(MARGIN_X, y + kop_h, CONTENT_W, 3.0, fill_rgb=AQUA)
 
-    vendor_name = tenant.name or "Vendor Niatra"
-    raw_addr = tenant.farm_address or tenant.address or ""
+    active_branch = (
+        branch if (branch is not None and branch.tenant_id == tenant.public_id) else None
+    )
+    vendor_name = (
+        f"{tenant.name} - {active_branch.name}"
+        if active_branch is not None and not active_branch.is_main and active_branch.name
+        else (tenant.name or "Vendor Niatra")
+    )
+    raw_addr = (
+        (active_branch.address if active_branch and active_branch.address else None)
+        or tenant.farm_address
+        or tenant.address
+        or ""
+    )
     city_part = tenant.city or tenant.store_city or ""
     addr_line = ", ".join(p for p in (raw_addr.strip(), city_part.strip()) if p) or "-"
-    phone_line = tenant.phone_wa or tenant.store_whatsapp or "-"
+    phone_line = (
+        (active_branch.phone if active_branch and active_branch.phone else None)
+        or tenant.phone_wa
+        or tenant.store_whatsapp
+        or "-"
+    )
     printed_wib = format_tanggal_jam_wib(datetime.now(WIB_TZ), with_wib=True)
 
-    pdf.draw_text(MARGIN_X + 12.0, y + 10.0, vendor_name.upper(), size=12.5, bold=True, rgb=WHITE)
-    pdf.draw_text(MARGIN_X + 12.0, y + 26.0, "Acuan: SAK EMKM / SAK Entitas Privat - Niatra ERP", size=7.8, bold=True, rgb=AQUA)
-    pdf.draw_text(MARGIN_X + 12.0, y + 38.0, f"Alamat: {addr_line[:62]}", size=7.4, rgb=WHITE)
-    pdf.draw_text(MARGIN_X + 12.0, y + 49.0, f"Telp / WA: {phone_line[:35]}", size=7.4, rgb=WHITE)
+    effective_logo_path = resolve_effective_logo_path(tenant, active_branch)
+    pdf.draw_brand_badge(
+        MARGIN_X + 10.0,
+        y + 11.0,
+        46.0,
+        logo_path=effective_logo_path,
+        brand_name=vendor_name,
+    )
+
+    text_x = MARGIN_X + 64.0
+    pdf.draw_text(text_x, y + 10.0, vendor_name.upper()[:34], size=11.8, bold=True, rgb=WHITE)
+    pdf.draw_text(text_x, y + 26.5, "Acuan: SAK EMKM / Entitas Privat - Niatra ERP", size=7.6, bold=True, rgb=AQUA)
+    pdf.draw_text(text_x, y + 38.5, f"Alamat: {addr_line[:46]}", size=7.3, rgb=WHITE)
+    pdf.draw_text(text_x, y + 49.5, f"Telp / WA: {phone_line[:30]}", size=7.3, rgb=WHITE)
 
     pdf.draw_text(
         MARGIN_X + CONTENT_W - 244.0,
@@ -299,7 +329,9 @@ def _draw_sak_subtotal_bar(
     return y + 25.0
 
 
-def generate_profit_loss_a4_pdf(report: ProfitLossResponse, *, tenant: Tenant) -> bytes:
+def generate_profit_loss_a4_pdf(
+    report: ProfitLossResponse, *, tenant: Tenant, branch: Optional[Branch] = None
+) -> bytes:
     """Bangun PDF A4 Laporan Laba Rugi (SAK EMKM / Entitas Privat) dengan pemisahan 4109 & 6109."""
     pdf = _MinimalA4PdfBuilder()
     period_str = f"Periode: {_format_date_id(report.start_date)} s/d {_format_date_id(report.end_date)}"
@@ -311,6 +343,7 @@ def generate_profit_loss_a4_pdf(report: ProfitLossResponse, *, tenant: Tenant) -
         f"Acuan: {sak_std}",
         period_str,
         "Titipan Ongkir (2103) non-omzet | 4109 & 6109 terpisah",
+        branch=branch,
     )
 
     op_profit = getattr(report, "operating_profit", report.gross_profit - report.total_expenses)
@@ -458,7 +491,9 @@ def generate_profit_loss_a4_pdf(report: ProfitLossResponse, *, tenant: Tenant) -
     return pdf.build_bytes()
 
 
-def generate_balance_sheet_a4_pdf(report: BalanceSheetResponse, *, tenant: Tenant) -> bytes:
+def generate_balance_sheet_a4_pdf(
+    report: BalanceSheetResponse, *, tenant: Tenant, branch: Optional[Branch] = None
+) -> bytes:
     """Bangun PDF A4 Neraca Keuangan (Balance Sheet SAK EMKM / Entitas Privat) lengkap."""
     pdf = _MinimalA4PdfBuilder()
     period_str = f"Posisi Per Tanggal: {_format_date_id(report.as_of_date)}"
@@ -470,6 +505,7 @@ def generate_balance_sheet_a4_pdf(report: BalanceSheetResponse, *, tenant: Tenan
         f"Acuan: {sak_std}",
         period_str,
         "Posisi Aset, Kewajiban & Ekuitas (Harta = Utang + Modal)",
+        branch=branch,
     )
 
     eq_with_earn = _q2(report.total_equity)
@@ -564,6 +600,7 @@ def generate_general_ledger_a4_pdf(
     end_date: date,
     account_code: Optional[str],
     tenant: Tenant,
+    branch: Optional[Branch] = None,
 ) -> bytes:
     """Bangun PDF A4 Buku Besar & Jurnal Umum lengkap tanpa terpotong paginasi."""
     pdf = _MinimalA4PdfBuilder()
@@ -576,6 +613,7 @@ def generate_general_ledger_a4_pdf(
         "Acuan: SAK EMKM / SAK Entitas Privat",
         period_str,
         acc_str,
+        branch=branch,
     )
 
     grand_debit = _q2(sum((to_decimal(e.total_debit) for e in entries), ZERO_MONEY))
@@ -661,7 +699,9 @@ def generate_general_ledger_a4_pdf(
     return pdf.build_bytes()
 
 
-def generate_tax_summary_a4_pdf(report: TaxSummaryResponse, *, tenant: Tenant) -> bytes:
+def generate_tax_summary_a4_pdf(
+    report: TaxSummaryResponse, *, tenant: Tenant, branch: Optional[Branch] = None
+) -> bytes:
     """Bangun PDF A4 Laporan Pajak PKP / Non-PKP Final UMKM & Riwayat Pembayaran."""
     pdf = _MinimalA4PdfBuilder()
     period_str = f"Periode: {_format_date_id(report.start_date)} s/d {_format_date_id(report.end_date)}"
@@ -671,7 +711,7 @@ def generate_tax_summary_a4_pdf(report: TaxSummaryResponse, *, tenant: Tenant) -
         mode_lbl = f"Status: Non-PKP / UMKM Final ({report.umkm_final_tax_percent}%) | NPWP: {report.npwp_number or '-'}"
     else:
         mode_lbl = f"Status: Non-PKP (UMKM Nonaktif / Batas WP OP 500 Jt) | NPWP: {report.npwp_number or '-'}"
-    y = _draw_kop_a4(pdf, tenant, "LAPORAN PAJAK", "Rekap DPP, PPN / PPh Final UMKM", period_str, mode_lbl)
+    y = _draw_kop_a4(pdf, tenant, "LAPORAN PAJAK", "Rekap DPP, PPN / PPh Final UMKM", period_str, mode_lbl, branch=branch)
 
     est_tax = report.total_ppn_keluaran if report.is_pkp else report.estimated_umkm_final_tax
     y = _draw_kpi_row(
@@ -776,11 +816,13 @@ def generate_tax_summary_a4_pdf(report: TaxSummaryResponse, *, tenant: Tenant) -
     return pdf.build_bytes()
 
 
-def generate_analytics_report_a4_pdf(report: FinanceAnalyticsReportResponse, *, tenant: Tenant) -> bytes:
+def generate_analytics_report_a4_pdf(
+    report: FinanceAnalyticsReportResponse, *, tenant: Tenant, branch: Optional[Branch] = None
+) -> bytes:
     """Bangun PDF A4 Analitik Item & Pelanggan beserta grafik batang vektor & daftar item penuh."""
     pdf = _MinimalA4PdfBuilder()
     filter_txt = f"Cari: '{report.search_query}'" if report.search_query else "Semua Item & Pelanggan"
-    y = _draw_kop_a4(pdf, tenant, "ANALITIK ITEM & PELANGGAN", "Performa Penjualan, Laba & Risiko Piutang", f"Periode: {report.period_label}", filter_txt)
+    y = _draw_kop_a4(pdf, tenant, "ANALITIK ITEM & PELANGGAN", "Performa Penjualan, Laba & Risiko Piutang", f"Periode: {report.period_label}", filter_txt, branch=branch)
 
     summ = report.chart_series.all_items_summary
     y = _draw_kpi_row(
@@ -904,12 +946,13 @@ def generate_expenses_a4_pdf(
     end_date: date,
     account_code: Optional[str],
     tenant: Tenant,
+    branch: Optional[Branch] = None,
 ) -> bytes:
     """Bangun PDF A4 Laporan Biaya / Pengeluaran Operasional lengkap."""
     pdf = _MinimalA4PdfBuilder()
     period_str = f"Periode: {_format_date_id(start_date)} s/d {_format_date_id(end_date)}"
     filter_str = f"Kategori Akun: {account_code}" if account_code else "Kategori Akun: Semua Pengeluaran"
-    y = _draw_kop_a4(pdf, tenant, "LAPORAN PENGELUARAN", "Biaya Operasional & Setor Titipan", period_str, filter_str)
+    y = _draw_kop_a4(pdf, tenant, "LAPORAN PENGELUARAN", "Biaya Operasional & Setor Titipan", period_str, filter_str, branch=branch)
 
     total_exp = _q2(sum((to_decimal(exp.amount) for exp, _ in rows), ZERO_MONEY))
     by_cat: Dict[str, Decimal] = {}
@@ -983,6 +1026,7 @@ def generate_incomes_a4_pdf(
     end_date: date,
     account_code: Optional[str],
     tenant: Tenant,
+    branch: Optional[Branch] = None,
     invoice_cash_collections: Decimal = ZERO_MONEY,
     accrual_non_pos_revenue: Decimal = ZERO_MONEY,
     capital_inflow_total: Decimal = ZERO_MONEY,
@@ -1002,6 +1046,7 @@ def generate_incomes_a4_pdf(
         "Pemasukan Non-POS (Jasa, Komisi & Lain-Lain)",
         period_str,
         filter_str,
+        branch=branch,
     )
 
     total_inc = _q2(sum((to_decimal(inc.amount) for inc, _ in rows), ZERO_MONEY))
@@ -1098,6 +1143,7 @@ def generate_receivables_a4_pdf(
     overdue_only: bool,
     search: Optional[str],
     tenant: Tenant,
+    branch: Optional[Branch] = None,
 ) -> bytes:
     """Bangun PDF A4 Laporan Piutang / Kasbon Pelanggan lengkap."""
     pdf = _MinimalA4PdfBuilder()
@@ -1107,7 +1153,7 @@ def generate_receivables_a4_pdf(
     ]
     if search and search.strip():
         filter_parts.append(f"Cari: '{search.strip()[:22]}'")
-    y = _draw_kop_a4(pdf, tenant, "LAPORAN PIUTANG", "Tagihan Tempo & Kasbon Pelanggan", "Posisi Piutang Usaha (1103)", " | ".join(filter_parts))
+    y = _draw_kop_a4(pdf, tenant, "LAPORAN PIUTANG", "Tagihan Tempo & Kasbon Pelanggan", "Posisi Piutang Usaha (1103)", " | ".join(filter_parts), branch=branch)
 
     total_grand = _q2(sum((to_decimal(s.grand_total) for s in sales), ZERO_MONEY))
     total_paid = _q2(sum((to_decimal(s.paid_amount) for s in sales), ZERO_MONEY))
@@ -1201,6 +1247,7 @@ def generate_recurring_ledger_a4_pdf(
     total_unpaid: Decimal,
     status_filter: Optional[str],
     tenant: Tenant,
+    branch: Optional[Branch] = None,
 ) -> bytes:
     """Bangun PDF A4 Pemasukan / Pengeluaran Tetap Berulang beserta jadwal & daftar tagihan."""
     pdf = _MinimalA4PdfBuilder()
@@ -1208,7 +1255,7 @@ def generate_recurring_ledger_a4_pdf(
     title = "PEMASUKAN TETAP" if is_income else "PENGELUARAN TETAP"
     sub = "Jadwal & Tagihan Rutin Berulang"
     st_lbl = f"Status Tagihan: {status_filter.upper()}" if status_filter else "Status Tagihan: Semua"
-    y = _draw_kop_a4(pdf, tenant, title, sub, f"Total Jadwal: {len(schedules)} | Tagihan: {len(invoices)}", st_lbl)
+    y = _draw_kop_a4(pdf, tenant, title, sub, f"Total Jadwal: {len(schedules)} | Tagihan: {len(invoices)}", st_lbl, branch=branch)
 
     y = _draw_kpi_row(
         pdf,

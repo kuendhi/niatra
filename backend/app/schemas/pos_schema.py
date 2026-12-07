@@ -270,6 +270,7 @@ class PosBootstrapBranchItem(BaseModel):
 
     public_id: str
     name: str
+    logo_url: Optional[str] = None
     is_main: bool
 
 

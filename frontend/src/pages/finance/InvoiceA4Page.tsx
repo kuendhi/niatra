@@ -18,7 +18,7 @@ import {
 } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
-import { resolveMediaUrl } from '../../utils/media'
+import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../../utils/media'
 import { terbilangRupiah } from '../../utils/terbilang'
 
 function buildWhatsappDocumentLink(
@@ -70,6 +70,7 @@ export function InvoiceA4Page() {
   const [errorMsg, setErrorMsg] = useState('')
   const [savingPdf, setSavingPdf] = useState(false)
   const [pdfNotice, setPdfNotice] = useState('')
+  const [logoBroken, setLogoBroken] = useState(false)
 
   useEffect(() => {
     if (!canView || !publicId) {
@@ -99,7 +100,11 @@ export function InvoiceA4Page() {
   const inv = doc?.invoice
   const company = doc?.company
   const cust = doc?.customer
-  const logoSrc = company?.logo_url ? resolveMediaUrl(company.logo_url) : ''
+  const logoSrc = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: company?.logo_url,
+    userBranchLogoUrl: user?.branch_logo_url,
+    tenantLogoUrl: user?.tenant?.logo_url,
+  })
 
   const backTo =
     inv?.invoice_type === 'expense'
@@ -123,6 +128,10 @@ export function InvoiceA4Page() {
           @page {
             size: A4 portrait;
             margin: 12mm;
+          }
+          #niatra-a4-document {
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
           }
         }
       `}</style>
@@ -180,7 +189,10 @@ export function InvoiceA4Page() {
                     setSavingPdf(true)
                     setPdfNotice('Menyiapkan file PDF A4...')
                     try {
-                      const blob = buildRecurringInvoiceA4PdfBlob(doc)
+                      const blob = await buildRecurringInvoiceA4PdfBlob(
+                        doc,
+                        user?.branch_logo_url || user?.tenant?.logo_url,
+                      )
                       const safeNo = (doc.invoice.invoice_number || 'tagihan').replace(
                         /[^a-zA-Z0-9_-]+/g,
                         '_',
@@ -246,12 +258,17 @@ export function InvoiceA4Page() {
               {/* Kop Dokumen Modern */}
               <header className="flex flex-col justify-between gap-4 border-b-[3px] border-[#063A5E] pb-4 sm:flex-row sm:items-start">
                 <div className="flex items-start gap-3">
-                  {logoSrc && (
+                  {logoSrc && !logoBroken ? (
                     <img
                       src={logoSrc}
                       alt={company.farm_name}
-                      className="h-14 w-14 shrink-0 rounded-[8px] border border-[#D6EBF7] bg-white object-cover"
+                      onError={() => setLogoBroken(true)}
+                      className="h-14 w-14 shrink-0 rounded-[8px] border border-[#D6EBF7] bg-white p-1 object-contain"
                     />
+                  ) : (
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[8px] border border-[#D6EBF7] bg-[#063A5E] text-[18px] font-extrabold text-white">
+                      {getBrandInitials(company.farm_name)}
+                    </div>
                   )}
                   <div className="min-w-0">
                     <h1 className="text-[20px] font-extrabold tracking-tight text-[#063A5E]">

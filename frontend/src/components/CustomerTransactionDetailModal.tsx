@@ -6,6 +6,8 @@ import {
 } from '../services/customerService'
 import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
+import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../utils/media'
+import { useAuth } from '../stores/authStore'
 import { formatDueStatusText } from './CustomerCreditBanner'
 import { AttachmentThumbnail, ImagePreviewLightbox } from './ImagePreviewLightbox'
 import { paymentMethodLabel } from './pos/ReceiptPreviewModal'
@@ -32,9 +34,15 @@ export function CustomerTransactionDetailModal({
   onSendWa,
   onOpenShippingA5,
 }: CustomerTransactionDetailModalProps) {
+  const { user } = useAuth()
   const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(
     null,
   )
+  const [logoBroken, setLogoBroken] = useState(false)
+
+  useEffect(() => {
+    setLogoBroken(false)
+  }, [open, sale?.public_id, sale?.vendor_info?.logo_url, user?.branch_logo_url, user?.tenant?.logo_url])
 
   useEffect(() => {
     if (!open || !sale) return undefined
@@ -55,6 +63,11 @@ export function CustomerTransactionDetailModal({
   const items = sale.items || []
   const debtNum = Number(sale.remaining_debt || 0)
   const vendorName = sale.vendor_info?.name || 'Niatra Farm'
+  const logoSrc = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: sale.vendor_info?.logo_url,
+    userBranchLogoUrl: user?.branch_logo_url,
+    tenantLogoUrl: user?.tenant?.logo_url,
+  })
   const method = (sale.payment_method || 'cash') as SalePaymentMethod
 
   return createPortal(
@@ -92,6 +105,8 @@ export function CustomerTransactionDetailModal({
             box-shadow: none !important;
             border: 1px solid #0B2A3F !important;
             max-width: none !important;
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
           }
         }
       `}</style>
@@ -137,17 +152,31 @@ export function CustomerTransactionDetailModal({
           className="mx-auto flex w-full max-w-[680px] flex-col gap-3 rounded-[14px] border border-[var(--border)] bg-white p-4 text-[#0B2A3F] shadow-xl sm:p-5"
         >
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-soft)] pb-3">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-[#0A6EBD]">
-                {vendorName}
-              </p>
-              <h2 className="text-[17px] font-extrabold text-[#063A5E]">
-                Rincian Transaksi {invoiceNo}
-              </h2>
-              <p className="text-[11.5px] text-[#5B7A8C]">
-                {formatTanggalJamId(sale.transaction_date || sale.sale_date)} · Pembayaran:{' '}
-                {paymentMethodLabel(method)}
-              </p>
+            <div className="flex min-w-0 items-start gap-2.5">
+              {logoSrc && !logoBroken ? (
+                <img
+                  src={logoSrc}
+                  alt={vendorName}
+                  onError={() => setLogoBroken(true)}
+                  className="h-11 w-11 shrink-0 rounded-[8px] border border-[#D6EBF7] bg-white p-0.5 object-contain"
+                />
+              ) : (
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] bg-[#063A5E] text-[14px] font-extrabold text-white">
+                  {getBrandInitials(vendorName)}
+                </div>
+              )}
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#0A6EBD]">
+                  {vendorName}
+                </p>
+                <h2 className="text-[17px] font-extrabold text-[#063A5E]">
+                  Rincian Transaksi {invoiceNo}
+                </h2>
+                <p className="text-[11.5px] text-[#5B7A8C]">
+                  {formatTanggalJamId(sale.transaction_date || sale.sale_date)} · Pembayaran:{' '}
+                  {paymentMethodLabel(method)}
+                </p>
+              </div>
             </div>
             <span
               className={`pond-chip px-2.5 py-1 text-[11px] font-extrabold uppercase ${

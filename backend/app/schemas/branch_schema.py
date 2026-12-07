@@ -24,6 +24,7 @@ class BranchResponse(BaseModel):
     name: str
     address: Optional[str]
     phone: Optional[str]
+    logo_url: Optional[str] = None
     is_main: bool
     is_active: bool
     biometric_login_enabled: Optional[bool] = None

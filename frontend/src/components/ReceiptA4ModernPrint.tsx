@@ -4,6 +4,7 @@ import {
   type CustomerDto,
   type CustomerPosSaleHistoryDto,
 } from '../services/customerService'
+import { useAuth } from '../stores/authStore'
 import { buildPosReceiptA4PdfBlob } from '../utils/a4ReceiptPdfBuilder'
 import {
   isRunningInsideNiatraApp,
@@ -12,7 +13,7 @@ import {
 import { buildQrSvgModel } from '../utils/barcodeQrSvg'
 import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
-import { resolveMediaUrl } from '../utils/media'
+import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../utils/media'
 import { terbilangRupiah } from '../utils/terbilang'
 
 interface ReceiptA4ModernPrintProps {
@@ -36,12 +37,15 @@ export function ReceiptA4ModernPrint({
   customer,
   onClose,
 }: ReceiptA4ModernPrintProps) {
+  const { user } = useAuth()
   const [savingPdf, setSavingPdf] = useState(false)
   const [pdfNotice, setPdfNotice] = useState('')
+  const [logoBroken, setLogoBroken] = useState(false)
 
   useEffect(() => {
     setPdfNotice('')
-  }, [open, sale?.public_id])
+    setLogoBroken(false)
+  }, [open, sale?.public_id, sale?.vendor_info?.logo_url, user?.branch_logo_url, user?.tenant?.logo_url])
 
   useEffect(() => {
     if (!open || !sale) return undefined
@@ -70,7 +74,11 @@ export function ReceiptA4ModernPrint({
     sale.vendor_info?.address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone =
     sale.vendor_info?.whatsapp || sale.vendor_info?.phone || '-'
-  const logoSrc = resolveMediaUrl(sale.vendor_info?.logo_url)
+  const logoSrc = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: sale.vendor_info?.logo_url,
+    userBranchLogoUrl: user?.branch_logo_url,
+    tenantLogoUrl: user?.tenant?.logo_url,
+  })
 
   const debtNum = Number(sale.remaining_debt || 0)
   const paidNum = Number(sale.paid_amount || 0)
@@ -165,7 +173,11 @@ export function ReceiptA4ModernPrint({
               setSavingPdf(true)
               setPdfNotice('Menyiapkan file PDF kuitansi A4...')
               try {
-                const blob = buildPosReceiptA4PdfBlob(sale, customer)
+                const blob = await buildPosReceiptA4PdfBlob(
+                  sale,
+                  customer,
+                  user?.branch_logo_url || user?.tenant?.logo_url,
+                )
                 const safeNo = invoiceNo.replace(/[^a-zA-Z0-9_-]+/g, '_')
                 const res = await savePdfDocumentWithFeedback(blob, `Nota_${safeNo}_A4.pdf`)
                 setPdfNotice(res.message)
@@ -225,12 +237,17 @@ export function ReceiptA4ModernPrint({
           {/* 1. Header Modern + QR Code Nomor Kuitansi */}
           <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#063A5E] pb-4">
             <div className="flex min-w-0 flex-1 items-start gap-3">
-              {logoSrc && (
+              {logoSrc && !logoBroken ? (
                 <img
                   src={logoSrc}
                   alt={vendorName}
-                  className="h-14 w-14 shrink-0 rounded-[8px] border border-[#063A5E]/25 object-cover"
+                  onError={() => setLogoBroken(true)}
+                  className="h-14 w-14 shrink-0 rounded-[8px] border border-[#063A5E]/25 bg-white p-1 object-contain"
                 />
+              ) : (
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[8px] border border-[#063A5E]/25 bg-[#063A5E] text-[18px] font-extrabold text-white">
+                  {getBrandInitials(vendorName)}
+                </div>
               )}
               <div className="min-w-0">
                 <span className="inline-block rounded-[4px] bg-[#063A5E] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">

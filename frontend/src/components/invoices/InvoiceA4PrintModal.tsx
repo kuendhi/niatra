@@ -15,6 +15,7 @@ import {
   type PosBootstrapReceiptSettings,
 } from '../../services/posService'
 import type { ActivePaymentGatewaySummary, TenantSummary } from '../../types/niatra'
+import { useAuth } from '../../stores/authStore'
 import { buildCustomerInvoiceA4PdfBlob } from '../../utils/a4ReceiptPdfBuilder'
 import {
   isRunningInsideNiatraApp,
@@ -23,7 +24,7 @@ import {
 import { buildQrSvgModel } from '../../utils/barcodeQrSvg'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
-import { resolveMediaUrl } from '../../utils/media'
+import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../../utils/media'
 import { terbilangRupiah } from '../../utils/terbilang'
 
 export type InvoicePrintMode = 'a4' | 'thermal'
@@ -65,12 +66,15 @@ export function InvoiceA4PrintModal({
   onModeChange,
   onThermalNotice,
 }: InvoiceA4PrintModalProps) {
+  const { user } = useAuth()
   const [modalNotice, setModalNotice] = useState('')
   const [savingPdf, setSavingPdf] = useState(false)
+  const [logoBroken, setLogoBroken] = useState(false)
 
   useEffect(() => {
     setModalNotice('')
-  }, [open, invoice?.public_id, mode])
+    setLogoBroken(false)
+  }, [open, invoice?.public_id, mode, settings?.logo_url, user?.branch_logo_url, user?.tenant?.logo_url])
 
   useEffect(() => {
     if (!open || !invoice) return undefined
@@ -96,7 +100,12 @@ export function InvoiceA4PrintModal({
   const vendorAddress =
     settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = settings?.store_whatsapp || '-'
-  const logoSrc = settings?.receipt_show_logo === false ? '' : resolveMediaUrl(settings?.logo_url)
+  const a4LogoSrc = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: settings?.logo_url,
+    userBranchLogoUrl: user?.branch_logo_url,
+    tenantLogoUrl: tenantFallback?.logo_url || user?.tenant?.logo_url,
+  })
+  const logoSrc = settings?.receipt_show_logo === false ? '' : a4LogoSrc
 
   const isPaid = invoice.status === 'paid' || Number(invoice.remaining_amount) <= 0
   const isPartial = !isPaid && Number(invoice.paid_amount) > 0
@@ -147,10 +156,11 @@ export function InvoiceA4PrintModal({
     setSavingPdf(true)
     setModalNotice('Menyiapkan file PDF kuitansi ukuran A4...')
     try {
-      const blob = buildCustomerInvoiceA4PdfBlob(invoice, {
+      const blob = await buildCustomerInvoiceA4PdfBlob(invoice, {
         settings,
         fallbackFarmName,
         paymentShareInfo,
+        logoUrl: a4LogoSrc,
       })
       const safeNo = (invoice.invoice_no || 'kuitansi').replace(/[^a-zA-Z0-9_-]+/g, '_')
       const res = await savePdfDocumentWithFeedback(blob, `Kuitansi_${safeNo}_A4.pdf`)
@@ -328,11 +338,12 @@ export function InvoiceA4PrintModal({
             style={{ maxWidth: settings?.receipt_paper_size === '80mm' ? '340px' : '270px' }}
           >
             <div className="border-b border-dashed border-[#5B7A8C] pb-2 text-center">
-              {logoSrc && (
+              {logoSrc && !logoBroken && (
                 <img
                   src={logoSrc}
                   alt={vendorName}
-                  className="mx-auto mb-1.5 h-10 w-10 rounded-[8px] border border-[#D6EBF7] object-cover"
+                  onError={() => setLogoBroken(true)}
+                  className="mx-auto mb-1.5 h-10 w-10 rounded-[8px] border border-[#D6EBF7] bg-white p-0.5 object-contain"
                 />
               )}
               <p className="text-[13px] font-extrabold uppercase">{vendorName}</p>
@@ -425,12 +436,17 @@ export function InvoiceA4PrintModal({
             {/* 1. Header Modern + QR Code Nomor Kuitansi (Selaras ReceiptA4ModernPrint) */}
             <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#063A5E] pb-4">
               <div className="flex min-w-0 flex-1 items-start gap-3">
-                {logoSrc && (
+                {a4LogoSrc && !logoBroken ? (
                   <img
-                    src={logoSrc}
+                    src={a4LogoSrc}
                     alt={vendorName}
-                    className="h-14 w-14 shrink-0 rounded-[8px] border border-[#063A5E]/25 object-cover"
+                    onError={() => setLogoBroken(true)}
+                    className="h-14 w-14 shrink-0 rounded-[8px] border border-[#063A5E]/25 bg-white p-1 object-contain"
                   />
+                ) : (
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[8px] border border-[#063A5E]/25 bg-[#063A5E] text-[18px] font-extrabold text-white">
+                    {getBrandInitials(vendorName)}
+                  </div>
                 )}
                 <div className="min-w-0">
                   <span className="inline-block rounded-[4px] bg-[#063A5E] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">

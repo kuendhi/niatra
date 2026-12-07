@@ -80,6 +80,8 @@ class UserProfileResponse(BaseModel):
     role: Literal["superadmin", "owner", "branch_admin", "staff"]
     tenant_id: Optional[str] = None
     branch_id: Optional[str] = None
+    branch_name: Optional[str] = None
+    branch_logo_url: Optional[str] = None
     is_active: bool
     last_login_at: Optional[datetime] = None
     tenant: Optional[TenantSummary] = None

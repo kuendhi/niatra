@@ -43,8 +43,10 @@ from app.services.pos_finance_helpers import (
     client_ip,
     get_or_create_tenant_setting,
     require_user_tenant_id,
+    resolve_effective_logo_url,
     resolve_payment_account,
     resolve_tenant_branch,
+    resolve_tenant_branch_optional,
 )
 from app.services.recurring_service import (
     generate_due_recurring_invoices,
@@ -681,17 +683,30 @@ def get_recurring_invoice_document(
         db.refresh(fallback_bank)
         bank_rows = [fallback_bank]
 
-    logo_url = (
-        f"/{tenant.logo_path.lstrip('/')}"
-        if tenant is not None and tenant.logo_path
-        else None
+    active_branch = resolve_tenant_branch_optional(
+        db,
+        tenant_id,
+        current_user,
+        sched.branch_id if sched is not None else None,
+    )
+    logo_url = resolve_effective_logo_url(tenant, active_branch)
+    display_name = (
+        f"{tenant.name} — {active_branch.name}"
+        if (tenant and active_branch is not None and not active_branch.is_main and active_branch.name)
+        else (tenant.name if tenant else "Farm Koi Niatra")
     )
     company = DocumentCompanyInfo(
-        farm_name=tenant.name if tenant else "Farm Koi Niatra",
+        farm_name=display_name,
         logo_url=logo_url,
-        address=(tenant.farm_address or tenant.address) if tenant else None,
+        address=(
+            (active_branch.address if active_branch and active_branch.address else None)
+            or (tenant.farm_address or tenant.address if tenant else None)
+        ),
         city=(tenant.store_city or tenant.city) if tenant else None,
-        whatsapp=(tenant.store_whatsapp or tenant.phone_wa) if tenant else None,
+        whatsapp=(
+            (active_branch.phone if active_branch and active_branch.phone else None)
+            or (tenant.store_whatsapp or tenant.phone_wa if tenant else None)
+        ),
         npwp_number=setting.npwp_number,
         is_pkp=setting.is_pkp,
         receipt_header_note=setting.receipt_header_note,

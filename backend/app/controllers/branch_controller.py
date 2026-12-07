@@ -1,6 +1,6 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ from app.schemas.branch_schema import BranchCreateRequest, BranchResponse, Branc
 from app.services.audit_service import log_audit
 from app.services.entitlement_service import get_active_addons_summary
 from app.services.inventory_service import get_or_create_default_warehouse
+from app.services.media_service import delete_uploaded_media_file, validate_and_save_branding_webp
 
 router = APIRouter(prefix="/api/branches", tags=["Branches"])
 
@@ -24,6 +25,22 @@ def _client_ip(request: Request) -> Optional[str]:
     return request.client.host[:45] if request.client else None
 
 
+def _to_branch_response(branch: Branch) -> BranchResponse:
+    raw_logo = (getattr(branch, "logo_path", None) or "").strip()
+    return BranchResponse(
+        public_id=branch.public_id,
+        name=branch.name,
+        address=branch.address,
+        phone=branch.phone,
+        logo_url=f"/{raw_logo.lstrip('/')}" if raw_logo else None,
+        is_main=branch.is_main,
+        is_active=branch.is_active,
+        biometric_login_enabled=branch.biometric_login_enabled,
+        created_at=branch.created_at,
+        updated_at=branch.updated_at,
+    )
+
+
 @router.get("", response_model=List[BranchResponse])
 def list_branches(
     current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
@@ -32,7 +49,7 @@ def list_branches(
     repo = TenantScopedRepository(db, Branch, current_user.tenant_id)
     stmt = repo.base_query().order_by(Branch.is_main.desc(), Branch.created_at.asc())
     rows = db.execute(stmt).scalars().all()
-    return [BranchResponse.model_validate(row) for row in rows]
+    return [_to_branch_response(row) for row in rows]
 
 
 @router.post("", response_model=BranchResponse, status_code=status.HTTP_201_CREATED)
@@ -88,7 +105,7 @@ def create_branch(
     )
     db.commit()
     db.refresh(branch)
-    return BranchResponse.model_validate(branch)
+    return _to_branch_response(branch)
 
 
 @router.patch("/{public_id}", response_model=BranchResponse)
@@ -147,7 +164,77 @@ def update_branch(
     )
     db.commit()
     db.refresh(branch)
-    return BranchResponse.model_validate(branch)
+    return _to_branch_response(branch)
+
+
+@router.post("/{public_id}/logo", response_model=BranchResponse)
+async def upload_branch_logo(
+    public_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> BranchResponse:
+    """Unggah atau ganti logo khusus outlet/cabang aktif (terisolasi tenant_id)."""
+    repo = TenantScopedRepository(db, Branch, current_user.tenant_id)
+    branch = repo.get_by_public_id(public_id)
+    if branch is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cabang tidak ditemukan.")
+
+    raw_bytes = await file.read()
+    new_path = validate_and_save_branding_webp(raw_bytes, current_user.tenant_id)
+    old_path = getattr(branch, "logo_path", None)
+    branch.logo_path = new_path
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="BRANCH_LOGO_UPLOAD",
+        entity_type="branch",
+        entity_public_id=branch.public_id,
+        before_data={"logo_path": old_path},
+        after_data={"logo_path": new_path},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(branch)
+    if old_path and old_path != new_path:
+        delete_uploaded_media_file(old_path)
+    return _to_branch_response(branch)
+
+
+@router.delete("/{public_id}/logo", response_model=BranchResponse)
+def reset_branch_logo(
+    public_id: str,
+    request: Request,
+    current_user: User = Depends(require_tenant_user("owner")),
+    db: Session = Depends(get_db),
+) -> BranchResponse:
+    """Hapus logo khusus outlet agar otomatis memakai logo vendor/farm utama."""
+    repo = TenantScopedRepository(db, Branch, current_user.tenant_id)
+    branch = repo.get_by_public_id(public_id)
+    if branch is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cabang tidak ditemukan.")
+
+    old_path = getattr(branch, "logo_path", None)
+    branch.logo_path = None
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        action="BRANCH_LOGO_RESET",
+        entity_type="branch",
+        entity_public_id=branch.public_id,
+        before_data={"logo_path": old_path},
+        after_data={"logo_path": None},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(branch)
+    if old_path:
+        delete_uploaded_media_file(old_path)
+    return _to_branch_response(branch)
 
 
 @router.delete("/{public_id}")
@@ -156,7 +243,7 @@ def delete_branch(
     request: Request,
     current_user: User = Depends(require_tenant_user("owner")),
     db: Session = Depends(get_db),
-) -> dict[str, str]:
+) -> Dict[str, str]:
     repo = TenantScopedRepository(db, Branch, current_user.tenant_id)
     branch = repo.get_by_public_id(public_id)
     if branch is None:
@@ -168,6 +255,7 @@ def delete_branch(
             detail="Cabang utama tidak dapat dihapus.",
         )
 
+    old_logo = getattr(branch, "logo_path", None)
     log_audit(
         db,
         user_id=current_user.id,
@@ -180,4 +268,6 @@ def delete_branch(
     )
     db.delete(branch)
     db.commit()
+    if old_logo:
+        delete_uploaded_media_file(old_logo)
     return {"status": "ok"}

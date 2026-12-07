@@ -7,9 +7,10 @@ import {
   type PosSaleDto,
   type SalePaymentStatus,
 } from '../../services/posService'
+import { useAuth } from '../../stores/authStore'
 import { formatTanggalJamId } from '../../utils/dateId'
 import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
-import { resolveMediaUrl } from '../../utils/media'
+import { resolveOutletOrVendorLogoUrl } from '../../utils/media'
 import { formatPaymentMethodLabel } from '../../utils/paymentMethods'
 
 export function paymentMethodLabel(
@@ -61,6 +62,7 @@ export function ReceiptPreviewModal({
   onPrimaryAction,
   onOpenShippingLabel,
 }: ReceiptPreviewModalProps) {
+  const { user } = useAuth()
   const [waNotice, setWaNotice] = useState('')
   const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null)
 
@@ -70,14 +72,17 @@ export function ReceiptPreviewModal({
     farm_name: sale.vendor_info?.name || 'Niatra Farm',
     farm_address: sale.vendor_info?.address ?? null,
     store_whatsapp: sale.vendor_info?.whatsapp ?? sale.vendor_info?.phone ?? null,
-    logo_url: sale.vendor_info?.logo_url ?? null,
+    logo_url:
+      sale.vendor_info?.logo_url ?? user?.branch_logo_url ?? user?.tenant?.logo_url ?? null,
     is_pkp: sale.is_pkp_applied,
     tax_enabled: sale.is_pkp_applied,
     tax_percent: sale.tax_percent,
     umkm_final_tax_enabled: false,
     umkm_final_tax_percent: '0.50',
     receipt_paper_size: '58mm',
-    receipt_show_logo: Boolean(sale.vendor_info?.logo_url),
+    receipt_show_logo: Boolean(
+      sale.vendor_info?.logo_url || user?.branch_logo_url || user?.tenant?.logo_url,
+    ),
     receipt_show_whatsapp: Boolean(sale.vendor_info?.whatsapp || sale.vendor_info?.phone),
     receipt_header_note: null,
     receipt_footer_note: null,
@@ -87,7 +92,12 @@ export function ReceiptPreviewModal({
   const paperWidthClass =
     effectiveSettings.receipt_paper_size === '80mm' ? 'max-w-[320px]' : 'max-w-[260px]'
   const logoSrc = effectiveSettings.receipt_show_logo
-    ? resolveMediaUrl(effectiveSettings.logo_url)
+    ? resolveOutletOrVendorLogoUrl({
+        branchLogoUrl: sale.vendor_info?.logo_url,
+        tenantLogoUrl: effectiveSettings.logo_url,
+        userBranchLogoUrl: user?.branch_logo_url,
+        fallbackLogoUrl: user?.tenant?.logo_url,
+      })
     : ''
   const statusBadge = paymentStatusMeta(sale.payment_status)
   const saleDateText = formatTanggalJamId(sale.sale_date)
@@ -165,7 +175,7 @@ export function ReceiptPreviewModal({
                 <img
                   src={logoSrc}
                   alt={effectiveSettings.farm_name}
-                  className="mb-1.5 h-10 w-10 rounded-[8px] border border-[var(--border)] object-cover"
+                  className="mb-1.5 h-10 w-10 rounded-[8px] border border-[var(--border)] bg-white p-0.5 object-contain"
                 />
               )}
               <p className="text-[13px] font-extrabold uppercase tracking-wide text-[#063A5E]">

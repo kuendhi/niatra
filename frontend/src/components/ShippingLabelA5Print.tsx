@@ -4,6 +4,7 @@ import {
   type PosBootstrapReceiptSettings,
   type PosSaleDto,
 } from '../services/posService'
+import { useAuth } from '../stores/authStore'
 import { buildShippingLabelA5PdfBlob } from '../utils/a4ReceiptPdfBuilder'
 import {
   isRunningInsideNiatraApp,
@@ -11,7 +12,7 @@ import {
 } from '../utils/androidBridge'
 import { buildCode128SvgModel, buildQrSvgModel } from '../utils/barcodeQrSvg'
 import { formatTanggalId } from '../utils/dateId'
-import { resolveMediaUrl } from '../utils/media'
+import { getBrandInitials, resolveOutletOrVendorLogoUrl } from '../utils/media'
 
 interface ShippingLabelA5PrintProps {
   open: boolean
@@ -30,12 +31,15 @@ export function ShippingLabelA5Print({
   settings,
   onClose,
 }: ShippingLabelA5PrintProps) {
+  const { user } = useAuth()
   const [savingPdf, setSavingPdf] = useState(false)
   const [pdfNotice, setPdfNotice] = useState('')
+  const [logoBroken, setLogoBroken] = useState(false)
 
   useEffect(() => {
     setPdfNotice('')
-  }, [open, sale?.public_id])
+    setLogoBroken(false)
+  }, [open, sale?.public_id, sale?.vendor_info?.logo_url, settings?.logo_url, user?.branch_logo_url, user?.tenant?.logo_url])
 
   useEffect(() => {
     if (!open || !sale) return undefined
@@ -76,9 +80,12 @@ export function ShippingLabelA5Print({
     sale.vendor_info?.phone ||
     settings?.store_whatsapp ||
     '-'
-  const vendorLogoSrc = resolveMediaUrl(
-    sale.vendor_info?.logo_url || settings?.logo_url,
-  )
+  const vendorLogoSrc = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: sale.vendor_info?.logo_url,
+    tenantLogoUrl: settings?.logo_url,
+    userBranchLogoUrl: user?.branch_logo_url,
+    fallbackLogoUrl: user?.tenant?.logo_url,
+  })
 
   const recipientName = sale.shipping_recipient_name || sale.customer_name
   const recipientPhone =
@@ -171,7 +178,11 @@ export function ShippingLabelA5Print({
               setSavingPdf(true)
               setPdfNotice('Menyiapkan file PDF resi A5...')
               try {
-                const blob = buildShippingLabelA5PdfBlob(sale, settings)
+                const blob = await buildShippingLabelA5PdfBlob(
+                  sale,
+                  settings,
+                  user?.branch_logo_url || user?.tenant?.logo_url,
+                )
                 const safeCode = transactionCode.replace(/[^a-zA-Z0-9_-]+/g, '_')
                 const res = await savePdfDocumentWithFeedback(blob, `Resi_${safeCode}_A5.pdf`)
                 setPdfNotice(res.message)
@@ -231,12 +242,17 @@ export function ShippingLabelA5Print({
           {/* Header Atas: Logo & Nama Vendor + Badge & Barcode Code128 */}
           <div className="flex items-start justify-between gap-4 border-b-2 border-[#0B2A3F] pb-3">
             <div className="flex min-w-0 items-center gap-3">
-              {vendorLogoSrc && (
+              {vendorLogoSrc && !logoBroken ? (
                 <img
                   src={vendorLogoSrc}
                   alt={vendorName}
-                  className="h-12 w-12 shrink-0 rounded-[6px] border border-[#0B2A3F]/30 object-cover"
+                  onError={() => setLogoBroken(true)}
+                  className="h-12 w-12 shrink-0 rounded-[6px] border border-[#0B2A3F]/30 bg-white p-0.5 object-contain"
                 />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[6px] border border-[#0B2A3F]/30 bg-[#063A5E] text-[15px] font-extrabold text-white">
+                  {getBrandInitials(vendorName)}
+                </div>
               )}
               <div className="min-w-0">
                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#063A5E]">

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import { checkCanAccess, checkHasAddon } from '../utils/access'
-import { resolveMediaUrl } from '../utils/media'
+import { resolveMediaUrl, resolveOutletOrVendorLogoUrl } from '../utils/media'
 import { MobileBottomNavModal } from './MobileBottomNavModal'
 import { NIATRA_ICON_LOGO, NiatraBrandMark, NiatraLogoLoader } from './NiatraLogoLoader'
 import { PublicLegalFooter } from './PublicLegalFooter'
@@ -197,7 +197,10 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
           : 'bg-[#D9F0FB] text-[#063A5E] border border-[#2EC5E6]/60'
 
   const isSuperAdmin = user?.role === 'superadmin'
-  const logoSrc = resolveMediaUrl(user?.tenant?.logo_url)
+  const logoSrc = resolveOutletOrVendorLogoUrl({
+    userBranchLogoUrl: user?.branch_logo_url,
+    tenantLogoUrl: user?.tenant?.logo_url,
+  })
   const effectiveLogoSrc = logoSrc || NIATRA_ICON_LOGO
   const avatarSrc = resolveMediaUrl(user?.avatar_url)
   const [avatarBroken, setAvatarBroken] = useState(false)
