@@ -350,6 +350,7 @@ export interface AddonCatalogItem {
   summary: string
   description: string
   sort_order: number
+  is_active?: boolean
 }
 
 export interface SubscriptionPlanFeature {
@@ -370,6 +371,8 @@ export interface SubscriptionPlanItem {
   default_max_branches: number
   inherits_core: boolean
   is_recommended: boolean
+  is_active?: boolean
+  sort_order?: number
   features: SubscriptionPlanFeature[]
 }
 

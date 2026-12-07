@@ -98,6 +98,15 @@ function ShieldIcon() {
   )
 }
 
+function PackageLayersIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3 3 7.5 12 12l9-4.5L12 3Z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5" />
+    </svg>
+  )
+}
+
 function UsersIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
@@ -213,6 +222,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   const mainNavItems: NavItem[] = isSuperAdmin
     ? [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldIcon /> },
+        { to: '/superadmin/packages', label: 'Paket & Add-On', icon: <PackageLayersIcon /> },
         { to: '/app/account', label: 'Akun Saya', icon: <AccountIcon /> },
         { to: '/', label: 'Status', icon: <HomeIcon /> },
       ]

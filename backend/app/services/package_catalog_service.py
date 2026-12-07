@@ -7,6 +7,7 @@ Menjaga single source of truth untuk:
 3) Python 3.9 strict & Decimal(18, 2) untuk seluruh nominal harga.
 """
 
+import re
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -300,9 +301,18 @@ PLAN_RUNTIME_ADDONS: Dict[str, Set[str]] = {
 }
 
 
-def normalize_plan_code(raw_plan: Optional[str]) -> str:
-    """Normalisasi kode paket agar konsisten dengan Basic, Bisnis, atau Tani & Budidaya."""
-    cleaned = (raw_plan or "BASIC").strip().upper().replace(" ", "_")
+def normalize_plan_code(raw_plan: Optional[str], db: Optional[Session] = None) -> str:
+    """Normalisasi kode paket (mendukung Basic, Bisnis, Tani & Budidaya, maupun paket kustom)."""
+    raw = (raw_plan or "BASIC").strip().upper()
+    cleaned = re.sub(r"[^A-Z0-9_]+", "_", raw).strip("_")
+    if not cleaned:
+        return "BASIC"
+    if db is not None:
+        existing = db.scalar(
+            select(SubscriptionPlan.plan_code).where(SubscriptionPlan.plan_code == cleaned)
+        )
+        if existing:
+            return str(existing)
     aliases = {
         "BASIC": "BASIC",
         "STARTER": "BASIC",
@@ -320,7 +330,21 @@ def normalize_plan_code(raw_plan: Optional[str]) -> str:
         "PAKET_TANI_BUDIDAYA": "TANI_BUDIDAYA",
         "ENTERPRISE": "TANI_BUDIDAYA",
     }
-    return aliases.get(cleaned, "BASIC")
+    return aliases.get(cleaned, cleaned)
+
+
+def sanitize_code_identifier(raw_code: str, *, upper: bool = True, max_len: int = 50) -> str:
+    """Bersihkan kode paket atau kode add-on menjadi identifier aman [A-Za-z0-9_]."""
+    normalized = raw_code.strip().upper() if upper else raw_code.strip().lower()
+    cleaned = re.sub(r"[^A-Za-z0-9_]+", "_", normalized).strip("_")
+    cleaned = cleaned[:max_len].strip("_")
+    if len(cleaned) < 2:
+        raise ValueError("Kode minimal terdiri dari 2 huruf/angka.")
+    return cleaned
+
+
+def _quantize_money(value: Decimal) -> Decimal:
+    return Decimal(value).quantize(Decimal("0.01"))
 
 
 def _ensure_package_tables(db: Session) -> None:
@@ -342,7 +366,7 @@ def ensure_default_packages_and_addons(db: Session) -> bool:
     _ensure_package_tables(db)
     changed = False
 
-    # 1. Upsert AddonCatalogItem berdasarkan addon_code
+    # 1. Seed AddonCatalogItem yang belum ada (non-destructive agar editan Superadmin tetap utuh)
     existing_catalog: Dict[str, AddonCatalogItem] = {
         item.addon_code: item
         for item in db.scalars(select(AddonCatalogItem)).all()
@@ -369,28 +393,11 @@ def ensure_default_packages_and_addons(db: Session) -> bool:
             db.add(item)
             catalog_by_code[code] = item
             changed = True
-        else:
-            fields_to_sync = (
-                "name",
-                "category",
-                "availability_status",
-                "is_core",
-                "runtime_addon_code",
-                "monthly_price",
-                "summary",
-                "description",
-                "sort_order",
-            )
-            for fname in fields_to_sync:
-                target_val = entry[fname]
-                if getattr(item, fname) != target_val:
-                    setattr(item, fname, target_val)
-                    changed = True
 
     if changed:
         db.flush()
 
-    # 2. Upsert SubscriptionPlan & SubscriptionPlanFeature
+    # 2. Seed SubscriptionPlan & SubscriptionPlanFeature default yang belum ada (non-destructive)
     existing_plans: Dict[str, SubscriptionPlan] = {
         plan.plan_code: plan
         for plan in db.scalars(
@@ -400,166 +407,462 @@ def ensure_default_packages_and_addons(db: Session) -> bool:
 
     for pkg in DEFAULT_PACKAGES_SEED:
         plan_code = pkg["plan_code"]
-        plan = existing_plans.get(plan_code)
-        if plan is None:
-            plan = SubscriptionPlan(
-                plan_code=plan_code,
-                name=pkg["name"],
-                badge_label=pkg["badge_label"],
-                description=pkg["description"],
-                monthly_price=pkg["monthly_price"],
-                yearly_price=pkg["yearly_price"],
-                default_max_branches=pkg["default_max_branches"],
-                inherits_core=pkg["inherits_core"],
-                is_recommended=pkg["is_recommended"],
-                sort_order=pkg["sort_order"],
-                is_active=True,
-            )
-            db.add(plan)
-            db.flush()
-            changed = True
-        else:
-            for fname in (
-                "name",
-                "badge_label",
-                "description",
-                "monthly_price",
-                "yearly_price",
-                "default_max_branches",
-                "inherits_core",
-                "is_recommended",
-                "sort_order",
-            ):
-                target_val = pkg[fname]
-                if getattr(plan, fname) != target_val:
-                    setattr(plan, fname, target_val)
-                    changed = True
-
-        existing_features: Dict[str, SubscriptionPlanFeature] = {
-            f.addon_code: f for f in (plan.features or [])
-        }
-        desired_codes: Set[str] = set()
+        if plan_code in existing_plans:
+            continue
+        plan = SubscriptionPlan(
+            plan_code=plan_code,
+            name=pkg["name"],
+            badge_label=pkg["badge_label"],
+            description=pkg["description"],
+            monthly_price=pkg["monthly_price"],
+            yearly_price=pkg["yearly_price"],
+            default_max_branches=pkg["default_max_branches"],
+            inherits_core=pkg["inherits_core"],
+            is_recommended=pkg["is_recommended"],
+            sort_order=pkg["sort_order"],
+            is_active=True,
+        )
+        db.add(plan)
+        db.flush()
         for idx, feat_tuple in enumerate(pkg["feature_codes"], start=1):
             addon_code, is_inherited_core, note = feat_tuple
-            desired_codes.add(addon_code)
             cat_item = catalog_by_code.get(addon_code)
             feature_name = cat_item.name if cat_item is not None else addon_code
             avail_status = (
                 cat_item.availability_status if cat_item is not None else "rencana_addon"
             )
-            sort_val = idx * 10
-            feat = existing_features.get(addon_code)
-            if feat is None:
-                db.add(
-                    SubscriptionPlanFeature(
-                        plan_id=plan.id,
-                        addon_code=addon_code,
-                        feature_name=feature_name,
-                        availability_status=avail_status,
-                        is_inherited_core=is_inherited_core,
-                        note=note,
-                        sort_order=sort_val,
-                    )
+            db.add(
+                SubscriptionPlanFeature(
+                    plan_id=plan.id,
+                    addon_code=addon_code,
+                    feature_name=feature_name,
+                    availability_status=avail_status,
+                    is_inherited_core=is_inherited_core,
+                    note=note,
+                    sort_order=idx * 10,
                 )
-                changed = True
-            else:
-                if (
-                    feat.feature_name != feature_name
-                    or feat.availability_status != avail_status
-                    or feat.is_inherited_core != is_inherited_core
-                    or feat.note != note
-                    or feat.sort_order != sort_val
-                ):
-                    feat.feature_name = feature_name
-                    feat.availability_status = avail_status
-                    feat.is_inherited_core = is_inherited_core
-                    feat.note = note
-                    feat.sort_order = sort_val
-                    changed = True
-
-        for old_code, old_feat in existing_features.items():
-            if old_code not in desired_codes:
-                db.delete(old_feat)
-                changed = True
+            )
+        changed = True
 
     if changed:
         db.flush()
     return changed
 
 
-def get_packages_catalog(db: Session) -> Tuple[List[SubscriptionPlan], List[AddonCatalogItem]]:
-    """Ambil seluruh paket default + katalog add-on (otomatis seed bila kosong)."""
+def serialize_addon_catalog_item(item: AddonCatalogItem) -> Dict[str, Any]:
+    return {
+        "addon_code": item.addon_code,
+        "name": item.name,
+        "category": item.category,
+        "availability_status": item.availability_status,
+        "is_core": bool(item.is_core),
+        "runtime_addon_code": item.runtime_addon_code,
+        "monthly_price": Decimal(item.monthly_price).quantize(Decimal("0.01")),
+        "summary": item.summary,
+        "description": item.description,
+        "sort_order": int(item.sort_order),
+        "is_active": bool(item.is_active),
+    }
+
+
+def serialize_subscription_plan(plan: SubscriptionPlan) -> Dict[str, Any]:
+    return {
+        "plan_code": plan.plan_code,
+        "name": plan.name,
+        "badge_label": plan.badge_label,
+        "description": plan.description,
+        "monthly_price": Decimal(plan.monthly_price).quantize(Decimal("0.01")),
+        "yearly_price": Decimal(plan.yearly_price).quantize(Decimal("0.01")),
+        "default_max_branches": int(plan.default_max_branches),
+        "inherits_core": bool(plan.inherits_core),
+        "is_recommended": bool(plan.is_recommended),
+        "is_active": bool(plan.is_active),
+        "sort_order": int(plan.sort_order),
+        "features": [
+            {
+                "addon_code": feat.addon_code,
+                "feature_name": feat.feature_name,
+                "availability_status": feat.availability_status,
+                "is_inherited_core": bool(feat.is_inherited_core),
+                "note": feat.note,
+            }
+            for feat in (plan.features or [])
+        ],
+    }
+
+
+def get_packages_catalog(
+    db: Session,
+    *,
+    include_inactive: bool = False,
+) -> Tuple[List[SubscriptionPlan], List[AddonCatalogItem]]:
+    """Ambil seluruh paket + katalog add-on (otomatis seed bila kosong)."""
     if ensure_default_packages_and_addons(db):
         db.commit()
 
-    plans = list(
-        db.scalars(
-            select(SubscriptionPlan)
-            .where(SubscriptionPlan.is_active.is_(True))
-            .options(selectinload(SubscriptionPlan.features))
-            .order_by(SubscriptionPlan.sort_order, SubscriptionPlan.id)
-        ).all()
+    plan_stmt = (
+        select(SubscriptionPlan)
+        .options(selectinload(SubscriptionPlan.features))
+        .order_by(SubscriptionPlan.sort_order, SubscriptionPlan.id)
     )
-    addons = list(
-        db.scalars(
-            select(AddonCatalogItem)
-            .where(AddonCatalogItem.is_active.is_(True))
-            .order_by(AddonCatalogItem.sort_order, AddonCatalogItem.id)
-        ).all()
+    addon_stmt = select(AddonCatalogItem).order_by(
+        AddonCatalogItem.sort_order, AddonCatalogItem.id
     )
+    if not include_inactive:
+        plan_stmt = plan_stmt.where(SubscriptionPlan.is_active.is_(True))
+        addon_stmt = addon_stmt.where(AddonCatalogItem.is_active.is_(True))
+
+    plans = list(db.scalars(plan_stmt).all())
+    addons = list(db.scalars(addon_stmt).all())
     return plans, addons
 
 
-def get_packages_catalog_payload(db: Session) -> Dict[str, Any]:
-    """Kembalikan payload dict paket default & katalog add-on siap validasi schema."""
-    plans, addons = get_packages_catalog(db)
-    plan_dicts: List[Dict[str, Any]] = []
-    for plan in plans:
-        plan_dicts.append(
-            {
-                "plan_code": plan.plan_code,
-                "name": plan.name,
-                "badge_label": plan.badge_label,
-                "description": plan.description,
-                "monthly_price": Decimal(plan.monthly_price),
-                "yearly_price": Decimal(plan.yearly_price),
-                "default_max_branches": int(plan.default_max_branches),
-                "inherits_core": bool(plan.inherits_core),
-                "is_recommended": bool(plan.is_recommended),
-                "features": [
-                    {
-                        "addon_code": feat.addon_code,
-                        "feature_name": feat.feature_name,
-                        "availability_status": feat.availability_status,
-                        "is_inherited_core": bool(feat.is_inherited_core),
-                        "note": feat.note,
-                    }
-                    for feat in (plan.features or [])
-                ],
-            }
-        )
-
-    addon_dicts: List[Dict[str, Any]] = []
-    for item in addons:
-        addon_dicts.append(
-            {
-                "addon_code": item.addon_code,
-                "name": item.name,
-                "category": item.category,
-                "availability_status": item.availability_status,
-                "is_core": bool(item.is_core),
-                "runtime_addon_code": item.runtime_addon_code,
-                "monthly_price": Decimal(item.monthly_price),
-                "summary": item.summary,
-                "description": item.description,
-                "sort_order": int(item.sort_order),
-            }
-        )
-
+def get_packages_catalog_payload(
+    db: Session,
+    *,
+    include_inactive: bool = False,
+) -> Dict[str, Any]:
+    """Kembalikan payload dict paket & katalog add-on siap validasi schema."""
+    plans, addons = get_packages_catalog(db, include_inactive=include_inactive)
     return {
-        "plans": plan_dicts,
-        "catalog_addons": addon_dicts,
+        "plans": [serialize_subscription_plan(plan) for plan in plans],
+        "catalog_addons": [serialize_addon_catalog_item(item) for item in addons],
     }
+
+
+def _sync_plan_features(
+    db: Session,
+    *,
+    plan: SubscriptionPlan,
+    features: List[Dict[str, Any]],
+    inherits_core: bool,
+) -> None:
+    """Validasi & sinkronkan daftar fitur/add-on di dalam sebuah paket langganan."""
+    catalog_items = list(
+        db.scalars(select(AddonCatalogItem).order_by(AddonCatalogItem.sort_order)).all()
+    )
+    catalog_by_code: Dict[str, AddonCatalogItem] = {c.addon_code: c for c in catalog_items}
+
+    ordered_entries: List[Tuple[str, bool, Optional[str]]] = []
+    seen_codes: Set[str] = set()
+
+    if inherits_core:
+        requested_by_code = {str(f["addon_code"]).strip(): f for f in features}
+        for core_item in catalog_items:
+            if core_item.is_core and core_item.is_active:
+                req = requested_by_code.get(core_item.addon_code)
+                note = (
+                    (str(req["note"]).strip()[:255] if req and req.get("note") else None)
+                    or f"Termasuk inti {core_item.name}"
+                )
+                is_inh = bool(req.get("is_inherited_core")) if req else (plan.plan_code != "BASIC")
+                ordered_entries.append((core_item.addon_code, is_inh, note))
+                seen_codes.add(core_item.addon_code)
+
+    for raw_entry in features:
+        code = str(raw_entry["addon_code"]).strip()
+        if code in seen_codes:
+            continue
+        if code not in catalog_by_code:
+            raise ValueError(f"Fitur/Add-On '{code}' tidak ditemukan di katalog.")
+        note_raw = raw_entry.get("note")
+        note = str(note_raw).strip()[:255] if note_raw is not None and str(note_raw).strip() else None
+        ordered_entries.append((code, bool(raw_entry.get("is_inherited_core", False)), note))
+        seen_codes.add(code)
+
+    existing_by_code: Dict[str, SubscriptionPlanFeature] = {
+        feat.addon_code: feat for feat in (plan.features or [])
+    }
+    for old_code, old_feat in existing_by_code.items():
+        if old_code not in seen_codes:
+            db.delete(old_feat)
+
+    db.flush()
+
+    for idx, (addon_code, is_inh, note) in enumerate(ordered_entries, start=1):
+        cat_item = catalog_by_code[addon_code]
+        sort_val = idx * 10
+        feat_row = existing_by_code.get(addon_code)
+        if feat_row is None:
+            db.add(
+                SubscriptionPlanFeature(
+                    plan_id=plan.id,
+                    addon_code=addon_code,
+                    feature_name=cat_item.name,
+                    availability_status=cat_item.availability_status,
+                    is_inherited_core=is_inh,
+                    note=note,
+                    sort_order=sort_val,
+                )
+            )
+        else:
+            feat_row.feature_name = cat_item.name
+            feat_row.availability_status = cat_item.availability_status
+            feat_row.is_inherited_core = is_inh
+            feat_row.note = note
+            feat_row.sort_order = sort_val
+
+    db.flush()
+    db.expire(plan, ["features"])
+
+
+def create_subscription_plan(
+    db: Session,
+    *,
+    plan_code: str,
+    name: str,
+    badge_label: str,
+    description: str,
+    monthly_price: Decimal,
+    yearly_price: Decimal,
+    default_max_branches: int,
+    inherits_core: bool,
+    is_recommended: bool,
+    is_active: bool,
+    sort_order: int,
+    features: List[Dict[str, Any]],
+) -> SubscriptionPlan:
+    """Buat paket langganan vendor baru beserta pilihan fitur & add-on."""
+    if ensure_default_packages_and_addons(db):
+        db.flush()
+
+    canonical_code = sanitize_code_identifier(plan_code, upper=True, max_len=50)
+    existing = db.scalar(
+        select(SubscriptionPlan).where(SubscriptionPlan.plan_code == canonical_code)
+    )
+    if existing is not None:
+        raise FileExistsError(f"Kode paket '{canonical_code}' sudah terdaftar.")
+
+    plan = SubscriptionPlan(
+        plan_code=canonical_code,
+        name=name.strip(),
+        badge_label=badge_label.strip(),
+        description=description.strip(),
+        monthly_price=_quantize_money(monthly_price),
+        yearly_price=_quantize_money(yearly_price),
+        default_max_branches=max(1, int(default_max_branches)),
+        inherits_core=bool(inherits_core),
+        is_recommended=bool(is_recommended),
+        is_active=bool(is_active),
+        sort_order=int(sort_order),
+    )
+    db.add(plan)
+    db.flush()
+    _sync_plan_features(
+        db,
+        plan=plan,
+        features=features,
+        inherits_core=bool(inherits_core),
+    )
+    return (
+        db.scalar(
+            select(SubscriptionPlan)
+            .where(SubscriptionPlan.id == plan.id)
+            .options(selectinload(SubscriptionPlan.features))
+            .execution_options(populate_existing=True)
+        )
+        or plan
+    )
+
+
+def update_subscription_plan(
+    db: Session,
+    *,
+    plan_code: str,
+    updates: Dict[str, Any],
+    features: Optional[List[Dict[str, Any]]] = None,
+) -> SubscriptionPlan:
+    """Perbarui detail paket, status aktif, atau daftar fitur/add-on di dalamnya."""
+    if ensure_default_packages_and_addons(db):
+        db.flush()
+
+    canonical_code = normalize_plan_code(plan_code, db=db)
+    plan = db.scalar(
+        select(SubscriptionPlan)
+        .where(SubscriptionPlan.plan_code == canonical_code)
+        .options(selectinload(SubscriptionPlan.features))
+    )
+    if plan is None:
+        raise LookupError(f"Paket '{plan_code}' tidak ditemukan.")
+
+    if updates.get("name") is not None:
+        plan.name = str(updates["name"]).strip()
+    if updates.get("badge_label") is not None:
+        plan.badge_label = str(updates["badge_label"]).strip()
+    if updates.get("description") is not None:
+        plan.description = str(updates["description"]).strip()
+    if updates.get("monthly_price") is not None:
+        plan.monthly_price = _quantize_money(updates["monthly_price"])
+    if updates.get("yearly_price") is not None:
+        plan.yearly_price = _quantize_money(updates["yearly_price"])
+    if updates.get("default_max_branches") is not None:
+        plan.default_max_branches = max(1, int(updates["default_max_branches"]))
+    if updates.get("inherits_core") is not None:
+        plan.inherits_core = bool(updates["inherits_core"])
+    if updates.get("is_recommended") is not None:
+        plan.is_recommended = bool(updates["is_recommended"])
+    if updates.get("is_active") is not None:
+        plan.is_active = bool(updates["is_active"])
+    if updates.get("sort_order") is not None:
+        plan.sort_order = int(updates["sort_order"])
+
+    if features is not None:
+        _sync_plan_features(
+            db,
+            plan=plan,
+            features=features,
+            inherits_core=bool(plan.inherits_core),
+        )
+    elif updates.get("inherits_core") is True:
+        existing_features = [
+            {
+                "addon_code": f.addon_code,
+                "is_inherited_core": f.is_inherited_core,
+                "note": f.note,
+            }
+            for f in (plan.features or [])
+        ]
+        _sync_plan_features(
+            db,
+            plan=plan,
+            features=existing_features,
+            inherits_core=True,
+        )
+
+    db.flush()
+    db.expire(plan, ["features"])
+    return (
+        db.scalar(
+            select(SubscriptionPlan)
+            .where(SubscriptionPlan.id == plan.id)
+            .options(selectinload(SubscriptionPlan.features))
+            .execution_options(populate_existing=True)
+        )
+        or plan
+    )
+
+
+def create_addon_catalog_item(
+    db: Session,
+    *,
+    addon_code: str,
+    name: str,
+    category: str,
+    availability_status: str,
+    is_core: bool,
+    runtime_addon_code: Optional[str],
+    monthly_price: Decimal,
+    summary: str,
+    description: str,
+    sort_order: int,
+    is_active: bool,
+) -> AddonCatalogItem:
+    """Tambah item katalog fitur / add-on baru ke daftar master Superadmin."""
+    if ensure_default_packages_and_addons(db):
+        db.flush()
+
+    canonical_code = sanitize_code_identifier(addon_code, upper=False, max_len=60)
+    existing = db.scalar(
+        select(AddonCatalogItem).where(AddonCatalogItem.addon_code == canonical_code)
+    )
+    if existing is not None:
+        raise FileExistsError(f"Kode fitur/add-on '{canonical_code}' sudah terdaftar.")
+
+    item = AddonCatalogItem(
+        addon_code=canonical_code,
+        name=name.strip(),
+        category=sanitize_code_identifier(category, upper=False, max_len=50),
+        availability_status=availability_status,
+        is_core=bool(is_core),
+        runtime_addon_code=runtime_addon_code,
+        monthly_price=_quantize_money(monthly_price),
+        summary=summary.strip(),
+        description=description.strip(),
+        sort_order=int(sort_order),
+        is_active=bool(is_active),
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def update_addon_catalog_item(
+    db: Session,
+    *,
+    addon_code: str,
+    updates: Dict[str, Any],
+) -> AddonCatalogItem:
+    """Perbarui item katalog fitur / add-on dan sinkronkan label ke paket yang memakainya."""
+    if ensure_default_packages_and_addons(db):
+        db.flush()
+
+    clean_code = sanitize_code_identifier(addon_code, upper=False, max_len=60)
+    item = db.scalar(
+        select(AddonCatalogItem).where(AddonCatalogItem.addon_code == clean_code)
+    )
+    if item is None:
+        raise LookupError(f"Fitur/Add-On '{addon_code}' tidak ditemukan.")
+
+    if updates.get("name") is not None:
+        item.name = str(updates["name"]).strip()
+    if updates.get("category") is not None:
+        item.category = sanitize_code_identifier(
+            str(updates["category"]), upper=False, max_len=50
+        )
+    if updates.get("availability_status") is not None:
+        item.availability_status = str(updates["availability_status"])
+    if updates.get("is_core") is not None:
+        item.is_core = bool(updates["is_core"])
+    if updates.get("clear_runtime_addon_code"):
+        item.runtime_addon_code = None
+    elif updates.get("runtime_addon_code") is not None:
+        item.runtime_addon_code = str(updates["runtime_addon_code"])
+    if updates.get("monthly_price") is not None:
+        item.monthly_price = _quantize_money(updates["monthly_price"])
+    if updates.get("summary") is not None:
+        item.summary = str(updates["summary"]).strip()
+    if updates.get("description") is not None:
+        item.description = str(updates["description"]).strip()
+    if updates.get("sort_order") is not None:
+        item.sort_order = int(updates["sort_order"])
+    if updates.get("is_active") is not None:
+        item.is_active = bool(updates["is_active"])
+
+    linked_features = list(
+        db.scalars(
+            select(SubscriptionPlanFeature).where(
+                SubscriptionPlanFeature.addon_code == item.addon_code
+            )
+        ).all()
+    )
+    for feat in linked_features:
+        feat.feature_name = item.name
+        feat.availability_status = item.availability_status
+
+    db.flush()
+    return item
+
+
+def _resolve_runtime_addons_for_plan(db: Session, plan: SubscriptionPlan) -> Set[str]:
+    """Hitung addon runtime aktif (`core_erp`, `multi_branch`, dll) secara dinamis dari fitur paket."""
+    enabled_codes: Set[str] = {"core_erp"}
+    catalog_map: Dict[str, AddonCatalogItem] = {
+        c.addon_code: c
+        for c in db.scalars(select(AddonCatalogItem)).all()
+    }
+    if plan.features:
+        for feat in plan.features:
+            cat_item = catalog_map.get(feat.addon_code)
+            if cat_item is None or not cat_item.is_active:
+                continue
+            if (
+                cat_item.availability_status == "tersedia"
+                and cat_item.runtime_addon_code
+            ):
+                enabled_codes.add(cat_item.runtime_addon_code)
+        return enabled_codes
+
+    return set(PLAN_RUNTIME_ADDONS.get(plan.plan_code, {"core_erp"}))
 
 
 def apply_package_to_tenant(
@@ -569,11 +872,11 @@ def apply_package_to_tenant(
     plan_code: str,
     override_max_branches: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Terapkan paket default (`BASIC`, `BISNIS`, `TANI_BUDIDAYA`) ke tenant beserta add-on aktifnya."""
+    """Terapkan paket langganan ke tenant beserta add-on aktifnya."""
     if ensure_default_packages_and_addons(db):
         db.flush()
 
-    canonical_code = normalize_plan_code(plan_code)
+    canonical_code = normalize_plan_code(plan_code, db=db)
     plan = db.scalar(
         select(SubscriptionPlan)
         .where(SubscriptionPlan.plan_code == canonical_code)
@@ -581,6 +884,8 @@ def apply_package_to_tenant(
     )
     if plan is None:
         raise ValueError(f"Paket '{plan_code}' tidak ditemukan.")
+    if not plan.is_active:
+        raise ValueError(f"Paket '{plan.name}' sedang dinonaktifkan dan tidak bisa diterapkan.")
 
     ensure_tenant_addons(db, tenant)
 
@@ -589,7 +894,7 @@ def apply_package_to_tenant(
         if override_max_branches is not None
         else max(1, int(plan.default_max_branches))
     )
-    enabled_runtime_codes = PLAN_RUNTIME_ADDONS.get(canonical_code, {"core_erp"})
+    enabled_runtime_codes = _resolve_runtime_addons_for_plan(db, plan)
 
     tenant.subscription_plan = canonical_code
     tenant.max_branches = target_branches
@@ -604,9 +909,9 @@ def apply_package_to_tenant(
             row.is_enabled = True
             row.max_branches = 1
         elif row.addon_code == "multi_branch":
-            is_multi = "multi_branch" in enabled_runtime_codes and target_branches > 1
-            row.is_enabled = is_multi or ("multi_branch" in enabled_runtime_codes)
-            row.max_branches = target_branches if row.is_enabled else 1
+            is_multi = "multi_branch" in enabled_runtime_codes
+            row.is_enabled = is_multi
+            row.max_branches = target_branches if is_multi else 1
         elif row.addon_code in enabled_runtime_codes:
             row.is_enabled = True
         else:

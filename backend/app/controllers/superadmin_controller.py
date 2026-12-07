@@ -1,5 +1,5 @@
 from datetime import timedelta
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select, update
@@ -10,12 +10,18 @@ from app.middlewares.auth_guard import compute_days_remaining, require_roles
 from app.models.branch import Branch
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
-from app.models.tenant_entitlement import TenantAddon
+from app.models.tenant_entitlement import SubscriptionPlan, TenantAddon
 from app.models.user import User
 from app.controllers.rbac_addons_controller import _serialize_addons_summary
 from app.schemas.rbac_addons_schema import (
+    AddonCatalogItemResponse,
     ApplyPackageRequest,
     PackagesCatalogResponse,
+    SubscriptionPlanResponse,
+    SuperAdminAddonCatalogCreateRequest,
+    SuperAdminAddonCatalogUpdateRequest,
+    SuperAdminPackageCreateRequest,
+    SuperAdminPackageUpdateRequest,
     TenantAddonsSummaryResponse,
 )
 from app.schemas.superadmin_schema import (
@@ -30,7 +36,15 @@ from app.services.entitlement_service import ensure_default_roles, ensure_tenant
 from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.package_catalog_service import (
     apply_package_to_tenant,
+    create_addon_catalog_item,
+    create_subscription_plan,
+    ensure_default_packages_and_addons,
     get_packages_catalog_payload,
+    normalize_plan_code,
+    serialize_addon_catalog_item,
+    serialize_subscription_plan,
+    update_addon_catalog_item,
+    update_subscription_plan,
 )
 from app.services.security_utils import ensure_utc, hash_password, is_valid_pin_6, slugify_name, utcnow
 
@@ -173,15 +187,22 @@ def create_vendor_tenant(
     db.add(owner)
 
     ensure_tenant_addons(db, tenant)
-    raw_plan_upper = (payload.subscription_plan or "BASIC").strip().upper()
-    if raw_plan_upper in {"BASIC", "BISNIS", "TANI_BUDIDAYA"}:
+    ensure_default_packages_and_addons(db)
+    resolved_plan_code = normalize_plan_code(payload.subscription_plan, db=db)
+    matched_plan = db.scalar(
+        select(SubscriptionPlan).where(
+            SubscriptionPlan.plan_code == resolved_plan_code,
+            SubscriptionPlan.is_active.is_(True),
+        )
+    )
+    if matched_plan is not None:
         override_branches = (
             payload.max_branches if "max_branches" in payload.model_fields_set else None
         )
         apply_package_to_tenant(
             db,
             tenant=tenant,
-            plan_code=raw_plan_upper,
+            plan_code=resolved_plan_code,
             override_max_branches=override_branches,
         )
     ensure_default_roles(db, tenant.public_id)
@@ -369,8 +390,233 @@ def superadmin_list_packages_catalog(
     _admin: User = Depends(require_roles("superadmin")),
     db: Session = Depends(get_db),
 ) -> PackagesCatalogResponse:
-    """Daftar paket default (Basic, Bisnis, Tani & Budidaya) & katalog add-on untuk Superadmin."""
-    return PackagesCatalogResponse(**get_packages_catalog_payload(db))
+    """Daftar semua paket langganan & katalog fitur/add-on untuk Superadmin."""
+    return PackagesCatalogResponse(
+        **get_packages_catalog_payload(db, include_inactive=True)
+    )
+
+
+@router.post(
+    "/packages",
+    response_model=SubscriptionPlanResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def superadmin_create_package(
+    payload: SuperAdminPackageCreateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SubscriptionPlanResponse:
+    """Buat paket langganan baru beserta fitur & add-on yang termasuk di dalamnya."""
+    try:
+        plan = create_subscription_plan(
+            db,
+            plan_code=payload.plan_code,
+            name=payload.name,
+            badge_label=payload.badge_label,
+            description=payload.description,
+            monthly_price=payload.monthly_price,
+            yearly_price=payload.yearly_price,
+            default_max_branches=payload.default_max_branches,
+            inherits_core=payload.inherits_core,
+            is_recommended=payload.is_recommended,
+            is_active=payload.is_active,
+            sort_order=payload.sort_order,
+            features=[f.model_dump() for f in payload.features],
+        )
+    except FileExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    serialized = serialize_subscription_plan(plan)
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=None,
+        action="SUPERADMIN_CREATE_PACKAGE",
+        entity_type="subscription_plan",
+        entity_public_id=plan.public_id,
+        after_data=serialized,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return SubscriptionPlanResponse(**serialized)
+
+
+def _handle_update_package(
+    plan_code: str,
+    payload: SuperAdminPackageUpdateRequest,
+    request: Request,
+    admin: User,
+    db: Session,
+) -> SubscriptionPlanResponse:
+    existing = db.scalar(
+        select(SubscriptionPlan).where(
+            SubscriptionPlan.plan_code == normalize_plan_code(plan_code, db=db)
+        )
+    )
+    before_data: Optional[Dict[str, Any]] = (
+        serialize_subscription_plan(existing) if existing is not None else None
+    )
+
+    updates = payload.model_dump(exclude_unset=True, exclude={"features"})
+    features_list = (
+        [f.model_dump() for f in payload.features]
+        if payload.features is not None
+        else None
+    )
+    try:
+        plan = update_subscription_plan(
+            db,
+            plan_code=plan_code,
+            updates=updates,
+            features=features_list,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    after_data = serialize_subscription_plan(plan)
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=None,
+        action="SUPERADMIN_UPDATE_PACKAGE",
+        entity_type="subscription_plan",
+        entity_public_id=plan.public_id,
+        before_data=before_data,
+        after_data=after_data,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return SubscriptionPlanResponse(**after_data)
+
+
+@router.put("/packages/{plan_code}", response_model=SubscriptionPlanResponse)
+def superadmin_put_package(
+    plan_code: str,
+    payload: SuperAdminPackageUpdateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SubscriptionPlanResponse:
+    """Ubah paket vendor & daftar fitur/add-on di dalamnya."""
+    return _handle_update_package(plan_code, payload, request, admin, db)
+
+
+@router.patch("/packages/{plan_code}", response_model=SubscriptionPlanResponse)
+def superadmin_patch_package(
+    plan_code: str,
+    payload: SuperAdminPackageUpdateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SubscriptionPlanResponse:
+    """Perbarui sebagian paket vendor (misalnya aktifkan/nonaktifkan paket)."""
+    return _handle_update_package(plan_code, payload, request, admin, db)
+
+
+@router.post(
+    "/addons-catalog",
+    response_model=AddonCatalogItemResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def superadmin_create_addon_catalog(
+    payload: SuperAdminAddonCatalogCreateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> AddonCatalogItemResponse:
+    """Tambah item fitur atau add-on baru ke katalog master Niatra."""
+    try:
+        item = create_addon_catalog_item(
+            db,
+            addon_code=payload.addon_code,
+            name=payload.name,
+            category=payload.category,
+            availability_status=payload.availability_status,
+            is_core=payload.is_core,
+            runtime_addon_code=payload.runtime_addon_code,
+            monthly_price=payload.monthly_price,
+            summary=payload.summary,
+            description=payload.description,
+            sort_order=payload.sort_order,
+            is_active=payload.is_active,
+        )
+    except FileExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    serialized = serialize_addon_catalog_item(item)
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=None,
+        action="SUPERADMIN_CREATE_ADDON_CATALOG",
+        entity_type="addon_catalog_item",
+        entity_public_id=item.public_id,
+        after_data=serialized,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return AddonCatalogItemResponse(**serialized)
+
+
+def _handle_update_addon_catalog(
+    addon_code: str,
+    payload: SuperAdminAddonCatalogUpdateRequest,
+    request: Request,
+    admin: User,
+    db: Session,
+) -> AddonCatalogItemResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    try:
+        item = update_addon_catalog_item(db, addon_code=addon_code, updates=updates)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    serialized = serialize_addon_catalog_item(item)
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=None,
+        action="SUPERADMIN_UPDATE_ADDON_CATALOG",
+        entity_type="addon_catalog_item",
+        entity_public_id=item.public_id,
+        after_data=serialized,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return AddonCatalogItemResponse(**serialized)
+
+
+@router.put("/addons-catalog/{addon_code}", response_model=AddonCatalogItemResponse)
+def superadmin_put_addon_catalog(
+    addon_code: str,
+    payload: SuperAdminAddonCatalogUpdateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> AddonCatalogItemResponse:
+    """Ubah detail item katalog fitur/add-on."""
+    return _handle_update_addon_catalog(addon_code, payload, request, admin, db)
+
+
+@router.patch("/addons-catalog/{addon_code}", response_model=AddonCatalogItemResponse)
+def superadmin_patch_addon_catalog(
+    addon_code: str,
+    payload: SuperAdminAddonCatalogUpdateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> AddonCatalogItemResponse:
+    """Perbarui sebagian item katalog fitur/add-on (misalnya status tersedia vs rencana)."""
+    return _handle_update_addon_catalog(addon_code, payload, request, admin, db)
 
 
 @router.post("/tenants/{public_id}/apply-package", response_model=TenantAddonsSummaryResponse)

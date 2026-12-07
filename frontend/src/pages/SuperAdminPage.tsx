@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
@@ -300,13 +301,22 @@ export function SuperAdminPage() {
             </p>
             <h1 className="pond-h1 mt-0.5 text-white">Manajemen Farm Koi Niatra</h1>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="anim-bounce-btn mt-2.5 flex min-h-[42px] w-full items-center justify-center rounded-[14px] bg-[var(--white)] px-4 py-2 text-[12px] font-extrabold text-[var(--blue-pond)] shadow-sm hover:bg-[var(--aqua-soft)] lg:mt-0 lg:w-auto lg:text-[14px]"
-          >
-            + Tambah Vendor Baru
-          </button>
+          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:mt-0 lg:flex lg:shrink-0 lg:items-center">
+            <Link
+              to="/superadmin/packages"
+              data-testid="superadmin-manage-packages-link"
+              className="anim-bounce-btn flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/40 bg-white/15 px-4 py-2 text-[12px] font-extrabold text-white hover:bg-white/25 lg:text-[13.5px]"
+            >
+              Kelola Paket &amp; Fitur
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="anim-bounce-btn flex min-h-[44px] w-full items-center justify-center rounded-[14px] bg-[var(--white)] px-4 py-2 text-[12px] font-extrabold text-[var(--blue-pond)] shadow-sm hover:bg-[var(--aqua-soft)] lg:w-auto lg:text-[14px]"
+            >
+              + Tambah Vendor Baru
+            </button>
+          </div>
         </section>
 
         {/* Grid Statistik 2 Kolom Rapat di HP (gap 6px), 4 Kolom di PC */}
@@ -409,6 +419,14 @@ export function SuperAdminPage() {
                       </span>
                     </div>
                   ))}
+                </div>
+                <div className="flex justify-end pt-1">
+                  <Link
+                    to="/superadmin/packages"
+                    className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center px-4 text-[12.5px]"
+                  >
+                    Buka Halaman Kelola Paket &amp; Fitur/Add-On &rarr;
+                  </Link>
                 </div>
               </div>
             )}
@@ -681,8 +699,9 @@ export function SuperAdminPage() {
                 }}
                 className="pond-input min-h-[44px] px-3 py-2"
               >
-                {(packagesCatalog?.plans && packagesCatalog.plans.length > 0
-                  ? packagesCatalog.plans
+                {(packagesCatalog?.plans &&
+                packagesCatalog.plans.some((p) => p.is_active !== false)
+                  ? packagesCatalog.plans.filter((p) => p.is_active !== false)
                   : [
                       { plan_code: 'BASIC', name: 'Paket Basic (1 Cabang)' },
                       { plan_code: 'BISNIS', name: 'Paket Bisnis (3 Cabang)' },
@@ -797,8 +816,9 @@ export function SuperAdminPage() {
                   onChange={(e) => setAddonSelectedPlan(e.target.value)}
                   className="pond-input min-h-[44px] flex-1 bg-white px-3 text-[13px] font-bold"
                 >
-                  {(packagesCatalog?.plans && packagesCatalog.plans.length > 0
-                    ? packagesCatalog.plans
+                  {(packagesCatalog?.plans &&
+                  packagesCatalog.plans.some((p) => p.is_active !== false)
+                    ? packagesCatalog.plans.filter((p) => p.is_active !== false)
                     : [
                         { plan_code: 'BASIC', name: 'Paket Basic (1 Cabang)' },
                         { plan_code: 'BISNIS', name: 'Paket Bisnis (3 Cabang)' },

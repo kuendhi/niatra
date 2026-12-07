@@ -1,11 +1,32 @@
 from datetime import datetime
-from decimal import Decimal
-from typing import Dict, List, Literal, Optional
+from decimal import Decimal, InvalidOperation
+from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 RolePresetType = Literal["blank", "accounting", "seller"]
+RuntimeAddonCodeType = Literal[
+    "core_erp",
+    "multi_branch",
+    "pond_management",
+    "public_marketplace",
+    "ai_assistant",
+]
+
+
+def _coerce_decimal_money(value: Any, field_label: str = "nominal") -> Decimal:
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{field_label} wajib berupa angka desimal yang valid.")
+    try:
+        dec = value if isinstance(value, Decimal) else Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{field_label} tidak valid.")
+    if not dec.is_finite() or dec < Decimal("0.00"):
+        raise ValueError(f"{field_label} tidak boleh bernilai negatif.")
+    if dec > Decimal("999999999999999.99"):
+        raise ValueError(f"{field_label} melebihi batas maksimal.")
+    return dec.quantize(Decimal("0.01"))
 
 
 class ModuleMetaItem(BaseModel):
@@ -85,6 +106,7 @@ class AddonCatalogItemResponse(BaseModel):
     summary: str
     description: str
     sort_order: int
+    is_active: bool = True
 
 
 class SubscriptionPlanFeatureResponse(BaseModel):
@@ -105,6 +127,8 @@ class SubscriptionPlanResponse(BaseModel):
     default_max_branches: int
     inherits_core: bool
     is_recommended: bool
+    is_active: bool = True
+    sort_order: int = 10
     features: List[SubscriptionPlanFeatureResponse] = []
 
 
@@ -143,3 +167,90 @@ class SuperAdminAddonUpdateEntry(BaseModel):
 
 class SuperAdminAddonsUpdateRequest(BaseModel):
     addons: List[SuperAdminAddonUpdateEntry]
+
+
+class PackageFeatureSelectionInput(BaseModel):
+    addon_code: str = Field(..., min_length=2, max_length=60)
+    is_inherited_core: bool = False
+    note: Optional[str] = Field(default=None, max_length=255)
+
+
+class SuperAdminPackageCreateRequest(BaseModel):
+    plan_code: str = Field(..., min_length=2, max_length=50)
+    name: str = Field(..., min_length=2, max_length=120)
+    badge_label: str = Field(default="", max_length=60)
+    description: str = Field(default="", max_length=1500)
+    monthly_price: Decimal = Field(default=Decimal("0.00"))
+    yearly_price: Decimal = Field(default=Decimal("0.00"))
+    default_max_branches: int = Field(default=1, ge=1, le=200)
+    inherits_core: bool = True
+    is_recommended: bool = False
+    is_active: bool = True
+    sort_order: int = Field(default=40, ge=0, le=9999)
+    features: List[PackageFeatureSelectionInput] = Field(default_factory=list)
+
+    @field_validator("monthly_price", "yearly_price", mode="before")
+    @classmethod
+    def _validate_prices(cls, value: Any) -> Decimal:
+        return _coerce_decimal_money(value, "Harga paket")
+
+
+class SuperAdminPackageUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    badge_label: Optional[str] = Field(default=None, max_length=60)
+    description: Optional[str] = Field(default=None, max_length=1500)
+    monthly_price: Optional[Decimal] = None
+    yearly_price: Optional[Decimal] = None
+    default_max_branches: Optional[int] = Field(default=None, ge=1, le=200)
+    inherits_core: Optional[bool] = None
+    is_recommended: Optional[bool] = None
+    is_active: Optional[bool] = None
+    sort_order: Optional[int] = Field(default=None, ge=0, le=9999)
+    features: Optional[List[PackageFeatureSelectionInput]] = None
+
+    @field_validator("monthly_price", "yearly_price", mode="before")
+    @classmethod
+    def _validate_optional_prices(cls, value: Any) -> Optional[Decimal]:
+        if value is None:
+            return None
+        return _coerce_decimal_money(value, "Harga paket")
+
+
+class SuperAdminAddonCatalogCreateRequest(BaseModel):
+    addon_code: str = Field(..., min_length=2, max_length=60)
+    name: str = Field(..., min_length=2, max_length=120)
+    category: str = Field(default="umum", min_length=2, max_length=50)
+    availability_status: Literal["tersedia", "rencana_addon"] = "rencana_addon"
+    is_core: bool = False
+    runtime_addon_code: Optional[RuntimeAddonCodeType] = None
+    monthly_price: Decimal = Field(default=Decimal("0.00"))
+    summary: str = Field(default="", max_length=255)
+    description: str = Field(default="", max_length=1500)
+    sort_order: int = Field(default=130, ge=0, le=9999)
+    is_active: bool = True
+
+    @field_validator("monthly_price", mode="before")
+    @classmethod
+    def _validate_price(cls, value: Any) -> Decimal:
+        return _coerce_decimal_money(value, "Harga add-on")
+
+
+class SuperAdminAddonCatalogUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    category: Optional[str] = Field(default=None, min_length=2, max_length=50)
+    availability_status: Optional[Literal["tersedia", "rencana_addon"]] = None
+    is_core: Optional[bool] = None
+    runtime_addon_code: Optional[RuntimeAddonCodeType] = None
+    clear_runtime_addon_code: bool = False
+    monthly_price: Optional[Decimal] = None
+    summary: Optional[str] = Field(default=None, max_length=255)
+    description: Optional[str] = Field(default=None, max_length=1500)
+    sort_order: Optional[int] = Field(default=None, ge=0, le=9999)
+    is_active: Optional[bool] = None
+
+    @field_validator("monthly_price", mode="before")
+    @classmethod
+    def _validate_optional_price(cls, value: Any) -> Optional[Decimal]:
+        if value is None:
+            return None
+        return _coerce_decimal_money(value, "Harga add-on")
