@@ -13,11 +13,7 @@ import {
   getFinanceCategories,
   type CashPaymentMethod,
 } from '../../services/financeService'
-import {
-  generateClientRequestId,
-  getPosBootstrap,
-  type PosBootstrapPaymentAccount,
-} from '../../services/posService'
+import { generateClientRequestId } from '../../services/posService'
 import { useAccess } from '../../utils/access'
 import { formatRupiah } from '../../utils/formatters'
 
@@ -103,14 +99,13 @@ export function ExpenseWizardPage() {
   const canCreate = canAccess('finance_sak', 'create_edit')
 
   const [options, setOptions] = useState<FriendlyExpenseOption[]>(FALLBACK_OPTIONS)
-  const [accounts, setAccounts] = useState<PosBootstrapPaymentAccount[]>([])
   const [step, setStep] = useState<1 | 2>(1)
 
   const [selectedCode, setSelectedCode] = useState('6102')
   const [amountInput, setAmountInput] = useState('')
   const [title, setTitle] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('cash')
-  const [selectedAccountId, setSelectedAccountId] = useState('')
+  const [notes, setNotes] = useState('')
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
   const [imageBusy, setImageBusy] = useState(false)
   const [stockQty, setStockQty] = useState(1)
@@ -156,17 +151,6 @@ export function ExpenseWizardPage() {
       .catch(() => {
         // Fallback offline
       })
-
-    getPosBootstrap()
-      .then((boot) => {
-        if (boot.payment_accounts.length > 0) {
-          setAccounts(boot.payment_accounts)
-          setSelectedAccountId(boot.payment_accounts[0].public_id)
-        }
-      })
-      .catch(() => {
-        // Rekening opsional
-      })
   }, [canCreate])
 
   const selectedOption =
@@ -197,8 +181,8 @@ export function ExpenseWizardPage() {
         title: cleanTitle,
         amount: numAmount.toFixed(2),
         payment_method: paymentMethod,
-        payment_account_public_id:
-          paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
+        payment_account_public_id: null,
+        notes: notes.trim() || null,
         attachment_url: attachmentUrl,
         source_module: stockLink && selectedCode !== '2103' ? stockLink.sourceModule : 'core',
         source_ref_id: stockLink && selectedCode !== '2103' ? stockLink.sourceRefId : null,
@@ -224,6 +208,7 @@ export function ExpenseWizardPage() {
     setAmountInput('')
     setTitle('')
     setPaymentMethod('cash')
+    setNotes('')
     setAttachmentUrl(null)
     setStockLink(null)
     setStockQty(1)
@@ -455,7 +440,7 @@ export function ExpenseWizardPage() {
           </div>
 
           <div>
-            <p className="pond-meta font-bold text-[#0B2A3F]">Bayar pakai:</p>
+            <p className="pond-meta font-bold text-[#0B2A3F]">Bayar Pakai</p>
             <div className="mt-1 grid grid-cols-2 gap-[6px] sm:grid-cols-4">
               {(
                 [
@@ -468,6 +453,7 @@ export function ExpenseWizardPage() {
                 <button
                   key={m.id}
                   type="button"
+                  data-testid={`wiz-exp-pay-${m.id}`}
                   onClick={() => setPaymentMethod(m.id)}
                   className={`min-h-[46px] rounded-[12px] border px-2 text-[12.5px] font-extrabold transition ${
                     paymentMethod === m.id
@@ -479,26 +465,31 @@ export function ExpenseWizardPage() {
                 </button>
               ))}
             </div>
+            {paymentMethod !== 'cash' && (
+              <p
+                data-testid="wiz-exp-payment-mode-note"
+                className="mt-1.5 rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-2.5 py-1.5 text-[11px] font-semibold text-[#063A5E]"
+              >
+                Mode pembayaran keluar ({paymentMethod === 'transfer' ? 'Transfer Bank' : paymentMethod === 'qris' ? 'QRIS' : 'Payment Gateway'}) dicatat langsung ke kas &amp; SAK tanpa menampilkan rekening/QRIS outlet.
+              </p>
+            )}
           </div>
 
-          {paymentMethod === 'transfer' && accounts.length > 0 && (
-            <div className="flex flex-wrap gap-[6px]">
-              {accounts.map((acc) => (
-                <button
-                  key={acc.public_id}
-                  type="button"
-                  onClick={() => setSelectedAccountId(acc.public_id)}
-                  className={`pond-chip border px-3 py-1.5 text-[11.5px] font-bold ${
-                    selectedAccountId === acc.public_id
-                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
-                      : 'border-[var(--border)] bg-[#EFF8FD] text-[#063A5E]'
-                  }`}
-                >
-                  {acc.bank_name} · {acc.account_number}
-                </button>
-              ))}
-            </div>
-          )}
+          <div>
+            <label htmlFor="wiz-exp-notes" className="pond-meta font-bold text-[#0B2A3F]">
+              Catatan / Tujuan Pembayaran (Opsional)
+            </label>
+            <input
+              id="wiz-exp-notes"
+              data-testid="wiz-exp-notes"
+              type="text"
+              maxLength={300}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Contoh: Tujuan transfer/QRIS, nama kurir, atau no. resi (opsional)"
+              className="pond-input mt-0.5 min-h-[44px] w-full px-3 text-[13px] font-medium"
+            />
+          </div>
 
           <TransactionImagePicker
             attachmentUrl={attachmentUrl}

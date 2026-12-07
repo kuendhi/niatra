@@ -15,11 +15,7 @@ import {
   getFinanceCategories,
   type CashPaymentMethod,
 } from '../../services/financeService'
-import {
-  generateClientRequestId,
-  getPosBootstrap,
-  type PosBootstrapPaymentAccount,
-} from '../../services/posService'
+import { generateClientRequestId } from '../../services/posService'
 import { useAccess } from '../../utils/access'
 
 interface ExpenseCategoryChip {
@@ -45,8 +41,6 @@ export function ExpenseCreatePage() {
   const [amountInput, setAmountInput] = useState('')
   const [expenseDate, setExpenseDate] = useState(() => getDatePresetRange('today').endDate)
   const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('cash')
-  const [accounts, setAccounts] = useState<PosBootstrapPaymentAccount[]>([])
-  const [selectedAccountId, setSelectedAccountId] = useState('')
   const [notes, setNotes] = useState('')
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
   const [imageBusy, setImageBusy] = useState(false)
@@ -81,17 +75,6 @@ export function ExpenseCreatePage() {
       })
       .catch(() => {
         // Fallback ke daftar lokal saat offline
-      })
-
-    getPosBootstrap()
-      .then((boot) => {
-        if (boot.payment_accounts.length > 0) {
-          setAccounts(boot.payment_accounts)
-          setSelectedAccountId(boot.payment_accounts[0].public_id)
-        }
-      })
-      .catch(() => {
-        // Rekening opsional saat cash
       })
   }, [canCreate])
 
@@ -130,8 +113,7 @@ export function ExpenseCreatePage() {
         title: trimmedTitle,
         amount: numAmount.toFixed(2),
         payment_method: paymentMethod,
-        payment_account_public_id:
-          paymentMethod === 'transfer' && selectedAccountId ? selectedAccountId : null,
+        payment_account_public_id: null,
         notes: notes.trim() || null,
         attachment_url: attachmentUrl,
         source_module: stockLink ? stockLink.sourceModule : 'core',
@@ -343,12 +325,13 @@ export function ExpenseCreatePage() {
             </div>
 
             <div>
-              <p className="pond-meta font-bold text-[var(--blue-navy-text)]">Dibayar Dari</p>
+              <p className="pond-meta font-bold text-[var(--blue-navy-text)]">Bayar Pakai</p>
               <div className="mt-1 grid grid-cols-2 gap-[6px] sm:grid-cols-4">
                 {(['cash', 'transfer', 'qris', 'payment_gateway'] as CashPaymentMethod[]).map((method) => (
                   <button
                     key={method}
                     type="button"
+                    data-testid={`exp-pay-${method}`}
                     onClick={() => setPaymentMethod(method)}
                     className={`min-h-[44px] rounded-[10px] border px-2 text-[12px] font-bold transition ${
                       paymentMethod === method
@@ -360,31 +343,15 @@ export function ExpenseCreatePage() {
                   </button>
                 ))}
               </div>
-            </div>
-
-            {paymentMethod === 'transfer' && accounts.length > 0 && (
-              <div>
-                <p className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                  Rekening Sumber Transfer
+              {paymentMethod !== 'cash' && (
+                <p
+                  data-testid="exp-payment-mode-note"
+                  className="mt-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--blue-deep)]"
+                >
+                  Dicatat sebagai mode pembayaran keluar ({paymentMethodLabel(paymentMethod)}) tanpa perlu rekening atau QRIS outlet. Tujuan singkat bisa ditulis di catatan.
                 </p>
-                <div className="mt-1 flex flex-wrap gap-[6px]">
-                  {accounts.map((acc) => (
-                    <button
-                      key={acc.public_id}
-                      type="button"
-                      onClick={() => setSelectedAccountId(acc.public_id)}
-                      className={`pond-chip border px-2.5 py-1 text-[11px] font-bold ${
-                        selectedAccountId === acc.public_id
-                          ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
-                          : 'border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--blue-navy-text)]'
-                      }`}
-                    >
-                      {acc.bank_name} · {acc.account_number}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+              )}
+            </div>
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="exp-notes" className="pond-meta font-bold text-[var(--blue-navy-text)]">
@@ -395,7 +362,7 @@ export function ExpenseCreatePage() {
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Nomor resi, nama ekspedisi, atau keterangan tambahan"
+                placeholder="Tujuan transfer/QRIS, nomor resi, nama ekspedisi, atau keterangan tambahan"
                 className="pond-input w-full p-2.5"
               />
               <VoiceMicButton
