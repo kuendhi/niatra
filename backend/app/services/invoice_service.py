@@ -36,6 +36,7 @@ from app.services.accounting_service import (
     ZERO_MONEY,
     create_balanced_journal,
     ensure_tenant_coa,
+    format_compact_items_summary,
     to_decimal,
 )
 from app.services.addon_registry_service import (
@@ -597,6 +598,14 @@ def _post_customer_invoice_issue_journal(
         )
 
     ensure_tenant_coa(db, invoice.tenant_id)
+    items_summary = format_compact_items_summary(
+        [it.item_name for it in items], max_len=56
+    )
+    inv_desc = (
+        f"Tagihan {invoice.invoice_no} - {customer_name} | {items_summary}"
+        if items_summary
+        else f"Tagihan {invoice.invoice_no} - {customer_name}"
+    )[:255]
     return create_balanced_journal(
         db,
         tenant_id=invoice.tenant_id,
@@ -604,7 +613,7 @@ def _post_customer_invoice_issue_journal(
         entry_date=invoice.invoice_date,
         reference_type="customer_invoice",
         reference_id=invoice.public_id,
-        description=f"Tagihan {invoice.invoice_no} - {customer_name}",
+        description=inv_desc,
         lines=lines,
         created_by=created_by,
     )

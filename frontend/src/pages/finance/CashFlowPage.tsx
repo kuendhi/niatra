@@ -13,7 +13,7 @@ import { useAccess } from '../../utils/access'
 import { useSyncStatus } from '../../stores/syncStore'
 import { showNiatraToast, type SyncStatusEventDetail } from '../../utils/androidBridge'
 import { formatRentangTanggalId, formatTanggalId } from '../../utils/dateId'
-import { formatRupiah } from '../../utils/formatters'
+import { formatRupiah, stripItemsSummaryFromDescription } from '../../utils/formatters'
 
 export function CashFlowPage() {
   const { canAccess } = useAccess()
@@ -206,7 +206,7 @@ export function CashFlowPage() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') setAppliedSearch(searchInput.trim())
                 }}
-                placeholder="Cari keterangan / no. jurnal..."
+                placeholder="Cari keterangan, item, atau no. jurnal..."
                 aria-label="Cari mutasi kas"
                 className="pond-input min-h-[40px] flex-1 px-3 text-[12px]"
               />
@@ -479,8 +479,16 @@ export function CashFlowPage() {
                               </span>
                             </div>
                             <p className="mt-0.5 truncate text-[12.5px] font-bold text-[var(--blue-navy-text)]">
-                              {mov.description}
+                              {stripItemsSummaryFromDescription(mov.description, mov.items_summary)}
                             </p>
+                            {mov.items_summary && (
+                              <p
+                                data-testid="cashflow-item-summary"
+                                className="mt-0.5 truncate text-[11px] font-semibold text-[#0A6EBD]"
+                              >
+                                Item: {mov.items_summary}
+                              </p>
+                            )}
                             {mov.memo && (
                               <p className="pond-meta truncate text-[var(--text-muted)]">
                                 {mov.memo}

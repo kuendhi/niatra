@@ -38,6 +38,7 @@ export interface ReceivableItemDto {
   sale_date: string
   customer_name: string
   customer_whatsapp: string | null
+  items_summary?: string | null
   grand_total: string
   paid_amount: string
   remaining_debt: string
@@ -180,6 +181,7 @@ export interface AccountBalanceLineDto {
   account_name: string
   account_type: string
   amount: string
+  items_summary?: string | null
 }
 
 export interface ProfitLossDto {
@@ -233,6 +235,7 @@ export interface CashFlowMovementDto {
   account_name: string
   reference_type: string
   description: string
+  items_summary?: string | null
   cash_in: string
   cash_out: string
   memo: string | null
@@ -286,6 +289,7 @@ export interface GeneralLedgerEntryDto {
   reference_type: string
   reference_id: string | null
   description: string
+  items_summary?: string | null
   total_debit: string
   total_credit: string
   attachment_url?: string | null

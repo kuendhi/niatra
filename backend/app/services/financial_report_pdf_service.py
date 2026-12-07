@@ -12,7 +12,12 @@ from app.schemas.finance_schema import (
     ProfitLossResponse,
     TaxSummaryResponse,
 )
-from app.services.accounting_service import ZERO_MONEY, to_decimal
+from app.services.accounting_service import (
+    ZERO_MONEY,
+    format_compact_items_summary,
+    strip_items_summary_from_description,
+    to_decimal,
+)
 from app.services.cashflow_pdf_service import (
     A4_HEIGHT_PT,
     CONTENT_W,
@@ -241,14 +246,25 @@ def _draw_account_section_table(
         y += 17.0
     else:
         for idx, line in enumerate(lines):
-            y = _ensure_space(pdf, y, 17.0, on_new_page=lambda ny: _hdr(ny))
+            item_summary = getattr(line, "items_summary", None)
+            row_h = 24.5 if item_summary else 16.0
+            y = _ensure_space(pdf, y, row_h + 1.0, on_new_page=lambda ny: _hdr(ny))
             bg = ROW_ALT if idx % 2 == 1 else WHITE
-            pdf.draw_rect(MARGIN_X, y, CONTENT_W, 16.0, fill_rgb=bg, stroke_rgb=BORDER, line_width=0.35)
-            pdf.draw_text(MARGIN_X + 6.0, y + 4.0, line.account_code, size=7.6, bold=True, rgb=TEXT_MUTED)
-            pdf.draw_text(MARGIN_X + 64.0, y + 4.0, line.account_name[:52], size=7.8, rgb=TEXT_DARK)
+            pdf.draw_rect(MARGIN_X, y, CONTENT_W, row_h, fill_rgb=bg, stroke_rgb=BORDER, line_width=0.35)
+            pdf.draw_text(MARGIN_X + 6.0, y + 3.8, line.account_code, size=7.6, bold=True, rgb=TEXT_MUTED)
+            pdf.draw_text(MARGIN_X + 64.0, y + 3.8, line.account_name[:52], size=7.8, rgb=TEXT_DARK)
+            if item_summary:
+                pdf.draw_text(
+                    MARGIN_X + 64.0,
+                    y + 13.0,
+                    f"Item: {item_summary}"[:64],
+                    size=6.6,
+                    bold=True,
+                    rgb=POND_BLUE,
+                )
             val_rgb = RED_ALERT if line.amount < ZERO_MONEY else TEXT_DARK
-            pdf.draw_text(MARGIN_X + 380.0, y + 4.0, _format_rupiah_id(line.amount), size=7.8, bold=True, rgb=val_rgb, align="right", max_width=140.0)
-            y += 16.0
+            pdf.draw_text(MARGIN_X + 380.0, y + 3.8, _format_rupiah_id(line.amount), size=7.8, bold=True, rgb=val_rgb, align="right", max_width=140.0)
+            y += row_h
 
     y = _ensure_space(pdf, y, 22.0)
     pdf.draw_rect(MARGIN_X, y, CONTENT_W, 18.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER)
@@ -593,13 +609,17 @@ def generate_general_ledger_a4_pdf(
         row_idx = 0
         for entry in entries:
             date_lbl = _format_date_id(entry.entry_date)
+            entry_items = getattr(entry, "items_summary", None)
+            clean_desc = strip_items_summary_from_description(entry.description, entry_items)
             for line_i, line in enumerate(entry.lines):
-                memo_txt = entry.description if line_i == 0 else (line.memo or entry.description)
-                if line_i == 0 and line.memo and line.memo != entry.description:
-                    memo_txt = f"{entry.description} - {line.memo}"
-                wrapped = _wrap_text(memo_txt, 146.0, 7.0, False)[:3]
+                memo_txt = clean_desc if line_i == 0 else (line.memo or clean_desc)
+                if line_i == 0 and line.memo and line.memo != clean_desc:
+                    memo_txt = f"{clean_desc} - {line.memo}"
+                max_wrap = 2 if (line_i == 0 and entry_items) else 3
+                wrapped = _wrap_text(memo_txt, 146.0, 7.0, False)[:max_wrap]
                 coa_wrapped = _wrap_text(f"{line.account_code} {line.account_name}", 108.0, 6.9, True)[:2]
-                content_lines = max(len(wrapped), len(coa_wrapped))
+                desc_line_total = len(wrapped) + (1 if (line_i == 0 and entry_items) else 0)
+                content_lines = max(desc_line_total, len(coa_wrapped))
                 min_h = 22.0 if line_i == 0 else 16.0
                 row_h = max(min_h, 7.0 + content_lines * 8.6)
                 y = _ensure_space(pdf, y, row_h, on_new_page=_draw_hdr)
@@ -613,6 +633,15 @@ def generate_general_ledger_a4_pdf(
                     pdf.draw_text(MARGIN_X + 106.0, y + 3.5 + ci * 8.4, ctxt, size=6.9, bold=True, rgb=DEEP_BLUE)
                 for wi, wtxt in enumerate(wrapped):
                     pdf.draw_text(MARGIN_X + 218.0, y + 3.5 + wi * 8.4, wtxt, size=7.0, rgb=TEXT_DARK)
+                if line_i == 0 and entry_items:
+                    pdf.draw_text(
+                        MARGIN_X + 218.0,
+                        y + 3.5 + len(wrapped) * 8.4,
+                        f"Item: {entry_items}"[:36],
+                        size=6.7,
+                        bold=True,
+                        rgb=POND_BLUE,
+                    )
 
                 deb_val = to_decimal(line.debit)
                 cred_val = to_decimal(line.credit)
@@ -1129,21 +1158,27 @@ def generate_receivables_a4_pdf(
         pdf.draw_text(MARGIN_X + 8.0, y + 6.0, "Tidak ada data piutang pada filter yang dipilih.", size=8.0, rgb=TEXT_MUTED)
     else:
         for idx, s in enumerate(sales):
-            y = _ensure_space(pdf, y, 18.0, on_new_page=_draw_hdr)
+            rec_items = format_compact_items_summary(
+                [it.item_name for it in (getattr(s, "items", None) or [])], max_len=36
+            )
+            row_h = 22.5 if rec_items else 17.0
+            y = _ensure_space(pdf, y, row_h + 1.0, on_new_page=_draw_hdr)
             bg = ROW_ALT if idx % 2 == 1 else WHITE
-            pdf.draw_rect(MARGIN_X, y, CONTENT_W, 17.0, fill_rgb=bg, stroke_rgb=BORDER, line_width=0.35)
+            pdf.draw_rect(MARGIN_X, y, CONTENT_W, row_h, fill_rgb=bg, stroke_rgb=BORDER, line_width=0.35)
             sale_dt = ensure_utc(s.sale_date)
             dt_str = _format_date_id(sale_dt.astimezone(WIB_TZ).date()) if sale_dt else "-"
             pdf.draw_text(MARGIN_X + 5.0, y + 2.5, s.invoice_number[:18], size=6.9, bold=True, rgb=DEEP_BLUE)
-            pdf.draw_text(MARGIN_X + 5.0, y + 10.0, dt_str, size=6.3, rgb=TEXT_MUTED)
-            pdf.draw_text(MARGIN_X + 108.0, y + 4.5, (s.customer_name or "-")[:24], size=7.3, bold=True, rgb=TEXT_DARK)
+            pdf.draw_text(MARGIN_X + 5.0, y + 10.5, dt_str, size=6.3, rgb=TEXT_MUTED)
+            pdf.draw_text(MARGIN_X + 108.0, y + 3.5, (s.customer_name or "-")[:24], size=7.3, bold=True, rgb=TEXT_DARK)
+            if rec_items:
+                pdf.draw_text(MARGIN_X + 108.0, y + 12.2, f"Item: {rec_items}"[:32], size=6.4, bold=True, rgb=POND_BLUE)
             due_txt = _format_date_id(s.due_date) if s.due_date else "-"
             is_od = to_decimal(s.remaining_debt) > ZERO_MONEY and s.due_date is not None and s.due_date < today_wib
             pdf.draw_text(MARGIN_X + 235.0, y + 4.5, due_txt, size=7.1, bold=is_od, rgb=RED_ALERT if is_od else TEXT_DARK)
             pdf.draw_text(MARGIN_X + 312.0, y + 4.5, _format_rupiah_id(s.grand_total), size=7.1, rgb=TEXT_DARK, align="right", max_width=70.0)
             pdf.draw_text(MARGIN_X + 388.0, y + 4.5, _format_rupiah_id(s.paid_amount), size=7.1, rgb=POND_BLUE, align="right", max_width=64.0)
             pdf.draw_text(MARGIN_X + 458.0, y + 4.5, _format_rupiah_id(s.remaining_debt), size=7.1, bold=True, rgb=RED_ALERT if to_decimal(s.remaining_debt) > ZERO_MONEY else POND_BLUE, align="right", max_width=64.0)
-            y += 17.0
+            y += row_h
 
         y = _ensure_space(pdf, y, 22.0)
         pdf.draw_rect(MARGIN_X, y, CONTENT_W, 19.0, fill_rgb=SOFT_BG, stroke_rgb=BORDER)

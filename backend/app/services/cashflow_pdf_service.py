@@ -16,7 +16,13 @@ from app.schemas.finance_schema import (
     CashFlowResponse,
     CashFlowSakActivitySummary,
 )
-from app.services.accounting_service import ZERO_MONEY, ensure_tenant_coa, to_decimal
+from app.services.accounting_service import (
+    ZERO_MONEY,
+    ensure_tenant_coa,
+    resolve_journal_items_summary_map,
+    strip_items_summary_from_description,
+    to_decimal,
+)
 from app.services.date_utils import format_tanggal_id, format_tanggal_jam_wib
 
 WIB_TZ = timezone(timedelta(hours=7))
@@ -419,6 +425,12 @@ def compute_sak_cash_flow(
     ).all()
 
     entry_ids = list({entry.id for _line, entry, _acc in period_rows})
+    items_summary_map = resolve_journal_items_summary_map(
+        db,
+        tenant_id,
+        [(entry.reference_type, entry.reference_id) for _line, entry, _acc in period_rows],
+        max_len=56,
+    )
     counter_codes_by_entry: Dict[int, List[str]] = {}
     if entry_ids:
         counter_rows = db.execute(
@@ -456,8 +468,16 @@ def compute_sak_cash_flow(
             continue
         if clean_flow == "out" and cash_out <= ZERO_MONEY:
             continue
+        mov_items_summary = (
+            items_summary_map.get((entry.reference_type, entry.reference_id))
+            if entry.reference_id
+            else None
+        )
         if clean_q:
-            hay = f"{entry.entry_number} {entry.description} {line.memo or ''} {acc.name}".lower()
+            hay = (
+                f"{entry.entry_number} {entry.description} {line.memo or ''} "
+                f"{acc.name} {mov_items_summary or ''}"
+            ).lower()
             if clean_q not in hay:
                 continue
 
@@ -481,6 +501,7 @@ def compute_sak_cash_flow(
                 account_name=acc.name,
                 reference_type=entry.reference_type,
                 description=entry.description,
+                items_summary=mov_items_summary,
                 cash_in=cash_in,
                 cash_out=cash_out,
                 memo=line.memo,
@@ -912,9 +933,13 @@ def generate_cashflow_sak_a4_pdf(
         )
     else:
         for idx, mov in enumerate(report.movements):
-            desc_full = mov.description if not mov.memo else f"{mov.description} ({mov.memo})"
-            desc_lines = _wrap_text(desc_full, 182.0, 7.5, False)[:3]
-            row_h = max(18.0, 8.0 + len(desc_lines) * 9.5)
+            mov_items = getattr(mov, "items_summary", None)
+            base_desc = strip_items_summary_from_description(mov.description, mov_items)
+            desc_full = base_desc if not mov.memo else f"{base_desc} ({mov.memo})"
+            max_desc_lines = 2 if mov_items else 3
+            desc_lines = _wrap_text(desc_full, 182.0, 7.4, False)[:max_desc_lines]
+            extra_item_h = 9.5 if mov_items else 0.0
+            row_h = max(18.0, 8.0 + len(desc_lines) * 9.3 + extra_item_h)
             if y + row_h > A4_HEIGHT_PT - 42.0:
                 pdf.new_page()
                 y = draw_mutations_header(30.0)
@@ -927,6 +952,16 @@ def generate_cashflow_sak_a4_pdf(
 
             for line_i, line_txt in enumerate(desc_lines):
                 pdf.draw_text(MARGIN_X + 176.0, y + 4.2 + (line_i * 9.2), line_txt, size=7.4, rgb=TEXT_DARK)
+            if mov_items:
+                item_line_y = y + 4.2 + (len(desc_lines) * 9.2)
+                pdf.draw_text(
+                    MARGIN_X + 176.0,
+                    item_line_y,
+                    f"Item: {mov_items}"[:44],
+                    size=6.9,
+                    bold=True,
+                    rgb=POND_BLUE,
+                )
 
             in_str = _format_rupiah_id(mov.cash_in) if mov.cash_in > ZERO_MONEY else "-"
             out_str = _format_rupiah_id(mov.cash_out) if mov.cash_out > ZERO_MONEY else "-"

@@ -184,6 +184,7 @@ class PosSaleResponse(BaseModel):
     attachment_url: Optional[str] = None
     whatsapp_receipt_text: str
     can_view_cost: bool
+    items_summary: Optional[str] = None
     items: List[PosSaleItemResponse]
     created_at: datetime
 

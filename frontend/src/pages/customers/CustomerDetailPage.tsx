@@ -37,7 +37,11 @@ import { billingCycleLabel } from '../../services/recurringService'
 import { useAccess } from '../../utils/access'
 import { formatTanggalId } from '../../utils/dateId'
 import { type SyncStatusEventDetail } from '../../utils/androidBridge'
-import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
+import {
+  formatCompactItemsSummary,
+  formatRupiah,
+  normalizeWhatsappNumber,
+} from '../../utils/formatters'
 
 function formatWaHref(waRaw: string | null | undefined): string | null {
   if (!waRaw) return null
@@ -867,7 +871,12 @@ export function CustomerDetailPage() {
                   </p>
                 ) : (
                   <div className="divide-y divide-[var(--border-soft)]">
-                    {detail.pos_sales.map((sale) => (
+                    {detail.pos_sales.map((sale) => {
+                      const compactItems = formatCompactItemsSummary(
+                        (sale.items || []).map((it) => it.item_name),
+                        46,
+                      )
+                      return (
                       <div
                         key={sale.public_id}
                         data-testid={`customer-tx-card-${sale.public_id}`}
@@ -878,6 +887,14 @@ export function CustomerDetailPage() {
                             <p className="font-extrabold text-[var(--blue-navy-text)]">
                               {sale.invoice_no || sale.invoice_number}
                             </p>
+                            {compactItems && (
+                              <p
+                                data-testid="customer-pos-item-summary"
+                                className="mt-0.5 truncate text-[11px] font-semibold text-[#0A6EBD]"
+                              >
+                                Item: {compactItems}
+                              </p>
+                            )}
                             <p className="pond-meta text-[var(--text-muted)]">
                               {formatTanggalId(sale.sale_date)} · Status: {sale.payment_status}
                               {Number(sale.remaining_debt) > 0
@@ -939,7 +956,8 @@ export function CustomerDetailPage() {
                           )}
                         </div>
                       </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </section>

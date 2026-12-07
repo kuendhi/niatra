@@ -10,7 +10,12 @@ from app.core.database import get_db
 from app.middlewares.auth_guard import get_current_user, require_permission
 from app.models.accounting import ChartOfAccount, JournalEntry, JournalLine
 from app.models.branch import Branch
-from app.models.core_operations import OperationalExpense, OperationalIncome, SalesTransaction
+from app.models.core_operations import (
+    OperationalExpense,
+    OperationalIncome,
+    SalesItem,
+    SalesTransaction,
+)
 from app.models.customer_recurring import RecurringInvoice, RecurringSchedule
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -30,6 +35,8 @@ from app.services.accounting_service import (
     NON_POS_REVENUE_CODES,
     ZERO_MONEY,
     ensure_tenant_coa,
+    format_compact_items_summary,
+    resolve_journal_items_summary_map,
     to_decimal,
 )
 from app.services.audit_service import log_audit
@@ -106,6 +113,89 @@ def _default_month_range(
     return start, end
 
 
+def _resolve_period_account_items_summary(
+    db: Session,
+    tenant_id: str,
+    start_date: Optional[date],
+    end_date: date,
+) -> Dict[str, str]:
+    """Ringkas nama item terjual/tagihan untuk konteks akun COA Laba Rugi & Neraca (strict tenant_id)."""
+    end_next_dt = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=timezone.utc)
+    sale_filters = [
+        SalesTransaction.tenant_id == tenant_id,
+        SalesItem.tenant_id == tenant_id,
+        SalesTransaction.sale_date < end_next_dt,
+    ]
+    if start_date is not None:
+        start_dt = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+        sale_filters.append(SalesTransaction.sale_date >= start_dt)
+
+    sold_names = [
+        str(r[0])
+        for r in db.execute(
+            select(SalesItem.item_name)
+            .join(SalesTransaction, SalesTransaction.id == SalesItem.sale_id)
+            .where(*sale_filters)
+            .order_by(SalesTransaction.sale_date.desc(), SalesItem.id.asc())
+            .limit(50)
+        ).all()
+        if r[0]
+    ]
+    summary_map: Dict[str, str] = {}
+    sold_summary = format_compact_items_summary(sold_names, max_len=48)
+    if sold_summary:
+        summary_map["4101"] = sold_summary
+        summary_map["5101"] = sold_summary
+        summary_map["1104"] = sold_summary
+
+    unpaid_names = [
+        str(r[0])
+        for r in db.execute(
+            select(SalesItem.item_name)
+            .join(SalesTransaction, SalesTransaction.id == SalesItem.sale_id)
+            .where(
+                SalesTransaction.tenant_id == tenant_id,
+                SalesItem.tenant_id == tenant_id,
+                SalesTransaction.sale_date < end_next_dt,
+                SalesTransaction.remaining_debt > ZERO_MONEY,
+            )
+            .order_by(SalesTransaction.sale_date.desc(), SalesItem.id.asc())
+            .limit(50)
+        ).all()
+        if r[0]
+    ]
+    unpaid_summary = format_compact_items_summary(unpaid_names, max_len=48)
+    if unpaid_summary:
+        summary_map["1103"] = unpaid_summary
+
+    from app.models.customer_invoice import CustomerInvoice, CustomerInvoiceItem
+
+    inv_filters = [
+        CustomerInvoice.tenant_id == tenant_id,
+        CustomerInvoiceItem.tenant_id == tenant_id,
+        CustomerInvoice.status != "cancelled",
+        CustomerInvoice.invoice_date <= end_date,
+    ]
+    if start_date is not None:
+        inv_filters.append(CustomerInvoice.invoice_date >= start_date)
+    svc_names = [
+        str(r[0])
+        for r in db.execute(
+            select(CustomerInvoiceItem.item_name)
+            .join(CustomerInvoice, CustomerInvoice.id == CustomerInvoiceItem.invoice_id)
+            .where(*inv_filters)
+            .order_by(CustomerInvoice.invoice_date.desc(), CustomerInvoiceItem.id.asc())
+            .limit(30)
+        ).all()
+        if r[0]
+    ]
+    svc_summary = format_compact_items_summary(svc_names, max_len=48)
+    if svc_summary:
+        summary_map["4103"] = svc_summary
+
+    return summary_map
+
+
 def _compute_profit_loss(
     db: Session, tenant_id: str, start_date: date, end_date: date
 ) -> ProfitLossResponse:
@@ -136,6 +226,7 @@ def _compute_profit_loss(
     expenses: List[AccountBalanceLine] = []
     other_incomes: List[AccountBalanceLine] = []
     tax_expenses: List[AccountBalanceLine] = []
+    acc_items_map = _resolve_period_account_items_summary(db, tenant_id, start_date, end_date)
 
     total_revenue = ZERO_MONEY
     total_cogs = ZERO_MONEY
@@ -152,6 +243,7 @@ def _compute_profit_loss(
                 account_name=acc.name,
                 account_type=acc.account_type,
                 amount=amount,
+                items_summary=acc_items_map.get(acc.code) if amount != ZERO_MONEY else None,
             )
             if acc.code == "4109":
                 other_incomes.append(line)
@@ -167,6 +259,7 @@ def _compute_profit_loss(
                     account_name=acc.name,
                     account_type=acc.account_type,
                     amount=amount,
+                    items_summary=acc_items_map.get(acc.code) if amount != ZERO_MONEY else None,
                 )
             )
             total_cogs += amount
@@ -249,6 +342,7 @@ def _compute_balance_sheet(
     assets: List[AccountBalanceLine] = []
     liabilities: List[AccountBalanceLine] = []
     equities: List[AccountBalanceLine] = []
+    bs_items_map = _resolve_period_account_items_summary(db, tenant_id, None, as_of_date)
 
     total_assets = ZERO_MONEY
     total_liabilities = ZERO_MONEY
@@ -259,12 +353,18 @@ def _compute_balance_sheet(
         deb, cred = totals_by_acc_id.get(acc.id, (ZERO_MONEY, ZERO_MONEY))
         if acc.account_type == "asset":
             bal = (deb - cred).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            asset_summary = (
+                bs_items_map.get(acc.code)
+                if (acc.code in ("1103", "1104") and bal != ZERO_MONEY)
+                else None
+            )
             assets.append(
                 AccountBalanceLine(
                     account_code=acc.code,
                     account_name=acc.name,
                     account_type=acc.account_type,
                     amount=bal,
+                    items_summary=asset_summary,
                 )
             )
             total_assets += bal
@@ -379,8 +479,20 @@ def _compute_general_ledger(
         .all()
     )
 
+    items_summary_map = resolve_journal_items_summary_map(
+        db,
+        tenant_id,
+        [(e.reference_type, e.reference_id) for e in entries],
+        max_len=56,
+    )
+
     items: List[GeneralLedgerEntryItem] = []
     for entry in entries:
+        entry_items_summary = (
+            items_summary_map.get((entry.reference_type, entry.reference_id))
+            if entry.reference_id
+            else None
+        )
         items.append(
             GeneralLedgerEntryItem(
                 public_id=entry.public_id,
@@ -389,6 +501,7 @@ def _compute_general_ledger(
                 reference_type=entry.reference_type,
                 reference_id=entry.reference_id,
                 description=entry.description,
+                items_summary=entry_items_summary,
                 total_debit=entry.total_debit,
                 total_credit=entry.total_credit,
                 attachment_url=entry.attachment_url,
@@ -707,19 +820,19 @@ def export_report_csv(
 
     if report_type == "profit_loss":
         pl = _compute_profit_loss(db, tenant_id, s_date, e_date)
-        rows.append(["Laporan Laba Rugi SAK", f"{pl.start_date} s/d {pl.end_date}", pl.sak_standard, ""])
-        rows.append(["Kode Akun", "Nama Akun", "Kategori", "Nominal (Rp)"])
+        rows.append(["Laporan Laba Rugi SAK", f"{pl.start_date} s/d {pl.end_date}", pl.sak_standard, "", ""])
+        rows.append(["Kode Akun", "Nama Akun", "Kategori", "Nominal (Rp)", "Ringkasan Item"])
         for line in pl.revenues + pl.cogs + pl.expenses + pl.other_incomes + pl.tax_expenses:
-            rows.append([line.account_code, line.account_name, line.account_type, str(line.amount)])
-        rows.append(["", "Total Pendapatan Usaha", "summary", str(pl.total_revenue)])
-        rows.append(["", "Total HPP", "summary", str(pl.total_cogs)])
-        rows.append(["", "Laba Kotor", "summary", str(pl.gross_profit)])
-        rows.append(["", "Total Beban Operasional", "summary", str(pl.total_expenses)])
-        rows.append(["", "Laba / Rugi Usaha", "summary", str(pl.operating_profit)])
-        rows.append(["", "Total Pendapatan Lain-Lain (Non-Operasional)", "summary", str(pl.total_other_income)])
-        rows.append(["", "Laba / Rugi Sebelum Pajak", "summary", str(pl.profit_before_tax)])
-        rows.append(["", "Total Beban Pajak & PPh Final UMKM", "summary", str(pl.total_tax_expense)])
-        rows.append(["", "Laba / Rugi Bersih Periode Berjalan", "summary", str(pl.net_profit)])
+            rows.append([line.account_code, line.account_name, line.account_type, str(line.amount), line.items_summary or ""])
+        rows.append(["", "Total Pendapatan Usaha", "summary", str(pl.total_revenue), ""])
+        rows.append(["", "Total HPP", "summary", str(pl.total_cogs), ""])
+        rows.append(["", "Laba Kotor", "summary", str(pl.gross_profit), ""])
+        rows.append(["", "Total Beban Operasional", "summary", str(pl.total_expenses), ""])
+        rows.append(["", "Laba / Rugi Usaha", "summary", str(pl.operating_profit), ""])
+        rows.append(["", "Total Pendapatan Lain-Lain (Non-Operasional)", "summary", str(pl.total_other_income), ""])
+        rows.append(["", "Laba / Rugi Sebelum Pajak", "summary", str(pl.profit_before_tax), ""])
+        rows.append(["", "Total Beban Pajak & PPh Final UMKM", "summary", str(pl.total_tax_expense), ""])
+        rows.append(["", "Laba / Rugi Bersih Periode Berjalan", "summary", str(pl.net_profit), ""])
 
     elif report_type == "balance_sheet":
         bs = _compute_balance_sheet(db, tenant_id, target_date)
@@ -741,7 +854,7 @@ def export_report_csv(
             db, tenant_id, s_date, e_date, account_code=account_code, page=1, page_size=5000
         )
         rows.append(
-            ["Tanggal", "No Jurnal", "Referensi", "Keterangan", "Kode Akun", "Nama Akun", "Debit (Rp)", "Kredit (Rp)", "Memo"]
+            ["Tanggal", "No Jurnal", "Referensi", "Keterangan", "Item Terjual", "Kode Akun", "Nama Akun", "Debit (Rp)", "Kredit (Rp)", "Memo"]
         )
         for entry in gl.items:
             for line in entry.lines:
@@ -751,6 +864,7 @@ def export_report_csv(
                         entry.entry_number,
                         entry.reference_type,
                         entry.description,
+                        entry.items_summary or "",
                         line.account_code,
                         line.account_name,
                         str(line.debit),
@@ -786,6 +900,7 @@ def export_report_csv(
         sales = (
             db.execute(
                 select(SalesTransaction)
+                .options(selectinload(SalesTransaction.items))
                 .where(
                     SalesTransaction.tenant_id == tenant_id,
                     SalesTransaction.sale_date >= start_dt,
@@ -801,6 +916,7 @@ def export_report_csv(
                 "No Nota",
                 "Tanggal",
                 "Pelanggan",
+                "Item Terjual",
                 "WhatsApp",
                 "Metode Bayar",
                 "Subtotal (Rp)",
@@ -817,11 +933,15 @@ def export_report_csv(
         )
         for s in sales:
             dt_str = (ensure_utc(s.sale_date) or utcnow()).strftime("%Y-%m-%d %H:%M")
+            sale_items_txt = format_compact_items_summary(
+                [it.item_name for it in (s.items or [])], max_len=120
+            ) or ""
             rows.append(
                 [
                     s.invoice_number,
                     dt_str,
                     s.customer_name,
+                    sale_items_txt,
                     s.customer_whatsapp or "",
                     s.payment_method,
                     str(s.subtotal_sales),
@@ -971,8 +1091,19 @@ def _fetch_all_general_ledger_entries(
         .scalars()
         .all()
     )
+    items_summary_map = resolve_journal_items_summary_map(
+        db,
+        tenant_id,
+        [(e.reference_type, e.reference_id) for e in entries],
+        max_len=56,
+    )
     items: List[GeneralLedgerEntryItem] = []
     for entry in entries:
+        entry_items_summary = (
+            items_summary_map.get((entry.reference_type, entry.reference_id))
+            if entry.reference_id
+            else None
+        )
         items.append(
             GeneralLedgerEntryItem(
                 public_id=entry.public_id,
@@ -981,6 +1112,7 @@ def _fetch_all_general_ledger_entries(
                 reference_type=entry.reference_type,
                 reference_id=entry.reference_id,
                 description=entry.description,
+                items_summary=entry_items_summary,
                 total_debit=entry.total_debit,
                 total_credit=entry.total_credit,
                 attachment_url=entry.attachment_url,
@@ -1228,7 +1360,11 @@ def export_report_pdf_a4(
             capital_inflow_total=capital_inflow_total,
         )
     elif report_type == "receivables":
-        stmt_rec = select(SalesTransaction).where(SalesTransaction.tenant_id == tenant_id)
+        stmt_rec = (
+            select(SalesTransaction)
+            .options(selectinload(SalesTransaction.items))
+            .where(SalesTransaction.tenant_id == tenant_id)
+        )
         if not include_paid:
             stmt_rec = stmt_rec.where(SalesTransaction.remaining_debt > ZERO_MONEY)
         else:
@@ -1246,10 +1382,15 @@ def export_report_pdf_a4(
             )
         if q and q.strip():
             like_q = f"%{q.strip()}%"
+            item_match_ids = select(SalesItem.sale_id).where(
+                SalesItem.tenant_id == tenant_id,
+                SalesItem.item_name.ilike(like_q),
+            )
             stmt_rec = stmt_rec.where(
                 or_(
                     SalesTransaction.customer_name.ilike(like_q),
                     SalesTransaction.invoice_number.ilike(like_q),
+                    SalesTransaction.id.in_(item_match_ids),
                 )
             )
         rec_rows = (

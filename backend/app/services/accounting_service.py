@@ -166,6 +166,177 @@ def to_decimal(value: Union[Decimal, int, str]) -> Decimal:
     return dec.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
 
 
+def format_compact_items_summary(
+    names: Sequence[Optional[str]],
+    *,
+    max_len: int = 48,
+) -> Optional[str]:
+    """Ringkas daftar nama item terjual agar rapi & kompak di HP maupun PDF A4."""
+    unique_names: List[str] = []
+    seen_lower: set = set()
+    for raw in names:
+        cleaned = " ".join(str(raw or "").split())
+        if not cleaned:
+            continue
+        key = cleaned.lower()
+        if key in seen_lower:
+            continue
+        seen_lower.add(key)
+        unique_names.append(cleaned)
+
+    if not unique_names:
+        return None
+    if len(unique_names) == 1:
+        single = unique_names[0]
+        if len(single) <= max_len:
+            return single
+        cut = max(5, max_len - 3)
+        return f"{single[:cut].rstrip()}..."
+    if len(unique_names) == 2:
+        combined = f"{unique_names[0]}, {unique_names[1]}"
+        if len(combined) <= max_len:
+            return combined
+
+    suffix = f" (+{len(unique_names) - 1} item)"
+    avail = max(8, max_len - len(suffix))
+    first = unique_names[0]
+    if len(first) > avail:
+        first_cut = max(5, avail - 3)
+        first = f"{first[:first_cut].rstrip()}..."
+    return f"{first}{suffix}"
+
+
+def strip_items_summary_from_description(
+    description: str,
+    items_summary: Optional[str],
+) -> str:
+    """Hapus suffix ` | <items_summary>` dari deskripsi jurnal saat badge item ditampilkan terpisah."""
+    base = (description or "").strip()
+    if items_summary:
+        marker = f" | {items_summary}"
+        if base.endswith(marker):
+            return base[: -len(marker)].strip()
+    return base
+
+
+def resolve_journal_items_summary_map(
+    db: Session,
+    tenant_id: str,
+    refs: Sequence[Tuple[str, Optional[str]]],
+    *,
+    max_len: int = 56,
+) -> Dict[Tuple[str, str], str]:
+    """
+    Ambil ringkasan item terjual secara batch & terisolasi ketat `tenant_id`
+    berdasarkan pasangan `(reference_type, reference_id)` pada jurnal (baru maupun historis).
+    """
+    pos_ids: List[str] = []
+    rec_pay_ids: List[str] = []
+    inv_ids: List[str] = []
+    inv_pay_ids: List[str] = []
+
+    for ref_type, ref_id in refs:
+        clean_id = (ref_id or "").strip()
+        if not clean_id:
+            continue
+        if ref_type == "pos_sale" and clean_id not in pos_ids:
+            pos_ids.append(clean_id)
+        elif ref_type == "receivable_payment" and clean_id not in rec_pay_ids:
+            rec_pay_ids.append(clean_id)
+        elif ref_type == "customer_invoice" and clean_id not in inv_ids:
+            inv_ids.append(clean_id)
+        elif ref_type == "customer_invoice_payment" and clean_id not in inv_pay_ids:
+            inv_pay_ids.append(clean_id)
+
+    grouped: Dict[Tuple[str, str], List[str]] = {}
+
+    if pos_ids:
+        pos_rows = db.execute(
+            select(SalesTransaction.public_id, SalesItem.item_name)
+            .join(SalesItem, SalesItem.sale_id == SalesTransaction.id)
+            .where(
+                SalesTransaction.tenant_id == tenant_id,
+                SalesItem.tenant_id == tenant_id,
+                SalesTransaction.public_id.in_(pos_ids),
+            )
+            .order_by(SalesItem.id.asc())
+        ).all()
+        for pub_id, item_name in pos_rows:
+            grouped.setdefault(("pos_sale", str(pub_id)), []).append(str(item_name or ""))
+
+    if rec_pay_ids:
+        rec_rows = db.execute(
+            select(ReceivablePayment.public_id, SalesItem.item_name)
+            .join(SalesTransaction, SalesTransaction.id == ReceivablePayment.sale_id)
+            .join(SalesItem, SalesItem.sale_id == SalesTransaction.id)
+            .where(
+                ReceivablePayment.tenant_id == tenant_id,
+                SalesTransaction.tenant_id == tenant_id,
+                SalesItem.tenant_id == tenant_id,
+                ReceivablePayment.public_id.in_(rec_pay_ids),
+            )
+            .order_by(SalesItem.id.asc())
+        ).all()
+        for pay_pub_id, item_name in rec_rows:
+            grouped.setdefault(("receivable_payment", str(pay_pub_id)), []).append(
+                str(item_name or "")
+            )
+
+    if inv_ids or inv_pay_ids:
+        from app.models.customer_invoice import (
+            CustomerInvoice,
+            CustomerInvoiceItem,
+            CustomerInvoicePayment,
+        )
+
+        if inv_ids:
+            inv_rows = db.execute(
+                select(CustomerInvoice.public_id, CustomerInvoiceItem.item_name)
+                .join(CustomerInvoiceItem, CustomerInvoiceItem.invoice_id == CustomerInvoice.id)
+                .where(
+                    CustomerInvoice.tenant_id == tenant_id,
+                    CustomerInvoiceItem.tenant_id == tenant_id,
+                    CustomerInvoice.public_id.in_(inv_ids),
+                )
+                .order_by(CustomerInvoiceItem.id.asc())
+            ).all()
+            for inv_pub_id, item_name in inv_rows:
+                grouped.setdefault(("customer_invoice", str(inv_pub_id)), []).append(
+                    str(item_name or "")
+                )
+
+        if inv_pay_ids:
+            inv_pay_rows = db.execute(
+                select(CustomerInvoicePayment.public_id, CustomerInvoiceItem.item_name)
+                .join(
+                    CustomerInvoice,
+                    CustomerInvoice.id == CustomerInvoicePayment.invoice_id,
+                )
+                .join(
+                    CustomerInvoiceItem,
+                    CustomerInvoiceItem.invoice_id == CustomerInvoice.id,
+                )
+                .where(
+                    CustomerInvoicePayment.tenant_id == tenant_id,
+                    CustomerInvoice.tenant_id == tenant_id,
+                    CustomerInvoiceItem.tenant_id == tenant_id,
+                    CustomerInvoicePayment.public_id.in_(inv_pay_ids),
+                )
+                .order_by(CustomerInvoiceItem.id.asc())
+            ).all()
+            for pay_pub_id, item_name in inv_pay_rows:
+                grouped.setdefault(("customer_invoice_payment", str(pay_pub_id)), []).append(
+                    str(item_name or "")
+                )
+
+    result: Dict[Tuple[str, str], str] = {}
+    for key, names in grouped.items():
+        summary = format_compact_items_summary(names, max_len=max_len)
+        if summary:
+            result[key] = summary
+    return result
+
+
 def ensure_tenant_coa(db: Session, tenant_id: str) -> Dict[str, ChartOfAccount]:
     """Pastikan 15 akun standar SAK tersedia secara idempoten untuk tenant terkait."""
     existing_rows = (
@@ -654,6 +825,13 @@ def post_pos_sale_journal(
             None,
         )
     )
+    items_summary = format_compact_items_summary(
+        [it.item_name for it in sale_items], max_len=56
+    )
+    base_desc = f"Penjualan POS {sale.invoice_number} - {sale.customer_name}"
+    sale_desc = (
+        f"{base_desc} | {items_summary}" if items_summary else base_desc
+    )[:255]
     return create_balanced_journal(
         db,
         tenant_id=sale.tenant_id,
@@ -661,7 +839,7 @@ def post_pos_sale_journal(
         entry_date=sale_entry_date,
         reference_type="pos_sale",
         reference_id=sale.public_id,
-        description=f"Penjualan POS {sale.invoice_number} - {sale.customer_name}",
+        description=sale_desc,
         lines=journal_lines,
         created_by=created_by if created_by is not None else sale.created_by,
         attachment_url=journal_attachment,
@@ -673,6 +851,7 @@ def post_receivable_payment_journal(
     *,
     payment: ReceivablePayment,
     invoice_number: Optional[str] = None,
+    items_summary: Optional[str] = None,
     created_by: Optional[int] = None,
 ) -> JournalEntry:
     """Buat jurnal pelunasan piutang usaha: Debit Kas/Bank & Kredit Piutang Usaha."""
@@ -689,6 +868,10 @@ def post_receivable_payment_journal(
         if isinstance(payment.payment_date, datetime)
         else payment.payment_date
     )
+    base_rec_desc = f"Pelunasan piutang {ref_label}"
+    rec_desc = (
+        f"{base_rec_desc} | {items_summary}" if items_summary else base_rec_desc
+    )[:255]
     return create_balanced_journal(
         db,
         tenant_id=payment.tenant_id,
@@ -696,7 +879,7 @@ def post_receivable_payment_journal(
         entry_date=pay_date,
         reference_type="receivable_payment",
         reference_id=payment.public_id,
-        description=f"Pelunasan piutang {ref_label}",
+        description=rec_desc,
         lines=[
             {
                 "account_code": cash_bank_code,
@@ -1588,6 +1771,13 @@ def _post_pos_sale_journal_lines_only(
     sale_entry_date = (
         sale.sale_date.date() if isinstance(sale.sale_date, datetime) else sale.sale_date
     )
+    items_summary = format_compact_items_summary(
+        [it.item_name for it in sale_items], max_len=56
+    )
+    base_desc = f"Penjualan POS {sale.invoice_number} - {sale.customer_name}"
+    sale_desc = (
+        f"{base_desc} | {items_summary}" if items_summary else base_desc
+    )[:255]
     return create_balanced_journal(
         db,
         tenant_id=sale.tenant_id,
@@ -1595,7 +1785,7 @@ def _post_pos_sale_journal_lines_only(
         entry_date=sale_entry_date,
         reference_type="pos_sale",
         reference_id=sale.public_id,
-        description=f"Penjualan POS {sale.invoice_number} - {sale.customer_name}",
+        description=sale_desc,
         lines=journal_lines,
         created_by=created_by if created_by is not None else sale.created_by,
         attachment_url=sale.attachment_url or getattr(sale, "shipping_receipt_url", None),

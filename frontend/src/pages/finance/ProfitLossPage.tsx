@@ -179,10 +179,17 @@ export function ProfitLossPage() {
                   <div className="mt-1.5 divide-y divide-[var(--border-soft)]">
                     {data.revenues.map((line) => (
                       <div key={line.account_code} className="flex justify-between gap-2 py-1.5 text-[12.5px]">
-                        <span className="min-w-0 truncate">
-                          <strong className="text-[var(--text-muted)]">{line.account_code}</strong>{' '}
-                          {line.account_name}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate">
+                            <strong className="text-[var(--text-muted)]">{line.account_code}</strong>{' '}
+                            {line.account_name}
+                          </p>
+                          {line.items_summary && (
+                            <p className="truncate text-[10.5px] font-semibold text-[#0A6EBD]">
+                              Item: {line.items_summary}
+                            </p>
+                          )}
+                        </div>
                         <span className="shrink-0 font-bold text-[var(--blue-navy-text)]">
                           {formatRupiah(line.amount)}
                         </span>
@@ -203,10 +210,17 @@ export function ProfitLossPage() {
                   <div className="mt-1.5 divide-y divide-[var(--border-soft)]">
                     {data.cogs.map((line) => (
                       <div key={line.account_code} className="flex justify-between gap-2 py-1.5 text-[12.5px]">
-                        <span className="min-w-0 truncate">
-                          <strong className="text-[var(--text-muted)]">{line.account_code}</strong>{' '}
-                          {line.account_name}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate">
+                            <strong className="text-[var(--text-muted)]">{line.account_code}</strong>{' '}
+                            {line.account_name}
+                          </p>
+                          {line.items_summary && (
+                            <p className="truncate text-[10.5px] font-semibold text-[#0A6EBD]">
+                              Item: {line.items_summary}
+                            </p>
+                          )}
+                        </div>
                         <span className="shrink-0 font-bold text-[var(--blue-navy-text)]">
                           {formatRupiah(line.amount)}
                         </span>

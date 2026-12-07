@@ -16,7 +16,7 @@ import {
 import { useAccess } from '../../utils/access'
 import { showNiatraToast } from '../../utils/androidBridge'
 import { formatTanggalId } from '../../utils/dateId'
-import { formatRupiah } from '../../utils/formatters'
+import { formatRupiah, stripItemsSummaryFromDescription } from '../../utils/formatters'
 
 export function GeneralLedgerPage() {
   const { canAccess } = useAccess()
@@ -179,8 +179,16 @@ export function GeneralLedgerPage() {
                         · {formatTanggalId(entry.entry_date)} · {entry.reference_type}
                       </span>
                       <p className="mt-0.5 text-[12.5px] font-bold text-[var(--blue-navy-text)]">
-                        {entry.description}
+                        {stripItemsSummaryFromDescription(entry.description, entry.items_summary)}
                       </p>
+                      {entry.items_summary && (
+                        <p
+                          data-testid="gl-item-summary"
+                          className="mt-0.5 truncate text-[11px] font-semibold text-[#0A6EBD]"
+                        >
+                          Item: {entry.items_summary}
+                        </p>
+                      )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <AttachmentThumbnail

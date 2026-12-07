@@ -5,7 +5,7 @@ from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
 from app.middlewares.auth_guard import require_permission
@@ -14,6 +14,7 @@ from app.models.core_operations import (
     OperationalExpense,
     OperationalIncome,
     ReceivablePayment,
+    SalesItem,
     SalesTransaction,
 )
 from app.models.tenant import Tenant
@@ -41,6 +42,7 @@ from app.services.accounting_service import (
     FINANCE_CATEGORY_CATALOG,
     ZERO_MONEY,
     ensure_tenant_coa,
+    format_compact_items_summary,
     post_operational_expense_journal,
     post_operational_income_journal,
     post_receivable_payment_journal,
@@ -82,12 +84,16 @@ def _build_receivable_item(
     is_overdue = bool(
         sale.remaining_debt > ZERO_MONEY and sale.due_date is not None and sale.due_date < today_date
     )
+    items_summary = format_compact_items_summary(
+        [it.item_name for it in (getattr(sale, "items", None) or [])], max_len=56
+    )
     return ReceivableItemResponse(
         sale_public_id=sale.public_id,
         invoice_number=sale.invoice_number,
         sale_date=ensure_utc(sale.sale_date) or utcnow(),
         customer_name=sale.customer_name,
         customer_whatsapp=sale.customer_whatsapp,
+        items_summary=items_summary,
         grand_total=sale.grand_total,
         paid_amount=sale.paid_amount,
         remaining_debt=sale.remaining_debt,
@@ -121,7 +127,11 @@ def list_receivables(
     tenant_id = require_user_tenant_id(current_user)
     today_date = utcnow().date()
 
-    stmt = select(SalesTransaction).where(SalesTransaction.tenant_id == tenant_id)
+    stmt = (
+        select(SalesTransaction)
+        .options(selectinload(SalesTransaction.items))
+        .where(SalesTransaction.tenant_id == tenant_id)
+    )
     if include_paid:
         stmt = stmt.where(
             or_(
@@ -140,10 +150,15 @@ def list_receivables(
         )
     if search and search.strip():
         kw = f"%{search.strip()}%"
+        item_match_ids = select(SalesItem.sale_id).where(
+            SalesItem.tenant_id == tenant_id,
+            SalesItem.item_name.ilike(kw),
+        )
         stmt = stmt.where(
             or_(
                 SalesTransaction.invoice_number.ilike(kw),
                 SalesTransaction.customer_name.ilike(kw),
+                SalesTransaction.id.in_(item_match_ids),
             )
         )
 
@@ -214,7 +229,9 @@ def pay_receivable(
     today_date = utcnow().date()
 
     sale = db.execute(
-        select(SalesTransaction).where(
+        select(SalesTransaction)
+        .options(selectinload(SalesTransaction.items))
+        .where(
             SalesTransaction.tenant_id == tenant_id,
             SalesTransaction.public_id == sale_public_id,
         )
@@ -292,11 +309,15 @@ def pay_receivable(
     sale.payment_status = "paid" if sale.remaining_debt == ZERO_MONEY else "partial"
     db.flush()
 
+    sale_items_summary = format_compact_items_summary(
+        [it.item_name for it in (getattr(sale, "items", None) or [])], max_len=56
+    )
     try:
         post_receivable_payment_journal(
             db,
             payment=payment,
             invoice_number=sale.invoice_number,
+            items_summary=sale_items_summary,
             created_by=current_user.id,
         )
     except (ValueError, TypeError) as exc:

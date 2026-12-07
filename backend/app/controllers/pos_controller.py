@@ -48,6 +48,7 @@ from app.schemas.pos_schema import (
 from app.services.accounting_service import (
     ZERO_MONEY,
     create_balanced_journal,
+    format_compact_items_summary,
     post_pos_sale_journal,
     to_decimal,
 )
@@ -290,6 +291,10 @@ def _to_sale_response(
         shipping_fee=buyer_shipping_fee,
     )
 
+    items_summary = format_compact_items_summary(
+        [it.item_name for it in (sale.items or [])], max_len=56
+    )
+
     return PosSaleResponse(
         public_id=sale.public_id,
         branch_id=sale.branch_id,
@@ -336,6 +341,7 @@ def _to_sale_response(
         attachment_url=sale.attachment_url,
         whatsapp_receipt_text=wa_text,
         can_view_cost=can_view_cost,
+        items_summary=items_summary,
         items=items_resp,
         created_at=created_dt,
     )
@@ -1044,9 +1050,14 @@ def list_pos_sales(
         count_stmt = count_stmt.where(SalesTransaction.payment_status == payment_status)
     if search and search.strip():
         kw = f"%{search.strip()}%"
+        item_match_ids = select(SalesItem.sale_id).where(
+            SalesItem.tenant_id == tenant_id,
+            SalesItem.item_name.ilike(kw),
+        )
         cond = or_(
             SalesTransaction.invoice_number.ilike(kw),
             SalesTransaction.customer_name.ilike(kw),
+            SalesTransaction.id.in_(item_match_ids),
         )
         stmt = stmt.where(cond)
         count_stmt = count_stmt.where(cond)

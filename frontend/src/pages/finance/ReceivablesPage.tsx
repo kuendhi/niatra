@@ -125,7 +125,7 @@ export function ReceivablesPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama pembeli atau No. Nota..."
+              placeholder="Cari pembeli, No. Nota, atau item..."
               className="pond-input w-full px-2.5 lg:max-w-sm"
             />
             <div className="flex flex-wrap gap-2">
@@ -188,6 +188,14 @@ export function ReceivablesPage() {
                         <p className="mt-1 truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
                           {item.customer_name}
                         </p>
+                        {item.items_summary && (
+                          <p
+                            data-testid="receivable-item-summary"
+                            className="mt-0.5 truncate text-[11px] font-semibold text-[#0A6EBD]"
+                          >
+                            Item: {item.items_summary}
+                          </p>
+                        )}
                         <p className="pond-meta text-[var(--text-muted)]">
                           Total Nota: {formatRupiah(item.grand_total)} · Sudah Bayar:{' '}
                           {formatRupiah(item.paid_amount)}

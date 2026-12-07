@@ -56,7 +56,7 @@ import {
   formatRupiahDot,
 } from '../utils/antiLoss'
 import { formatTanggalId, formatTanggalJamId } from '../utils/dateId'
-import { formatRupiah } from '../utils/formatters'
+import { formatCompactItemsSummary, formatRupiah } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
 
 interface CartLineItem {
@@ -2129,7 +2129,7 @@ export function PosCashierPage() {
                   type="search"
                   value={historySearch}
                   onChange={(e) => setHistorySearch(e.target.value)}
-                  placeholder="Cari No. Nota atau Pembeli..."
+                  placeholder="Cari No. Nota, Pembeli, atau Item..."
                   className="pond-input px-2.5 sm:col-span-2"
                 />
                 <select
@@ -2173,6 +2173,12 @@ export function PosCashierPage() {
                 <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 lg:gap-3">
                   {historyItems.map((sale) => {
                     const badge = paymentStatusMeta(sale.payment_status)
+                    const compactItems =
+                      sale.items_summary ||
+                      formatCompactItemsSummary(
+                        (sale.items || []).map((it) => it.item_name),
+                        46,
+                      )
                     const thumbUrl =
                       sale.shipping_receipt_url ||
                       sale.attachment_url ||
@@ -2210,6 +2216,14 @@ export function PosCashierPage() {
                             <p className="mt-0.5 truncate text-[12px] font-semibold text-[var(--blue-navy-text)]">
                               {sale.customer_name}
                             </p>
+                            {compactItems && (
+                              <p
+                                data-testid="pos-history-item-summary"
+                                className="mt-0.5 truncate text-[11px] font-semibold text-[#0A6EBD]"
+                              >
+                                Item: {compactItems}
+                              </p>
+                            )}
                             <p className="pond-meta text-[var(--text-muted)]">
                               {formatTanggalJamId(sale.sale_date)} ·{' '}
                               {paymentMethodLabel(sale.payment_method)}

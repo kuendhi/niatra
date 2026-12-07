@@ -143,6 +143,7 @@ export interface PosSaleDto {
   attachment_url?: string | null
   whatsapp_receipt_text: string
   can_view_cost: boolean
+  items_summary?: string | null
   items: PosSaleItemDto[]
   created_at: string
   offline_queued?: boolean

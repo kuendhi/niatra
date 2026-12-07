@@ -70,3 +70,54 @@ export function detectVideoPlatformLabel(rawUrl: string | null | undefined): str
   if (lower.includes('instagram.com')) return 'Instagram'
   return 'Video'
 }
+
+export function formatCompactItemsSummary(
+  names: Array<string | null | undefined>,
+  maxLen = 46,
+): string | null {
+  const uniqueNames: string[] = []
+  const seen = new Set<string>()
+  for (const raw of names) {
+    const cleaned = String(raw || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!cleaned) continue
+    const key = cleaned.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    uniqueNames.push(cleaned)
+  }
+  if (uniqueNames.length === 0) return null
+  if (uniqueNames.length === 1) {
+    const single = uniqueNames[0]
+    if (single.length <= maxLen) return single
+    const cut = Math.max(5, maxLen - 3)
+    return `${single.slice(0, cut).trimEnd()}...`
+  }
+  if (uniqueNames.length === 2) {
+    const combined = `${uniqueNames[0]}, ${uniqueNames[1]}`
+    if (combined.length <= maxLen) return combined
+  }
+  const suffix = ` (+${uniqueNames.length - 1} item)`
+  const avail = Math.max(8, maxLen - suffix.length)
+  let first = uniqueNames[0]
+  if (first.length > avail) {
+    const cut = Math.max(5, avail - 3)
+    first = `${first.slice(0, cut).trimEnd()}...`
+  }
+  return `${first}${suffix}`
+}
+
+export function stripItemsSummaryFromDescription(
+  description: string,
+  itemsSummary?: string | null,
+): string {
+  const base = (description || '').trim()
+  if (itemsSummary) {
+    const marker = ` | ${itemsSummary}`
+    if (base.endsWith(marker)) {
+      return base.slice(0, -marker.length).trim()
+    }
+  }
+  return base
+}

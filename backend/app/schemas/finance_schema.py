@@ -49,6 +49,7 @@ class ReceivableItemResponse(BaseModel):
     sale_date: datetime
     customer_name: str
     customer_whatsapp: Optional[str]
+    items_summary: Optional[str] = None
     grand_total: Decimal
     paid_amount: Decimal
     remaining_debt: Decimal
@@ -215,6 +216,7 @@ class AccountBalanceLine(BaseModel):
     account_name: str
     account_type: str
     amount: Decimal
+    items_summary: Optional[str] = None
 
 
 class ProfitLossResponse(BaseModel):
@@ -268,6 +270,7 @@ class CashFlowMovementItem(BaseModel):
     account_name: str
     reference_type: str
     description: str
+    items_summary: Optional[str] = None
     cash_in: Decimal
     cash_out: Decimal
     memo: Optional[str]
@@ -319,6 +322,7 @@ class GeneralLedgerEntryItem(BaseModel):
     reference_type: str
     reference_id: Optional[str]
     description: str
+    items_summary: Optional[str] = None
     total_debit: Decimal
     total_credit: Decimal
     attachment_url: Optional[str] = None
