@@ -527,6 +527,13 @@ export function DashboardInvoiceSection({
               >
                 {wizardOpen ? 'Tutup Buat Kuitansi' : '+ Buat Kuitansi'}
               </button>
+              <Link
+                to="/app/invoices?estimate=1"
+                data-testid="dashboard-estimate-shortcut"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/40 bg-[#E6F4FB] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+              >
+                Perkiraan Harga
+              </Link>
             </>
           )}
           <Link

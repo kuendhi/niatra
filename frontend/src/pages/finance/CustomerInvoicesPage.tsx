@@ -14,6 +14,10 @@ import {
   type InvoicePrintMode,
 } from '../../components/invoices/InvoiceA4PrintModal'
 import {
+  PriceEstimatePrintModal,
+  type EstimatePrintMode,
+} from '../../components/invoices/PriceEstimatePrintModal'
+import {
   InvoiceItemsEditor,
   createEmptyInvoiceDraftRow,
   type InvoiceDraftItemRow,
@@ -29,12 +33,16 @@ import {
   buildInvoiceThermalReceiptPayload,
   buildInvoiceWhatsappUrl,
   createCustomerInvoice,
+  createPriceEstimate,
+  deletePriceEstimate,
   formatInvoicePaymentMethodLabel,
   getCustomerInvoiceDetail,
   getCustomerInvoiceSummary,
   getCustomerInvoices,
+  getPriceEstimates,
   importCustomerInvoicesFile,
   invoiceStatusMeta,
+  markPriceEstimateConverted,
   payCustomerInvoice,
   processDueRecurringInvoices,
   type BillingMode,
@@ -43,6 +51,7 @@ import {
   type CustomerInvoiceSummaryDto,
   type InvoicePaymentMethod,
   type InvoiceStatus,
+  type PriceEstimateDto,
   type RecurringFrequency,
 } from '../../services/invoiceService'
 import {
@@ -55,7 +64,7 @@ import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
 import { isAndroidHybridApp } from '../../utils/androidBridge'
 import { formatTanggalHariId, formatTanggalId } from '../../utils/dateId'
-import { formatRupiah } from '../../utils/formatters'
+import { formatCompactItemsSummary, formatRupiah } from '../../utils/formatters'
 
 function getTodayIso(): string {
   const now = new Date()
@@ -99,8 +108,21 @@ export function CustomerInvoicesPage() {
   const [openDays, setOpenDays] = useState<Record<string, boolean>>({})
   const [openInvoiceIds, setOpenInvoiceIds] = useState<Record<string, boolean>>({})
 
-  // Form Buat Tagihan
-  const [formOpen, setFormOpen] = useState(() => searchParams.get('new') === '1')
+  // Form Buat Tagihan vs Perkiraan Harga (Penawaran / Non-SAK)
+  const [docMode, setDocMode] = useState<'invoice' | 'estimate'>(() =>
+    searchParams.get('estimate') === '1' ? 'estimate' : 'invoice',
+  )
+  const [formOpen, setFormOpen] = useState(
+    () => searchParams.get('new') === '1' || searchParams.get('estimate') === '1',
+  )
+  const [estimates, setEstimates] = useState<PriceEstimateDto[]>([])
+  const [estimatesAccordionOpen, setEstimatesAccordionOpen] = useState(false)
+  const [convertingEstimate, setConvertingEstimate] = useState<PriceEstimateDto | null>(null)
+  const [estimatePrintState, setEstimatePrintState] = useState<{
+    estimate: PriceEstimateDto
+    mode: EstimatePrintMode
+  } | null>(null)
+  const [deletingEstimateId, setDeletingEstimateId] = useState<string | null>(null)
   const [customerName, setCustomerName] = useState('')
   const [customerPublicId, setCustomerPublicId] = useState<string | null>(null)
   const [customerWhatsapp, setCustomerWhatsapp] = useState('')
@@ -166,7 +188,7 @@ export function CustomerInvoicesPage() {
       }
       if (!silent) setLoading(true)
       try {
-        const [listRes, sumRes, bootRes] = await Promise.all([
+        const [listRes, sumRes, bootRes, estRes] = await Promise.all([
           getCustomerInvoices({
             status: statusFilter,
             billing_mode: modeFilter,
@@ -175,9 +197,14 @@ export function CustomerInvoicesPage() {
           }),
           getCustomerInvoiceSummary(),
           getPosBootstrap().catch(() => null),
+          getPriceEstimates({
+            q: searchQuery.trim() || undefined,
+            limit: 100,
+          }).catch(() => ({ items: [], total_count: 0 })),
         ])
         setInvoices(listRes.items)
         setSummary(sumRes)
+        setEstimates(estRes.items || [])
         if (bootRes) {
           setBootstrap(bootRes)
           if (!paymentAccountId && bootRes.payment_accounts.length > 0) {
@@ -353,7 +380,51 @@ export function CustomerInvoicesPage() {
       return
     }
     if (draftTotalAmount <= 0) {
-      setErrorMsg('Total nominal tagihan harus lebih besar dari Rp 0.')
+      setErrorMsg(
+        docMode === 'estimate'
+          ? 'Total perkiraan harga harus lebih besar dari Rp 0.'
+          : 'Total nominal tagihan harus lebih besar dari Rp 0.',
+      )
+      return
+    }
+
+    if (docMode === 'estimate') {
+      setSubmitting(true)
+      try {
+        const createdEst = await createPriceEstimate({
+          recipient_name: customerName.trim() || null,
+          recipient_whatsapp: customerWhatsapp.trim() || null,
+          estimate_date: invoiceDate || null,
+          valid_until: dueDate || null,
+          notes: notes.trim() || null,
+          items: validItems.map((it) => ({
+            item_name: it.itemName.trim(),
+            item_notes: it.itemNotes.trim() || null,
+            item_type: it.itemType,
+            qty: String(Math.max(0.01, Number(it.qtyInput) || 1)),
+            unit: it.unit.trim() || 'unit',
+            unit_price: String(Math.max(0, Number(it.unitPriceInput) || 0)),
+          })),
+        })
+        setNoticeMsg(
+          `Perkiraan Harga ${createdEst.estimate_no} berhasil dibuat (bukan transaksi / tidak masuk laporan keuangan).`,
+        )
+        setCustomerName('')
+        setCustomerPublicId(null)
+        setCustomerWhatsapp('')
+        setCustomerAddress('')
+        setDueDate('')
+        setDraftItems([createEmptyInvoiceDraftRow()])
+        setNotes('')
+        setFormOpen(false)
+        setEstimatesAccordionOpen(true)
+        setEstimatePrintState({ estimate: createdEst, mode: 'a4' })
+        await loadData(true)
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat dokumen Perkiraan Harga.')
+      } finally {
+        setSubmitting(false)
+      }
       return
     }
 
@@ -391,6 +462,15 @@ export function CustomerInvoicesPage() {
         })),
       })
 
+      if (convertingEstimate) {
+        await markPriceEstimateConverted(
+          convertingEstimate.public_id,
+          created.public_id,
+          created.invoice_no,
+        ).catch(() => null)
+        setConvertingEstimate(null)
+      }
+
       const extraMemberMsg = created.auto_created_customer
         ? ` Pelanggan "${created.customer_name}" otomatis didaftarkan sebagai Member baru.`
         : ''
@@ -423,6 +503,53 @@ export function CustomerInvoicesPage() {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan tagihan pelanggan.')
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  function handleConvertEstimateToInvoice(est: PriceEstimateDto) {
+    setEstimatePrintState(null)
+    setConvertingEstimate(est)
+    setDocMode('invoice')
+    setCustomerName((est.recipient_name || '').trim())
+    setCustomerPublicId(null)
+    setCustomerWhatsapp((est.recipient_whatsapp || '').trim())
+    setBillingMode('one_time')
+    setInvoiceDate(getTodayIso())
+    setDueDate(est.valid_until || '')
+    setNotes((est.notes || '').trim())
+    setInitialPaidInput('0')
+    setDraftItems(
+      est.items.length > 0
+        ? est.items.map((it) => ({
+            ...createEmptyInvoiceDraftRow(),
+            itemName: it.item_name,
+            itemNotes: it.item_notes || '',
+            itemType: it.item_type,
+            qtyInput: String(Number(it.qty) || 1),
+            unit: it.unit || 'unit',
+            unitPriceInput: String(Number(it.unit_price) || 0),
+          }))
+        : [createEmptyInvoiceDraftRow()],
+    )
+    setFormOpen(true)
+    setImportOpen(false)
+    setNoticeMsg(
+      `Melanjutkan Perkiraan Harga ${est.estimate_no} menjadi Kuitansi Resmi. Periksa nama pelanggan lalu simpan.`,
+    )
+  }
+
+  async function handleDeleteEstimate(est: PriceEstimateDto) {
+    if (deletingEstimateId) return
+    setDeletingEstimateId(est.public_id)
+    setErrorMsg('')
+    try {
+      await deletePriceEstimate(est.public_id)
+      setNoticeMsg(`Perkiraan Harga ${est.estimate_no} telah dihapus.`)
+      await loadData(true)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus Perkiraan Harga.')
+    } finally {
+      setDeletingEstimateId(null)
     }
   }
 
@@ -625,13 +752,30 @@ export function CustomerInvoicesPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setFormOpen((prev) => !prev)
+                        setDocMode('invoice')
+                        setConvertingEstimate(null)
+                        setFormOpen((prev) => !(prev && docMode === 'invoice'))
                         setImportOpen(false)
                       }}
                       data-testid="invoice-toggle-form-btn"
                       className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center px-4 text-[12.5px] font-extrabold"
                     >
-                      {formOpen ? 'Tutup Form' : '+ Buat Kuitansi Baru'}
+                      {formOpen && docMode === 'invoice' ? 'Tutup Form' : '+ Buat Kuitansi Baru'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDocMode('estimate')
+                        setConvertingEstimate(null)
+                        setFormOpen((prev) => !(prev && docMode === 'estimate'))
+                        setImportOpen(false)
+                      }}
+                      data-testid="invoice-toggle-estimate-btn"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD] bg-[#E6F4FB] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D5ECFA]"
+                    >
+                      {formOpen && docMode === 'estimate'
+                        ? 'Tutup Perkiraan'
+                        : '+ Perkiraan Harga'}
                     </button>
                     <button
                       type="button"
@@ -957,44 +1101,114 @@ export function CustomerInvoicesPage() {
             </form>
           )}
 
-          {/* Form Pembuatan Tagihan Pelanggan (Satu Kali & Rutin) */}
+          {/* Form Pembuatan Tagihan Pelanggan (Kuitansi Resmi vs Perkiraan Harga Non-SAK) */}
           {formOpen && canCreateEdit && (
             <form
               onSubmit={(e) => void handleCreateSubmit(e)}
               data-testid="invoice-create-form"
               className="pond-card space-y-3 border-[#0A6EBD]/30 p-3 lg:p-5"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-2">
                 <div>
-                  <h2 className="pond-h2 text-[#063A5E]">Buat Kuitansi Baru</h2>
+                  <h2 className="pond-h2 text-[#063A5E]">
+                    {docMode === 'estimate'
+                      ? 'Buat Perkiraan Harga (Penawaran)'
+                      : 'Buat Kuitansi Baru'}
+                  </h2>
                   <p className="pond-meta text-[#5B7A8C]">
-                    Otomatis membuat member baru, memotong/membuat aset gudang, &amp; mencatat ke laporan keuangan SAK.
+                    {docMode === 'estimate'
+                      ? 'Estimasi/penawaran harga untuk klien — tidak dicatat sebagai transaksi atau pendapatan masuk.'
+                      : 'Otomatis membuat member baru, memotong/membuat aset gudang, & mencatat ke laporan keuangan SAK.'}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setFormOpen(false)}
-                  className="inline-flex min-h-[38px] items-center rounded-[10px] border border-[var(--border)] px-3 text-[12px] font-bold text-[#063A5E]"
+                  onClick={() => {
+                    setFormOpen(false)
+                    setConvertingEstimate(null)
+                  }}
+                  className="inline-flex min-h-[40px] items-center rounded-[10px] border border-[var(--border)] px-3 text-[12px] font-bold text-[#063A5E]"
                 >
                   Tutup
                 </button>
               </div>
 
-              {/* Langkah 1: Pelanggan & Jenis Penagihan */}
+              {/* Pemilih Mode Sederhana: Kuitansi Resmi vs Perkiraan Harga */}
+              <div className="grid grid-cols-2 gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] p-1.5">
+                <button
+                  type="button"
+                  data-testid="invoice-docmode-invoice-btn"
+                  onClick={() => setDocMode('invoice')}
+                  className={`min-h-[44px] rounded-[10px] px-3 text-[12.5px] font-extrabold transition ${
+                    docMode === 'invoice'
+                      ? 'bg-[#0A6EBD] text-white shadow-sm'
+                      : 'bg-white text-[#063A5E] hover:bg-[#E6F4FB]'
+                  }`}
+                >
+                  Kuitansi Resmi
+                </button>
+                <button
+                  type="button"
+                  data-testid="invoice-docmode-estimate-btn"
+                  onClick={() => {
+                    setDocMode('estimate')
+                    setConvertingEstimate(null)
+                  }}
+                  className={`min-h-[44px] rounded-[10px] px-3 text-[12.5px] font-extrabold transition ${
+                    docMode === 'estimate'
+                      ? 'bg-[#063A5E] text-white shadow-sm'
+                      : 'bg-white text-[#063A5E] hover:bg-[#E6F4FB]'
+                  }`}
+                >
+                  Perkiraan Harga (Non-Transaksi)
+                </button>
+              </div>
+
+              {docMode === 'estimate' ? (
+                <div
+                  data-testid="estimate-non-sak-banner"
+                  className="rounded-[12px] border border-[#2EC5E6] bg-[#E6F4FB] px-3.5 py-2.5 text-[12px] font-semibold text-[#063A5E]"
+                >
+                  <strong>Aman Pembukuan SAK:</strong> Dokumen{' '}
+                  <strong>Perkiraan Harga (Bukan Bukti Bayar)</strong> hanya untuk estimasi/penawaran ke klien dan{' '}
+                  <strong>tidak masuk</strong> ke Laba Rugi, Arus Kas, Buku Besar, Pajak, maupun stok gudang.
+                </div>
+              ) : convertingEstimate ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3.5 py-2 text-[12px] font-bold text-[#063A5E]">
+                  <span>
+                    Melanjutkan Perkiraan Harga <code>{convertingEstimate.estimate_no}</code> ke Kuitansi Resmi
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setConvertingEstimate(null)}
+                    className="min-h-[34px] rounded-[8px] border border-[#0A6EBD]/35 bg-white px-2.5 text-[11px] font-bold text-[#0A6EBD]"
+                  >
+                    Batalkan Tautan
+                  </button>
+                </div>
+              ) : null}
+
+              {/* Langkah 1: Pelanggan / Calon Klien */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
-                    Nama Pelanggan / Member *
+                    {docMode === 'estimate'
+                      ? 'Nama Klien / Penerima (Opsional)'
+                      : 'Nama Pelanggan / Member *'}
                   </label>
                   <SmartCustomerNameInput
                     testId="invoice-customer-name"
                     value={customerName}
                     customerPublicId={customerPublicId}
                     onChange={handleCustomerPick}
-                    placeholder="Pilih member atau ketik nama pelanggan baru"
+                    placeholder={
+                      docMode === 'estimate'
+                        ? 'Contoh: Pak Budi (boleh dikosongkan)'
+                        : 'Pilih member atau ketik nama pelanggan baru'
+                    }
                     className="pond-input min-h-[44px] w-full px-3"
                   />
-                  {customerName.trim().length >= 2 && !customerPublicId && (
+                  {docMode === 'invoice' && customerName.trim().length >= 2 && !customerPublicId && (
                     <p className="mt-1 text-[11px] font-bold text-[#0A6EBD]">
                       Pelanggan baru akan otomatis didaftarkan sebagai Member di outlet Anda.
                     </p>
@@ -1003,7 +1217,7 @@ export function CustomerInvoicesPage() {
 
                 <div>
                   <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
-                    No. WhatsApp Pelanggan (Opsional, untuk Kirim WA)
+                    No. WhatsApp (Opsional, untuk Kirim WA)
                   </label>
                   <input
                     type="tel"
@@ -1014,27 +1228,55 @@ export function CustomerInvoicesPage() {
                   />
                 </div>
 
-                <div className="flex flex-col gap-1.5 sm:col-span-2">
-                  <label className="pond-meta block font-bold text-[#0B2A3F]">
-                    Alamat Pelanggan (Opsional)
-                  </label>
-                  <input
-                    type="text"
-                    value={customerAddress}
-                    onChange={(e) => setCustomerAddress(e.target.value)}
-                    placeholder="Alamat pelanggan (jika member baru)"
-                    className="pond-input min-h-[44px] w-full px-3"
-                  />
-                  <GpsAddressCaptureButton
-                    value={customerAddress}
-                    onChange={(nextAddr) => setCustomerAddress(nextAddr)}
-                    label="Ambil Alamat GPS"
-                  />
-                </div>
+                {docMode === 'invoice' ? (
+                  <div className="flex flex-col gap-1.5 sm:col-span-2">
+                    <label className="pond-meta block font-bold text-[#0B2A3F]">
+                      Alamat Pelanggan (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={customerAddress}
+                      onChange={(e) => setCustomerAddress(e.target.value)}
+                      placeholder="Alamat pelanggan (jika member baru)"
+                      className="pond-input min-h-[44px] w-full px-3"
+                    />
+                    <GpsAddressCaptureButton
+                      value={customerAddress}
+                      onChange={(nextAddr) => setCustomerAddress(nextAddr)}
+                      label="Ambil Alamat GPS"
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
+                        Tanggal Perkiraan Harga
+                      </label>
+                      <input
+                        type="date"
+                        value={invoiceDate}
+                        onChange={(e) => setInvoiceDate(e.target.value)}
+                        className="pond-input min-h-[44px] w-full px-3"
+                      />
+                    </div>
+                    <div>
+                      <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
+                        Berlaku Sampai (Opsional)
+                      </label>
+                      <input
+                        type="date"
+                        value={dueDate}
+                        onChange={(e) => setDueDate(e.target.value)}
+                        className="pond-input min-h-[44px] w-full px-3"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
-              {/* Pilihan Satu Kali vs Rutin */}
-              <div className="rounded-[14px] border border-[var(--border)] bg-[#EFF8FD] p-3">
+              {/* Pilihan Satu Kali vs Rutin (khusus Kuitansi Resmi) */}
+              {docMode === 'invoice' && (
+                <div className="rounded-[14px] border border-[var(--border)] bg-[#EFF8FD] p-3">
                 <p className="pond-meta mb-2 font-bold text-[#063A5E]">Jenis Penagihan</p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -1125,16 +1367,35 @@ export function CustomerInvoicesPage() {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Rincian Multiple Item Barang Gudang / Jasa / Lainnya + Keterangan Opsional */}
               <InvoiceItemsEditor
                 rows={draftItems}
                 itemSuggestions={itemSuggestions}
-                canViewCost={canViewCost}
+                canViewCost={docMode === 'invoice' && canViewCost}
                 onChangeRows={setDraftItems}
               />
 
-              {/* Pembayaran Awal / DP & Catatan Suara */}
+              {docMode === 'estimate' ? (
+                <div className="flex flex-col gap-1.5 border-t border-[var(--border-soft)] pt-3">
+                  <label className="pond-meta block font-bold text-[#0B2A3F]">
+                    Catatan Singkat Penawaran (Opsional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Misal: Harga perkiraan termasuk packing oksigen, berlaku 7 hari"
+                    className="pond-input w-full p-2.5"
+                  />
+                  <VoiceMicButton
+                    value={notes}
+                    onChange={setNotes}
+                    label="Dikte Catatan Perkiraan"
+                  />
+                </div>
+              ) : (
               <div className="grid grid-cols-1 gap-3 border-t border-[var(--border-soft)] pt-3 sm:grid-cols-3">
                 <div>
                   <label className="pond-meta mb-1 block font-bold text-[#0B2A3F]">
@@ -1216,10 +1477,13 @@ export function CustomerInvoicesPage() {
                   />
                 </div>
               </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-4 py-3">
                 <div>
-                  <p className="pond-meta font-bold text-[#5B7A8C]">Total Tagihan</p>
+                  <p className="pond-meta font-bold text-[#5B7A8C]">
+                    {docMode === 'estimate' ? 'Total Perkiraan Harga' : 'Total Tagihan'}
+                  </p>
                   <p className="text-[20px] font-extrabold text-[#063A5E] tabular-nums">
                     {formatRupiah(draftTotalAmount)}
                   </p>
@@ -1228,12 +1492,131 @@ export function CustomerInvoicesPage() {
                   type="submit"
                   disabled={submitting}
                   data-testid="invoice-submit-btn"
-                  className="pond-btn-primary min-h-[44px] px-6 text-[13.5px] font-extrabold disabled:opacity-55"
+                  className="pond-btn-primary min-h-[48px] px-6 text-[13.5px] font-extrabold disabled:opacity-55"
                 >
-                  {submitting ? 'Menyimpan Tagihan...' : 'Simpan & Terbitkan Tagihan'}
+                  {submitting
+                    ? 'Menyimpan...'
+                    : docMode === 'estimate'
+                      ? 'Terbitkan & Cetak Perkiraan Harga'
+                      : 'Simpan & Terbitkan Tagihan'}
                 </button>
               </div>
             </form>
+          )}
+
+          {/* Accordion Daftar Perkiraan Harga (Non-Transaksi, Tertutup Default) */}
+          {estimates.length > 0 && (
+            <section
+              aria-label="Riwayat Perkiraan Harga"
+              data-testid="price-estimates-section"
+              className="pond-card overflow-hidden border-[#2EC5E6]/60"
+            >
+              <button
+                type="button"
+                aria-expanded={estimatesAccordionOpen}
+                onClick={() => setEstimatesAccordionOpen((prev) => !prev)}
+                className="flex min-h-[48px] w-full items-center justify-between gap-2 bg-[#EFF8FD] px-3.5 py-2.5 text-left transition hover:bg-[#D9F0FB]/70"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-[13px] font-extrabold text-[#063A5E]">
+                      Riwayat Perkiraan Harga ({estimates.length})
+                    </p>
+                    <span className="pond-chip bg-white px-2 py-0.5 text-[10px] font-bold text-[#0A6EBD]">
+                      Bukan Transaksi SAK
+                    </span>
+                  </div>
+                  <p className="pond-meta text-[#5B7A8C]">
+                    Penawaran / estimasi sementara (ketuk untuk cetak, kirim WA, atau ubah jadi kuitansi).
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#0A6EBD]">
+                  {estimatesAccordionOpen ? 'Tutup ▲' : 'Lihat ▼'}
+                </span>
+              </button>
+
+              {estimatesAccordionOpen && (
+                <div className="divide-y divide-[#EAF4FA] bg-white p-2.5">
+                  {estimates.map((est) => {
+                    const estItems = formatCompactItemsSummary(
+                      est.items.map((it) => it.item_name),
+                      44,
+                    )
+                    const isConverted = est.status === 'converted'
+                    return (
+                      <div
+                        key={est.public_id}
+                        data-testid={`estimate-row-${est.public_id}`}
+                        className="my-1.5 flex flex-col gap-2 rounded-[12px] border border-[#D6EBF7] bg-white p-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[12.5px] font-extrabold text-[#063A5E]">
+                                {est.recipient_name || 'Calon Pembeli / Umum'}
+                              </span>
+                              <span
+                                className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${
+                                  isConverted
+                                    ? 'bg-[#D9F0FB] text-[#063A5E]'
+                                    : 'bg-[#EFF8FD] text-[#0A6EBD]'
+                                }`}
+                              >
+                                {isConverted
+                                  ? `Jadi Kuitansi ${est.converted_invoice_no || ''}`
+                                  : 'Perkiraan Harga'}
+                              </span>
+                            </div>
+                            <p className="pond-meta text-[#5B7A8C]">
+                              {est.estimate_no} &bull; {formatTanggalId(est.estimate_date)}
+                              {est.valid_until ? ` · Berlaku s/d ${formatTanggalId(est.valid_until)}` : ''}
+                            </p>
+                            {estItems && (
+                              <p className="mt-0.5 truncate text-[11px] font-semibold text-[#0A6EBD]">
+                                Item: {estItems}
+                              </p>
+                            )}
+                          </div>
+                          <p className="shrink-0 text-[14px] font-extrabold text-[#063A5E] tabular-nums">
+                            {formatRupiah(est.total_amount)}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEstimatePrintState({ estimate: est, mode: 'a4' })}
+                            className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#0A6EBD]/35 bg-[#EFF8FD] px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+                          >
+                            Lihat / Cetak / WA
+                          </button>
+                          {canCreateEdit && !isConverted && (
+                            <button
+                              type="button"
+                              onClick={() => handleConvertEstimateToInvoice(est)}
+                              data-testid={`estimate-convert-btn-${est.public_id}`}
+                              className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#0A6EBD] px-3 text-[12px] font-extrabold text-white hover:bg-[#063A5E]"
+                            >
+                              Lanjut Jadi Kuitansi
+                            </button>
+                          )}
+                          {canCreateEdit && !isConverted && (
+                            <button
+                              type="button"
+                              disabled={deletingEstimateId === est.public_id}
+                              onClick={() => void handleDeleteEstimate(est)}
+                              className="inline-flex min-h-[44px] items-center rounded-[10px] border border-[#EF4444]/40 bg-[#FEE2E2]/55 px-3 text-[12px] font-bold text-[#DC2626] hover:bg-[#FEE2E2] disabled:opacity-50"
+                            >
+                              {deletingEstimateId === est.public_id ? 'Menghapus...' : 'Hapus'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
           )}
 
           {/* Filter Daftar Riwayat Tagihan */}
@@ -1560,6 +1943,21 @@ export function CustomerInvoicesPage() {
             }
             onThermalNotice={(msg) => setNoticeMsg(msg)}
             onClose={() => setPrintState(null)}
+          />
+
+          <PriceEstimatePrintModal
+            open={Boolean(estimatePrintState)}
+            mode={estimatePrintState?.mode || 'a4'}
+            estimate={estimatePrintState?.estimate ?? null}
+            settings={bootstrap?.settings ?? null}
+            fallbackFarmName={vendorName}
+            canConvert={canCreateEdit}
+            onModeChange={(nextMode) =>
+              setEstimatePrintState((prev) => (prev ? { ...prev, mode: nextMode } : null))
+            }
+            onConvertToInvoice={handleConvertEstimateToInvoice}
+            onThermalNotice={(msg) => setNoticeMsg(msg)}
+            onClose={() => setEstimatePrintState(null)}
           />
 
           {/* BottomSheet Pembayaran / Pelunasan Tagihan */}

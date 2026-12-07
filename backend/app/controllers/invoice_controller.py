@@ -21,6 +21,10 @@ from app.schemas.invoice_schema import (
     CustomerInvoiceResponse,
     CustomerInvoiceSummaryResponse,
     InvoiceStatus,
+    PriceEstimateCreate,
+    PriceEstimateListResponse,
+    PriceEstimateMarkConvertedPayload,
+    PriceEstimateResponse,
     RecurringFrequency,
 )
 from app.services.entitlement_service import get_effective_permissions
@@ -37,6 +41,13 @@ from app.services.invoice_service import (
     serialize_customer_invoice,
 )
 from app.services.pos_finance_helpers import client_ip, require_user_tenant_id
+from app.services.price_estimate_service import (
+    create_price_estimate,
+    delete_price_estimate,
+    get_price_estimate_detail,
+    list_price_estimates,
+    mark_price_estimate_converted,
+)
 
 router = APIRouter(prefix="/api/v1/invoices", tags=["CustomerInvoices"])
 
@@ -235,6 +246,95 @@ async def import_customer_invoices_endpoint(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
+
+
+@router.get("/estimates", response_model=PriceEstimateListResponse)
+def list_price_estimates_endpoint(
+    q: Optional[str] = Query(default=None, max_length=120),
+    limit: int = Query(default=100, ge=1, le=300),
+    current_user: User = Depends(_require_invoice_permission("view")),
+    db: Session = Depends(get_db),
+) -> PriceEstimateListResponse:
+    tenant_id = require_user_tenant_id(current_user)
+    return list_price_estimates(db, tenant_id=tenant_id, q=q, limit=limit)
+
+
+@router.post(
+    "/estimates",
+    response_model=PriceEstimateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_price_estimate_endpoint(
+    request: Request,
+    payload: PriceEstimateCreate,
+    current_user: User = Depends(_require_invoice_permission("create_edit")),
+    db: Session = Depends(get_db),
+) -> PriceEstimateResponse:
+    tenant_id = require_user_tenant_id(current_user)
+    return create_price_estimate(
+        db,
+        tenant_id=tenant_id,
+        current_user=current_user,
+        payload=payload,
+        ip_address=client_ip(request),
+    )
+
+
+@router.get("/estimates/{estimate_public_id}", response_model=PriceEstimateResponse)
+def get_price_estimate_detail_endpoint(
+    estimate_public_id: str,
+    current_user: User = Depends(_require_invoice_permission("view")),
+    db: Session = Depends(get_db),
+) -> PriceEstimateResponse:
+    tenant_id = require_user_tenant_id(current_user)
+    return get_price_estimate_detail(
+        db,
+        tenant_id=tenant_id,
+        estimate_public_id=estimate_public_id,
+    )
+
+
+@router.patch(
+    "/estimates/{estimate_public_id}/mark-converted",
+    response_model=PriceEstimateResponse,
+)
+def mark_price_estimate_converted_endpoint(
+    estimate_public_id: str,
+    request: Request,
+    payload: PriceEstimateMarkConvertedPayload,
+    current_user: User = Depends(_require_invoice_permission("create_edit")),
+    db: Session = Depends(get_db),
+) -> PriceEstimateResponse:
+    tenant_id = require_user_tenant_id(current_user)
+    return mark_price_estimate_converted(
+        db,
+        tenant_id=tenant_id,
+        current_user=current_user,
+        estimate_public_id=estimate_public_id,
+        invoice_public_id=payload.invoice_public_id,
+        invoice_no=payload.invoice_no,
+        ip_address=client_ip(request),
+    )
+
+
+@router.delete(
+    "/estimates/{estimate_public_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_price_estimate_endpoint(
+    estimate_public_id: str,
+    request: Request,
+    current_user: User = Depends(_require_invoice_permission("create_edit")),
+    db: Session = Depends(get_db),
+) -> None:
+    tenant_id = require_user_tenant_id(current_user)
+    delete_price_estimate(
+        db,
+        tenant_id=tenant_id,
+        current_user=current_user,
+        estimate_public_id=estimate_public_id,
+        ip_address=client_ip(request),
+    )
 
 
 @router.get("/{public_id}", response_model=CustomerInvoiceResponse)

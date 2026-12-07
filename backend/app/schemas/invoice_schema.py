@@ -250,3 +250,81 @@ class CustomerInvoiceImportResponse(BaseModel):
     errors: List[CustomerInvoiceImportRowError] = []
     sample_invoices: List[str] = []
     message: str
+
+
+PriceEstimateStatus = Literal["draft", "converted"]
+
+
+class PriceEstimateItemInput(BaseModel):
+    item_name: str = Field(min_length=2, max_length=150)
+    item_notes: Optional[str] = Field(default=None, max_length=500)
+    item_type: InvoiceItemType = "goods"
+    qty: Decimal
+    unit: str = Field(default="unit", min_length=1, max_length=30)
+    unit_price: Decimal
+
+    @field_validator("qty", mode="before")
+    @classmethod
+    def _val_est_qty(cls, v: Any) -> Decimal:
+        return _parse_strict_decimal(v, field_name="qty", allow_zero=False)
+
+    @field_validator("unit_price", mode="before")
+    @classmethod
+    def _val_est_price(cls, v: Any) -> Decimal:
+        return _parse_strict_decimal(v, field_name="unit_price", allow_zero=True)
+
+
+class PriceEstimateCreate(BaseModel):
+    branch_id: Optional[str] = Field(default=None, max_length=36)
+    recipient_name: Optional[str] = Field(default=None, max_length=120)
+    recipient_whatsapp: Optional[str] = Field(default=None, max_length=30)
+    estimate_date: Optional[date] = None
+    valid_until: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    items: List[PriceEstimateItemInput] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate_estimate_dates(self) -> "PriceEstimateCreate":
+        if self.estimate_date and self.valid_until and self.valid_until < self.estimate_date:
+            raise ValueError(
+                "Tanggal berlaku sampai tidak boleh lebih awal dari tanggal perkiraan harga."
+            )
+        return self
+
+
+class PriceEstimateItemResponse(BaseModel):
+    id: int
+    item_name: str
+    item_notes: Optional[str] = None
+    item_type: InvoiceItemType
+    qty: Decimal
+    unit: str
+    unit_price: Decimal
+    subtotal: Decimal
+
+
+class PriceEstimateResponse(BaseModel):
+    public_id: str
+    branch_id: Optional[str] = None
+    estimate_no: str
+    recipient_name: Optional[str] = None
+    recipient_whatsapp: Optional[str] = None
+    estimate_date: date
+    valid_until: Optional[date] = None
+    total_amount: Decimal
+    notes: Optional[str] = None
+    status: PriceEstimateStatus
+    converted_invoice_public_id: Optional[str] = None
+    converted_invoice_no: Optional[str] = None
+    created_at: datetime
+    items: List[PriceEstimateItemResponse] = []
+
+
+class PriceEstimateListResponse(BaseModel):
+    items: List[PriceEstimateResponse]
+    total_count: int
+
+
+class PriceEstimateMarkConvertedPayload(BaseModel):
+    invoice_public_id: str = Field(min_length=8, max_length=36)
+    invoice_no: Optional[str] = Field(default=None, max_length=50)

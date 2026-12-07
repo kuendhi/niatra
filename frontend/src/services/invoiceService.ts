@@ -214,6 +214,60 @@ export interface CustomerInvoiceImportResultDto {
   message: string
 }
 
+export type PriceEstimateStatus = 'draft' | 'converted'
+
+export interface PriceEstimateItemInputPayload {
+  item_name: string
+  item_notes?: string | null
+  item_type: InvoiceItemType
+  qty: string
+  unit: string
+  unit_price: string
+}
+
+export interface PriceEstimateCreatePayload {
+  branch_id?: string | null
+  recipient_name?: string | null
+  recipient_whatsapp?: string | null
+  estimate_date?: string | null
+  valid_until?: string | null
+  notes?: string | null
+  items: PriceEstimateItemInputPayload[]
+}
+
+export interface PriceEstimateItemDto {
+  id: number
+  item_name: string
+  item_notes?: string | null
+  item_type: InvoiceItemType
+  qty: string
+  unit: string
+  unit_price: string
+  subtotal: string
+}
+
+export interface PriceEstimateDto {
+  public_id: string
+  branch_id: string | null
+  estimate_no: string
+  recipient_name: string | null
+  recipient_whatsapp: string | null
+  estimate_date: string
+  valid_until: string | null
+  total_amount: string
+  notes: string | null
+  status: PriceEstimateStatus
+  converted_invoice_public_id: string | null
+  converted_invoice_no: string | null
+  created_at: string
+  items: PriceEstimateItemDto[]
+}
+
+export interface PriceEstimateListResponseDto {
+  items: PriceEstimateDto[]
+  total_count: number
+}
+
 const CACHE_NAMESPACE = 'customers_kol' as const
 const CACHE_KEY_LIST = 'customer_invoices_list'
 const CACHE_KEY_SUMMARY = 'customer_invoices_summary'
@@ -537,6 +591,194 @@ export function buildInvoiceThermalReceiptPayload(
         subtotal_price: it.subtotal_price,
       })),
       created_at: invoice.created_at,
+    },
+  }
+}
+
+export async function getPriceEstimates(params?: {
+  q?: string
+  limit?: number
+}): Promise<PriceEstimateListResponseDto> {
+  const qs = new URLSearchParams()
+  if (params?.q) qs.set('q', params.q)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiRequest<PriceEstimateListResponseDto>(`/v1/invoices/estimates${suffix}`)
+}
+
+export async function createPriceEstimate(
+  payload: PriceEstimateCreatePayload,
+): Promise<PriceEstimateDto> {
+  return apiRequest<PriceEstimateDto>('/v1/invoices/estimates', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function markPriceEstimateConverted(
+  estimatePublicId: string,
+  invoicePublicId: string,
+  invoiceNo?: string | null,
+): Promise<PriceEstimateDto> {
+  return apiRequest<PriceEstimateDto>(
+    `/v1/invoices/estimates/${encodeURIComponent(estimatePublicId)}/mark-converted`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        invoice_public_id: invoicePublicId,
+        invoice_no: invoiceNo || null,
+      }),
+    },
+  )
+}
+
+export async function deletePriceEstimate(estimatePublicId: string): Promise<void> {
+  await apiRequest<void>(`/v1/invoices/estimates/${encodeURIComponent(estimatePublicId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function buildEstimateWhatsappText(
+  estimate: PriceEstimateDto,
+  vendorName: string,
+  vendorWhatsapp?: string | null,
+): string {
+  const safeVendorName = (vendorName || 'Niatra Farm').trim() || 'Niatra Farm'
+  const safeVendorContact = (vendorWhatsapp || '').trim()
+  const recipient = (estimate.recipient_name || '').trim() || 'Calon Pembeli / Umum'
+
+  const itemLines = estimate.items
+    .map((it, idx) => {
+      const base = `${idx + 1}. ${it.item_name} (${Number(it.qty)} ${it.unit} x ${formatRupiah(it.unit_price)}) = ${formatRupiah(it.subtotal)}`
+      return it.item_notes && it.item_notes.trim()
+        ? `${base}\n   Ket: ${it.item_notes.trim()}`
+        : base
+    })
+    .join('\n')
+
+  const lines: string[] = [
+    `*PERKIRAAN HARGA (BUKAN BUKTI BAYAR) — ${safeVendorName}*`,
+  ]
+  if (safeVendorContact) {
+    lines.push(`Kontak Outlet: ${safeVendorContact}`)
+  }
+  lines.push(
+    `No. Perkiraan: *${estimate.estimate_no}*`,
+    `Tanggal: ${formatTanggalId(estimate.estimate_date)}`,
+    `Untuk: *${recipient}*`,
+  )
+  if (estimate.valid_until) {
+    lines.push(`Berlaku Sampai: ${formatTanggalId(estimate.valid_until)}`)
+  }
+  lines.push(
+    '',
+    '*Rincian Perkiraan Item / Jasa:*',
+    itemLines,
+    '',
+    `Total Perkiraan Harga: *${formatRupiah(estimate.total_amount)}*`,
+  )
+  if (estimate.notes && estimate.notes.trim()) {
+    lines.push('', `Catatan: ${estimate.notes.trim()}`)
+  }
+  lines.push(
+    '',
+    '_Catatan: Dokumen ini hanya perkiraan / penawaran harga sementara, BUKAN bukti bayar dan belum dicatat sebagai transaksi._',
+  )
+  return lines.join('\n')
+}
+
+export function buildEstimateWhatsappUrl(
+  estimate: PriceEstimateDto,
+  vendorName: string,
+  vendorWhatsapp?: string | null,
+): string {
+  const message = encodeURIComponent(
+    buildEstimateWhatsappText(estimate, vendorName, vendorWhatsapp),
+  )
+  const phone = normalizeWhatsappNumber(estimate.recipient_whatsapp)
+  if (phone) {
+    return `https://wa.me/${phone}?text=${message}`
+  }
+  return `https://wa.me/?text=${message}`
+}
+
+export function buildEstimateThermalReceiptPayload(
+  estimate: PriceEstimateDto,
+  settings: PosBootstrapReceiptSettings | null,
+  fallbackFarmName: string,
+): ThermalReceiptBridgePayload {
+  const saleItems: PosSaleItemDto[] = estimate.items.map((it, idx) => ({
+    id: it.id || idx + 1,
+    source_mode: 'direct',
+    koi_item_id: null,
+    warehouse_id: null,
+    item_name: `${it.item_name}${it.item_notes && it.item_notes.trim() ? ` [${it.item_notes.trim()}]` : ''} (${Number(it.qty)} ${it.unit})`,
+    qty: Math.max(1, Math.round(Number(it.qty) || 1)),
+    unit_hpp: null,
+    unit_price: it.unit_price,
+    subtotal_hpp: null,
+    subtotal_price: it.subtotal,
+    source_module: 'price_estimate',
+    source_ref_id: estimate.estimate_no,
+    attachment_url: null,
+  }))
+
+  const farmName = settings?.farm_name || fallbackFarmName || 'Niatra Farm'
+  const waText = buildEstimateWhatsappText(estimate, farmName, settings?.store_whatsapp ?? null)
+  const recipient = (estimate.recipient_name || '').trim() || 'Calon Pembeli / Umum'
+
+  return {
+    paperSize: settings?.receipt_paper_size || '58mm',
+    farmName,
+    farmAddress: settings?.farm_address ?? null,
+    storeWhatsapp: settings?.store_whatsapp ?? null,
+    show_whatsapp: settings?.receipt_show_whatsapp ?? true,
+    headerNote: 'PERKIRAAN HARGA (BUKAN BUKTI BAYAR)',
+    footerNote: 'Estimasi/Penawaran sementara. Bukan bukti pembayaran sah.',
+    sale: {
+      public_id: estimate.public_id,
+      branch_id: estimate.branch_id || '',
+      client_request_id: estimate.public_id,
+      invoice_number: estimate.estimate_no,
+      sale_date: estimate.created_at || estimate.estimate_date,
+      customer_public_id: null,
+      customer_name: recipient,
+      customer_whatsapp: estimate.recipient_whatsapp,
+      shipping_recipient_name: null,
+      shipping_recipient_phone: null,
+      shipping_address: null,
+      shipping_provider: null,
+      shipping_fee: '0.00',
+      packing_name: null,
+      packing_fee: '0.00',
+      has_shipping: false,
+      shipping_payer: 'buyer',
+      packing_payer: 'buyer',
+      estimated_shipping_days: null,
+      shipping_date: null,
+      estimated_arrival_date: estimate.valid_until,
+      shipping_receipt_url: null,
+      subtotal_sales: estimate.total_amount,
+      discount_amount: '0.00',
+      dpp_amount: estimate.total_amount,
+      is_pkp_applied: false,
+      tax_percent: '0.00',
+      tax_amount: '0.00',
+      grand_total: estimate.total_amount,
+      total_hpp: null,
+      gross_profit: null,
+      payment_method: 'cash',
+      payment_account_id: null,
+      paid_amount: '0.00',
+      remaining_debt: '0.00',
+      due_date: estimate.valid_until,
+      payment_status: 'unpaid',
+      notes: estimate.notes,
+      attachment_url: null,
+      whatsapp_receipt_text: waText,
+      can_view_cost: false,
+      items: saleItems,
+      created_at: estimate.created_at,
     },
   }
 }
