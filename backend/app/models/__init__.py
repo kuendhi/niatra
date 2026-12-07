@@ -34,11 +34,14 @@ from app.models.tenant import Tenant
 from app.models.tenant_entitlement import (
     AddonCatalogItem,
     AddonPurchaseOrder,
+    RentalPricingRule,
     SubscriptionPlan,
     SubscriptionPlanFeature,
     TenantAddon,
+    TenantBillingPayment,
     TenantRole,
     TenantRolePermission,
+    VendorRentalContract,
 )
 from app.models.tenant_integration import (
     TenantAiProvider,
@@ -79,6 +82,7 @@ __all__ = [
     "RecurringInvoice",
     "RecurringSchedule",
     "RefreshToken",
+    "RentalPricingRule",
     "SalesItem",
     "SalesTransaction",
     "StockOpnameItem",

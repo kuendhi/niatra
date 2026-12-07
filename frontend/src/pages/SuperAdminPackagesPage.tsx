@@ -72,8 +72,8 @@ export function SuperAdminPackagesPage() {
   const [formPlanName, setFormPlanName] = useState('')
   const [formBadgeLabel, setFormBadgeLabel] = useState('')
   const [formDescription, setFormDescription] = useState('')
-  const [formMonthlyPrice, setFormMonthlyPrice] = useState('99000')
-  const [formYearlyPrice, setFormYearlyPrice] = useState('990000')
+  const [formMonthlyPrice, setFormMonthlyPrice] = useState('50000')
+  const [formYearlyPrice, setFormYearlyPrice] = useState('500000')
   const [formMaxBranches, setFormMaxBranches] = useState('1')
   const [formSortOrder, setFormSortOrder] = useState('40')
   const [formInheritsCore, setFormInheritsCore] = useState(true)
@@ -89,7 +89,7 @@ export function SuperAdminPackagesPage() {
   const [addonCategoryInput, setAddonCategoryInput] = useState('umum')
   const [addonStatusInput, setAddonStatusInput] = useState<'tersedia' | 'rencana_addon'>('rencana_addon')
   const [addonRuntimeInput, setAddonRuntimeInput] = useState('')
-  const [addonPriceInput, setAddonPriceInput] = useState('50000')
+  const [addonPriceInput, setAddonPriceInput] = useState('25000')
   const [addonSummaryInput, setAddonSummaryInput] = useState('')
   const [addonSortInput, setAddonSortInput] = useState('130')
   const [addonIsActiveInput, setAddonIsActiveInput] = useState(true)
@@ -134,8 +134,8 @@ export function SuperAdminPackagesPage() {
     setFormPlanName('')
     setFormBadgeLabel('')
     setFormDescription('')
-    setFormMonthlyPrice('149000')
-    setFormYearlyPrice('1490000')
+    setFormMonthlyPrice('50000')
+    setFormYearlyPrice('500000')
     setFormMaxBranches('1')
     setFormSortOrder(String((plans.length + 1) * 10))
     setFormInheritsCore(true)
@@ -200,7 +200,7 @@ export function SuperAdminPackagesPage() {
     setAddonCategoryInput('budidaya')
     setAddonStatusInput('rencana_addon')
     setAddonRuntimeInput('')
-    setAddonPriceInput('50000')
+    setAddonPriceInput('25000')
     setAddonSummaryInput('')
     setAddonSortInput(String(100 + (catalogAddons.length + 1) * 10))
     setAddonIsActiveInput(true)
@@ -538,7 +538,7 @@ export function SuperAdminPackagesPage() {
                     id="pkg-monthly"
                     value={formMonthlyPrice}
                     onChange={setFormMonthlyPrice}
-                    placeholder="99000"
+                    placeholder="50000"
                     className="min-h-[44px]"
                   />
                 </div>
@@ -551,7 +551,7 @@ export function SuperAdminPackagesPage() {
                     id="pkg-yearly"
                     value={formYearlyPrice}
                     onChange={setFormYearlyPrice}
-                    placeholder="990000"
+                    placeholder="500000"
                     className="min-h-[44px]"
                   />
                 </div>
@@ -899,9 +899,12 @@ export function SuperAdminPackagesPage() {
                     id="cat-price"
                     value={addonPriceInput}
                     onChange={setAddonPriceInput}
-                    placeholder="50000"
+                    placeholder="10000 - 50000"
                     className="min-h-[44px]"
                   />
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Standar berjenjang: Rp 10.000–Rp 50.000/bln (ringan 10–15rb, menengah 20–30rb, kompleks 35–50rb).
+                  </p>
                 </div>
 
                 <div className="flex flex-col gap-1 sm:col-span-2">

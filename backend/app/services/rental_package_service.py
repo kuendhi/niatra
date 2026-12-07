@@ -69,7 +69,7 @@ DEFAULT_RENTAL_RULES_SEED: List[Dict[str, Any]] = [
         "rule_name": "Tarif Khusus Mode Toko Kelontong (1 Bulan)",
         "duration_code": "1_month",
         "duration_days": 30,
-        "price_amount": Decimal("-20000.00"),
+        "price_amount": Decimal("-10000.00"),
         "terms_note": "Penyesuaian hemat paket kasir ritel Toko Kelontong tanpa modul budidaya.",
     },
     {
@@ -78,7 +78,7 @@ DEFAULT_RENTAL_RULES_SEED: List[Dict[str, Any]] = [
         "rule_name": "Paket Lengkap Petani Koi (1 Tahun Hemat)",
         "duration_code": "1_year",
         "duration_days": 365,
-        "price_amount": Decimal("-150000.00"),
+        "price_amount": Decimal("-50000.00"),
         "terms_note": "Potongan berlangganan tahunan untuk Petani Koi aktif.",
     },
     {
@@ -87,7 +87,7 @@ DEFAULT_RENTAL_RULES_SEED: List[Dict[str, Any]] = [
         "rule_name": "Bundel Multi-Cabang (3 Bulan)",
         "duration_code": "3_months",
         "duration_days": 90,
-        "price_amount": Decimal("200000.00"),
+        "price_amount": Decimal("80000.00"),
         "terms_note": "Tarif bundel hemat Add-On Multi-Cabang per 3 bulan.",
     },
 ]

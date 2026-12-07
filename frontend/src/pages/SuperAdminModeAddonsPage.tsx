@@ -1007,12 +1007,12 @@ export function SuperAdminModeAddonsPage() {
                       {(plans.length > 0
                         ? plans.filter((p) => p.is_active !== false)
                         : [
-                            { plan_code: 'BASIC', name: 'Paket Basic', monthly_price: '99000.00' },
-                            { plan_code: 'BISNIS', name: 'Paket Bisnis', monthly_price: '199000.00' },
+                            { plan_code: 'BASIC', name: 'Paket Basic', monthly_price: '50000.00' },
+                            { plan_code: 'BISNIS', name: 'Paket Bisnis', monthly_price: '95000.00' },
                             {
                               plan_code: 'TANI_BUDIDAYA',
                               name: 'Paket Tani & Budidaya',
-                              monthly_price: '299000.00',
+                              monthly_price: '125000.00',
                             },
                           ]
                       ).map((p) => (

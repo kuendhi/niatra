@@ -31,7 +31,7 @@ export function SuperAdminDueMonitoringPage() {
   const [submittingId, setSubmittingId] = useState<string | null>(null)
 
   // Form Konfirmasi Bayar & Perpanjang (per vendor yang dibuka)
-  const [payAmount, setPayAmount] = useState('99000')
+  const [payAmount, setPayAmount] = useState('50000')
   const [payDuration, setPayDuration] = useState<RentalDurationCode>('1_month')
   const [payCustomDays, setPayCustomDays] = useState('30')
   const [payMethod, setPayMethod] = useState('transfer')
@@ -69,7 +69,7 @@ export function SuperAdminDueMonitoringPage() {
       return
     }
     setExpandedId(item.tenant_public_id)
-    setPayAmount(String(Math.round(Number(item.due_amount || 99000))))
+    setPayAmount(String(Math.round(Number(item.due_amount || 50000))))
     setPayDuration('1_month')
     setPayCustomDays('30')
     setPayMethod('transfer')

@@ -190,10 +190,10 @@ def main() -> int:
         assert "palawija_cultivation" not in items_by_code
 
         mb_opts = {o["duration_code"]: o for o in items_by_code["multi_branch"]["duration_options"]}
-        assert Decimal(str(mb_opts["1_month"]["final_price"])) == Decimal("75000.00")
-        assert Decimal(str(mb_opts["3_months"]["list_price"])) == Decimal("225000.00")
-        assert Decimal(str(mb_opts["3_months"]["final_price"])) == Decimal("200000.00")
-        assert Decimal(str(mb_opts["3_months"]["discount_amount"])) == Decimal("25000.00")
+        assert Decimal(str(mb_opts["1_month"]["final_price"])) == Decimal("30000.00")
+        assert Decimal(str(mb_opts["3_months"]["list_price"])) == Decimal("90000.00")
+        assert Decimal(str(mb_opts["3_months"]["final_price"])) == Decimal("80000.00")
+        assert Decimal(str(mb_opts["3_months"]["discount_amount"])) == Decimal("10000.00")
         assert mb_opts["3_months"]["product_ref"] == "niatra.addon.multi_branch.3_months"
 
         # 2. Katalog outlet override grocery_store tidak menampilkan add-on kolam/budidaya ikan
@@ -247,7 +247,7 @@ def main() -> int:
                 "addon_code": "public_marketplace",
                 "duration_code": "1_month",
                 "payment_status": "paid",
-                "paid_amount": "10000.00",
+                "paid_amount": "5000.00",
             },
         )
         assert bad_underpay.status_code == 400, bad_underpay.text
@@ -274,7 +274,7 @@ def main() -> int:
         assert pend_json["order"]["payment_status"] == "pending"
         assert pend_json["countdown_status"] == "inactive"
         assert pend_json["days_remaining"] == 0
-        assert Decimal(str(pend_json["order"]["total_price"])) == Decimal("50000.00")
+        assert Decimal(str(pend_json["order"]["total_price"])) == Decimal("10000.00")
 
         conf_res = client_a.post(
             f"/api/v1/settings/addons/orders/{order_pub}/confirm",
@@ -321,7 +321,7 @@ def main() -> int:
         assert mb_res.status_code == 201, mb_res.text
         mb_json = mb_res.json()
         assert mb_json["days_remaining"] == 90
-        assert Decimal(str(mb_json["order"]["total_price"])) == Decimal("200000.00")
+        assert Decimal(str(mb_json["order"]["total_price"])) == Decimal("80000.00")
 
         mb_dup = client_a.post(
             "/api/v1/settings/addons/purchase",

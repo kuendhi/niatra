@@ -206,7 +206,7 @@ def resolve_tenant_due_amount(db: Session, tenant: Tenant) -> Decimal:
     ).scalar_one_or_none()
     if plan is not None:
         return _q2(plan.monthly_price)
-    return Decimal("99000.00")
+    return Decimal("50000.00")
 
 
 def serialize_billing_payment(row: TenantBillingPayment) -> Dict[str, Any]:

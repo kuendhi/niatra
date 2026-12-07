@@ -37,7 +37,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "tersedia",
         "is_core": True,
         "runtime_addon_code": "core_erp",
-        "monthly_price": Decimal("99000.00"),
+        "monthly_price": Decimal("50000.00"),
         "summary": "Penjualan harian, wizard transaksi, kartu stok, gudang, piutang KOL, mode offline & cetak thermal.",
         "description": (
             "Paket utama operasional harian: Kasir POS, Wizard Penjualan ramah HP, pelindung harga modal "
@@ -84,7 +84,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "tersedia",
         "is_core": False,
         "runtime_addon_code": "multi_branch",
-        "monthly_price": Decimal("75000.00"),
+        "monthly_price": Decimal("30000.00"),
         "summary": "Kelola cabang ke-2 dan seterusnya, transfer stok antarcabang & pantau omzet tiap cabang.",
         "description": (
             "Tambah cabang/outlet baru, pisahkan stok dan transaksi per cabang, lakukan transfer barang antarcabang, "
@@ -99,7 +99,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "tersedia",
         "is_core": False,
         "runtime_addon_code": "pond_management",
-        "monthly_price": Decimal("75000.00"),
+        "monthly_price": Decimal("40000.00"),
         "summary": "Data kolam, tebar bibit/ikan, pakan harian kolam, ukur kualitas air & catatan karantina.",
         "description": (
             "Catat kondisi kolam (kapasitas, status, panen), pemberian pakan harian, biaya perawatan/obat air, "
@@ -114,7 +114,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "tersedia",
         "is_core": False,
         "runtime_addon_code": "public_marketplace",
-        "monthly_price": Decimal("50000.00"),
+        "monthly_price": Decimal("10000.00"),
         "summary": "Etalase online publik dengan privasi 2 lapis agar calon pembeli bisa melihat stok pilihan.",
         "description": (
             "Aktifkan toko publik yang hanya menampilkan item/koi berstatus TERSEDIA dan diizinkan tampil online, "
@@ -129,7 +129,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "tersedia",
         "is_core": False,
         "runtime_addon_code": "ai_assistant",
-        "monthly_price": Decimal("65000.00"),
+        "monthly_price": Decimal("25000.00"),
         "summary": "Bantu rekap catatan harian, input transaksi lewat suara/chat & ringkasan usaha harian.",
         "description": (
             "Asisten pintar berbahasa Indonesia sehari-hari untuk membantu petani mencatat penjualan, "
@@ -144,7 +144,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "rencana_addon",
         "is_core": False,
         "runtime_addon_code": None,
-        "monthly_price": Decimal("60000.00"),
+        "monthly_price": Decimal("35000.00"),
         "summary": "Data karyawan lengkap, jadwal absen harian, kasbon & slip gaji otomatis ke pembukuan.",
         "description": (
             "Rencana Add-On SDM: pencatatan data pegawai, absensi harian lapangan/kolam, uang makan/lembur, "
@@ -159,7 +159,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "rencana_addon",
         "is_core": False,
         "runtime_addon_code": None,
-        "monthly_price": Decimal("55000.00"),
+        "monthly_price": Decimal("20000.00"),
         "summary": "Inventaris pompa, blower, kendaraan, bangunan kolam & penyusutan aset tetap SAK.",
         "description": (
             "Rencana Add-On Aset Tetap: daftar aset bernilai besar (lahan, konstruksi kolam, mesin aerator, kendaraan), "
@@ -174,7 +174,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "rencana_addon",
         "is_core": False,
         "runtime_addon_code": "pond_management",
-        "monthly_price": Decimal("65000.00"),
+        "monthly_price": Decimal("30000.00"),
         "summary": "Kontrak keeping/penitipan koi milik pelanggan, tarif sewa kolam & laporan foto perkembangan.",
         "description": (
             "Rencana Add-On Keeping: pencatatan ikan titipan per pemilik, masa keeping, tagihan rutin keeping/sewa kolam, "
@@ -189,7 +189,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "rencana_addon",
         "is_core": False,
         "runtime_addon_code": "pond_management",
-        "monthly_price": Decimal("75000.00"),
+        "monthly_price": Decimal("50000.00"),
         "summary": "Siklus pemijahan (breeding), grading ukuran burayak, mortalitas & hitung HPP panen per kolam.",
         "description": (
             "Rencana Add-On Budidaya Lanjutan: lacak indukan & batch pemijahan, rasio konversi pakan (FCR), "
@@ -204,7 +204,7 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "availability_status": "rencana_addon",
         "is_core": False,
         "runtime_addon_code": None,
-        "monthly_price": Decimal("75000.00"),
+        "monthly_price": Decimal("40000.00"),
         "summary": "Petak lahan/blok tanam, jadwal tanam-pupuk-panen palawija & hitung biaya produksi per petak.",
         "description": (
             "Rencana Add-On Pertanian & Palawija: manajemen blok lahan, catatan bibit, pemupukan, penyemprotan, "
@@ -224,8 +224,8 @@ DEFAULT_PACKAGES_SEED: List[Dict[str, Any]] = [
             "Cocok untuk toko atau petani pemula dengan 1 cabang. Sudah termasuk Kasir POS, Gudang & Stok, "
             "Kuitansi/Perkiraan Harga, Piutang KOL, Pembukuan SAK & Pajak, serta Hak Akses Staf."
         ),
-        "monthly_price": Decimal("99000.00"),
-        "yearly_price": Decimal("990000.00"),
+        "monthly_price": Decimal("50000.00"),
+        "yearly_price": Decimal("500000.00"),
         "default_max_branches": 1,
         "inherits_core": True,
         "is_recommended": False,
@@ -244,8 +244,8 @@ DEFAULT_PACKAGES_SEED: List[Dict[str, Any]] = [
             "Untuk usaha berkembang dengan banyak cabang & staf. Mewarisi seluruh fitur Paket Basic ditambah "
             "Multi-Cabang (s/d 3 cabang), Etalase Online, Asisten AI, serta akses roadmap SDM & Aset Tetap."
         ),
-        "monthly_price": Decimal("199000.00"),
-        "yearly_price": Decimal("1990000.00"),
+        "monthly_price": Decimal("95000.00"),
+        "yearly_price": Decimal("950000.00"),
         "default_max_branches": 3,
         "inherits_core": True,
         "is_recommended": True,
@@ -269,8 +269,8 @@ DEFAULT_PACKAGES_SEED: List[Dict[str, Any]] = [
             "Paket terlengkap untuk peternak ikan koi, pengelola kolam keeping/budidaya, dan usaha tani terpadu. "
             "Mewarisi fitur Basic & Bisnis ditambah Manajemen Kolam aktif serta add-on Budidaya & Palawija."
         ),
-        "monthly_price": Decimal("299000.00"),
-        "yearly_price": Decimal("2990000.00"),
+        "monthly_price": Decimal("125000.00"),
+        "yearly_price": Decimal("1250000.00"),
         "default_max_branches": 5,
         "inherits_core": True,
         "is_recommended": False,

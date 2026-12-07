@@ -1,5 +1,6 @@
 import sys
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import List, Optional
 
@@ -36,6 +37,7 @@ from app.models import (
     ReceivablePayment,
     RecurringInvoice,
     RecurringSchedule,
+    RentalPricingRule,
     SalesItem,
     SalesTransaction,
     StockOpnameItem,
@@ -63,7 +65,11 @@ from app.services.accounting_service import (
     reconcile_sak_journals_task46a,
 )
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
-from app.services.package_catalog_service import ensure_default_packages_and_addons
+from app.services.package_catalog_service import (
+    ADDON_CATALOG_SEED,
+    DEFAULT_PACKAGES_SEED,
+    ensure_default_packages_and_addons,
+)
 from app.services.inventory_service import get_or_create_default_warehouse
 from app.services.security_utils import hash_password, utcnow, verify_password
 from app.services.superadmin_sync_service import (
@@ -1108,6 +1114,78 @@ def _ensure_phase81a_addon_store_columns() -> None:
             )
 
 
+def _ensure_phase82a_tiered_pricing() -> None:
+    """Sinkronkan harga bawaan Paket Basic (50rb) & Add-On (10rb-50rb) secara idempoten."""
+    legacy_addon_prices = {
+        "core_erp": (Decimal("99000.00"), Decimal("50000.00")),
+        "multi_branch": (Decimal("75000.00"), Decimal("30000.00")),
+        "pond_management": (Decimal("75000.00"), Decimal("40000.00")),
+        "public_marketplace": (Decimal("50000.00"), Decimal("10000.00")),
+        "ai_assistant": (Decimal("65000.00"), Decimal("25000.00")),
+        "employee_payroll": (Decimal("60000.00"), Decimal("35000.00")),
+        "fixed_asset_management": (Decimal("55000.00"), Decimal("20000.00")),
+        "fish_keeping": (Decimal("65000.00"), Decimal("30000.00")),
+        "fish_cultivation": (Decimal("75000.00"), Decimal("50000.00")),
+        "palawija_cultivation": (Decimal("75000.00"), Decimal("40000.00")),
+    }
+    legacy_plan_prices = {
+        "BASIC": (
+            Decimal("99000.00"),
+            Decimal("990000.00"),
+            Decimal("50000.00"),
+            Decimal("500000.00"),
+        ),
+        "BISNIS": (
+            Decimal("199000.00"),
+            Decimal("1990000.00"),
+            Decimal("95000.00"),
+            Decimal("950000.00"),
+        ),
+        "TANI_BUDIDAYA": (
+            Decimal("299000.00"),
+            Decimal("2990000.00"),
+            Decimal("125000.00"),
+            Decimal("1250000.00"),
+        ),
+    }
+    legacy_rule_prices = {
+        ("mode", "grocery_store", "1_month"): (Decimal("-20000.00"), Decimal("-10000.00")),
+        ("mode", "koi_farm", "1_year"): (Decimal("-150000.00"), Decimal("-50000.00")),
+        ("addon", "multi_branch", "3_months"): (Decimal("200000.00"), Decimal("80000.00")),
+    }
+
+    _ = (ADDON_CATALOG_SEED, DEFAULT_PACKAGES_SEED)
+    with SessionLocal() as db:
+        changed = False
+        for cat in db.execute(select(AddonCatalogItem)).scalars().all():
+            pair = legacy_addon_prices.get(cat.addon_code)
+            if pair is not None and Decimal(cat.monthly_price) == pair[0]:
+                cat.monthly_price = pair[1]
+                changed = True
+
+        for plan in db.execute(select(SubscriptionPlan)).scalars().all():
+            quad = legacy_plan_prices.get(plan.plan_code)
+            if (
+                quad is not None
+                and Decimal(plan.monthly_price) == quad[0]
+                and Decimal(plan.yearly_price) == quad[1]
+            ):
+                plan.monthly_price = quad[2]
+                plan.yearly_price = quad[3]
+                changed = True
+
+        for rule in db.execute(select(RentalPricingRule)).scalars().all():
+            r_pair = legacy_rule_prices.get(
+                (rule.scope_type, rule.scope_target, rule.duration_code)
+            )
+            if r_pair is not None and Decimal(rule.price_amount) == r_pair[0]:
+                rule.price_amount = r_pair[1]
+                changed = True
+
+        if changed:
+            db.commit()
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1143,6 +1221,7 @@ def run_migrations() -> None:
     _ensure_phase74a_branch_business_mode_column()
     _ensure_phase75a_billing_grace_columns()
     _ensure_phase81a_addon_store_columns()
+    _ensure_phase82a_tiered_pricing()
     _ensure_all_tenants_coa()
 
 
