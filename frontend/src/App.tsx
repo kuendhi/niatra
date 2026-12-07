@@ -1,4 +1,5 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { DevicePermissionWaterfallPrompt } from './components/DevicePermissionWaterfallPrompt'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AccountProfilePage } from './pages/AccountProfilePage'
 import { AiRecapLogPage } from './pages/AiRecapLogPage'
@@ -553,6 +554,7 @@ export function App() {
           />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        <DevicePermissionWaterfallPrompt />
       </BrowserRouter>
       </SyncProvider>
     </AuthProvider>

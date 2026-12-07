@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
+import { DevicePermissionsCard } from '../../components/DevicePermissionsCard'
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
 
@@ -255,6 +256,8 @@ export function SettingsHubPage() {
           {renderSection('Umum & Akses', generalCards)}
           {renderSection('Operasional', operationalCards)}
           {isOwner && renderSection('Integrasi Vendor (Khusus Owner)', integrationCards)}
+
+          <DevicePermissionsCard />
         </div>
       )}
     </AppShell>

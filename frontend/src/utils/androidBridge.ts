@@ -1474,8 +1474,21 @@ export function requestAndroidBarcodeScan(timeoutMs = 60000): Promise<AndroidBar
   })
 }
 
-export type DevicePermissionKey = 'gps' | 'camera' | 'microphone' | 'gallery_storage'
+export type DevicePermissionKey =
+  | 'gps'
+  | 'camera'
+  | 'gallery_storage'
+  | 'microphone'
+  | 'bluetooth'
 export type DevicePermissionState = 'granted' | 'denied' | 'prompt' | 'unsupported'
+
+export const WATERFALL_PERMISSION_ORDER: DevicePermissionKey[] = [
+  'gps',
+  'camera',
+  'gallery_storage',
+  'microphone',
+  'bluetooth',
+]
 
 export interface DevicePermissionAuditItem {
   key: DevicePermissionKey
@@ -1484,6 +1497,16 @@ export interface DevicePermissionAuditItem {
   status: DevicePermissionState
   guidance: string
 }
+
+export interface WaterfallPermissionStepResult {
+  key: DevicePermissionKey
+  label: string
+  previousStatus: DevicePermissionState
+  nextStatus: DevicePermissionState
+  skipped: boolean
+}
+
+const INITIAL_WATERFALL_STORAGE_KEY = 'niatra_permission_waterfall_done_v1'
 
 const PERMISSION_META: Record<
   DevicePermissionKey,
@@ -1501,17 +1524,23 @@ const PERMISSION_META: Record<
     guidance:
       'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Kamera agar pemindai & foto langsung bekerja.',
   },
+  gallery_storage: {
+    label: 'Galeri Foto & Penyimpanan PDF',
+    purpose: 'Pilih gambar QRIS/bukti bayar dari galeri & simpan file kuitansi PDF A4.',
+    guidance:
+      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Foto/Media & Penyimpanan File.',
+  },
   microphone: {
     label: 'Mikrofon (Input Suara)',
     purpose: 'Catat transaksi, keterangan item, & catatan kuitansi lewat suara.',
     guidance:
       'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Mikrofon untuk dikte suara.',
   },
-  gallery_storage: {
-    label: 'Galeri Foto & Penyimpanan PDF',
-    purpose: 'Pilih gambar QRIS/bukti bayar dari galeri & simpan file kuitansi PDF A4.',
+  bluetooth: {
+    label: 'Bluetooth (Printer Thermal)',
+    purpose: 'Cetak struk belanja & kuitansi langsung ke printer Bluetooth 58mm/80mm.',
     guidance:
-      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Foto/Media & Penyimpanan File.',
+      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Perangkat Terdekat / Bluetooth.',
   },
 }
 
@@ -1552,6 +1581,89 @@ async function queryWebPermission(
   return null
 }
 
+function resolveBridgeAllPermissionMap(
+  allMap: Record<string, unknown> | null,
+  key: DevicePermissionKey,
+): DevicePermissionState | null {
+  if (!allMap) return null
+  const aliasKeys: Record<DevicePermissionKey, string[]> = {
+    gps: ['gps', 'location', 'fine_location'],
+    camera: ['camera'],
+    gallery_storage: ['gallery_storage', 'storage', 'media', 'gallery', 'photos'],
+    microphone: ['microphone', 'mic', 'record_audio', 'audio'],
+    bluetooth: ['bluetooth', 'bluetooth_connect', 'nearby_devices', 'printer'],
+  }
+  for (const k of aliasKeys[key]) {
+    if (k in allMap) {
+      const norm = normalizeBridgePermissionState(allMap[k])
+      if (norm) return norm
+    }
+  }
+  return null
+}
+
+function awaitNativePermissionCallback(
+  key: DevicePermissionKey,
+  timeoutMs = 8000,
+): { promise: Promise<DevicePermissionState | null>; cancel: () => void } {
+  let done = false
+  let timerId = 0
+  let prevHandler: ((result: unknown) => void) | undefined
+  let resolver: ((st: DevicePermissionState | null) => void) | null = null
+
+  const cleanup = () => {
+    if (timerId) window.clearTimeout(timerId)
+    if (typeof window !== 'undefined' && window.onNiatraPermissionResult === wrappedHandler) {
+      window.onNiatraPermissionResult = prevHandler
+    }
+  }
+
+  const finish = (st: DevicePermissionState | null) => {
+    if (done) return
+    done = true
+    cleanup()
+    resolver?.(st)
+  }
+
+  const wrappedHandler = (result: unknown) => {
+    try {
+      prevHandler?.(result)
+    } catch {
+      // Abaikan listener sebelumnya
+    }
+    if (result && typeof result === 'object') {
+      const rec = result as Record<string, unknown>
+      const evtKey = String(rec.permission || rec.key || rec.name || '').trim().toLowerCase()
+      const stateVal =
+        normalizeBridgePermissionState(rec.status ?? rec.granted ?? result) ?? null
+      if (!evtKey || evtKey === key || evtKey.includes(key.replace('_storage', ''))) {
+        finish(stateVal)
+        return
+      }
+      const mapped = resolveBridgeAllPermissionMap(rec, key)
+      if (mapped) {
+        finish(mapped)
+      }
+      return
+    }
+    const direct = normalizeBridgePermissionState(result)
+    if (direct) finish(direct)
+  }
+
+  const promise = new Promise<DevicePermissionState | null>((resolve) => {
+    resolver = resolve
+    if (typeof window === 'undefined') {
+      resolve(null)
+      return
+    }
+    prevHandler = window.onNiatraPermissionResult
+    window.onNiatraPermissionResult = wrappedHandler
+    timerId = window.setTimeout(() => finish(null), timeoutMs)
+  })
+
+  return { promise, cancel: cleanup }
+}
+
 export async function checkDevicePermission(
   key: DevicePermissionKey,
 ): Promise<DevicePermissionState> {
@@ -1562,8 +1674,7 @@ export async function checkDevicePermission(
     if (isAndroidHybridApp() && bridge) {
       if (typeof bridge.checkAllPermissions === 'function') {
         const allMap = parseJsonObjectSafe<Record<string, unknown>>(bridge.checkAllPermissions())
-        const val = allMap?.[key] ?? allMap?.[key === 'gallery_storage' ? 'storage' : key]
-        const norm = normalizeBridgePermissionState(val)
+        const norm = resolveBridgeAllPermissionMap(allMap, key)
         if (norm) return norm
       }
       if (typeof bridge.checkPermissionStatus === 'function') {
@@ -1598,7 +1709,16 @@ export async function checkDevicePermission(
     }
     return (await queryWebPermission('microphone')) ?? 'prompt'
   }
+  if (key === 'bluetooth') {
+    if (!isAndroidHybridApp()) return 'unsupported'
+    const pInfo = getAndroidPrinterInfo()
+    if (pInfo) return pInfo.permissionGranted ? 'granted' : 'prompt'
+    return 'prompt'
+  }
 
+  if (isAndroidHybridApp() && typeof window.NiatraBridge?.requestPermission === 'function') {
+    return 'prompt'
+  }
   return 'granted'
 }
 
@@ -1610,9 +1730,21 @@ export async function requestDevicePermission(
   try {
     const bridge = window.NiatraBridge
     if (isAndroidHybridApp() && typeof bridge?.requestPermission === 'function') {
+      const waiter = awaitNativePermissionCallback(key, 6500)
       const raw = bridge.requestPermission(key)
-      const norm = normalizeBridgePermissionState(raw)
-      if (norm) return norm
+      const immediateNorm = normalizeBridgePermissionState(raw)
+      if (immediateNorm && immediateNorm !== 'prompt') {
+        waiter.cancel()
+        return immediateNorm
+      }
+      if (raw === false) {
+        waiter.cancel()
+      } else {
+        const asyncNorm = await waiter.promise
+        if (asyncNorm) return asyncNorm
+        const rechecked = await checkDevicePermission(key)
+        if (rechecked !== 'prompt') return rechecked
+      }
     }
   } catch {
     // Fallback ke prompt Web/WebView
@@ -1647,7 +1779,7 @@ export async function requestDevicePermission(
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         return 'denied'
       }
-      return 'unsupported'
+      return 'prompt'
     }
   }
 
@@ -1661,9 +1793,16 @@ export async function requestDevicePermission(
         if (err instanceof DOMException && err.name === 'NotAllowedError') {
           return 'denied'
         }
+        return 'prompt'
       }
     }
     return hasAndroidNativeSpeechBridge() ? 'prompt' : 'unsupported'
+  }
+
+  if (key === 'bluetooth') {
+    if (!isAndroidHybridApp()) return 'unsupported'
+    const info = getAndroidPrinterInfo()
+    return info?.permissionGranted ? 'granted' : 'denied'
   }
 
   return 'granted'
@@ -1698,15 +1837,81 @@ export async function ensureDevicePermissionBeforeFeature(
 }
 
 export async function auditAllDevicePermissions(): Promise<DevicePermissionAuditItem[]> {
-  const keys: DevicePermissionKey[] = ['gps', 'camera', 'microphone', 'gallery_storage']
-  const states = await Promise.all(keys.map((k) => checkDevicePermission(k)))
-  return keys.map((k, idx) => ({
+  const states = await Promise.all(WATERFALL_PERMISSION_ORDER.map((k) => checkDevicePermission(k)))
+  return WATERFALL_PERMISSION_ORDER.map((k, idx) => ({
     key: k,
     label: PERMISSION_META[k].label,
     purpose: PERMISSION_META[k].purpose,
     status: states[idx],
     guidance: PERMISSION_META[k].guidance,
   }))
+}
+
+export async function runWaterfallDevicePermissions(options?: {
+  onlyKeys?: DevicePermissionKey[]
+  onStepStart?: (item: DevicePermissionAuditItem, index: number, total: number) => void
+  onStepFinish?: (step: WaterfallPermissionStepResult) => void
+}): Promise<{ items: DevicePermissionAuditItem[]; results: WaterfallPermissionStepResult[] }> {
+  const initialItems = await auditAllDevicePermissions()
+  const filterSet = options?.onlyKeys ? new Set(options.onlyKeys) : null
+  const queue = initialItems.filter(
+    (item) => item.status === 'prompt' && (!filterSet || filterSet.has(item.key)),
+  )
+
+  const results: WaterfallPermissionStepResult[] = initialItems
+    .filter((item) => item.status !== 'prompt')
+    .map((item) => ({
+      key: item.key,
+      label: item.label,
+      previousStatus: item.status,
+      nextStatus: item.status,
+      skipped: true,
+    }))
+
+  for (let i = 0; i < queue.length; i += 1) {
+    const item = queue[i]
+    options?.onStepStart?.(item, i, queue.length)
+    let nextStatus: DevicePermissionState = item.status
+    try {
+      nextStatus = await requestDevicePermission(item.key)
+    } catch {
+      nextStatus = 'prompt'
+    }
+    const stepResult: WaterfallPermissionStepResult = {
+      key: item.key,
+      label: item.label,
+      previousStatus: item.status,
+      nextStatus,
+      skipped: false,
+    }
+    results.push(stepResult)
+    options?.onStepFinish?.(stepResult)
+
+    if (i < queue.length - 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 180))
+    }
+  }
+
+  const finalItems = await auditAllDevicePermissions()
+  return { items: finalItems, results }
+}
+
+export function hasShownInitialPermissionWaterfall(): boolean {
+  if (typeof window === 'undefined') return true
+  try {
+    return window.localStorage.getItem(INITIAL_WATERFALL_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function markInitialPermissionWaterfallDone(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(INITIAL_WATERFALL_STORAGE_KEY, '1')
+  } catch {
+    // Abaikan kuota penyimpanan
+  }
 }
 
 export function openAndroidAppPermissionSettings(): boolean {

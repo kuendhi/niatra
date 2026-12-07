@@ -4,6 +4,7 @@ import {
   isRunningInsideNiatraApp,
   openAndroidAppPermissionSettings,
   requestDevicePermission,
+  runWaterfallDevicePermissions,
   type DevicePermissionAuditItem,
   type DevicePermissionKey,
   type DevicePermissionState,
@@ -82,26 +83,34 @@ export function DevicePermissionsCard() {
     setBusyKey('all')
     setNotice('')
     try {
-      const deniedGuides: string[] = []
-      for (const item of items) {
-        if (item.status === 'granted' || item.status === 'unsupported') continue
-        const res = await requestDevicePermission(item.key)
-        if (res === 'denied') {
-          deniedGuides.push(`${item.label}: ${item.guidance}`)
-        }
-      }
-      await refreshStatus()
-      if (deniedGuides.length > 0) {
-        setNotice(deniedGuides[0])
+      const outcome = await runWaterfallDevicePermissions({
+        onStepStart: (item, index, total) => {
+          setNotice(`Meminta izin langkah ${index + 1} dari ${total}: ${item.label}...`)
+        },
+      })
+      setItems(outcome.items)
+      const deniedItem = outcome.items.find((i) => i.status === 'denied')
+      const promptItem = outcome.items.find((i) => i.status === 'prompt')
+      if (deniedItem) {
+        setNotice(`${deniedItem.label}: ${deniedItem.guidance}`)
+      } else if (promptItem) {
+        setNotice(
+          `Izin ${promptItem.label} belum aktif. Ketuk tombol "Minta / Izinkan" pada kartu tersebut bila diperlukan.`,
+        )
       } else {
-        setNotice('Semua izin perangkat yang tersedia telah diperiksa dan siap dipakai.')
+        setNotice('Semua izin perangkat yang tersedia aktif dan siap dipakai.')
       }
     } finally {
       setBusyKey(null)
     }
   }
 
-  const hasNeedAttention = items.some((i) => i.status === 'prompt' || i.status === 'denied')
+  const displayItems = items.filter((i) => i.key !== 'bluetooth' || i.status !== 'unsupported')
+  const grantedCount = displayItems.filter((i) => i.status === 'granted').length
+  const pendingCount = displayItems.filter(
+    (i) => i.status === 'prompt' || i.status === 'denied',
+  ).length
+  const hasNeedAttention = pendingCount > 0
 
   return (
     <section
@@ -117,9 +126,23 @@ export function DevicePermissionsCard() {
             <span className="pond-chip pond-meta bg-[#EFF8FD] px-2.5 py-0.5 font-bold text-[#063A5E]">
               {isAndroidApp ? 'Aplikasi Android' : 'Browser Perangkat'}
             </span>
+            {!loading && displayItems.length > 0 && (
+              <span
+                data-testid="device-permissions-summary-badge"
+                className={`pond-chip pond-meta px-2.5 py-0.5 font-extrabold ${
+                  pendingCount === 0
+                    ? 'bg-[#D9F0FB] text-[#063A5E]'
+                    : 'bg-[#FEF3C7] text-[#92400E]'
+                }`}
+              >
+                {pendingCount === 0
+                  ? `${grantedCount}/${displayItems.length} Aktif Semua`
+                  : `${grantedCount} Aktif • ${pendingCount} Belum Diizinkan`}
+              </span>
+            )}
           </div>
           <h2 className="pond-h2 mt-1.5 text-[var(--blue-navy-text)]">
-            GPS, Kamera, Mikrofon &amp; Galeri / Penyimpanan PDF
+            Cek Akses Perangkat HP (GPS, Kamera, Galeri &amp; Mikrofon)
           </h2>
           <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
             Pastikan izin perangkat aktif agar ambil alamat GPS, scan barcode, dikte suara, foto galeri QRIS/bukti, dan simpan PDF A4 berjalan lancar.
@@ -160,7 +183,7 @@ export function DevicePermissionsCard() {
       )}
 
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {items.map((item) => {
+        {displayItems.map((item) => {
           const badge = statusBadgeMeta(item.status)
           return (
             <div
