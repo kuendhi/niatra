@@ -1,12 +1,17 @@
 import { useCallback } from 'react'
 import { useAuth } from '../stores/authStore'
 import type { ModulePermissionSet, UserProfile } from '../types/niatra'
+import { isModuleVisibleForBusinessMode } from './businessModeConfig'
 
 export type PermissionAction = 'view' | 'create_edit' | 'delete' | 'view_cost'
 
 export function checkHasAddon(user: UserProfile | null, addonCode: string): boolean {
   if (!user) return false
-  if (user.role === 'superadmin' || addonCode === 'core_erp') return true
+  if (user.role === 'superadmin') return true
+  if (addonCode === 'core_erp') return true
+  if (!isModuleVisibleForBusinessMode(user.tenant?.business_mode, addonCode)) {
+    return false
+  }
   const list = user.active_addons ?? ['core_erp']
   return list.includes(addonCode)
 }

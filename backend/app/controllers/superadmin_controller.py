@@ -35,6 +35,7 @@ from app.services.accounting_service import ensure_tenant_coa
 from app.services.audit_service import log_audit
 from app.services.business_mode_service import (
     normalize_business_mode,
+    sync_addons_with_business_mode,
     validate_business_mode,
 )
 from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
@@ -212,6 +213,7 @@ def create_vendor_tenant(
             plan_code=resolved_plan_code,
             override_max_branches=override_branches,
         )
+    addon_sync = sync_addons_with_business_mode(db, tenant, enable_recommended=True)
     ensure_default_roles(db, tenant.public_id)
     ensure_tenant_coa(db, tenant.public_id)
     get_or_create_default_warehouse(db, tenant.public_id, main_branch.public_id)
@@ -230,6 +232,7 @@ def create_vendor_tenant(
             "subscription_expires_at": tenant.subscription_expires_at,
             "max_branches": tenant.max_branches,
             "business_mode": tenant.business_mode,
+            "addon_sync": addon_sync,
             "owner_identifier": owner.identifier,
         },
         ip_address=_client_ip(request),
@@ -291,8 +294,10 @@ def update_vendor_subscription(
         if mb_addon is not None:
             mb_addon.is_enabled = payload.max_branches > 1
             mb_addon.max_branches = max(1, payload.max_branches)
+    addon_sync: Optional[Dict[str, Any]] = None
     if payload.business_mode is not None:
         tenant.business_mode = validate_business_mode(payload.business_mode)
+        addon_sync = sync_addons_with_business_mode(db, tenant, enable_recommended=True)
     if payload.is_active is not None:
         tenant.is_active = payload.is_active
     if payload.notes is not None:
@@ -321,6 +326,7 @@ def update_vendor_subscription(
         "business_mode": normalize_business_mode(getattr(tenant, "business_mode", None)),
         "is_active": tenant.is_active,
         "notes": tenant.notes,
+        "addon_sync": addon_sync,
     }
     log_audit(
         db,
@@ -357,6 +363,7 @@ def _handle_update_business_mode(
     before_mode = normalize_business_mode(getattr(tenant, "business_mode", None))
     next_mode = validate_business_mode(payload.business_mode)
     tenant.business_mode = next_mode
+    addon_sync = sync_addons_with_business_mode(db, tenant, enable_recommended=True)
     log_audit(
         db,
         user_id=admin.id,
@@ -365,7 +372,7 @@ def _handle_update_business_mode(
         entity_type="tenant",
         entity_public_id=tenant.public_id,
         before_data={"business_mode": before_mode},
-        after_data={"business_mode": next_mode},
+        after_data={"business_mode": next_mode, "addon_sync": addon_sync},
         ip_address=_client_ip(request),
     )
     db.commit()

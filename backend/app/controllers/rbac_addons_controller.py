@@ -30,6 +30,10 @@ from app.services.addon_registry_service import (
     get_tenant_addon_registry,
 )
 from app.services.audit_service import log_audit
+from app.services.business_mode_service import (
+    is_addon_allowed_for_business_mode,
+    normalize_business_mode,
+)
 from app.services.entitlement_service import (
     ADDON_CATALOG,
     ALL_MODULE_CODES,
@@ -112,6 +116,7 @@ def _serialize_role(role: TenantRole, saved_at=None) -> TenantRoleResponse:
 
 def _serialize_addons_summary(db: Session, tenant: Tenant) -> TenantAddonsSummaryResponse:
     active_codes, effective_max_branches, addon_rows = get_active_addons_summary(db, tenant)
+    mode = normalize_business_mode(getattr(tenant, "business_mode", None))
     db.commit()
     row_map = {r.addon_code: r for r in addon_rows}
     branch_count = int(
@@ -125,23 +130,38 @@ def _serialize_addons_summary(db: Session, tenant: Tenant) -> TenantAddonsSummar
     for spec in ADDON_CATALOG:
         code = str(spec["addon_code"])
         row = row_map.get(code)
+        relevant = is_addon_allowed_for_business_mode(mode, code)
         items.append(
             TenantAddonItemResponse(
                 addon_code=code,
                 name=str(spec["name"]),
                 description=str(spec["description"]),
                 is_core=bool(spec["is_core"]),
-                is_enabled=bool(row.is_enabled) if row else bool(spec["is_core"]),
+                is_enabled=(bool(row.is_enabled) if row else bool(spec["is_core"])) and relevant,
                 max_branches=int(row.max_branches) if row else 1,
                 expires_at=ensure_utc(row.expires_at) if row else None,
-                is_effectively_active=code in active_codes,
+                is_effectively_active=(code in active_codes) and relevant,
+                is_relevant_for_mode=relevant,
                 updated_at=ensure_utc(row.updated_at) if row else None,
             )
         )
 
     catalog_payload = get_packages_catalog_payload(db)
+    catalog_items = []
+    for raw_cat in catalog_payload["catalog_addons"]:
+        cat_code = str(raw_cat.get("runtime_addon_code") or raw_cat.get("addon_code") or "")
+        catalog_items.append(
+            AddonCatalogItemResponse(
+                **{
+                    **raw_cat,
+                    "is_relevant_for_mode": is_addon_allowed_for_business_mode(mode, cat_code),
+                }
+            )
+        )
+
     return TenantAddonsSummaryResponse(
         tenant_public_id=tenant.public_id,
+        business_mode=mode,
         current_plan_code=normalize_plan_code(tenant.subscription_plan),
         effective_max_branches=effective_max_branches,
         active_branch_count=branch_count,
@@ -149,9 +169,7 @@ def _serialize_addons_summary(db: Session, tenant: Tenant) -> TenantAddonsSummar
         available_plans=[
             SubscriptionPlanResponse(**p) for p in catalog_payload["plans"]
         ],
-        catalog_addons=[
-            AddonCatalogItemResponse(**a) for a in catalog_payload["catalog_addons"]
-        ],
+        catalog_addons=catalog_items,
     )
 
 
@@ -169,12 +187,16 @@ def list_rbac_roles(
     roles = ensure_default_roles(db, tenant.public_id)
     db.commit()
 
+    mode = normalize_business_mode(getattr(tenant, "business_mode", None))
     modules = [
         ModuleMetaItem(
             module_code=str(m["module_code"]),
             label=str(m["label"]),
             addon_code=m["addon_code"],
-            addon_active=(m["addon_code"] is None) or (str(m["addon_code"]) in active_addons),
+            addon_active=(
+                ((m["addon_code"] is None) or (str(m["addon_code"]) in active_addons))
+                and is_addon_allowed_for_business_mode(mode, str(m["module_code"]))
+            ),
         )
         for m in MODULE_DEFINITIONS
     ]
@@ -392,6 +414,7 @@ def _update_tenant_addons_impl(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant tidak ditemukan.")
 
     rows = ensure_tenant_addons(db, tenant)
+    mode = normalize_business_mode(getattr(tenant, "business_mode", None))
     row_map = {r.addon_code: r for r in rows}
     changes = []
 
@@ -401,6 +424,8 @@ def _update_tenant_addons_impl(
             continue
         if entry.addon_code == "core_erp":
             row.is_enabled = True
+        elif not is_addon_allowed_for_business_mode(mode, entry.addon_code):
+            row.is_enabled = False
         else:
             row.is_enabled = entry.is_enabled
         if entry.max_branches is not None:
@@ -409,7 +434,11 @@ def _update_tenant_addons_impl(
                 tenant.max_branches = entry.max_branches if row.is_enabled else 1
         elif entry.addon_code == "multi_branch" and not row.is_enabled:
             tenant.max_branches = 1
-        row.expires_at = ensure_utc(entry.expires_at) if entry.expires_at else None
+        if (
+            "expires_at" in getattr(entry, "model_fields_set", set())
+            and is_addon_allowed_for_business_mode(mode, entry.addon_code)
+        ):
+            row.expires_at = ensure_utc(entry.expires_at) if entry.expires_at else None
         changes.append(
             {
                 "addon_code": row.addon_code,

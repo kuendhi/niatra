@@ -362,6 +362,7 @@ export interface TenantAddonItem {
   max_branches: number
   expires_at: string | null
   is_effectively_active: boolean
+  is_relevant_for_mode?: boolean
   updated_at: string | null
 }
 
@@ -377,6 +378,7 @@ export interface AddonCatalogItem {
   description: string
   sort_order: number
   is_active?: boolean
+  is_relevant_for_mode?: boolean
 }
 
 export interface SubscriptionPlanFeature {
@@ -409,6 +411,7 @@ export interface PackagesCatalogResponse {
 
 export interface TenantAddonsSummary {
   tenant_public_id: string
+  business_mode?: BusinessMode | string
   current_plan_code?: string
   effective_max_branches: number
   active_branch_count: number

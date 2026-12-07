@@ -92,6 +92,7 @@ class TenantAddonItemResponse(BaseModel):
     max_branches: int
     expires_at: Optional[datetime] = None
     is_effectively_active: bool
+    is_relevant_for_mode: bool = True
     updated_at: Optional[datetime] = None
 
 
@@ -107,6 +108,7 @@ class AddonCatalogItemResponse(BaseModel):
     description: str
     sort_order: int
     is_active: bool = True
+    is_relevant_for_mode: bool = True
 
 
 class SubscriptionPlanFeatureResponse(BaseModel):
@@ -144,6 +146,7 @@ class ApplyPackageRequest(BaseModel):
 
 class TenantAddonsSummaryResponse(BaseModel):
     tenant_public_id: str
+    business_mode: str = "koi_farm"
     current_plan_code: str = "BASIC"
     effective_max_branches: int
     active_branch_count: int

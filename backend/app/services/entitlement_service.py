@@ -6,6 +6,10 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.tenant import Tenant
 from app.models.tenant_entitlement import TenantAddon, TenantRole, TenantRolePermission
 from app.models.user import User
+from app.services.business_mode_service import (
+    is_addon_allowed_for_business_mode,
+    normalize_business_mode,
+)
 from app.services.security_utils import slugify_name, utcnow, ensure_utc
 
 ADDON_CATALOG: List[Dict[str, object]] = [
@@ -148,9 +152,18 @@ def ensure_tenant_addons(db: Session, tenant: Tenant) -> List[TenantAddon]:
 
 
 def is_addon_enabled(db: Session, tenant_id: str, addon_code: str) -> Tuple[bool, str]:
-    """Cek apakah add-on aktif dan belum kedaluwarsa untuk tenant."""
+    """Cek apakah add-on aktif, belum kedaluwarsa, dan diizinkan oleh mode usaha tenant."""
     if addon_code == "core_erp":
         return True, "Paket Utama aktif."
+
+    tenant_mode = db.execute(
+        select(Tenant.business_mode).where(Tenant.public_id == tenant_id)
+    ).scalar_one_or_none()
+    if not is_addon_allowed_for_business_mode(normalize_business_mode(tenant_mode), addon_code):
+        return (
+            False,
+            f"Add-On '{addon_code}' dinonaktifkan otomatis karena tidak sesuai dengan mode usaha vendor.",
+        )
 
     row = db.execute(
         select(TenantAddon).where(
@@ -172,13 +185,15 @@ def is_addon_enabled(db: Session, tenant_id: str, addon_code: str) -> Tuple[bool
 def get_active_addons_summary(db: Session, tenant: Tenant) -> Tuple[List[str], int, List[TenantAddon]]:
     """Kembalikan daftar kode add-on aktif serta batas maksimum cabang efektif."""
     addons = ensure_tenant_addons(db, tenant)
+    mode = normalize_business_mode(getattr(tenant, "business_mode", None))
     now = utcnow()
     active_codes: List[str] = []
     effective_max_branches = 1
 
     for row in addons:
         exp = ensure_utc(row.expires_at)
-        valid = row.is_enabled and (exp is None or exp > now)
+        allowed_by_mode = is_addon_allowed_for_business_mode(mode, row.addon_code)
+        valid = allowed_by_mode and row.is_enabled and (exp is None or exp > now)
         if row.addon_code == "core_erp":
             valid = True
         if valid:

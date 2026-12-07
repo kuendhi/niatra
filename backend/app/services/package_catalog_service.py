@@ -21,6 +21,11 @@ from app.models.tenant_entitlement import (
     SubscriptionPlanFeature,
     TenantAddon,
 )
+from app.services.business_mode_service import (
+    is_addon_allowed_for_business_mode,
+    normalize_business_mode,
+    sync_addons_with_business_mode,
+)
 from app.services.entitlement_service import ensure_tenant_addons
 
 
@@ -917,10 +922,16 @@ def apply_package_to_tenant(
         else:
             row.is_enabled = False
 
+    sync_addons_with_business_mode(db, tenant, enable_recommended=False)
+    mode = normalize_business_mode(getattr(tenant, "business_mode", None))
+    effective_enabled = sorted(
+        code for code in enabled_runtime_codes if is_addon_allowed_for_business_mode(mode, code)
+    )
+
     db.flush()
     return {
         "plan_code": canonical_code,
         "plan_name": plan.name,
         "max_branches": target_branches,
-        "enabled_runtime_addons": sorted(enabled_runtime_codes),
+        "enabled_runtime_addons": effective_enabled,
     }

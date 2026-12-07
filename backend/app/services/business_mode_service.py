@@ -1,4 +1,10 @@
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.tenant import Tenant
+from app.models.tenant_entitlement import TenantAddon
 
 BusinessModeCode = Literal[
     "koi_farm",
@@ -68,3 +74,117 @@ def validate_business_mode(raw: Optional[str]) -> str:
             f"Mode usaha '{cleaned}' tidak dikenal. Pilihan valid: {allowed}."
         )
     return cleaned
+
+
+BUSINESS_MODE_HIDDEN_ADDONS: Dict[str, Tuple[str, ...]] = {
+    "koi_farm": ("land_orchard", "palawija_cultivation"),
+    "nila_farm": ("land_orchard", "palawija_cultivation"),
+    "palawija_farm": (
+        "pond_management",
+        "pond_cultivation",
+        "fish_keeping",
+        "fish_cultivation",
+        "ponds",
+    ),
+    "grocery_store": (
+        "pond_management",
+        "pond_cultivation",
+        "land_orchard",
+        "fish_keeping",
+        "fish_cultivation",
+        "palawija_cultivation",
+        "ponds",
+    ),
+    "general": (),
+}
+
+BUSINESS_MODE_RECOMMENDED_ADDONS: Dict[str, Tuple[str, ...]] = {
+    "koi_farm": ("pond_management",),
+    "nila_farm": ("pond_management",),
+    "palawija_farm": (),
+    "grocery_store": (),
+    "general": (),
+}
+
+
+def get_hidden_addons_for_business_mode(mode: Optional[str]) -> Tuple[str, ...]:
+    """Daftar kode add-on / modul yang dinonaktifkan otomatis untuk mode usaha tertentu."""
+    normalized = normalize_business_mode(mode)
+    return BUSINESS_MODE_HIDDEN_ADDONS.get(normalized, ())
+
+
+def get_recommended_addons_for_business_mode(mode: Optional[str]) -> Tuple[str, ...]:
+    """Daftar kode add-on operasional bawaan yang diaktifkan saat berpindah ke mode usaha ini."""
+    normalized = normalize_business_mode(mode)
+    return BUSINESS_MODE_RECOMMENDED_ADDONS.get(normalized, ())
+
+
+def is_addon_allowed_for_business_mode(
+    mode: Optional[str], addon_or_module_code: Optional[str]
+) -> bool:
+    """Periksa apakah add-on atau kode modul relevan & diizinkan untuk mode usaha tenant."""
+    if not addon_or_module_code:
+        return True
+    cleaned = str(addon_or_module_code).strip().lower()
+    if cleaned in ("core_erp", "core", "warehouse"):
+        return True
+    hidden = get_hidden_addons_for_business_mode(mode)
+    return cleaned not in hidden
+
+
+def sync_addons_with_business_mode(
+    db: Session,
+    tenant: Tenant,
+    *,
+    enable_recommended: bool = True,
+) -> Dict[str, Any]:
+    """
+    Sinkronkan status aktif/nonaktif add-on milik tenant agar selalu selaras dengan `business_mode`.
+    Riwayat baris `TenantAddon`, `expires_at`, dan `max_branches` tetap dijaga (tidak pernah dihapus).
+    """
+    from app.services.entitlement_service import ensure_tenant_addons
+    from app.services.security_utils import ensure_utc, utcnow
+
+    mode = normalize_business_mode(getattr(tenant, "business_mode", None))
+    rows: List[TenantAddon] = ensure_tenant_addons(db, tenant)
+    if not rows:
+        rows = (
+            db.execute(
+                select(TenantAddon).where(TenantAddon.tenant_id == tenant.public_id)
+            )
+            .scalars()
+            .all()
+        )
+
+    recommended = set(get_recommended_addons_for_business_mode(mode))
+    now = utcnow()
+    enabled_addons: List[str] = []
+    disabled_addons: List[str] = []
+
+    for row in rows:
+        code = str(row.addon_code)
+        if code == "core_erp":
+            if not row.is_enabled:
+                row.is_enabled = True
+            enabled_addons.append(code)
+            continue
+
+        if not is_addon_allowed_for_business_mode(mode, code):
+            if row.is_enabled:
+                row.is_enabled = False
+                disabled_addons.append(code)
+            continue
+
+        if enable_recommended and code in recommended:
+            exp = ensure_utc(row.expires_at)
+            if exp is None or exp > now:
+                if not row.is_enabled:
+                    row.is_enabled = True
+                    enabled_addons.append(code)
+
+    db.flush()
+    return {
+        "business_mode": mode,
+        "enabled_addons": enabled_addons,
+        "disabled_addons": disabled_addons,
+    }

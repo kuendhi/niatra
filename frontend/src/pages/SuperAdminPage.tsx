@@ -7,6 +7,7 @@ import { ApiError, apiRequest } from '../services/api'
 import {
   BUSINESS_MODE_OPTIONS,
   getBusinessModeConfig,
+  isModuleVisibleForBusinessMode,
   type BusinessMode,
 } from '../utils/businessModeConfig'
 import { formatRupiah } from '../utils/formatters'
@@ -239,11 +240,18 @@ export function SuperAdminPage() {
         {
           method: 'PUT',
           body: JSON.stringify({
-            addons: addonItems.map((item) => ({
-              addon_code: item.addon_code,
-              is_enabled: item.is_core ? true : Boolean(addonFlags[item.addon_code]),
-              max_branches: item.addon_code === 'multi_branch' ? maxB : item.max_branches,
-            })),
+            addons: addonItems.map((item) => {
+              const modeRelevant =
+                item.is_relevant_for_mode ??
+                isModuleVisibleForBusinessMode(addonTarget.business_mode, item.addon_code)
+              return {
+                addon_code: item.addon_code,
+                is_enabled: item.is_core
+                  ? true
+                  : modeRelevant && Boolean(addonFlags[item.addon_code]),
+                max_branches: item.addon_code === 'multi_branch' ? maxB : item.max_branches,
+              }
+            }),
           }),
         },
       )
@@ -533,7 +541,7 @@ export function SuperAdminPage() {
                             )
                             setFeedback({
                               type: 'ok',
-                              text: `Mode usaha "${tenant.name}" diubah ke ${getBusinessModeConfig(nextMode).label}.`,
+                              text: `Mode usaha "${tenant.name}" diubah ke ${getBusinessModeConfig(nextMode).label} dan add-on otomatis disinkronkan.`,
                             })
                           } catch (err) {
                             setFeedback({
@@ -928,23 +936,58 @@ export function SuperAdminPage() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2">
+              <span className="text-[12px] font-bold text-[#063A5E]">
+                Mode Usaha Aktif: {getBusinessModeConfig(addonTarget?.business_mode).label}
+              </span>
+              <span className="pond-chip bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--blue-pond)]">
+                Add-On otomatis mengikuti mode usaha
+              </span>
+            </div>
+
             <div className="space-y-2">
               {addonItems.map((item) => {
-                const enabled = item.is_core ? true : Boolean(addonFlags[item.addon_code])
+                const modeRelevant =
+                  item.is_relevant_for_mode ??
+                  isModuleVisibleForBusinessMode(addonTarget?.business_mode, item.addon_code)
+                const enabled = item.is_core
+                  ? true
+                  : modeRelevant && Boolean(addonFlags[item.addon_code])
                 return (
                   <div
                     key={item.addon_code}
-                    className="flex items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5"
+                    className={`flex items-center justify-between gap-2 rounded-[12px] border p-2.5 ${
+                      modeRelevant
+                        ? 'border-[var(--border)] bg-[var(--blue-water-bg-2)]'
+                        : 'border-slate-200 bg-slate-50 opacity-80'
+                    }`}
                   >
                     <div className="min-w-0">
-                      <p className="text-[13px] font-bold text-[var(--blue-navy-text)]">
-                        {item.name}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-[13px] font-bold text-[var(--blue-navy-text)]">
+                          {item.name}
+                        </p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                            !modeRelevant
+                              ? 'bg-slate-200 text-slate-600'
+                              : enabled
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {!modeRelevant
+                            ? `Nonaktif di Mode ${getBusinessModeConfig(addonTarget?.business_mode).shortBadge}`
+                            : enabled
+                              ? 'Aktif'
+                              : 'Nonaktif'}
+                        </span>
+                      </div>
                       <p className="pond-meta text-[var(--text-muted)]">{item.description}</p>
                     </div>
                     <input
                       type="checkbox"
-                      disabled={item.is_core}
+                      disabled={item.is_core || !modeRelevant}
                       checked={enabled}
                       onChange={(e) =>
                         setAddonFlags((prev) => ({
@@ -952,7 +995,7 @@ export function SuperAdminPage() {
                           [item.addon_code]: e.target.checked,
                         }))
                       }
-                      className="h-5 w-5 shrink-0 accent-[var(--blue-pond)]"
+                      className="h-5 w-5 shrink-0 accent-[var(--blue-pond)] disabled:cursor-not-allowed"
                     />
                   </div>
                 )
