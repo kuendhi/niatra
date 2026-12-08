@@ -169,6 +169,7 @@ export function PosCashierPage() {
   const [shippingReceiptUrl, setShippingReceiptUrl] = useState<string | null>(null)
   const [shippingImageBusy, setShippingImageBusy] = useState(false)
   const [discountInput, setDiscountInput] = useState('0')
+  const [showShippingAccordion, setShowShippingAccordion] = useState(false)
 
   // Pembayaran & modal
   const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>('cash')
@@ -882,6 +883,7 @@ export function PosCashierPage() {
     setCustomerWhatsapp('')
     setShippingAddress('')
     setShowBuyerEditor(false)
+    setShowShippingAccordion(false)
     setHasShipping(false)
     setShippingProvider('')
     setShippingFeeInput('0')
@@ -1524,37 +1526,128 @@ export function PosCashierPage() {
             </div>
           )}
 
-          <div className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
-            <div className="min-w-0">
-              <h1 className="pond-h1 text-[var(--blue-navy-text)]">Kasir POS Penjualan</h1>
-              <p className="pond-meta text-[var(--text-muted)]">
-                Catat penjualan langsung atau dari katalog; stok fallback &amp; jurnal SAK otomatis.
-              </p>
+          <div className="pond-card anim-panel-enter p-2.5 lg:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h1 className="pond-h1 text-[var(--blue-navy-text)]">Kasir POS Penjualan</h1>
+                <p className="pond-meta text-[var(--text-muted)]">
+                  Jual cepat &amp; katalog, stok &amp; catatan otomatis.
+                </p>
+              </div>
+              <div className="flex shrink-0 gap-1 rounded-[12px] bg-[var(--blue-water-bg)] p-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('cashier')}
+                  className={`anim-bounce-btn min-h-[40px] rounded-[10px] px-3 text-[12px] font-bold ${
+                    activeTab === 'cashier'
+                      ? 'bg-[var(--blue-pond)] text-white shadow-sm'
+                      : 'text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
+                  }`}
+                >
+                  Kasir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('history')}
+                  className={`anim-bounce-btn min-h-[40px] rounded-[10px] px-3 text-[12px] font-bold ${
+                    activeTab === 'history'
+                      ? 'bg-[var(--blue-pond)] text-white shadow-sm'
+                      : 'text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
+                  }`}
+                >
+                  Riwayat Nota
+                </button>
+              </div>
             </div>
-            <div className="flex shrink-0 gap-1 rounded-[12px] bg-[var(--blue-water-bg)] p-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab('cashier')}
-                className={`anim-bounce-btn min-h-[36px] rounded-[10px] px-3 text-[12px] font-bold ${
-                  activeTab === 'cashier'
-                    ? 'bg-[var(--blue-pond)] text-white shadow-sm'
-                    : 'text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
-                }`}
-              >
-                Kasir
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('history')}
-                className={`anim-bounce-btn min-h-[36px] rounded-[10px] px-3 text-[12px] font-bold ${
-                  activeTab === 'history'
-                    ? 'bg-[var(--blue-pond)] text-white shadow-sm'
-                    : 'text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
-                }`}
-              >
-                Riwayat Nota
-              </button>
-            </div>
+
+            {activeTab === 'cashier' && !(loadingBoot && !bootstrap) && (
+              <div className="mt-2 border-t border-[var(--border-soft)] pt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="pond-meta font-bold uppercase text-[var(--text-muted)]">
+                      Pembeli &amp; Tujuan
+                    </p>
+                    <p
+                      data-testid="pos-buyer-summary"
+                      className="truncate text-[13px] font-bold text-[var(--blue-navy-text)]"
+                    >
+                      {customerName === 'Pelanggan Umum' && !customerWhatsapp
+                        ? 'Pelanggan Umum'
+                        : `${customerName}${customerWhatsapp ? ` · ${customerWhatsapp}` : ''}`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="pos-toggle-buyer-btn"
+                    onClick={() => setShowBuyerEditor((prev) => !prev)}
+                    className="pond-btn-secondary anim-bounce-btn min-h-[44px] shrink-0 px-3.5 text-[12px]"
+                  >
+                    {showBuyerEditor ? 'Selesai' : 'Ubah'}
+                  </button>
+                </div>
+
+                {showBuyerEditor && (
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 border-t border-[var(--border-soft)] pt-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="pond-meta font-bold">Nama Pembeli</label>
+                      <SmartCustomerNameInput
+                        testId="pos-customer-name-input"
+                        value={customerName}
+                        customerPublicId={customerPublicId}
+                        onCreditMatchChange={setMatchedCustomerCredit}
+                        onChange={(nextName, pickedId, pickedItem) => {
+                          setCustomerName(nextName)
+                          setCustomerPublicId(pickedId)
+                          if (pickedItem) {
+                            const pickedWa = pickedItem.phone || pickedItem.whatsapp || ''
+                            if (pickedWa && !customerWhatsapp.trim()) {
+                              setCustomerWhatsapp(pickedWa)
+                            }
+                            if (pickedItem.address && !shippingAddress.trim()) {
+                              setShippingAddress(pickedItem.address)
+                            }
+                          }
+                        }}
+                        className="pond-input mt-0.5 w-full px-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="pond-meta font-bold">No. WhatsApp</label>
+                      <input
+                        type="tel"
+                        value={customerWhatsapp}
+                        onChange={(e) => setCustomerWhatsapp(e.target.value)}
+                        placeholder="0812..."
+                        className="pond-input mt-0.5 w-full px-2.5"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="pond-meta font-bold">Alamat / Stasiun Tujuan Kirim</label>
+                      <div className="mt-0.5 flex flex-col gap-1.5">
+                        <input
+                          type="text"
+                          value={shippingAddress}
+                          onChange={(e) => setShippingAddress(e.target.value)}
+                          placeholder="Contoh: Jl. Merdeka No. 10 / Stasiun Gambir"
+                          className="pond-input w-full px-2.5"
+                        />
+                        <GpsAddressCaptureButton
+                          value={shippingAddress}
+                          onChange={(nextAddress) => setShippingAddress(nextAddress)}
+                          label="Ambil Alamat GPS"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <CustomerCreditBanner
+                  credit={matchedCustomerCredit}
+                  customerName={matchedCustomerCredit?.name || customerName}
+                  testId="pos-customer-credit-banner"
+                />
+              </div>
+            )}
           </div>
 
           {errorMsg && (
@@ -1613,76 +1706,42 @@ export function PosCashierPage() {
 
                   {inputMode === 'direct' ? (
                     <form onSubmit={handleAddDirectItem} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <div className="sm:col-span-2 flex flex-wrap items-center gap-1.5 pb-0.5">
+                      <div className="sm:col-span-2 grid grid-cols-2 gap-1.5 pb-0.5">
                         <button
                           type="button"
                           data-testid="pos-scan-mode-direct-btn"
+                          title="Penjualan langsung tanpa potong stok gudang"
                           onClick={() => setScanDirectNoWarehouse(true)}
-                          className={`min-h-[34px] rounded-[999px] border px-2.5 text-[11px] font-bold transition ${
+                          className={`min-h-[44px] rounded-[12px] border px-2.5 text-[12px] font-bold transition ${
                             scanDirectNoWarehouse
                               ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                               : 'border-[var(--border)] bg-white text-[#5B7A8C]'
                           }`}
                         >
-                          Penjualan Langsung (Tanpa Potong Gudang)
+                          Jual Langsung
                         </button>
                         <button
                           type="button"
                           data-testid="pos-scan-mode-warehouse-btn"
+                          title="Scan barcode & potong stok gudang"
                           onClick={() => setScanDirectNoWarehouse(false)}
-                          className={`min-h-[34px] rounded-[999px] border px-2.5 text-[11px] font-bold transition ${
+                          className={`min-h-[44px] rounded-[12px] border px-2.5 text-[12px] font-bold transition ${
                             !scanDirectNoWarehouse
                               ? 'border-[#0A6EBD] bg-[#D9F0FB] text-[#063A5E]'
                               : 'border-[var(--border)] bg-white text-[#5B7A8C]'
                           }`}
                         >
-                          Scan Potong Stok Gudang
+                          Scan Stok Gudang
                         </button>
                       </div>
 
                       <div className="sm:col-span-2">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <label
-                            htmlFor="pos-smart-search-input"
-                            className="pond-meta font-bold text-[var(--blue-navy-text)]"
-                          >
-                            Cari Barang / Scan Barcode (Smart Search)
-                          </label>
-                          <div className="flex flex-wrap items-center gap-1">
-                            <button
-                              type="button"
-                              data-testid="pos-shortcut-search-chip"
-                              onClick={focusSmartSearch}
-                              className="inline-flex min-h-[28px] items-center gap-1 rounded-[999px] border border-[#0A6EBD]/30 bg-[#EFF8FD] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
-                            >
-                              <kbd className="rounded bg-white px-1 py-0.2 font-mono text-[9.5px] font-extrabold text-[#0A6EBD]">
-                                Alt+S
-                              </kbd>
-                              <span>Cari</span>
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="pos-shortcut-scan-chip"
-                              onClick={() => setBarcodeScannerOpen(true)}
-                              className="inline-flex min-h-[28px] items-center gap-1 rounded-[999px] border border-[#2EC5E6]/55 bg-[#D9F0FB] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#BAE6FD]"
-                            >
-                              <kbd className="rounded bg-white px-1 py-0.2 font-mono text-[9.5px] font-extrabold text-[#0A6EBD]">
-                                Alt+B
-                              </kbd>
-                              <span>Scan Kamera</span>
-                            </button>
-                            {cart.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={focusSmartSearch}
-                                className="hidden min-h-[28px] items-center gap-1 rounded-[999px] border border-[#D6EBF7] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#5B7A8C] sm:inline-flex"
-                              >
-                                <kbd className="font-mono font-bold text-[#063A5E]">Enter</kbd>
-                                <span>di Qty → Search</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                        <label
+                          htmlFor="pos-smart-search-input"
+                          className="pond-meta font-bold text-[var(--blue-navy-text)]"
+                        >
+                          Cari Barang / Scan Kode
+                        </label>
                         <SmartItemNameInput
                           id="pos-smart-search-input"
                           testId="pos-direct-name-input"
@@ -1723,20 +1782,26 @@ export function PosCashierPage() {
                               type="button"
                               data-testid="pos-open-camera-btn"
                               onClick={() => setBarcodeScannerOpen(true)}
-                              aria-label="Scan barcode atau QR pakai kamera"
+                              aria-label="Scan QR atau barcode"
+                              title="Scan QR / Barcode"
                               className="mt-0.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-2.5 text-[#063A5E] hover:bg-[#D9F0FB]"
                             >
                               <svg
-                                width="18"
-                                height="18"
+                                width="20"
+                                height="20"
                                 viewBox="0 0 24 24"
                                 fill="none"
                                 stroke="currentColor"
-                                strokeWidth="2.1"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
                                 aria-hidden="true"
                               >
-                                <path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
-                                <circle cx="12" cy="13" r="3.5" />
+                                <rect x="3" y="3" width="7" height="7" rx="1" />
+                                <rect x="14" y="3" width="7" height="7" rx="1" />
+                                <rect x="3" y="14" width="7" height="7" rx="1" />
+                                <path d="M6.5 6.5h.01M17.5 6.5h.01M6.5 17.5h.01" strokeWidth="2.4" />
+                                <path d="M14 14h3v3h-3zM17 17h4M17 14h4M14 20h4M20 17v4" />
                               </svg>
                             </button>
                           }
@@ -2095,124 +2160,86 @@ export function PosCashierPage() {
                   )}
                 </section>
 
-                {/* Blok Pembeli (Collapsible) */}
-                <section className="pond-card p-2.5 lg:p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="pond-meta font-bold uppercase text-[var(--text-muted)]">
-                        Pembeli &amp; Tujuan
-                      </p>
-                      <p className="truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
-                        {customerName === 'Pelanggan Umum' && !customerWhatsapp
-                          ? 'Pelanggan Umum (Walk-in)'
-                          : `${customerName}${customerWhatsapp ? ` · ${customerWhatsapp}` : ''}`}
-                      </p>
-                    </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowBuyerEditor((prev) => !prev)}
-                        className="pond-btn-secondary anim-bounce-btn min-h-[34px] shrink-0 px-3 text-[11.5px]"
-                      >
-                      {showBuyerEditor ? 'Selesai' : 'Ubah'}
-                    </button>
-                  </div>
-
-                  {showBuyerEditor && (
-                    <div className="mt-2.5 grid grid-cols-1 gap-2 border-t border-[var(--border-soft)] pt-2.5 sm:grid-cols-2">
-                      <div>
-                        <label className="pond-meta font-bold">Nama Pembeli</label>
-                        <SmartCustomerNameInput
-                          testId="pos-customer-name-input"
-                          value={customerName}
-                          customerPublicId={customerPublicId}
-                          onCreditMatchChange={setMatchedCustomerCredit}
-                          onChange={(nextName, pickedId, pickedItem) => {
-                            setCustomerName(nextName)
-                            setCustomerPublicId(pickedId)
-                            if (pickedItem) {
-                              const pickedWa = pickedItem.phone || pickedItem.whatsapp || ''
-                              if (pickedWa && !customerWhatsapp.trim()) {
-                                setCustomerWhatsapp(pickedWa)
-                              }
-                              if (pickedItem.address && !shippingAddress.trim()) {
-                                setShippingAddress(pickedItem.address)
-                              }
-                            }
-                          }}
-                          className="pond-input mt-0.5 w-full px-2.5"
-                        />
-                      </div>
-                      <div>
-                        <label className="pond-meta font-bold">No. WhatsApp</label>
-                        <input
-                          type="tel"
-                          value={customerWhatsapp}
-                          onChange={(e) => setCustomerWhatsapp(e.target.value)}
-                          placeholder="0812..."
-                          className="pond-input mt-0.5 w-full px-2.5"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="pond-meta font-bold">Alamat / Stasiun Tujuan Kirim</label>
-                        <div className="mt-0.5 flex flex-col gap-1.5">
-                          <input
-                            type="text"
-                            value={shippingAddress}
-                            onChange={(e) => setShippingAddress(e.target.value)}
-                            placeholder="Contoh: Jl. Merdeka No. 10 / Stasiun Gambir"
-                            className="pond-input w-full px-2.5"
-                          />
-                          <GpsAddressCaptureButton
-                            value={shippingAddress}
-                            onChange={(nextAddress) => setShippingAddress(nextAddress)}
-                            label="Ambil Alamat GPS"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  <CustomerCreditBanner
-                    credit={matchedCustomerCredit}
-                    customerName={matchedCustomerCredit?.name || customerName}
-                    testId="pos-customer-credit-banner"
-                  />
-                </section>
-
-                {/* Opsi Pengiriman, Ongkir/Packing (Pembeli vs Vendor), Estimasi, Resi & Diskon */}
+                {/* Opsi Pengiriman (Accordion Tertutup Default) & Diskon */}
                 <section className="pond-card flex flex-col gap-2.5 p-2.5 lg:p-4">
-                  <SaleShippingSection
-                    hasShipping={hasShipping}
-                    onHasShippingChange={setHasShipping}
-                    shippingProvider={shippingProvider}
-                    onShippingProviderChange={setShippingProvider}
-                    shippingFeeInput={shippingFeeInput}
-                    onShippingFeeChange={setShippingFeeInput}
-                    shippingPayer={shippingPayer}
-                    onShippingPayerChange={setShippingPayer}
-                    packingName={packingName}
-                    onPackingNameChange={setPackingName}
-                    packingFeeInput={packingFeeInput}
-                    onPackingFeeChange={setPackingFeeInput}
-                    packingPayer={packingPayer}
-                    onPackingPayerChange={setPackingPayer}
-                    estimatedShippingDays={estimatedShippingDays}
-                    onEstimatedShippingDaysChange={setEstimatedShippingDays}
-                    shippingDate={shippingDate}
-                    onShippingDateChange={setShippingDate}
-                    estimatedArrivalDate={estimatedArrivalDate}
-                    onEstimatedArrivalDateChange={setEstimatedArrivalDate}
-                    shippingReceiptUrl={shippingReceiptUrl}
-                    onShippingReceiptUrlChange={setShippingReceiptUrl}
-                    shippingRecipientPhone={customerWhatsapp}
-                    onShippingRecipientPhoneChange={setCustomerWhatsapp}
-                    shippingAddress={shippingAddress}
-                    onShippingAddressChange={setShippingAddress}
-                    onImageBusyChange={setShippingImageBusy}
-                    shippingRates={bootstrap?.shipping_rates ?? []}
-                    packingFees={bootstrap?.packing_fees ?? []}
-                    testIdPrefix="pos-shipping"
-                  />
+                  <div>
+                    <button
+                      type="button"
+                      data-testid="pos-shipping-accordion-btn"
+                      aria-expanded={showShippingAccordion}
+                      onClick={() => setShowShippingAccordion((prev) => !prev)}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2 text-left transition hover:bg-[#D9F0FB]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-extrabold text-[#063A5E]">
+                          Opsi Pengiriman (Opsional)
+                        </p>
+                        <p className="truncate text-[11px] font-semibold text-[#5B7A8C]">
+                          {hasShipping
+                            ? shippingProvider.trim()
+                              ? `Dikirim · ${shippingProvider.trim()}`
+                              : 'Dikirim / Ongkir Aktif'
+                            : 'Ambil di tempat · Ketuk jika perlu kirim'}
+                        </p>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-white px-2.5 py-1 text-[11px] font-bold text-[#0A6EBD] shadow-xs">
+                        <span>{showShippingAccordion ? 'Tutup' : 'Atur'}</span>
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                          className={`transition-transform duration-200 ${
+                            showShippingAccordion ? 'rotate-180' : ''
+                          }`}
+                        >
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </span>
+                    </button>
+
+                    {showShippingAccordion && (
+                      <div className="anim-panel-enter mt-2.5 border-t border-[var(--border-soft)] pt-2.5">
+                        <SaleShippingSection
+                          hasShipping={hasShipping}
+                          onHasShippingChange={setHasShipping}
+                          shippingProvider={shippingProvider}
+                          onShippingProviderChange={setShippingProvider}
+                          shippingFeeInput={shippingFeeInput}
+                          onShippingFeeChange={setShippingFeeInput}
+                          shippingPayer={shippingPayer}
+                          onShippingPayerChange={setShippingPayer}
+                          packingName={packingName}
+                          onPackingNameChange={setPackingName}
+                          packingFeeInput={packingFeeInput}
+                          onPackingFeeChange={setPackingFeeInput}
+                          packingPayer={packingPayer}
+                          onPackingPayerChange={setPackingPayer}
+                          estimatedShippingDays={estimatedShippingDays}
+                          onEstimatedShippingDaysChange={setEstimatedShippingDays}
+                          shippingDate={shippingDate}
+                          onShippingDateChange={setShippingDate}
+                          estimatedArrivalDate={estimatedArrivalDate}
+                          onEstimatedArrivalDateChange={setEstimatedArrivalDate}
+                          shippingReceiptUrl={shippingReceiptUrl}
+                          onShippingReceiptUrlChange={setShippingReceiptUrl}
+                          shippingRecipientPhone={customerWhatsapp}
+                          onShippingRecipientPhoneChange={setCustomerWhatsapp}
+                          shippingAddress={shippingAddress}
+                          onShippingAddressChange={setShippingAddress}
+                          onImageBusyChange={setShippingImageBusy}
+                          shippingRates={bootstrap?.shipping_rates ?? []}
+                          packingFees={bootstrap?.packing_fees ?? []}
+                          testIdPrefix="pos-shipping"
+                        />
+                      </div>
+                    )}
+                  </div>
 
                   {/* Diskon */}
                   <div className="border-t border-[var(--border-soft)] pt-2">
