@@ -1515,20 +1515,17 @@ const PERMISSION_META: Record<
   gps: {
     label: 'Lokasi / GPS',
     purpose: 'Isi otomatis titik koordinat & alamat pengiriman/kolam.',
-    guidance:
-      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Lokasi (GPS), lalu coba lagi.',
+    guidance: 'Izin lokasi belum diizinkan. Izinkan akses lokasi agar alamat GPS terisi otomatis.',
   },
   camera: {
     label: 'Kamera',
     purpose: 'Scan barcode barang/koi dan ambil foto nota/QRIS langsung.',
-    guidance:
-      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Kamera agar pemindai & foto langsung bekerja.',
+    guidance: 'Izin kamera belum diizinkan. Izinkan akses kamera untuk scan barcode dan ambil foto.',
   },
   gallery_storage: {
     label: 'Galeri Foto & Penyimpanan PDF',
     purpose: 'Pilih gambar QRIS/bukti bayar dari galeri & simpan file kuitansi PDF A4.',
-    guidance:
-      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Foto/Media & Penyimpanan File.',
+    guidance: 'Izin galeri dan penyimpanan file belum diizinkan. Izinkan akses agar PDF & foto bisa disimpan.',
   },
   microphone: {
     label: 'Mikrofon (Input Suara)',
@@ -1538,8 +1535,7 @@ const PERMISSION_META: Record<
   bluetooth: {
     label: 'Bluetooth (Printer Thermal)',
     purpose: 'Cetak struk belanja & kuitansi langsung ke printer Bluetooth 58mm/80mm.',
-    guidance:
-      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Perangkat Terdekat / Bluetooth.',
+    guidance: 'Izin Bluetooth belum diizinkan. Izinkan akses perangkat terdekat untuk mencetak struk.',
   },
 }
 
@@ -1602,7 +1598,7 @@ function resolveBridgeAllPermissionMap(
 }
 
 function awaitNativePermissionCallback(
-  key: DevicePermissionKey,
+  key: DevicePermissionKey | 'all',
   timeoutMs = 8000,
 ): { promise: Promise<DevicePermissionState | null>; cancel: () => void } {
   let done = false
@@ -1610,10 +1606,20 @@ function awaitNativePermissionCallback(
   let prevHandler: ((result: unknown) => void) | undefined
   let resolver: ((st: DevicePermissionState | null) => void) | null = null
 
+  const domListener = (ev: Event) => {
+    const customEv = ev as CustomEvent<unknown>
+    if (customEv.detail !== undefined) {
+      wrappedHandler(customEv.detail)
+    }
+  }
+
   const cleanup = () => {
     if (timerId) window.clearTimeout(timerId)
-    if (typeof window !== 'undefined' && window.onNiatraPermissionResult === wrappedHandler) {
-      window.onNiatraPermissionResult = prevHandler
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('niatra:permission-result', domListener)
+      if (window.onNiatraPermissionResult === wrappedHandler) {
+        window.onNiatraPermissionResult = prevHandler
+      }
     }
   }
 
@@ -1632,6 +1638,11 @@ function awaitNativePermissionCallback(
     }
     if (result && typeof result === 'object') {
       const rec = result as Record<string, unknown>
+      if (key === 'all') {
+        const allNorm = normalizeBridgePermissionState(rec.status ?? rec.granted)
+        finish(allNorm ?? 'granted')
+        return
+      }
       const evtKey = String(rec.permission || rec.key || rec.name || '').trim().toLowerCase()
       const stateVal =
         normalizeBridgePermissionState(rec.status ?? rec.granted ?? result) ?? null
@@ -1657,6 +1668,7 @@ function awaitNativePermissionCallback(
     }
     prevHandler = window.onNiatraPermissionResult
     window.onNiatraPermissionResult = wrappedHandler
+    window.addEventListener('niatra:permission-result', domListener)
     timerId = window.setTimeout(() => finish(null), timeoutMs)
   })
 
@@ -1726,23 +1738,38 @@ export async function requestDevicePermission(
 ): Promise<DevicePermissionState> {
   if (typeof window === 'undefined') return 'unsupported'
 
+  let nativeExplicitDenied = false
   try {
     const bridge = window.NiatraBridge
     if (isAndroidHybridApp() && typeof bridge?.requestPermission === 'function') {
       const waiter = awaitNativePermissionCallback(key, 6500)
       const raw = bridge.requestPermission(key)
-      const immediateNorm = normalizeBridgePermissionState(raw)
-      if (immediateNorm && immediateNorm !== 'prompt') {
-        waiter.cancel()
-        return immediateNorm
-      }
-      if (raw === false) {
-        waiter.cancel()
-      } else {
+      // Boolean true berarti launcher izin Android berhasil dijalankan (menunggu callback hasil user)
+      if (raw === true) {
         const asyncNorm = await waiter.promise
-        if (asyncNorm) return asyncNorm
+        if (asyncNorm === 'granted') return 'granted'
         const rechecked = await checkDevicePermission(key)
-        if (rechecked !== 'prompt') return rechecked
+        if (rechecked === 'granted') return 'granted'
+        if (asyncNorm === 'denied') nativeExplicitDenied = true
+      } else if (raw === false) {
+        waiter.cancel()
+        // Jangan langsung menyerah sebelum fallback API Web (getUserMedia/geolocation) dicoba
+      } else {
+        const immediateNorm = normalizeBridgePermissionState(raw)
+        if (immediateNorm === 'granted') {
+          waiter.cancel()
+          return 'granted'
+        }
+        if (immediateNorm === 'denied') {
+          waiter.cancel()
+          nativeExplicitDenied = true
+        } else {
+          const asyncNorm = await waiter.promise
+          if (asyncNorm === 'granted') return 'granted'
+          const rechecked = await checkDevicePermission(key)
+          if (rechecked === 'granted') return 'granted'
+          if (asyncNorm === 'denied') nativeExplicitDenied = true
+        }
       }
     }
   } catch {
@@ -1754,21 +1781,23 @@ export async function requestDevicePermission(
       const res = await requestAndroidGpsAddress(8000)
       if (res.success) return 'granted'
       if ((res.message || '').toLowerCase().includes('ditolak')) return 'denied'
-      return 'prompt'
     }
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return 'unsupported'
-    return new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        () => resolve('granted'),
-        (err) => resolve(err.code === 1 ? 'denied' : 'prompt'),
-        { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 },
-      )
-    })
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      const webGpsState = await new Promise<DevicePermissionState>((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          () => resolve('granted'),
+          (err) => resolve(err.code === 1 ? 'denied' : 'prompt'),
+          { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 },
+        )
+      })
+      if (webGpsState === 'granted' || webGpsState === 'denied') return webGpsState
+    }
+    return nativeExplicitDenied ? 'denied' : hasAndroidNativeGpsBridge() ? 'prompt' : 'unsupported'
   }
 
   if (key === 'camera') {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      return hasAndroidBarcodeScanner() ? 'granted' : 'unsupported'
+      return nativeExplicitDenied ? 'denied' : hasAndroidBarcodeScanner() ? 'granted' : 'unsupported'
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
@@ -1778,7 +1807,7 @@ export async function requestDevicePermission(
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         return 'denied'
       }
-      return 'prompt'
+      return nativeExplicitDenied ? 'denied' : 'prompt'
     }
   }
 
@@ -1792,10 +1821,23 @@ export async function requestDevicePermission(
         if (err instanceof DOMException && err.name === 'NotAllowedError') {
           return 'denied'
         }
-        return 'prompt'
+        return nativeExplicitDenied ? 'denied' : 'prompt'
       }
     }
-    return hasAndroidNativeSpeechBridge() ? 'prompt' : 'unsupported'
+    return nativeExplicitDenied
+      ? 'denied'
+      : hasAndroidNativeSpeechBridge()
+        ? 'prompt'
+        : 'unsupported'
+  }
+
+  if (key === 'gallery_storage') {
+    if (isAndroidHybridApp()) {
+      const rechecked = await checkDevicePermission('gallery_storage')
+      if (rechecked === 'granted') return 'granted'
+      return nativeExplicitDenied ? 'denied' : rechecked
+    }
+    return 'granted'
   }
 
   if (key === 'bluetooth') {
@@ -1804,7 +1846,7 @@ export async function requestDevicePermission(
     return info?.permissionGranted ? 'granted' : 'denied'
   }
 
-  return 'granted'
+  return nativeExplicitDenied ? 'denied' : 'granted'
 }
 
 export async function ensureDevicePermissionBeforeFeature(
@@ -1814,14 +1856,7 @@ export async function ensureDevicePermissionBeforeFeature(
   if (current === 'granted') {
     return { ok: true, status: 'granted' }
   }
-  if (current === 'denied') {
-    return {
-      ok: false,
-      status: 'denied',
-      message: PERMISSION_META[key].guidance,
-    }
-  }
-  if (current === 'prompt') {
+  if (current === 'prompt' || current === 'denied') {
     const requested = await requestDevicePermission(key)
     if (requested === 'denied') {
       return {
@@ -1848,17 +1883,51 @@ export async function auditAllDevicePermissions(): Promise<DevicePermissionAudit
 
 export async function runWaterfallDevicePermissions(options?: {
   onlyKeys?: DevicePermissionKey[]
+  includeDenied?: boolean
+  preferNativeBatch?: boolean
   onStepStart?: (item: DevicePermissionAuditItem, index: number, total: number) => void
   onStepFinish?: (step: WaterfallPermissionStepResult) => void
 }): Promise<{ items: DevicePermissionAuditItem[]; results: WaterfallPermissionStepResult[] }> {
-  const initialItems = await auditAllDevicePermissions()
+  let workingItems = await auditAllDevicePermissions()
   const filterSet = options?.onlyKeys ? new Set(options.onlyKeys) : null
-  const queue = initialItems.filter(
-    (item) => item.status === 'prompt' && (!filterSet || filterSet.has(item.key)),
+  const includeDenied = Boolean(options?.includeDenied ?? isAndroidHybridApp())
+
+  if (
+    options?.preferNativeBatch !== false &&
+    isAndroidHybridApp() &&
+    typeof window.NiatraBridge?.requestAllPermissions === 'function'
+  ) {
+    const hasPendingAndroid = workingItems.some(
+      (item) =>
+        (item.status === 'prompt' || (includeDenied && item.status === 'denied')) &&
+        (!filterSet || filterSet.has(item.key)),
+    )
+    if (hasPendingAndroid) {
+      try {
+        const batchWaiter = awaitNativePermissionCallback('all', 8000)
+        const rawBatch = window.NiatraBridge.requestAllPermissions()
+        if (rawBatch === false) {
+          batchWaiter.cancel()
+        } else if (typeof rawBatch === 'string' && rawBatch.trim().startsWith('{')) {
+          batchWaiter.cancel()
+        } else {
+          await batchWaiter.promise
+        }
+        workingItems = await auditAllDevicePermissions()
+      } catch {
+        // Lanjut waterfall satu per satu
+      }
+    }
+  }
+
+  const queue = workingItems.filter(
+    (item) =>
+      (item.status === 'prompt' || (includeDenied && item.status === 'denied')) &&
+      (!filterSet || filterSet.has(item.key)),
   )
 
-  const results: WaterfallPermissionStepResult[] = initialItems
-    .filter((item) => item.status !== 'prompt')
+  const results: WaterfallPermissionStepResult[] = workingItems
+    .filter((item) => item.status === 'granted' || item.status === 'unsupported')
     .map((item) => ({
       key: item.key,
       label: item.label,

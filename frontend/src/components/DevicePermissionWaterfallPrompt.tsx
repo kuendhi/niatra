@@ -39,12 +39,14 @@ export function DevicePermissionWaterfallPrompt() {
         setItems(initial)
         setVisible(true)
 
-        if (promptable.length > 0) {
+        if (promptable.length > 0 || (isAndroidApp && denied.length > 0)) {
           setPhase('running')
           const outcome = await runWaterfallDevicePermissions({
+            includeDenied: isAndroidApp,
+            preferNativeBatch: true,
             onStepStart: (item, index, total) => {
               if (cancelled) return
-              setStepText(`Memeriksa izin ${index + 1} dari ${total}: ${item.label}`)
+              setStepText(`Meminta izin ${index + 1} dari ${total}: ${item.label}`)
             },
           })
           if (cancelled) return
@@ -90,6 +92,8 @@ export function DevicePermissionWaterfallPrompt() {
     setPhase('running')
     try {
       const outcome = await runWaterfallDevicePermissions({
+        includeDenied: true,
+        preferNativeBatch: true,
         onStepStart: (item, index, total) => {
           setStepText(`Langkah ${index + 1} dari ${total}: Meminta izin ${item.label}...`)
         },
@@ -118,7 +122,9 @@ export function DevicePermissionWaterfallPrompt() {
 
   const activeItems = items.filter((i) => i.status !== 'unsupported')
   const grantedCount = activeItems.filter((i) => i.status === 'granted').length
-  const promptableCount = activeItems.filter((i) => i.status === 'prompt').length
+  const pendingCount = activeItems.filter(
+    (i) => i.status === 'prompt' || i.status === 'denied',
+  ).length
   const deniedCount = activeItems.filter((i) => i.status === 'denied').length
 
   return (
@@ -181,7 +187,7 @@ export function DevicePermissionWaterfallPrompt() {
 
       {phase === 'review' && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {promptableCount > 0 && (
+          {pendingCount > 0 && (
             <button
               type="button"
               onClick={() => void handleRunWaterfallManual()}
@@ -190,7 +196,7 @@ export function DevicePermissionWaterfallPrompt() {
               Aktifkan Berurutan
             </button>
           )}
-          {isAndroidApp && deniedCount > 0 && (
+          {isAndroidApp && deniedCount > 0 && pendingCount === 0 && (
             <button
               type="button"
               onClick={() => {

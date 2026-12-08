@@ -84,6 +84,8 @@ export function DevicePermissionsCard() {
     setNotice('')
     try {
       const outcome = await runWaterfallDevicePermissions({
+        includeDenied: true,
+        preferNativeBatch: true,
         onStepStart: (item, index, total) => {
           setNotice(`Meminta izin langkah ${index + 1} dari ${total}: ${item.label}...`)
         },
@@ -217,7 +219,7 @@ export function DevicePermissionsCard() {
                   >
                     {busyKey === item.key ? 'Meminta Izin...' : 'Minta / Izinkan'}
                   </button>
-                  {isAndroidApp && item.status === 'denied' && (
+                  {isAndroidApp && item.status === 'denied' && item.key !== 'microphone' && (
                     <button
                       type="button"
                       onClick={() => {
