@@ -1,7 +1,7 @@
 import io
 import math
-from decimal import Decimal
-from typing import List, Optional
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy import case, func, or_, select
@@ -9,14 +9,19 @@ from sqlalchemy.orm import Session
 
 from app.core.database import TenantScopedRepository, get_db
 from app.middlewares.auth_guard import get_current_user, require_permission
-from app.models.core_operations import InventoryMovement
+from app.models.branch import Branch
+from app.models.core_operations import InventoryMovement, SalesItem, SalesTransaction
+from app.models.customer_invoice import CustomerInvoice, CustomerInvoiceItem
 from app.models.master_item import MasterItem
+from app.models.pond_warehouse import PondWarehouse
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.master_item_schema import (
+    MasterItemCategorySummary,
     MasterItemCreateRequest,
     MasterItemImportResponse,
     MasterItemListResponse,
+    MasterItemLocationSummary,
     MasterItemLookupItem,
     MasterItemLookupResponse,
     MasterItemResponse,
@@ -72,12 +77,21 @@ def _sync_movements_marketplace_flag(
 
 
 def _to_master_item_response(
-    item: MasterItem, *, include_cost: bool, outlet_public: bool = False
+    item: MasterItem,
+    *,
+    include_cost: bool,
+    outlet_public: bool = False,
+    branch_name: Optional[str] = None,
+    warehouse_names: Optional[List[str]] = None,
+    live_stock_qty: Optional[int] = None,
 ) -> MasterItemResponse:
     listed = bool(getattr(item, "is_listed_online", True))
     return MasterItemResponse(
         public_id=item.public_id,
         branch_id=item.branch_id,
+        branch_name=branch_name,
+        warehouse_names=warehouse_names if warehouse_names is not None else [],
+        live_stock_qty=live_stock_qty,
         item_code=item.item_code,
         barcode=getattr(item, "barcode", None),
         barcode_format=getattr(item, "barcode_format", None),
@@ -96,112 +110,443 @@ def _to_master_item_response(
     )
 
 
+def _sync_missing_master_items_from_operations(db: Session, tenant_id: str) -> int:
+    """
+    Sinkronkan item gudang non-katalog, POS direct, & tagihan pelanggan yang belum tercatat
+    di Master Barang (idempoten, aman dari duplikasi maupun item yang sengaja dinonaktifkan).
+    """
+    existing_norms: Set[str] = set(
+        db.execute(
+            select(MasterItem.normalized_name).where(MasterItem.tenant_id == tenant_id)
+        )
+        .scalars()
+        .all()
+    )
+    candidates: Dict[str, Dict[str, Any]] = {}
+
+    mov_rows = (
+        db.execute(
+            select(InventoryMovement)
+            .where(
+                InventoryMovement.tenant_id == tenant_id,
+                InventoryMovement.koi_item_id.is_(None),
+            )
+            .order_by(InventoryMovement.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+    for mov in mov_rows:
+        disp, norm = normalize_item_name(mov.item_name)
+        if not norm or norm in existing_norms:
+            continue
+        cost_dec = Decimal(str(mov.unit_cost or 0)).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+        entry = candidates.get(norm)
+        if entry is None:
+            candidates[norm] = {
+                "name": disp,
+                "branch_id": mov.branch_id,
+                "cost_price": cost_dec if cost_dec > Decimal("0.00") else Decimal("0.00"),
+                "sell_price": Decimal("0.00"),
+                "unit_label": "pcs",
+                "source_tag": "auto_sync",
+                "is_listed_online": bool(getattr(mov, "is_listed_online", True)),
+            }
+        elif entry["cost_price"] <= Decimal("0.00") and cost_dec > Decimal("0.00"):
+            entry["cost_price"] = cost_dec
+
+    sale_rows = db.execute(
+        select(SalesItem, SalesTransaction.branch_id)
+        .join(SalesTransaction, SalesTransaction.id == SalesItem.sale_id)
+        .where(
+            SalesItem.tenant_id == tenant_id,
+            SalesTransaction.tenant_id == tenant_id,
+            SalesItem.source_mode == "direct",
+        )
+        .order_by(SalesItem.id.desc())
+    ).all()
+    for s_item, br_id in sale_rows:
+        disp, norm = normalize_item_name(s_item.item_name)
+        if not norm or norm in existing_norms:
+            continue
+        cost_dec = Decimal(str(s_item.unit_hpp or 0)).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+        sell_dec = Decimal(str(s_item.unit_price or 0)).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+        entry = candidates.get(norm)
+        if entry is None:
+            candidates[norm] = {
+                "name": disp,
+                "branch_id": br_id,
+                "cost_price": cost_dec if cost_dec > Decimal("0.00") else Decimal("0.00"),
+                "sell_price": sell_dec if sell_dec > Decimal("0.00") else Decimal("0.00"),
+                "unit_label": "pcs",
+                "source_tag": "auto_pos",
+                "is_listed_online": True,
+            }
+        else:
+            if entry["cost_price"] <= Decimal("0.00") and cost_dec > Decimal("0.00"):
+                entry["cost_price"] = cost_dec
+            if entry["sell_price"] <= Decimal("0.00") and sell_dec > Decimal("0.00"):
+                entry["sell_price"] = sell_dec
+
+    inv_rows = db.execute(
+        select(CustomerInvoiceItem, CustomerInvoice.branch_id)
+        .join(CustomerInvoice, CustomerInvoice.id == CustomerInvoiceItem.invoice_id)
+        .where(
+            CustomerInvoiceItem.tenant_id == tenant_id,
+            CustomerInvoice.tenant_id == tenant_id,
+            CustomerInvoiceItem.item_type == "goods",
+        )
+        .order_by(CustomerInvoiceItem.id.desc())
+    ).all()
+    for inv_item, br_id in inv_rows:
+        disp, norm = normalize_item_name(inv_item.item_name)
+        if not norm or norm in existing_norms:
+            continue
+        sell_dec = Decimal(str(inv_item.unit_price or 0)).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+        unit_lbl = (inv_item.unit or "").strip()[:30] or "pcs"
+        entry = candidates.get(norm)
+        if entry is None:
+            candidates[norm] = {
+                "name": disp,
+                "branch_id": br_id,
+                "cost_price": Decimal("0.00"),
+                "sell_price": sell_dec if sell_dec > Decimal("0.00") else Decimal("0.00"),
+                "unit_label": unit_lbl,
+                "source_tag": "auto_invoice",
+                "is_listed_online": True,
+            }
+        elif entry["sell_price"] <= Decimal("0.00") and sell_dec > Decimal("0.00"):
+            entry["sell_price"] = sell_dec
+
+    inserted = 0
+    for norm, meta in candidates.items():
+        if norm in existing_norms:
+            continue
+        db.add(
+            MasterItem(
+                tenant_id=tenant_id,
+                branch_id=meta["branch_id"],
+                name=str(meta["name"])[:140],
+                normalized_name=norm,
+                category="Umum",
+                unit_label=str(meta["unit_label"])[:30] or "pcs",
+                default_cost_price=meta["cost_price"],
+                default_sell_price=meta["sell_price"],
+                default_stock_qty=0,
+                source_tag=str(meta["source_tag"])[:40],
+                is_listed_online=bool(meta["is_listed_online"]),
+                is_active=True,
+            )
+        )
+        existing_norms.add(norm)
+        inserted += 1
+
+    if inserted > 0:
+        db.commit()
+    return inserted
+
+
 @router.get("", response_model=MasterItemListResponse)
 def list_master_items(
     q: str = Query(default="", max_length=120),
     category: Optional[str] = Query(default=None, max_length=60),
+    branch_id: Optional[str] = Query(default=None, max_length=36),
+    warehouse_public_id: Optional[str] = Query(default=None, max_length=36),
+    location_key: Optional[str] = Query(default=None, max_length=80),
     missing_hpp: bool = Query(default=False),
+    missing_barcode: bool = Query(default=False),
     page: int = Query(default=1, ge=1, le=5000),
-    page_size: int = Query(default=25, ge=5, le=100),
+    page_size: int = Query(default=20, ge=5, le=100),
     include_inactive: bool = Query(default=False),
     current_user: User = Depends(require_permission("inventory", "view")),
     db: Session = Depends(get_db),
 ) -> MasterItemListResponse:
-    """Daftar Master Barang Utama terpaginasi cepat dan terisolasi per tenant_id."""
+    """Daftar Master Barang Utama tersinkronisasi, lengkap dengan kartu analitik & paginasi 20 item."""
     tenant_id = require_user_tenant_id(current_user)
     can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
     outlet_public = _is_tenant_marketplace_public(db, tenant_id)
 
-    filters = [MasterItem.tenant_id == tenant_id]
-    if not include_inactive:
-        filters.append(MasterItem.is_active.is_(True))
-    if category and category.strip():
-        filters.append(MasterItem.category == category.strip())
-    if missing_hpp and can_view_cost:
-        filters.append(MasterItem.default_cost_price <= Decimal("0.00"))
+    synced_missing_count = _sync_missing_master_items_from_operations(db, tenant_id)
 
-    cleaned_q = " ".join((q or "").strip().lower().split())
-    tokens = [tok for tok in cleaned_q.split() if tok][:4]
-    if tokens:
-        for tok in tokens:
-            like = f"%{tok}%"
-            filters.append(
-                or_(
-                    MasterItem.normalized_name.like(like),
-                    MasterItem.item_code.like(like),
-                    MasterItem.barcode.like(like),
-                )
+    scoped_branch_id: Optional[str] = None
+    if branch_id and branch_id.strip():
+        resolved_br = resolve_tenant_branch(db, tenant_id, current_user, branch_id.strip())
+        scoped_branch_id = resolved_br.public_id
+
+    scoped_wh: Optional[PondWarehouse] = None
+    if warehouse_public_id and warehouse_public_id.strip():
+        scoped_wh = db.execute(
+            select(PondWarehouse).where(
+                PondWarehouse.tenant_id == tenant_id,
+                PondWarehouse.public_id == warehouse_public_id.strip(),
+            )
+        ).scalar_one_or_none()
+        if scoped_wh is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Gudang tidak ditemukan pada outlet/vendor Anda.",
             )
 
-    total = int(
-        db.execute(select(func.count(MasterItem.id)).where(*filters)).scalar_one()
+    clean_loc_key = location_key.strip() if location_key and location_key.strip() else None
+    if clean_loc_key and clean_loc_key.startswith("wh:"):
+        wh_pub_from_key = clean_loc_key[3:]
+        wh_check = db.execute(
+            select(PondWarehouse).where(
+                PondWarehouse.tenant_id == tenant_id,
+                PondWarehouse.public_id == wh_pub_from_key,
+            )
+        ).scalar_one_or_none()
+        if wh_check is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Lokasi gudang tidak ditemukan pada tenant ini.",
+            )
+    elif clean_loc_key and clean_loc_key.startswith("branch:"):
+        br_pub_from_key = clean_loc_key[7:]
+        resolve_tenant_branch(db, tenant_id, current_user, br_pub_from_key)
+
+    branch_rows = (
+        db.execute(select(Branch).where(Branch.tenant_id == tenant_id))
+        .scalars()
+        .all()
     )
-    total_pages = max(1, math.ceil(total / page_size))
-    safe_page = min(page, total_pages)
-    offset = (safe_page - 1) * page_size
+    branch_map: Dict[str, Branch] = {b.public_id: b for b in branch_rows}
 
-    base_stmt = select(MasterItem).where(*filters)
-    if cleaned_q:
-        prefix_rank = case(
-            (MasterItem.normalized_name.like(f"{cleaned_q}%"), 0),
-            else_=1,
-        )
-        rows = (
-            db.execute(
-                base_stmt.order_by(prefix_rank.asc(), MasterItem.normalized_name.asc(), MasterItem.id.asc())
-                .offset(offset)
-                .limit(page_size)
-            )
-            .scalars()
-            .all()
-        )
-    else:
-        rows = (
-            db.execute(
-                base_stmt.order_by(MasterItem.normalized_name.asc(), MasterItem.id.asc())
-                .offset(offset)
-                .limit(page_size)
-            )
-            .scalars()
-            .all()
-        )
+    wh_rows = (
+        db.execute(select(PondWarehouse).where(PondWarehouse.tenant_id == tenant_id))
+        .scalars()
+        .all()
+    )
+    wh_by_id: Dict[int, PondWarehouse] = {w.id: w for w in wh_rows}
 
-    cat_rows = (
+    mov_rows = (
         db.execute(
-            select(MasterItem.category)
-            .where(MasterItem.tenant_id == tenant_id, MasterItem.is_active.is_(True))
-            .distinct()
-            .order_by(MasterItem.category.asc())
-            .limit(40)
+            select(InventoryMovement).where(
+                InventoryMovement.tenant_id == tenant_id,
+                InventoryMovement.koi_item_id.is_(None),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    wh_pubs_by_norm: Dict[str, Set[str]] = {}
+    wh_names_by_norm: Dict[str, List[str]] = {}
+    mov_net_by_norm: Dict[str, int] = {}
+    for mov in mov_rows:
+        _, norm_m = normalize_item_name(mov.item_name)
+        if not norm_m:
+            continue
+        q_val = max(0, int(mov.qty or 0))
+        if mov.movement_type in ("stock_in", "auto_in", "adjustment"):
+            mov_net_by_norm[norm_m] = mov_net_by_norm.get(norm_m, 0) + q_val
+        elif mov.movement_type == "sale_out":
+            mov_net_by_norm[norm_m] = mov_net_by_norm.get(norm_m, 0) - q_val
+
+        wh_obj = wh_by_id.get(mov.warehouse_id)
+        if wh_obj is not None:
+            pub_set = wh_pubs_by_norm.setdefault(norm_m, set())
+            if wh_obj.public_id not in pub_set:
+                pub_set.add(wh_obj.public_id)
+                wh_names_by_norm.setdefault(norm_m, []).append(wh_obj.name)
+
+    base_scope_filters = [MasterItem.tenant_id == tenant_id]
+    if not include_inactive:
+        base_scope_filters.append(MasterItem.is_active.is_(True))
+
+    all_scope_rows = (
+        db.execute(
+            select(MasterItem)
+            .where(*base_scope_filters)
+            .order_by(MasterItem.normalized_name.asc(), MasterItem.id.asc())
         )
         .scalars()
         .all()
     )
 
-    missing_hpp_count: Optional[int] = None
-    if can_view_cost:
-        missing_hpp_filters = [
-            MasterItem.tenant_id == tenant_id,
-            MasterItem.default_cost_price <= Decimal("0.00"),
-        ]
-        if not include_inactive:
-            missing_hpp_filters.append(MasterItem.is_active.is_(True))
-        missing_hpp_count = int(
-            db.execute(select(func.count(MasterItem.id)).where(*missing_hpp_filters)).scalar_one()
+    total_master_count = len(all_scope_rows)
+    listed_online_count = 0
+    hidden_count = 0
+    missing_hpp_count_val = 0
+    missing_barcode_count = 0
+    complete_master_count = 0
+    cat_counts: Dict[str, int] = {}
+    loc_buckets: Dict[str, Dict[str, Any]] = {}
+    row_location_keys: Dict[int, Set[str]] = {}
+
+    for row in all_scope_rows:
+        cat_label = (row.category or "").strip() or "Umum"
+        cat_counts[cat_label] = cat_counts.get(cat_label, 0) + 1
+
+        if bool(getattr(row, "is_listed_online", True)):
+            listed_online_count += 1
+        else:
+            hidden_count += 1
+
+        has_cost = Decimal(str(row.default_cost_price or 0)) > Decimal("0.00")
+        has_bc = bool((row.barcode or "").strip())
+        if not has_cost:
+            missing_hpp_count_val += 1
+        if not has_bc:
+            missing_barcode_count += 1
+        if (has_cost or not can_view_cost) and has_bc:
+            complete_master_count += 1
+
+        wh_pubs = wh_pubs_by_norm.get(row.normalized_name, set())
+        keys_for_row: Set[str] = set()
+        if wh_pubs:
+            for w_pub in wh_pubs:
+                w_obj = next((w for w in wh_rows if w.public_id == w_pub), None)
+                if w_obj is None:
+                    continue
+                l_key = f"wh:{w_obj.public_id}"
+                keys_for_row.add(l_key)
+                b_obj = loc_buckets.setdefault(
+                    l_key,
+                    {
+                        "location_key": l_key,
+                        "location_type": "warehouse",
+                        "location_name": w_obj.name,
+                        "branch_id": w_obj.branch_id,
+                        "warehouse_public_id": w_obj.public_id,
+                        "count": 0,
+                    },
+                )
+                b_obj["count"] += 1
+        elif row.branch_id and row.branch_id in branch_map:
+            br_obj = branch_map[row.branch_id]
+            l_key = f"branch:{br_obj.public_id}"
+            keys_for_row.add(l_key)
+            b_obj = loc_buckets.setdefault(
+                l_key,
+                {
+                    "location_key": l_key,
+                    "location_type": "branch",
+                    "location_name": br_obj.name,
+                    "branch_id": br_obj.public_id,
+                    "warehouse_public_id": None,
+                    "count": 0,
+                },
+            )
+            b_obj["count"] += 1
+        else:
+            l_key = "unassigned"
+            keys_for_row.add(l_key)
+            b_obj = loc_buckets.setdefault(
+                l_key,
+                {
+                    "location_key": l_key,
+                    "location_type": "unassigned",
+                    "location_name": "Master Umum (Semua Outlet)",
+                    "branch_id": None,
+                    "warehouse_public_id": None,
+                    "count": 0,
+                },
+            )
+            b_obj["count"] += 1
+        row_location_keys[row.id] = keys_for_row
+
+    categories_sorted = sorted(cat_counts.keys(), key=lambda c: c.lower())
+    categories_summary = [
+        MasterItemCategorySummary(category=cat, count=cnt)
+        for cat, cnt in sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))
+    ]
+    locations_summary = [
+        MasterItemLocationSummary(**b)
+        for b in sorted(
+            loc_buckets.values(),
+            key=lambda x: (-int(x["count"]), str(x["location_name"]).lower()),
+        )
+    ]
+
+    cleaned_q = " ".join((q or "").strip().lower().split())
+    tokens = [tok for tok in cleaned_q.split() if tok][:4]
+    clean_cat = category.strip() if category and category.strip() else None
+
+    filtered_rows: List[MasterItem] = []
+    for row in all_scope_rows:
+        if clean_cat and ((row.category or "").strip() or "Umum").lower() != clean_cat.lower():
+            continue
+        if missing_hpp and can_view_cost and Decimal(str(row.default_cost_price or 0)) > Decimal("0.00"):
+            continue
+        if missing_barcode and bool((row.barcode or "").strip()):
+            continue
+        if scoped_branch_id is not None:
+            row_wh_match = any(
+                wh_by_id[m.warehouse_id].branch_id == scoped_branch_id
+                for m in mov_rows
+                if normalize_item_name(m.item_name)[1] == row.normalized_name and m.warehouse_id in wh_by_id
+            )
+            if row.branch_id != scoped_branch_id and not row_wh_match:
+                continue
+        if scoped_wh is not None:
+            if scoped_wh.public_id not in wh_pubs_by_norm.get(row.normalized_name, set()):
+                continue
+        if clean_loc_key is not None:
+            if clean_loc_key not in row_location_keys.get(row.id, set()):
+                continue
+        if tokens:
+            hay_name = row.normalized_name or ""
+            hay_code = (row.item_code or "").lower()
+            hay_bc = (row.barcode or "").lower()
+            hay_cat = (row.category or "").lower()
+            if not all(
+                (tok in hay_name) or (tok in hay_code) or (tok in hay_bc) or (tok in hay_cat)
+                for tok in tokens
+            ):
+                continue
+        filtered_rows.append(row)
+
+    if cleaned_q:
+        filtered_rows.sort(
+            key=lambda r: (
+                0 if (r.normalized_name or "").startswith(cleaned_q) else 1,
+                r.normalized_name or "",
+                r.id,
+            )
+        )
+
+    total = len(filtered_rows)
+    total_pages = max(1, math.ceil(total / page_size))
+    safe_page = min(page, total_pages)
+    offset = (safe_page - 1) * page_size
+    paged_rows = filtered_rows[offset : offset + page_size]
+
+    resp_items: List[MasterItemResponse] = []
+    for row in paged_rows:
+        br_name = branch_map[row.branch_id].name if row.branch_id and row.branch_id in branch_map else None
+        wh_list = list(wh_names_by_norm.get(row.normalized_name, []))
+        if row.normalized_name in mov_net_by_norm:
+            live_qty = max(0, int(mov_net_by_norm[row.normalized_name]))
+        else:
+            live_qty = max(0, int(row.default_stock_qty or 0))
+        resp_items.append(
+            _to_master_item_response(
+                row,
+                include_cost=can_view_cost,
+                outlet_public=outlet_public,
+                branch_name=br_name,
+                warehouse_names=wh_list,
+                live_stock_qty=live_qty,
+            )
         )
 
     return MasterItemListResponse(
-        items=[
-            _to_master_item_response(row, include_cost=can_view_cost, outlet_public=outlet_public)
-            for row in rows
-        ],
+        items=resp_items,
         total=total,
         page=safe_page,
         page_size=page_size,
         total_pages=total_pages,
-        categories=[str(c) for c in cat_rows if c],
+        categories=categories_sorted[:60],
         can_view_cost=can_view_cost,
-        missing_hpp_count=missing_hpp_count,
+        missing_hpp_count=missing_hpp_count_val if can_view_cost else None,
+        missing_barcode_count=missing_barcode_count,
+        complete_master_count=complete_master_count,
+        total_master_count=total_master_count,
+        listed_online_count=listed_online_count,
+        hidden_count=hidden_count,
+        categories_summary=categories_summary,
+        locations_summary=locations_summary,
+        synced_missing_count=synced_missing_count,
         outlet_is_public_marketplace=outlet_public,
     )
 

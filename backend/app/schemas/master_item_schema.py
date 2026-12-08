@@ -11,11 +11,28 @@ def _reject_float_money(value: object) -> object:
     return value
 
 
+class MasterItemCategorySummary(BaseModel):
+    category: str
+    count: int
+
+
+class MasterItemLocationSummary(BaseModel):
+    location_key: str
+    location_type: str
+    location_name: str
+    branch_id: Optional[str] = None
+    warehouse_public_id: Optional[str] = None
+    count: int
+
+
 class MasterItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     public_id: str
     branch_id: Optional[str] = None
+    branch_name: Optional[str] = None
+    warehouse_names: List[str] = Field(default_factory=list)
+    live_stock_qty: Optional[int] = None
     item_code: Optional[str] = None
     barcode: Optional[str] = None
     barcode_format: Optional[str] = None
@@ -42,6 +59,14 @@ class MasterItemListResponse(BaseModel):
     categories: List[str]
     can_view_cost: bool
     missing_hpp_count: Optional[int] = None
+    missing_barcode_count: int = 0
+    complete_master_count: int = 0
+    total_master_count: int = 0
+    listed_online_count: int = 0
+    hidden_count: int = 0
+    categories_summary: List[MasterItemCategorySummary] = Field(default_factory=list)
+    locations_summary: List[MasterItemLocationSummary] = Field(default_factory=list)
+    synced_missing_count: int = 0
     outlet_is_public_marketplace: bool = False
 
 

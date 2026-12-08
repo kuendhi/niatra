@@ -1,9 +1,26 @@
 import { isDeviceOffline } from '../utils/androidBridge'
 import { apiRequest } from './api'
 
+export interface MasterItemCategorySummaryDto {
+  category: string
+  count: number
+}
+
+export interface MasterItemLocationSummaryDto {
+  location_key: string
+  location_type: string
+  location_name: string
+  branch_id: string | null
+  warehouse_public_id: string | null
+  count: number
+}
+
 export interface MasterItemDto {
   public_id: string
   branch_id: string | null
+  branch_name?: string | null
+  warehouse_names?: string[]
+  live_stock_qty?: number | null
   item_code: string | null
   barcode?: string | null
   barcode_format?: string | null
@@ -30,6 +47,14 @@ export interface MasterItemListDto {
   categories: string[]
   can_view_cost: boolean
   missing_hpp_count?: number | null
+  missing_barcode_count?: number
+  complete_master_count?: number
+  total_master_count?: number
+  listed_online_count?: number
+  hidden_count?: number
+  categories_summary?: MasterItemCategorySummaryDto[]
+  locations_summary?: MasterItemLocationSummaryDto[]
+  synced_missing_count?: number
   outlet_is_public_marketplace?: boolean
 }
 
@@ -99,16 +124,28 @@ export interface MasterItemImportResultDto {
 export async function listMasterItems(params: {
   q?: string
   category?: string
+  branchId?: string
+  warehousePublicId?: string
+  locationKey?: string
   missingHpp?: boolean
+  missingBarcode?: boolean
   page?: number
   pageSize?: number
 }): Promise<MasterItemListDto> {
   const qs = new URLSearchParams()
   if (params.q && params.q.trim()) qs.set('q', params.q.trim())
   if (params.category && params.category.trim()) qs.set('category', params.category.trim())
+  if (params.branchId && params.branchId.trim()) qs.set('branch_id', params.branchId.trim())
+  if (params.warehousePublicId && params.warehousePublicId.trim()) {
+    qs.set('warehouse_public_id', params.warehousePublicId.trim())
+  }
+  if (params.locationKey && params.locationKey.trim()) {
+    qs.set('location_key', params.locationKey.trim())
+  }
   if (params.missingHpp) qs.set('missing_hpp', 'true')
+  if (params.missingBarcode) qs.set('missing_barcode', 'true')
   qs.set('page', String(params.page ?? 1))
-  qs.set('page_size', String(params.pageSize ?? 25))
+  qs.set('page_size', String(params.pageSize ?? 20))
   return apiRequest<MasterItemListDto>(`/v1/master-items?${qs.toString()}`)
 }
 

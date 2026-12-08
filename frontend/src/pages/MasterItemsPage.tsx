@@ -11,14 +11,22 @@ import {
   listMasterItems,
   updateMasterItem,
   updateMasterItemMarketplace,
+  type MasterItemCategorySummaryDto,
   type MasterItemDto,
   type MasterItemImportResultDto,
+  type MasterItemLocationSummaryDto,
 } from '../services/masterItemService'
 import { useAuth } from '../stores/authStore'
 import { useAccess } from '../utils/access'
-import { detectBarcodeFormatClient, formatBarcodeLabel, normalizeBarcodeInput } from '../utils/barcodeFormat'
+import {
+  detectBarcodeFormatClient,
+  formatBarcodeLabel,
+  normalizeBarcodeInput,
+} from '../utils/barcodeFormat'
 import { formatRupiah } from '../utils/formatters'
 import { getStaggerStyle } from '../utils/staggerAnimation'
+
+const MASTER_PAGE_SIZE = 20
 
 export function MasterItemsPage() {
   const { user } = useAuth()
@@ -35,14 +43,23 @@ export function MasterItemsPage() {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
-  const [categories, setCategories] = useState<string[]>([])
   const [canViewCost, setCanViewCost] = useState(false)
   const [missingHppCount, setMissingHppCount] = useState<number>(0)
+  const [missingBarcodeCount, setMissingBarcodeCount] = useState<number>(0)
+  const [completeMasterCount, setCompleteMasterCount] = useState<number>(0)
+  const [totalMasterCount, setTotalMasterCount] = useState<number>(0)
+  const [listedOnlineCount, setListedOnlineCount] = useState<number>(0)
+  const [hiddenCount, setHiddenCount] = useState<number>(0)
+  const [categoriesSummary, setCategoriesSummary] = useState<MasterItemCategorySummaryDto[]>([])
+  const [locationsSummary, setLocationsSummary] = useState<MasterItemLocationSummaryDto[]>([])
+  const [syncedMissingCount, setSyncedMissingCount] = useState<number>(0)
 
   const [searchInput, setSearchInput] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('')
+  const [selectedLocationKey, setSelectedLocationKey] = useState('')
   const [missingHppOnly, setMissingHppOnly] = useState(false)
+  const [missingBarcodeOnly, setMissingBarcodeOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
@@ -52,7 +69,7 @@ export function MasterItemsPage() {
   const [quickHppVal, setQuickHppVal] = useState('')
   const [savingQuickHpp, setSavingQuickHpp] = useState(false)
 
-  // Accordion detail per item (tertutup: judul saja)
+  // Accordion detail per item (tertutup: ringkas, dibuka: lengkap + edit)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
@@ -98,14 +115,15 @@ export function MasterItemsPage() {
       const res = await listMasterItems({
         q: debouncedQuery || undefined,
         category: selectedCategory || undefined,
+        locationKey: selectedLocationKey || undefined,
         missingHpp: missingHppOnly,
+        missingBarcode: missingBarcodeOnly,
         page,
-        pageSize: 25,
+        pageSize: MASTER_PAGE_SIZE,
       })
       setItems(res.items)
       setTotal(res.total)
-      setTotalPages(res.total_pages)
-      setCategories(res.categories)
+      setTotalPages(Math.max(1, res.total_pages || 1))
       setCanViewCost(res.can_view_cost)
       if (typeof res.outlet_is_public_marketplace === 'boolean') {
         setOutletMarketplacePublic(res.outlet_is_public_marketplace)
@@ -113,16 +131,45 @@ export function MasterItemsPage() {
       if (typeof res.missing_hpp_count === 'number') {
         setMissingHppCount(res.missing_hpp_count)
       }
+      setMissingBarcodeCount(res.missing_barcode_count ?? 0)
+      setCompleteMasterCount(res.complete_master_count ?? 0)
+      setTotalMasterCount(res.total_master_count ?? res.total)
+      setListedOnlineCount(res.listed_online_count ?? 0)
+      setHiddenCount(res.hidden_count ?? 0)
+      setCategoriesSummary(
+        res.categories_summary ??
+          res.categories.map((c) => ({ category: c, count: 0 })),
+      )
+      setLocationsSummary(res.locations_summary ?? [])
+      setSyncedMissingCount(res.synced_missing_count ?? 0)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat Master Barang.')
     } finally {
       setLoading(false)
     }
-  }, [canViewInv, debouncedQuery, missingHppOnly, page, selectedCategory])
+  }, [
+    canViewInv,
+    debouncedQuery,
+    missingBarcodeOnly,
+    missingHppOnly,
+    page,
+    selectedCategory,
+    selectedLocationKey,
+  ])
 
   useEffect(() => {
     void loadMasterItems()
   }, [loadMasterItems])
+
+  function resetAllFilters() {
+    setSearchInput('')
+    setDebouncedQuery('')
+    setSelectedCategory('')
+    setSelectedLocationKey('')
+    setMissingHppOnly(false)
+    setMissingBarcodeOnly(false)
+    setPage(1)
+  }
 
   async function handleCreateItem(e: FormEvent) {
     e.preventDefault()
@@ -166,12 +213,24 @@ export function MasterItemsPage() {
     setSuccessMsg('')
     try {
       const updated = await updateMasterItemMarketplace(item.public_id, nextListed)
-      setItems((prev) => prev.map((row) => (row.public_id === updated.public_id ? updated : row)))
+      setItems((prev) =>
+        prev.map((row) =>
+          row.public_id === updated.public_id
+            ? {
+                ...row,
+                is_listed_online: updated.is_listed_online,
+                effective_marketplace_visible: updated.effective_marketplace_visible,
+              }
+            : row,
+        ),
+      )
+      setListedOnlineCount((prev) => (nextListed ? prev + 1 : Math.max(0, prev - 1)))
+      setHiddenCount((prev) => (nextListed ? Math.max(0, prev - 1) : prev + 1))
       if (updated.is_listed_online) {
         setSuccessMsg(
           outletMarketplacePublic
             ? `"${updated.name}" sekarang Tampil di Marketplace.`
-            : `"${updated.name}" diatur Tampil, namun masih tertahan karena toko Marketplace sedang mati.`,
+            : `"${updated.name}" diatur Tampil (toko Marketplace masih privat).`,
         )
       } else {
         setSuccessMsg(`"${updated.name}" disembunyikan dari Marketplace.`)
@@ -198,23 +257,10 @@ export function MasterItemsPage() {
       const updated = await updateMasterItem(item.public_id, {
         default_cost_price: hppNum.toFixed(2),
       })
-      const wasMissing =
-        item.default_cost_price === null || Number(item.default_cost_price || 0) <= 0
-      if (wasMissing) {
-        setMissingHppCount((prev) => Math.max(0, prev - 1))
-      }
-      setItems((prev) => {
-        if (missingHppOnly) {
-          return prev.filter((row) => row.public_id !== item.public_id)
-        }
-        return prev.map((row) => (row.public_id === item.public_id ? updated : row))
-      })
-      if (missingHppOnly) {
-        setTotal((prev) => Math.max(0, prev - 1))
-      }
       setQuickHppId(null)
       setQuickHppVal('')
       setSuccessMsg(`HPP '${updated.name}' disimpan (${formatRupiah(hppNum)}).`)
+      await loadMasterItems()
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan HPP barang.')
     } finally {
@@ -304,10 +350,17 @@ export function MasterItemsPage() {
     }
   }
 
+  const rangeStart = total === 0 ? 0 : (page - 1) * MASTER_PAGE_SIZE + 1
+  const rangeEnd = total === 0 ? 0 : Math.min(total, rangeStart + items.length - 1)
+  const incompleteCount = Math.max(
+    missingBarcodeCount,
+    canViewCost ? missingHppCount : missingBarcodeCount,
+  )
+
   return (
     <AppShell
       title="Master Barang"
-      subtitle={`${total.toLocaleString('id-ID')} Barang Siap Pakai`}
+      subtitle={`${totalMasterCount.toLocaleString('id-ID')} Barang Tersinkronisasi`}
     >
       {!canViewInv ? (
         <AccessGuardNotice
@@ -316,18 +369,18 @@ export function MasterItemsPage() {
           message="Peran Anda belum memiliki izin melihat Penggudangan & Master Barang."
         />
       ) : (
-        <div className="flex flex-col gap-[8px] lg:gap-4">
+        <div className="flex flex-col gap-[8px] lg:gap-3.5">
           {/* Header Ringkas */}
           <div className="pond-card anim-panel-enter flex flex-wrap items-center justify-between gap-2 p-2.5 lg:p-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <h1 className="pond-h1 text-[var(--blue-navy-text)]">Master Barang Utama</h1>
-                <span className="pond-chip bg-[var(--aqua-soft)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--blue-deep)]">
-                  {total.toLocaleString('id-ID')} item
+                <h1 className="pond-h1 text-[#0B2A3F]">Master Barang Utama</h1>
+                <span className="pond-chip bg-[#D9F0FB] px-2.5 py-0.5 text-[11px] font-extrabold text-[#063A5E]">
+                  {totalMasterCount.toLocaleString('id-ID')} item
                 </span>
               </div>
-              <p className="pond-meta text-[var(--text-muted)]">
-                Otomatis muncul saat mengetik nama barang di Kasir POS, Buat Kuitansi, &amp; Gudang.
+              <p className="pond-meta text-[#5B7A8C]">
+                Tersinkronisasi otomatis dengan Gudang, Kasir POS, &amp; Tagihan Kuitansi.
               </p>
             </div>
 
@@ -365,14 +418,131 @@ export function MasterItemsPage() {
             </div>
           </div>
 
+          {/* 4 Kartu Analitik Data Master & Pergudangan */}
+          <div className="grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-3">
+            {/* 1. Total Master Item */}
+            <button
+              type="button"
+              data-testid="master-kpi-total"
+              onClick={resetAllFilters}
+              className="pond-card anim-bounce-btn flex min-h-[78px] flex-col justify-between p-2.5 text-left transition hover:bg-[#EFF8FD] lg:p-3.5"
+            >
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#5B7A8C]">
+                Total Master Item
+              </span>
+              <div className="mt-1 flex items-baseline justify-between gap-1">
+                <span className="text-[20px] font-extrabold leading-none text-[#0B2A3F]">
+                  {totalMasterCount.toLocaleString('id-ID')}
+                </span>
+                <span className="pond-meta font-semibold text-[#0A6EBD]">
+                  {listedOnlineCount} Tampil · {hiddenCount} Off
+                </span>
+              </div>
+            </button>
+
+            {/* 2. Deteksi Kelengkapan Data (HPP & Barcode) */}
+            <div className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 lg:p-3.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-[#5B7A8C]">
+                  Kelengkapan Data
+                </span>
+                <span
+                  className={`pond-chip px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    incompleteCount > 0
+                      ? 'bg-[#FEF3C7] text-[#B45309]'
+                      : 'bg-[#D9F0FB] text-[#0A6EBD]'
+                  }`}
+                >
+                  {completeMasterCount} lengkap
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {canViewCost && (
+                  <button
+                    type="button"
+                    data-testid="master-kpi-missing-hpp"
+                    onClick={() => {
+                      setMissingHppOnly((v) => !v)
+                      setMissingBarcodeOnly(false)
+                      setPage(1)
+                    }}
+                    className={`pond-chip min-h-[28px] px-2 text-[10.5px] font-extrabold transition ${
+                      missingHppOnly
+                        ? 'bg-[#EF4444] text-white'
+                        : 'bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA]'
+                    }`}
+                  >
+                    HPP 0: {missingHppCount}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="master-kpi-missing-barcode"
+                  onClick={() => {
+                    setMissingBarcodeOnly((v) => !v)
+                    setMissingHppOnly(false)
+                    setPage(1)
+                  }}
+                  className={`pond-chip min-h-[28px] px-2 text-[10.5px] font-extrabold transition ${
+                    missingBarcodeOnly
+                      ? 'bg-[#0A6EBD] text-white'
+                      : 'bg-[#FEF3C7] text-[#B45309] hover:bg-[#FDE68A]'
+                  }`}
+                >
+                  Tanpa Barcode: {missingBarcodeCount}
+                </button>
+              </div>
+            </div>
+
+            {/* 3. Kelompok / Kategori Item */}
+            <div className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 lg:p-3.5">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#5B7A8C]">
+                Kelompok / Kategori
+              </span>
+              <div className="mt-1 flex items-baseline justify-between gap-1">
+                <span className="text-[20px] font-extrabold leading-none text-[#0A6EBD]">
+                  {categoriesSummary.length}
+                </span>
+                <span className="pond-meta truncate font-semibold text-[#5B7A8C]">
+                  {categoriesSummary[0]
+                    ? `Terbanyak: ${categoriesSummary[0].category}`
+                    : 'Belum ada kategori'}
+                </span>
+              </div>
+            </div>
+
+            {/* 4. Sebaran Gudang / Cabang */}
+            <div className="pond-card flex min-h-[78px] flex-col justify-between p-2.5 lg:p-3.5">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#5B7A8C]">
+                Gudang &amp; Cabang
+              </span>
+              <div className="mt-1 flex items-baseline justify-between gap-1">
+                <span className="text-[20px] font-extrabold leading-none text-[#063A5E]">
+                  {locationsSummary.length}
+                </span>
+                <span className="pond-meta truncate font-semibold text-[#5B7A8C]">
+                  {locationsSummary[0]
+                    ? `${locationsSummary[0].location_name} (${locationsSummary[0].count})`
+                    : 'Belum ada lokasi'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {syncedMissingCount > 0 && (
+            <div className="rounded-[12px] border border-[#2EC5E6]/45 bg-[#EFF8FD] px-3 py-2 text-[12px] font-bold text-[#063A5E]">
+              {syncedMissingCount} barang dari Gudang / Transaksi baru saja disinkronkan otomatis ke Master Barang.
+            </div>
+          )}
+
           {errorMsg && (
-            <div className="rounded-[12px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 py-2 text-[12px] font-semibold text-[var(--danger)]">
+            <div className="rounded-[12px] border border-[#EF4444]/40 bg-[#FEE2E2] px-3 py-2 text-[12px] font-semibold text-[#DC2626]">
               {errorMsg}
             </div>
           )}
 
           {successMsg && (
-            <div className="rounded-[12px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 py-2 text-[12px] font-semibold text-[var(--blue-deep)]">
+            <div className="rounded-[12px] border border-[#0A6EBD]/30 bg-[#D9F0FB] px-3 py-2 text-[12px] font-semibold text-[#063A5E]">
               {successMsg}
             </div>
           )}
@@ -382,17 +552,17 @@ export function MasterItemsPage() {
             <form onSubmit={handleImportExcel} className="pond-card flex flex-col gap-2.5 p-3 lg:p-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="pond-h2 text-[var(--blue-navy-text)]">
+                  <h2 className="pond-h2 text-[#0B2A3F]">
                     Impor Ribuan / Puluhan Ribu Barang dari Excel
                   </h2>
-                  <p className="pond-meta text-[var(--text-muted)]">
+                  <p className="pond-meta text-[#5B7A8C]">
                     Mendukung file `.xlsx` 1 kolom nama barang (tanpa header) maupun multi-kolom. Aman dari duplikat &amp; tidak membuat jurnal kas palsu.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowImportPanel(false)}
-                  className="min-h-[38px] rounded-[10px] border border-[var(--border)] px-3 text-[12px] font-bold text-[var(--text-muted)]"
+                  className="min-h-[38px] rounded-[10px] border border-[#D6EBF7] px-3 text-[12px] font-bold text-[#5B7A8C]"
                 >
                   Tutup
                 </button>
@@ -405,12 +575,12 @@ export function MasterItemsPage() {
                 className="pond-input min-h-[44px] w-full p-2 text-[12.5px]"
               />
 
-              <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-[12.5px] font-semibold text-[var(--blue-navy-text)]">
+              <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-[12.5px] font-semibold text-[#0B2A3F]">
                 <input
                   type="checkbox"
                   checked={dryRun}
                   onChange={(e) => setDryRun(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--blue-pond)]"
+                  className="h-4 w-4 accent-[#0A6EBD]"
                 />
                 <span>Mode Simulasi (Cek isi Excel dulu tanpa menyimpan ke database)</span>
               </label>
@@ -428,7 +598,7 @@ export function MasterItemsPage() {
               </button>
 
               {importSummary && (
-                <div className="rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5 text-[12px] text-[var(--blue-navy-text)]">
+                <div className="rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] p-2.5 text-[12px] text-[#0B2A3F]">
                   <p className="font-extrabold">
                     {importSummary.dry_run ? 'Hasil Simulasi' : 'Laporan Impor'} ({importSummary.elapsed_seconds} detik)
                   </p>
@@ -448,11 +618,11 @@ export function MasterItemsPage() {
           {showAddForm && canEditInv && (
             <form onSubmit={handleCreateItem} className="pond-card flex flex-col gap-2.5 p-3 lg:p-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="pond-h2 text-[var(--blue-navy-text)]">Tambah Barang Baru</h2>
+                <h2 className="pond-h2 text-[#0B2A3F]">Tambah Barang Baru</h2>
                 <button
                   type="button"
                   onClick={() => setShowAddForm(false)}
-                  className="min-h-[38px] rounded-[10px] border border-[var(--border)] px-3 text-[12px] font-bold text-[var(--text-muted)]"
+                  className="min-h-[38px] rounded-[10px] border border-[#D6EBF7] px-3 text-[12px] font-bold text-[#5B7A8C]"
                 >
                   Batal
                 </button>
@@ -521,7 +691,7 @@ export function MasterItemsPage() {
                   />
                 </div>
               </div>
-              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2 text-[12.5px] font-bold text-[#063A5E]">
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 py-2 text-[12.5px] font-bold text-[#063A5E]">
                 <input
                   type="checkbox"
                   checked={newListedOnline}
@@ -555,31 +725,72 @@ export function MasterItemsPage() {
             </div>
           )}
 
-          {/* Pencarian & Filter Kategori */}
+          {/* Pencarian Cepat + Sebaran Kategori & Gudang/Cabang */}
           <div className="pond-card flex flex-col gap-2 p-2.5 lg:p-3.5">
-            <input
-              type="search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Cari nama atau kode barang (ketik min. 2 huruf)..."
-              className="pond-input min-h-[44px] w-full px-3"
-            />
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative flex-1">
+                <input
+                  type="search"
+                  data-testid="master-smart-search"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Smart Search nama barang, kode/SKU, barcode, atau kategori..."
+                  className="pond-input min-h-[44px] w-full pl-3 pr-8 text-[13px]"
+                />
+                {searchInput && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchInput('')}
+                    aria-label="Hapus pencarian"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full px-1.5 py-0.5 text-[13px] font-bold text-[#5B7A8C] hover:bg-[#E6F4FB]"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+
+              {locationsSummary.length > 0 && (
+                <select
+                  aria-label="Filter Gudang / Cabang / Lokasi"
+                  value={selectedLocationKey}
+                  onChange={(e) => {
+                    setSelectedLocationKey(e.target.value)
+                    setPage(1)
+                  }}
+                  className="pond-input min-h-[44px] px-2.5 text-[12.5px] font-semibold"
+                >
+                  <option value="">Semua Gudang / Cabang ({totalMasterCount})</option>
+                  {locationsSummary.map((loc) => (
+                    <option key={loc.location_key} value={loc.location_key}>
+                      {loc.location_name} ({loc.count})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {/* Baris Filter Status & Kelompok Item */}
             <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button
                 type="button"
                 data-testid="master-filter-all"
                 onClick={() => {
                   setSelectedCategory('')
+                  setSelectedLocationKey('')
                   setMissingHppOnly(false)
+                  setMissingBarcodeOnly(false)
                   setPage(1)
                 }}
                 className={`pond-chip min-h-[44px] shrink-0 border px-3.5 text-[12px] font-bold transition ${
-                  selectedCategory === '' && !missingHppOnly
-                    ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
-                    : 'border-[var(--border)] bg-white text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
+                  selectedCategory === '' &&
+                  selectedLocationKey === '' &&
+                  !missingHppOnly &&
+                  !missingBarcodeOnly
+                    ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                    : 'border-[#D6EBF7] bg-white text-[#063A5E] hover:bg-[#D9F0FB]'
                 }`}
               >
-                Semua
+                Semua ({totalMasterCount})
               </button>
               {canViewCost && (
                 <button
@@ -591,45 +802,63 @@ export function MasterItemsPage() {
                   }}
                   className={`pond-chip min-h-[44px] shrink-0 border px-3.5 text-[12px] font-extrabold transition ${
                     missingHppOnly
-                      ? 'border-[#DC2626] bg-[#DC2626] text-white'
-                      : 'border-[#DC2626]/35 bg-[#FEE2E2]/65 text-[#DC2626] hover:bg-[#FEE2E2]'
+                      ? 'border-[#EF4444] bg-[#EF4444] text-white'
+                      : 'border-[#EF4444]/35 bg-[#FEE2E2]/65 text-[#DC2626] hover:bg-[#FEE2E2]'
                   }`}
                 >
                   Belum ada HPP ({missingHppCount.toLocaleString('id-ID')})
                 </button>
               )}
-              {categories.length > 1 &&
-                categories.map((cat) => (
+              <button
+                type="button"
+                data-testid="master-filter-missing-barcode"
+                onClick={() => {
+                  setMissingBarcodeOnly((v) => !v)
+                  setPage(1)
+                }}
+                className={`pond-chip min-h-[44px] shrink-0 border px-3.5 text-[12px] font-extrabold transition ${
+                  missingBarcodeOnly
+                    ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                    : 'border-[#F59E0B]/55 bg-[#FEF3C7]/70 text-[#B45309] hover:bg-[#FEF3C7]'
+                }`}
+              >
+                Tanpa Barcode ({missingBarcodeCount.toLocaleString('id-ID')})
+              </button>
+              {categoriesSummary.map((cat) => {
+                const active = selectedCategory.toLowerCase() === cat.category.toLowerCase()
+                return (
                   <button
-                    key={cat}
+                    key={cat.category}
                     type="button"
                     onClick={() => {
-                      setSelectedCategory(cat)
-                      setMissingHppOnly(false)
+                      setSelectedCategory(active ? '' : cat.category)
                       setPage(1)
                     }}
-                    className={`pond-chip min-h-[44px] shrink-0 border px-3 text-[11.5px] font-bold ${
-                      selectedCategory === cat && !missingHppOnly
-                        ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)] text-white'
-                        : 'border-[var(--border)] bg-white text-[var(--blue-deep)]'
+                    className={`pond-chip min-h-[44px] shrink-0 border px-3 text-[11.5px] font-bold transition ${
+                      active
+                        ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                        : 'border-[#D6EBF7] bg-white text-[#063A5E] hover:bg-[#D9F0FB]'
                     }`}
                   >
-                    {cat}
+                    {cat.category} ({cat.count})
                   </button>
-                ))}
+                )
+              })}
             </div>
           </div>
 
-          {/* Daftar Master Barang (Accordion Rapi per Item) */}
+          {/* Daftar Master Barang (20 Item/Halaman) */}
           {loading ? (
             <CardLoadingSkeleton variant="list" rows={5} label="Memuat Master Barang..." />
           ) : items.length === 0 ? (
-            <div className="pond-card p-4 text-center text-[var(--text-muted)]">
+            <div className="pond-card p-4 text-center text-[#5B7A8C]">
               {missingHppOnly
                 ? 'Semua barang di Master Barang sudah memiliki HPP.'
-                : debouncedQuery
-                  ? `Tidak ada barang yang cocok dengan "${debouncedQuery}".`
-                  : 'Belum ada data di Master Barang. Klik "Impor Excel (.xlsx)" atau "+ Tambah Barang".'}
+                : missingBarcodeOnly
+                  ? 'Semua barang pada filter ini sudah memiliki barcode.'
+                  : debouncedQuery
+                    ? `Tidak ada barang yang cocok dengan "${debouncedQuery}".`
+                    : 'Belum ada data di Master Barang. Klik "Impor Excel (.xlsx)" atau "+ Tambah Barang".'}
             </div>
           ) : (
             <div className="flex flex-col gap-[6px]">
@@ -642,6 +871,10 @@ export function MasterItemsPage() {
                   canViewCost &&
                   (item.default_cost_price === null ||
                     Number(item.default_cost_price || 0) <= 0)
+                const locLabel =
+                  (item.warehouse_names && item.warehouse_names.length > 0
+                    ? item.warehouse_names.join(', ')
+                    : item.branch_name) || 'Master Umum'
 
                 return (
                   <article
@@ -649,72 +882,101 @@ export function MasterItemsPage() {
                     style={getStaggerStyle(idx)}
                     className="pond-card anim-stagger-card overflow-hidden"
                   >
-                    <div className="flex items-center gap-1.5 px-3 py-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 px-3 py-2">
                       <button
                         type="button"
                         onClick={() =>
                           setExpandedId((prev) => (prev === item.public_id ? null : item.public_id))
                         }
-                        className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 text-left transition hover:opacity-85"
+                        className="flex min-h-[44px] min-w-[200px] flex-1 items-center justify-between gap-2 text-left transition hover:opacity-85"
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                          <span className="truncate text-[13px] font-bold text-[var(--blue-navy-text)]">
-                            {item.name}
-                          </span>
-                          {missingHpp && (
-                            <span className="pond-chip shrink-0 bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#DC2626]">
-                              Belum ada HPP
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="pond-chip bg-[#D9F0FB] px-2 py-0.5 text-[10px] font-bold text-[#063A5E]">
+                              {item.category}
                             </span>
+                            <span className="pond-chip bg-[#EFF8FD] px-2 py-0.5 text-[10px] font-semibold text-[#5B7A8C]">
+                              {locLabel}
+                            </span>
+                            {typeof item.live_stock_qty === 'number' && (
+                              <span
+                                className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${
+                                  item.live_stock_qty < 10
+                                    ? 'bg-[#FEF3C7] text-[#B45309]'
+                                    : 'bg-[#EFF8FD] text-[#0A6EBD]'
+                                }`}
+                              >
+                                Stok: {item.live_stock_qty} {item.unit_label}
+                              </span>
+                            )}
+                            {missingHpp && (
+                              <span className="pond-chip shrink-0 bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-extrabold text-[#DC2626]">
+                                Belum ada HPP
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-[13px] font-bold text-[#0B2A3F]">
+                            {item.name}
+                          </p>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <span className="text-[12.5px] font-extrabold text-[#0A6EBD]">
+                            {sellVal > 0 ? formatRupiah(item.default_sell_price) : item.unit_label}
+                          </span>
+                          {item.barcode && (
+                            <p className="text-[10px] font-semibold text-[#5B7A8C]">
+                              BC: {item.barcode}
+                            </p>
                           )}
                         </div>
-                        <span className="shrink-0 text-[12px] font-extrabold text-[var(--blue-pond)]">
-                          {sellVal > 0 ? formatRupiah(item.default_sell_price) : item.unit_label}
-                        </span>
                       </button>
 
-                      {canEditInv && (
-                        <button
-                          type="button"
-                          disabled={togglingMktId === item.public_id}
-                          data-testid={`master-marketplace-toggle-${item.public_id}`}
-                          onClick={() => void handleToggleMasterMarketplace(item)}
-                          aria-pressed={item.is_listed_online ?? true}
-                          className={`inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border px-2.5 text-[11px] font-bold transition disabled:opacity-55 ${
-                            (item.is_listed_online ?? true)
-                              ? outletMarketplacePublic
-                                ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E] hover:bg-[#BAE6FD]'
-                                : 'border-[#F59E0B]/55 bg-[#FEF3C7] text-[#92400E]'
-                              : 'border-[var(--border)] bg-white text-[var(--text-muted)]'
-                          }`}
-                        >
-                          {togglingMktId === item.public_id
-                            ? '...'
-                            : (item.is_listed_online ?? true)
-                              ? outletMarketplacePublic
-                                ? 'Tampil'
-                                : 'Siap (Toko Mati)'
-                              : 'Sembunyi'}
-                        </button>
-                      )}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {canEditInv && (
+                          <button
+                            type="button"
+                            disabled={togglingMktId === item.public_id}
+                            data-testid={`master-marketplace-toggle-${item.public_id}`}
+                            onClick={() => void handleToggleMasterMarketplace(item)}
+                            aria-pressed={item.is_listed_online ?? true}
+                            className={`inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border px-2.5 text-[11px] font-bold transition disabled:opacity-55 ${
+                              (item.is_listed_online ?? true)
+                                ? outletMarketplacePublic
+                                  ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E] hover:bg-[#BAE6FD]'
+                                  : 'border-[#F59E0B]/55 bg-[#FEF3C7] text-[#92400E]'
+                                : 'border-[#D6EBF7] bg-white text-[#5B7A8C]'
+                            }`}
+                          >
+                            {togglingMktId === item.public_id
+                              ? '...'
+                              : (item.is_listed_online ?? true)
+                                ? outletMarketplacePublic
+                                  ? 'Tampil'
+                                  : 'Tampil*'
+                                : 'Tampil: Off'}
+                          </button>
+                        )}
 
-                      {canViewCost && canEditInv && missingHpp && (
-                        <button
-                          type="button"
-                          data-testid={`master-fill-hpp-btn-${item.public_id}`}
-                          onClick={() => {
-                            if (isQuickHppOpen) {
-                              setQuickHppId(null)
-                              setQuickHppVal('')
-                            } else {
-                              setQuickHppId(item.public_id)
-                              setQuickHppVal('')
-                            }
-                          }}
-                          className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-[10px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
-                        >
-                          {isQuickHppOpen ? 'Tutup' : 'Isi HPP'}
-                        </button>
-                      )}
+                        {canViewCost && canEditInv && missingHpp && (
+                          <button
+                            type="button"
+                            data-testid={`master-fill-hpp-btn-${item.public_id}`}
+                            onClick={() => {
+                              if (isQuickHppOpen) {
+                                setQuickHppId(null)
+                                setQuickHppVal('')
+                              } else {
+                                setQuickHppId(item.public_id)
+                                setQuickHppVal('')
+                              }
+                            }}
+                            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-3 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                          >
+                            {isQuickHppOpen ? 'Tutup' : 'Isi HPP'}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {isQuickHppOpen && canViewCost && canEditInv && (
@@ -747,7 +1009,7 @@ export function MasterItemsPage() {
                                 setQuickHppId(null)
                                 setQuickHppVal('')
                               }}
-                              className="min-h-[44px] rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12px] font-bold text-[var(--text-muted)]"
+                              className="min-h-[44px] rounded-[12px] border border-[#D6EBF7] bg-white px-3 text-[12px] font-bold text-[#5B7A8C]"
                             >
                               Batal
                             </button>
@@ -757,7 +1019,7 @@ export function MasterItemsPage() {
                     )}
 
                     {isExpanded && (
-                      <div className="border-t border-[var(--border-soft)] bg-[var(--blue-water-bg-2)] px-3 py-2.5 text-[12px]">
+                      <div className="border-t border-[#EAF4FA] bg-[#EFF8FD] px-3 py-2.5 text-[12px]">
                         {isEditing ? (
                           <div className="flex flex-col gap-2">
                             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -840,14 +1102,14 @@ export function MasterItemsPage() {
                                 type="button"
                                 disabled={savingEdit}
                                 onClick={() => void handleSaveEdit(item.public_id)}
-                                className="pond-btn-primary min-h-[42px] px-4 text-[12px]"
+                                className="pond-btn-primary min-h-[44px] px-4 text-[12px]"
                               >
                                 {savingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setEditingId(null)}
-                                className="min-h-[42px] rounded-[12px] border border-[var(--border)] bg-white px-4 text-[12px] font-bold text-[var(--text-muted)]"
+                                className="min-h-[44px] rounded-[12px] border border-[#D6EBF7] bg-white px-4 text-[12px] font-bold text-[#5B7A8C]"
                               >
                                 Batal
                               </button>
@@ -855,16 +1117,19 @@ export function MasterItemsPage() {
                           </div>
                         ) : (
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[var(--text-muted)]">
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[#5B7A8C]">
                               <span>
-                                Kategori: <strong className="text-[var(--blue-navy-text)]">{item.category}</strong>
+                                Kategori: <strong className="text-[#0B2A3F]">{item.category}</strong>
                               </span>
                               <span>
-                                Satuan: <strong className="text-[var(--blue-navy-text)]">{item.unit_label}</strong>
+                                Lokasi: <strong className="text-[#0B2A3F]">{locLabel}</strong>
+                              </span>
+                              <span>
+                                Satuan: <strong className="text-[#0B2A3F]">{item.unit_label}</strong>
                               </span>
                               {item.item_code && (
                                 <span>
-                                  Kode: <strong className="text-[var(--blue-navy-text)]">{item.item_code}</strong>
+                                  Kode: <strong className="text-[#0B2A3F]">{item.item_code}</strong>
                                 </span>
                               )}
                               {item.barcode && (
@@ -880,7 +1145,7 @@ export function MasterItemsPage() {
                                   Modal:{' '}
                                   {Number(item.default_cost_price || 0) > 0 &&
                                   item.default_cost_price !== null ? (
-                                    <strong className="text-[var(--blue-navy-text)]">
+                                    <strong className="text-[#0B2A3F]">
                                       {formatRupiah(item.default_cost_price)}
                                     </strong>
                                   ) : (
@@ -889,7 +1154,7 @@ export function MasterItemsPage() {
                                 </span>
                               )}
                               <span>
-                                Harga Jual: <strong className="text-[var(--blue-navy-text)]">{formatRupiah(item.default_sell_price)}</strong>
+                                Harga Jual: <strong className="text-[#0B2A3F]">{formatRupiah(item.default_sell_price)}</strong>
                               </span>
                             </div>
                             {(canEditInv || canDeleteInv) && (
@@ -898,7 +1163,7 @@ export function MasterItemsPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditItem(item)}
-                                    className="min-h-[38px] rounded-[10px] border border-[var(--border)] bg-white px-3 text-[11.5px] font-bold text-[var(--blue-pond)]"
+                                    className="min-h-[44px] rounded-[10px] border border-[#D6EBF7] bg-white px-3 text-[11.5px] font-bold text-[#0A6EBD]"
                                   >
                                     Ubah Harga / Info
                                   </button>
@@ -907,7 +1172,7 @@ export function MasterItemsPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteItem(item)}
-                                    className="min-h-[38px] rounded-[10px] border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-3 text-[11.5px] font-bold text-[var(--danger)]"
+                                    className="min-h-[44px] rounded-[10px] border border-[#EF4444]/35 bg-[#FEE2E2] px-3 text-[11.5px] font-bold text-[#DC2626]"
                                   >
                                     Hapus
                                   </button>
@@ -924,28 +1189,35 @@ export function MasterItemsPage() {
             </div>
           )}
 
-          {/* Paginasi Ringkas */}
-          {totalPages > 1 && (
-            <div className="pond-card flex items-center justify-between gap-2 p-2.5">
-              <button
-                type="button"
-                disabled={page <= 1 || loading}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="pond-btn-secondary min-h-[44px] px-4 text-[12.5px] disabled:opacity-45"
-              >
-                Sebelumnya
-              </button>
-              <span className="text-[12px] font-bold text-[var(--blue-navy-text)]">
-                Hal {page} / {totalPages.toLocaleString('id-ID')}
+          {/* Paginasi 20 Item per Halaman */}
+          {!loading && total > 0 && (
+            <div className="pond-card flex flex-wrap items-center justify-between gap-2 p-2.5 px-3">
+              <span className="text-[12px] font-semibold text-[#5B7A8C]">
+                Menampilkan {rangeStart}–{rangeEnd} dari{' '}
+                <strong className="text-[#0B2A3F]">{total.toLocaleString('id-ID')}</strong> item ·
+                Halaman <strong className="text-[#0B2A3F]">{page}</strong> /{' '}
+                {totalPages.toLocaleString('id-ID')}
               </span>
-              <button
-                type="button"
-                disabled={page >= totalPages || loading}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="pond-btn-secondary min-h-[44px] px-4 text-[12.5px] disabled:opacity-45"
-              >
-                Berikutnya
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1 || loading}
+                  data-testid="master-prev-page"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="min-h-[44px] rounded-[12px] border border-[#D6EBF7] bg-white px-4 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#EFF8FD] disabled:opacity-45"
+                >
+                  Sebelumnya
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages || loading}
+                  data-testid="master-next-page"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="min-h-[44px] rounded-[12px] border border-[#0A6EBD] bg-[#0A6EBD] px-4 text-[12.5px] font-bold text-white hover:bg-[#063A5E] disabled:opacity-45"
+                >
+                  Berikutnya
+                </button>
+              </div>
             </div>
           )}
         </div>
