@@ -20,6 +20,7 @@ from app.models.payment_account import PaymentAccount
 from app.models.pond_warehouse import PondWarehouse
 from app.models.tenant import Tenant
 from app.models.tenant_operation import TenantPackingFee, TenantShippingRate
+from app.models.tenant_setting import normalize_universal_receipt_footer
 from app.models.user import User
 from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.pos_schema import (
@@ -510,7 +511,7 @@ def get_pos_bootstrap(
             receipt_show_logo=setting.receipt_show_logo,
             receipt_show_whatsapp=setting.receipt_show_whatsapp,
             receipt_header_note=setting.receipt_header_note,
-            receipt_footer_note=setting.receipt_footer_note,
+            receipt_footer_note=normalize_universal_receipt_footer(setting.receipt_footer_note),
             qris_image_url=(
                 f"/{setting.qris_image_path.lstrip('/')}"
                 if setting.qris_image_path

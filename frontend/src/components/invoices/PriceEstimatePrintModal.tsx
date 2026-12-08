@@ -127,7 +127,7 @@ export function PriceEstimatePrintModal({
 
   if (!open || !estimate || typeof document === 'undefined') return null
 
-  const vendorName = settings?.farm_name || fallbackFarmName || 'Niatra Farm'
+  const vendorName = settings?.farm_name || fallbackFarmName || 'Usaha Niatra'
   const vendorAddress =
     settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = settings?.store_whatsapp || '-'

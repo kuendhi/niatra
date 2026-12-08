@@ -31,6 +31,7 @@ import {
   preloadImageAsDataUrl,
   resolveEffectiveSigner,
   resolveOutletOrVendorLogoUrl,
+  sanitizeUniversalFooterNote,
 } from '../../utils/media'
 import { A4FormalSignatureBlock } from '../A4FormalSignatureBlock'
 import { terbilangRupiah } from '../../utils/terbilang'
@@ -154,7 +155,7 @@ export function InvoiceA4PrintModal({
 
   if (!open || !invoice || typeof document === 'undefined') return null
 
-  const vendorName = settings?.farm_name || fallbackFarmName || 'Niatra Farm'
+  const vendorName = settings?.farm_name || fallbackFarmName || 'Usaha Niatra'
   const vendorAddress =
     settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = settings?.store_whatsapp || '-'
@@ -490,7 +491,10 @@ export function InvoiceA4PrintModal({
               </p>
             )}
             <p className="mt-2 border-t border-dashed border-[#5B7A8C] pt-2 text-center text-[10px]">
-              {settings?.receipt_footer_note || 'Terima kasih atas kepercayaan Anda.'}
+              {sanitizeUniversalFooterNote(
+                settings?.receipt_footer_note,
+                'Terima kasih atas kepercayaan Anda.',
+              )}
             </p>
           </article>
         ) : (

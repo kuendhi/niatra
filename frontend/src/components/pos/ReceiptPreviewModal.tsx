@@ -10,7 +10,10 @@ import {
 import { useAuth } from '../../stores/authStore'
 import { formatTanggalJamId } from '../../utils/dateId'
 import { formatRupiah, normalizeWhatsappNumber } from '../../utils/formatters'
-import { resolveOutletOrVendorLogoUrl } from '../../utils/media'
+import {
+  resolveOutletOrVendorLogoUrl,
+  sanitizeUniversalFooterNote,
+} from '../../utils/media'
 import { formatPaymentMethodLabel } from '../../utils/paymentMethods'
 
 export function paymentMethodLabel(
@@ -69,7 +72,7 @@ export function ReceiptPreviewModal({
   if (!sale) return null
 
   const effectiveSettings: PosBootstrapReceiptSettings = settings ?? {
-    farm_name: sale.vendor_info?.name || 'Niatra Farm',
+    farm_name: sale.vendor_info?.name || 'Usaha Niatra',
     farm_address: sale.vendor_info?.address ?? null,
     store_whatsapp: sale.vendor_info?.whatsapp ?? sale.vendor_info?.phone ?? null,
     logo_url:
@@ -112,7 +115,9 @@ export function ReceiptPreviewModal({
         storeWhatsapp: effectiveSettings.store_whatsapp,
         show_whatsapp: effectiveSettings.receipt_show_whatsapp,
         headerNote: effectiveSettings.receipt_header_note,
-        footerNote: effectiveSettings.receipt_footer_note,
+        footerNote: effectiveSettings.receipt_footer_note
+          ? sanitizeUniversalFooterNote(effectiveSettings.receipt_footer_note)
+          : null,
         sale,
       },
       (result) => {
@@ -370,7 +375,7 @@ export function ReceiptPreviewModal({
               <>
                 <div className="my-2 border-t border-dashed border-[#9CC5DE]" />
                 <p className="text-center text-[10px] leading-snug text-[#5B7A8C]">
-                  {effectiveSettings.receipt_footer_note}
+                  {sanitizeUniversalFooterNote(effectiveSettings.receipt_footer_note)}
                 </p>
               </>
             )}

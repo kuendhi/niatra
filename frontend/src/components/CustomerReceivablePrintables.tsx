@@ -26,7 +26,7 @@ export function buildCustomerReceivableWhatsappUrl(
   row: CustomerReceivableDetailRowDto,
   vendorInfo?: CustomerPosVendorInfoDto | null,
 ): string {
-  const vendorName = vendorInfo?.name || 'Niatra Farm'
+  const vendorName = vendorInfo?.name || 'Usaha Niatra'
   const dueText = formatDueStatusText(
     row.nearest_due_date,
     row.max_overdue_days,
@@ -122,7 +122,7 @@ export function triggerCustomerReceivableThermal(
   return triggerReceiptPrint(
     {
       paperSize: '58mm',
-      farmName: vendorInfo?.name || 'Niatra Farm',
+      farmName: vendorInfo?.name || 'Usaha Niatra',
       farmAddress: vendorInfo?.address ?? null,
       storeWhatsapp: vendorInfo?.whatsapp ?? vendorInfo?.phone ?? null,
       show_whatsapp: Boolean(vendorInfo?.whatsapp || vendorInfo?.phone),
@@ -175,7 +175,7 @@ export function CustomerReceivableA4PrintModal({
 
   if (!open || !row || typeof document === 'undefined') return null
 
-  const vendorName = vendorInfo?.name || 'Niatra Farm'
+  const vendorName = vendorInfo?.name || 'Usaha Niatra'
   const vendorAddr = vendorInfo?.address || 'Alamat usaha belum diisi'
   const vendorPhone = vendorInfo?.whatsapp || vendorInfo?.phone || '-'
   const logoSrc = resolveOutletOrVendorLogoUrl({
@@ -486,7 +486,7 @@ export function CustomerReceivableThermalModal({
   }, [open, row])
 
   if (!open || !row || typeof document === 'undefined') return null
-  const vendorName = vendorInfo?.name || 'Niatra Farm'
+  const vendorName = vendorInfo?.name || 'Usaha Niatra'
 
   return createPortal(
     <div

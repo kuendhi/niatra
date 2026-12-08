@@ -196,6 +196,25 @@ export function getBrandInitials(name?: string | null): string {
   return (words[0]?.[0] || 'N').toUpperCase()
 }
 
+export const DEFAULT_UNIVERSAL_RECEIPT_FOOTER = 'Terima kasih atas kepercayaan Anda.'
+
+const LEGACY_FISH_DOA_FOOTERS = new Set([
+  'terima kasih. garansi ikan (doa) berlaku sesuai kesepakatan saat pengiriman.',
+  'garansi ikan (doa) berlaku sesuai kesepakatan saat pengiriman.',
+])
+
+export function sanitizeUniversalFooterNote(
+  note?: string | null,
+  fallback = DEFAULT_UNIVERSAL_RECEIPT_FOOTER,
+): string {
+  const clean = (note || '').trim()
+  if (!clean) return fallback
+  if (LEGACY_FISH_DOA_FOOTERS.has(clean.toLowerCase())) {
+    return fallback
+  }
+  return clean
+}
+
 export function resolveEffectiveSigner(sources: {
   docSigner?: SignerInfoDto | null
   user?: UserProfile | null

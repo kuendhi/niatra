@@ -27,6 +27,7 @@ import {
   preloadImageAsDataUrl,
   resolveMediaUrl,
   resolveOutletOrVendorLogoUrl,
+  sanitizeUniversalFooterNote,
 } from './media'
 import { formatPaymentMethodLabel } from './paymentMethods'
 import {
@@ -886,7 +887,7 @@ export async function buildCustomerInvoiceA4PdfBlob(
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
-  const vendorName = options.settings?.farm_name || options.fallbackFarmName || 'Niatra Farm'
+  const vendorName = options.settings?.farm_name || options.fallbackFarmName || 'Usaha Niatra'
   const vendorAddress =
     options.settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = options.settings?.store_whatsapp || '-'
@@ -997,7 +998,10 @@ export async function buildCustomerInvoiceA4PdfBlob(
     y,
     summaryRows,
     infoLines,
-    options.settings?.receipt_footer_note || 'Terima kasih atas kepercayaan Anda.',
+    sanitizeUniversalFooterNote(
+      options.settings?.receipt_footer_note,
+      'Terima kasih atas kepercayaan Anda.',
+    ),
     pageLimit,
   )
 
@@ -1035,7 +1039,7 @@ export async function buildPriceEstimateA4PdfBlob(
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
-  const vendorName = options.settings?.farm_name || options.fallbackFarmName || 'Niatra Farm'
+  const vendorName = options.settings?.farm_name || options.fallbackFarmName || 'Usaha Niatra'
   const vendorAddress =
     options.settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = options.settings?.store_whatsapp || '-'
@@ -1104,7 +1108,10 @@ export async function buildPriceEstimateA4PdfBlob(
       `Terbilang: ${terbilangRupiah(estimate.total_amount)}`,
       ...(estimate.notes ? [`Catatan: ${estimate.notes}`] : []),
     ],
-    options.settings?.receipt_footer_note || 'Harga perkiraan dapat menyesuaikan kesepakatan akhir.',
+    sanitizeUniversalFooterNote(
+      options.settings?.receipt_footer_note,
+      'Harga perkiraan dapat menyesuaikan kesepakatan akhir.',
+    ),
     pageLimit,
   )
 
@@ -1136,7 +1143,7 @@ export async function buildPosReceiptA4PdfBlob(
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
   const invoiceNo = sale.invoice_no || sale.invoice_number
-  const vendorName = sale.vendor_info?.name || 'Niatra Farm'
+  const vendorName = sale.vendor_info?.name || 'Usaha Niatra'
   const vendorAddress = sale.vendor_info?.address || 'Alamat usaha belum dilengkapi'
   const vendorPhone = sale.vendor_info?.whatsapp || sale.vendor_info?.phone || '-'
   const isPaid = sale.payment_status === 'paid' || Number(sale.remaining_debt || 0) <= 0
@@ -1254,7 +1261,7 @@ export async function buildRecurringInvoiceA4PdfBlob(
 
   let y = drawKopHeader(pdf, {
     badge: inv.invoice_type === 'income' ? 'TAGIHAN / INVOICE RESMI' : 'BUKTI PENGELUARAN',
-    vendorName: company.farm_name || 'Niatra Farm',
+    vendorName: company.farm_name || 'Usaha Niatra',
     vendorAddress: [company.address, company.city].filter(Boolean).join(', ') || '-',
     vendorPhone: company.whatsapp || '-',
     docNumber: inv.invoice_number,
@@ -1348,7 +1355,7 @@ export async function buildShippingLabelA5PdfBlob(
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A5_LANDSCAPE_WIDTH_PT, A5_LANDSCAPE_HEIGHT_PT)
   const txCode = sale.transaction_code || sale.invoice_no || sale.invoice_number
-  const vendorName = sale.vendor_info?.name || settings?.farm_name || 'Niatra Farm'
+  const vendorName = sale.vendor_info?.name || settings?.farm_name || 'Usaha Niatra'
   const vendorAddress = sale.vendor_info?.address || settings?.farm_address || '-'
   const vendorPhone =
     sale.vendor_info?.whatsapp || sale.vendor_info?.phone || settings?.store_whatsapp || '-'
@@ -1360,7 +1367,7 @@ export async function buildShippingLabelA5PdfBlob(
   const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
 
   let y = drawKopHeader(pdf, {
-    badge: 'RESI PENGIRIMAN PAKET / KOI (A5)',
+    badge: 'RESI PENGIRIMAN PAKET (A5)',
     vendorName,
     vendorAddress,
     vendorPhone,
@@ -1432,7 +1439,7 @@ export async function buildCustomerReceivableA4PdfBlob(
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
-  const vendorName = vendorInfo?.name || 'Niatra Farm'
+  const vendorName = vendorInfo?.name || 'Usaha Niatra'
   const vendorAddress = vendorInfo?.address || 'Alamat usaha belum diisi'
   const vendorPhone = vendorInfo?.whatsapp || vendorInfo?.phone || '-'
   const resolvedLogoUrl = resolveOutletOrVendorLogoUrl({
@@ -1524,13 +1531,13 @@ export async function buildCustomerReceivableA4PdfBlob(
 
 export async function buildAiRecapA4PdfBlob(
   recap: AiRecapItemDto,
-  fallbackVendorName = 'Niatra Farm',
+  fallbackVendorName = 'Usaha Niatra',
   fallbackLogoUrl?: string | null,
   signer?: SignerInfoDto | null,
 ): Promise<Blob> {
   const pdf = new MinimalVectorPdfBuilder(A4_WIDTH_PT, A4_HEIGHT_PT)
   const pageLimit = A4_HEIGHT_PT - 38
-  const vendorName = recap.vendor_info?.name || fallbackVendorName || 'Niatra Farm'
+  const vendorName = recap.vendor_info?.name || fallbackVendorName || 'Usaha Niatra'
   const vendorAddress =
     [recap.vendor_info?.address, recap.vendor_info?.city].filter(Boolean).join(', ') ||
     'Alamat usaha belum dilengkapi'

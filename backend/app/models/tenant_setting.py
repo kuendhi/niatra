@@ -7,13 +7,30 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, _utcnow
 
-DEFAULT_RECEIPT_FOOTER = (
-    "Terima kasih. Garansi ikan (DOA) berlaku sesuai kesepakatan saat pengiriman."
+DEFAULT_RECEIPT_FOOTER = "Terima kasih atas kepercayaan Anda."
+
+LEGACY_FISH_DOA_FOOTERS = frozenset(
+    {
+        "terima kasih. garansi ikan (doa) berlaku sesuai kesepakatan saat pengiriman.",
+        "garansi ikan (doa) berlaku sesuai kesepakatan saat pengiriman.",
+    }
 )
 
 
+def normalize_universal_receipt_footer(note: Optional[str]) -> Optional[str]:
+    """Pastikan catatan bawah nota bawaan bersifat universal (hapus teks spesifik DOA ikan)."""
+    if note is None:
+        return None
+    cleaned = note.strip()
+    if not cleaned:
+        return None
+    if cleaned.casefold() in LEGACY_FISH_DOA_FOOTERS:
+        return DEFAULT_RECEIPT_FOOTER
+    return cleaned
+
+
 class TenantSetting(Base):
-    """Pengaturan kasir, pajak, ukuran struk, catatan DOA, dan metode bayar per tenant."""
+    """Pengaturan kasir, pajak, ukuran struk, catatan bawah struk, dan metode bayar per tenant."""
 
     __tablename__ = "tenant_settings"
 

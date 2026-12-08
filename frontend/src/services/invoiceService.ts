@@ -12,7 +12,7 @@ import {
 } from '../utils/localOfflineStore'
 import { formatTanggalId } from '../utils/dateId'
 import { formatRupiah, normalizeWhatsappNumber } from '../utils/formatters'
-import { resolveMediaUrl } from '../utils/media'
+import { resolveMediaUrl, sanitizeUniversalFooterNote } from '../utils/media'
 import {
   formatPaymentMethodLabel,
   type CanonicalInvoicePaymentMethod,
@@ -591,7 +591,7 @@ export function buildInvoiceWhatsappText(
   vendorWhatsapp?: string | null,
   paymentInfo?: InvoicePaymentShareInfo | null,
 ): string {
-  const safeVendorName = (vendorName || 'Niatra Farm').trim() || 'Niatra Farm'
+  const safeVendorName = (vendorName || 'Usaha Niatra').trim() || 'Usaha Niatra'
   const safeVendorContact = (vendorWhatsapp || '').trim()
 
   const itemLines = invoice.items
@@ -700,7 +700,7 @@ export function buildInvoiceThermalReceiptPayload(
     attachment_url: null,
   }))
 
-  const farmName = settings?.farm_name || fallbackFarmName || 'Niatra Farm'
+  const farmName = settings?.farm_name || fallbackFarmName || 'Usaha Niatra'
   const waText = buildInvoiceWhatsappText(invoice, farmName, settings?.store_whatsapp ?? null)
   const isPaid = invoice.status === 'paid' || Number(invoice.remaining_amount) <= 0
 
@@ -711,9 +711,10 @@ export function buildInvoiceThermalReceiptPayload(
     storeWhatsapp: settings?.store_whatsapp ?? null,
     show_whatsapp: settings?.receipt_show_whatsapp ?? true,
     headerNote: settings?.receipt_header_note || 'KUITANSI / TAGIHAN RESMI',
-    footerNote:
-      settings?.receipt_footer_note ||
+    footerNote: sanitizeUniversalFooterNote(
+      settings?.receipt_footer_note,
       `Status: ${isPaid ? 'LUNAS' : 'BELUM LUNAS'} | Terima kasih.`,
+    ),
     sale: {
       public_id: invoice.public_id,
       branch_id: invoice.branch_id || '',
@@ -820,7 +821,7 @@ export function buildEstimateWhatsappText(
   vendorName: string,
   vendorWhatsapp?: string | null,
 ): string {
-  const safeVendorName = (vendorName || 'Niatra Farm').trim() || 'Niatra Farm'
+  const safeVendorName = (vendorName || 'Usaha Niatra').trim() || 'Usaha Niatra'
   const safeVendorContact = (vendorWhatsapp || '').trim()
   const recipient = (estimate.recipient_name || '').trim() || 'Calon Pembeli / Umum'
 
@@ -900,7 +901,7 @@ export function buildEstimateThermalReceiptPayload(
     attachment_url: null,
   }))
 
-  const farmName = settings?.farm_name || fallbackFarmName || 'Niatra Farm'
+  const farmName = settings?.farm_name || fallbackFarmName || 'Usaha Niatra'
   const waText = buildEstimateWhatsappText(estimate, farmName, settings?.store_whatsapp ?? null)
   const recipient = (estimate.recipient_name || '').trim() || 'Calon Pembeli / Umum'
 

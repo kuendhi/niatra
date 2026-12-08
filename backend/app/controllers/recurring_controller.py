@@ -14,6 +14,7 @@ from app.models.accounting import ChartOfAccount
 from app.models.customer_recurring import Customer, RecurringInvoice, RecurringSchedule
 from app.models.payment_account import PaymentAccount
 from app.models.tenant import Tenant
+from app.models.tenant_setting import normalize_universal_receipt_footer
 from app.models.user import User
 from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.customer_recurring_schema import (
@@ -695,7 +696,7 @@ def get_recurring_invoice_document(
     display_name = (
         f"{tenant.name} — {active_branch.name}"
         if (tenant and active_branch is not None and not active_branch.is_main and active_branch.name)
-        else (tenant.name if tenant else "Farm Koi Niatra")
+        else (tenant.name if tenant else "Usaha Niatra")
     )
     company = DocumentCompanyInfo(
         farm_name=display_name,
@@ -712,7 +713,7 @@ def get_recurring_invoice_document(
         npwp_number=setting.npwp_number,
         is_pkp=setting.is_pkp,
         receipt_header_note=setting.receipt_header_note,
-        receipt_footer_note=setting.receipt_footer_note,
+        receipt_footer_note=normalize_universal_receipt_footer(setting.receipt_footer_note),
     )
 
     inv_resp = _serialize_invoice(

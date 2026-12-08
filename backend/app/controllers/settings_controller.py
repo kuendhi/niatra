@@ -16,7 +16,11 @@ from app.models.payment_account import PaymentAccount
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
 from app.models.tenant_entitlement import TenantRole
-from app.models.tenant_setting import DEFAULT_RECEIPT_FOOTER, TenantSetting
+from app.models.tenant_setting import (
+    DEFAULT_RECEIPT_FOOTER,
+    TenantSetting,
+    normalize_universal_receipt_footer,
+)
 from app.models.user import User
 from app.schemas.settings_schema import (
     ActivePaymentGatewaySummary,
@@ -192,7 +196,7 @@ def _to_pos_response(setting: TenantSetting) -> PosSettingsResponse:
         receipt_show_logo=setting.receipt_show_logo,
         receipt_show_whatsapp=setting.receipt_show_whatsapp,
         receipt_header_note=setting.receipt_header_note,
-        receipt_footer_note=setting.receipt_footer_note,
+        receipt_footer_note=normalize_universal_receipt_footer(setting.receipt_footer_note),
         pay_cash_enabled=setting.pay_cash_enabled,
         pay_transfer_enabled=setting.pay_transfer_enabled,
         pay_qris_enabled=setting.pay_qris_enabled,

@@ -676,7 +676,7 @@ export function PosCashierPage() {
     const hppCents = canViewCost ? Math.max(0, toMoneyCents(directHpp)) : 0
 
     if (!trimmedName) {
-      setErrorMsg('Nama item / ikan koi wajib diisi.')
+      setErrorMsg('Nama barang / jasa wajib diisi.')
       return
     }
     if (priceCents <= 0) {
@@ -1434,7 +1434,7 @@ export function PosCashierPage() {
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Catatan nota (opsional, misal garansi DOA perjalanan)"
+              placeholder="Catatan nota (opsional, misal catatan kirim / garansi)"
               className="pond-input w-full px-2.5"
             />
             <VoiceMicButton
@@ -1974,7 +1974,7 @@ export function PosCashierPage() {
                           attachmentUrl={directAttachmentUrl}
                           onChange={setDirectAttachmentUrl}
                           onProcessingChange={setDirectImageBusy}
-                          label="Tambah Foto Item / Ikan (Opsional)"
+                          label="Tambah Foto Barang / Bukti (Opsional)"
                           testId="pos-direct-image"
                         />
                       </div>

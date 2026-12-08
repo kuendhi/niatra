@@ -545,7 +545,7 @@ function buildOfflinePosSaleDto(
       source_mode: item.source_mode,
       koi_item_id: catalogMatch?.id ?? null,
       warehouse_id: null,
-      item_name: item.item_name || catalogMatch?.name || 'Item Koi',
+      item_name: item.item_name || catalogMatch?.name || 'Item Penjualan',
       qty: item.qty,
       unit_hpp: item.unit_hpp ?? null,
       unit_price: centsToDecimalString(unitPriceCents),
@@ -584,7 +584,7 @@ function buildOfflinePosSaleDto(
   const paymentStatus: SalePaymentStatus =
     remainingCents === 0 ? 'paid' : paidCents > 0 ? 'partial' : 'unpaid'
 
-  const farmName = boot?.settings.farm_name || 'Niatra Farm'
+  const farmName = boot?.settings.farm_name || 'Usaha Niatra'
   const shippingInfo =
     hasShipping && payload.shipping_provider
       ? `${payload.shipping_provider}${buyerShippingCents > 0 ? ` (${formatRupiah(centsToDecimalString(buyerShippingCents))})` : ' (Gratis Ongkir)'}`
@@ -622,7 +622,7 @@ function buildOfflinePosSaleDto(
       : null,
     shipping_address: hasShipping ? (payload.shipping_address ?? null) : null,
     vendor_info: {
-      name: boot?.settings.farm_name || 'Niatra Farm',
+      name: boot?.settings.farm_name || 'Usaha Niatra',
       address: boot?.settings.farm_address ?? null,
       phone: boot?.settings.store_whatsapp ?? null,
       whatsapp: boot?.settings.store_whatsapp ?? null,

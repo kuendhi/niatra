@@ -67,7 +67,7 @@ export function CustomerTransactionDetailModal({
   const invoiceNo = sale.invoice_no || sale.invoice_number
   const items = sale.items || []
   const debtNum = Number(sale.remaining_debt || 0)
-  const vendorName = sale.vendor_info?.name || 'Niatra Farm'
+  const vendorName = sale.vendor_info?.name || 'Usaha Niatra'
   const logoSrc = resolveOutletOrVendorLogoUrl({
     branchLogoUrl: sale.vendor_info?.logo_url,
     userBranchLogoUrl: user?.branch_logo_url,

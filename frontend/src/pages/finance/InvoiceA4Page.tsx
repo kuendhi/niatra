@@ -22,6 +22,7 @@ import {
   getBrandInitials,
   resolveEffectiveSigner,
   resolveOutletOrVendorLogoUrl,
+  sanitizeUniversalFooterNote,
 } from '../../utils/media'
 import { A4FormalSignatureBlock } from '../../components/A4FormalSignatureBlock'
 import { terbilangRupiah } from '../../utils/terbilang'
@@ -537,7 +538,7 @@ export function InvoiceA4Page() {
 
                 {company.receipt_footer_note && (
                   <p className="mt-4 text-center text-[11px] text-[#476B84]">
-                    {company.receipt_footer_note}
+                    {sanitizeUniversalFooterNote(company.receipt_footer_note)}
                   </p>
                 )}
                 <p className="mt-2 text-center text-[10.5px] font-medium text-[#5B7A8C]">

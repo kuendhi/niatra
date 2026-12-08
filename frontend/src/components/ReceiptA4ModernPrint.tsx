@@ -74,7 +74,7 @@ export function ReceiptA4ModernPrint({
 
   if (!open || !sale || typeof document === 'undefined') return null
 
-  const vendorName = sale.vendor_info?.name || 'Niatra Farm'
+  const vendorName = sale.vendor_info?.name || 'Usaha Niatra'
   const vendorAddress =
     sale.vendor_info?.address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone =

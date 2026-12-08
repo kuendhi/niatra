@@ -60,6 +60,10 @@ from app.models import (
     User,
     UserBiometricCredential,
 )
+from app.models.tenant_setting import (
+    DEFAULT_RECEIPT_FOOTER,
+    LEGACY_FISH_DOA_FOOTERS,
+)
 from app.services.accounting_service import (
     ensure_tenant_coa,
     reconcile_sak_journals_task46a,
@@ -1225,6 +1229,15 @@ def run_migrations() -> None:
     _ensure_all_tenants_coa()
 
 
+def _migrate_universal_receipt_footer_defaults(db: Session) -> None:
+    """Bersihkan catatan default DOA ikan lama pada tenant_settings menjadi catatan universal."""
+    rows = db.execute(select(TenantSetting)).scalars().all()
+    for row in rows:
+        raw_note = (row.receipt_footer_note or "").strip()
+        if raw_note and raw_note.casefold() in LEGACY_FISH_DOA_FOOTERS:
+            row.receipt_footer_note = DEFAULT_RECEIPT_FOOTER
+
+
 def seed_initial_data(db: Session) -> None:
     """Seeder idempoten untuk 1 Super Admin dan 1 Vendor Demo aktif 30 hari."""
     settings = get_settings()
@@ -1362,6 +1375,7 @@ def seed_initial_data(db: Session) -> None:
     _migrate_legacy_users_pin(db, settings)
     _migrate_superadmin_identity_task56a(db, settings)
     _ensure_superadmin_pin_task38a(db, settings)
+    _migrate_universal_receipt_footer_defaults(db)
     ensure_default_packages_and_addons(db)
     reconcile_sak_journals_task46a(db)
     reconcile_tax_records_task46b(db)

@@ -60,10 +60,10 @@ DEFAULT_MESSAGE_TEMPLATES: List[Dict[str, str]] = [
     {
         "template_code": "shipping_info",
         "channel": "whatsapp",
-        "title": "Info Pengiriman & Resi Koi",
-        "subject": "Update Pengiriman Koi {{no_nota}} - {{nama_farm}}",
+        "title": "Info Pengiriman & Resi",
+        "subject": "Update Pengiriman {{no_nota}} - {{nama_farm}}",
         "body_text": (
-            "Halo {{nama_pelanggan}}, paket ikan koi untuk nota {{no_nota}} dari {{nama_farm}} "
+            "Halo {{nama_pelanggan}}, paket pesanan untuk nota {{no_nota}} dari {{nama_farm}} "
             "sudah berangkat pada {{tanggal}}. Detail pengiriman: {{info_kirim}}"
         ),
     },

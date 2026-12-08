@@ -63,7 +63,7 @@ export function AiRecapA4Print({ open, recap, onClose }: AiRecapA4PrintProps) {
   if (!open || !recap || typeof document === 'undefined') return null
 
   const vendorName =
-    recap.vendor_info?.name || user?.tenant?.name || 'Niatra Farm / Outlet'
+    recap.vendor_info?.name || user?.tenant?.name || 'Usaha Niatra'
   const vendorAddress =
     recap.vendor_info?.address ||
     'Alamat usaha belum dilengkapi di Pengaturan Profil'

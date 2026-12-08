@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, apiRequest } from '../../services/api'
 import type { PosSettings, ProfileSettings } from '../../types/niatra'
-import { resolveMediaUrl } from '../../utils/media'
+import { resolveMediaUrl, sanitizeUniversalFooterNote } from '../../utils/media'
 import { VoiceMicButton } from '../VoiceMicButton'
 import { ThermalPrinterTesterCard } from './ThermalPrinterTesterCard'
 
@@ -55,7 +55,11 @@ export function PosReceiptSettingsTab({
     setShowLogo(posSettings.receipt_show_logo)
     setShowWhatsapp(posSettings.receipt_show_whatsapp)
     setHeaderNote(posSettings.receipt_header_note || '')
-    setFooterNote(posSettings.receipt_footer_note || '')
+    setFooterNote(
+      posSettings.receipt_footer_note
+        ? sanitizeUniversalFooterNote(posSettings.receipt_footer_note)
+        : '',
+    )
   }, [posSettings])
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -359,7 +363,7 @@ export function PosReceiptSettingsTab({
 
             <div className="flex flex-col gap-1.5">
               <label className="block text-[12px] font-bold text-[var(--blue-navy-text)]">
-                Footer / Catatan Doa Bawah Struk
+                Footer / Catatan Bawah Struk
               </label>
               <textarea
                 rows={2}
@@ -367,7 +371,7 @@ export function PosReceiptSettingsTab({
                 disabled={!canEdit}
                 value={footerNote}
                 onChange={(e) => setFooterNote(e.target.value.slice(0, 1000))}
-                placeholder="Terima kasih telah berbelanja. Semoga koi sehat & membawa berkah."
+                placeholder="Terima kasih atas kepercayaan Anda."
                 className="w-full rounded-[12px] border-[1.5px] border-[var(--border)] bg-white px-3 py-2 text-[13.5px] text-[var(--blue-navy-text)] outline-none focus:border-[var(--blue-pond)]"
               />
               <VoiceMicButton
@@ -417,7 +421,7 @@ export function PosReceiptSettingsTab({
                 />
               )}
               <p className="text-[12.5px] font-extrabold uppercase">
-                {profile?.name || 'FARM KOI NIATRA'}
+                {profile?.name || 'USAHA NIATRA'}
               </p>
               {profile?.store_city && <p className="text-[10px]">{profile.store_city}</p>}
               {profile?.farm_address && (
@@ -437,7 +441,7 @@ export function PosReceiptSettingsTab({
 
             <div className="my-2 border-y border-dashed border-[#D6EBF7] py-1.5">
               <div className="flex justify-between">
-                <span>Kohaku Maruten 35cm</span>
+                <span>Contoh Produk / Layanan</span>
                 <span className="font-bold">1x</span>
               </div>
               <div className="flex justify-between text-[10px] text-[#5B7A8C]">
@@ -464,8 +468,7 @@ export function PosReceiptSettingsTab({
             </div>
 
             <p className="mt-2 border-t border-dashed border-[#D6EBF7] pt-1.5 text-center text-[10px] text-[#5B7A8C]">
-              {footerNote.trim() ||
-                'Terima kasih. Semoga ikan koi selalu sehat & membawa berkah.'}
+              {footerNote.trim() || 'Terima kasih atas kepercayaan Anda.'}
             </p>
           </div>
         </div>

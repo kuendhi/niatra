@@ -70,7 +70,7 @@ export function ShippingLabelA5Print({
 
   if (!open || !sale || typeof document === 'undefined') return null
 
-  const vendorName = sale.vendor_info?.name || settings?.farm_name || 'Niatra Farm'
+  const vendorName = sale.vendor_info?.name || settings?.farm_name || 'Usaha Niatra'
   const vendorAddress =
     sale.vendor_info?.address ||
     settings?.farm_address ||
