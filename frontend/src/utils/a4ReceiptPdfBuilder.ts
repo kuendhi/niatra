@@ -22,6 +22,7 @@ import type { RecurringInvoiceDocumentDto } from '../services/recurringService'
 import { formatTanggalId, formatTanggalJamId } from './dateId'
 import { formatRupiah } from './formatters'
 import {
+  NIATRA_FALLBACK_LOGO_SRC,
   getBrandInitials,
   preloadImageAsDataUrl,
   resolveMediaUrl,
@@ -124,6 +125,18 @@ interface PdfRasterImage {
   rgbBytes: Uint8Array
 }
 
+function isSameOriginOrLocalSrc(src: string): boolean {
+  if (src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('/')) {
+    return true
+  }
+  if (typeof window === 'undefined' || !window.location?.origin) return false
+  try {
+    return new URL(src).origin === window.location.origin
+  } catch {
+    return false
+  }
+}
+
 async function loadPdfRasterImage(
   imageUrl?: string | null,
   widthPx = 72,
@@ -157,9 +170,16 @@ async function loadPdfRasterImage(
 
     let img: HTMLImageElement
     try {
-      img = await loadImgEl(srcToLoad, !preloadedDataUrl)
+      img = await loadImgEl(srcToLoad, !preloadedDataUrl && !isSameOriginOrLocalSrc(srcToLoad))
     } catch {
+      if (!isSameOriginOrLocalSrc(cleanUrl)) {
+        return null
+      }
       img = await loadImgEl(cleanUrl, false)
+    }
+
+    if (typeof img.decode === 'function') {
+      await img.decode().catch(() => undefined)
     }
 
     const canvas = document.createElement('canvas')
@@ -190,8 +210,20 @@ async function loadPdfRasterImage(
   }
 }
 
-async function loadPdfLogoRaster(logoUrl?: string | null): Promise<PdfRasterImage | null> {
-  return loadPdfRasterImage(logoUrl, 128, 128, 6)
+async function loadPdfLogoRaster(
+  logoUrl?: string | null,
+  ...extraCandidates: Array<string | null | undefined>
+): Promise<PdfRasterImage | null> {
+  const candidates = [logoUrl, ...extraCandidates, NIATRA_FALLBACK_LOGO_SRC]
+  const seen = new Set<string>()
+  for (const raw of candidates) {
+    const clean = (raw || '').trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    const raster = await loadPdfRasterImage(clean, 128, 128, 6)
+    if (raster) return raster
+  }
+  return null
 }
 
 class MinimalVectorPdfBuilder {
@@ -800,9 +832,7 @@ async function drawFormalSignatureSection(
     const qrSize = 52
     const qrX = boxX + (boxW - qrSize) / 2
     drawVectorQrCode(pdf, qrVerifyUrl, qrX, y + 25, qrSize)
-    const caption = isFallbackOwner
-      ? 'TTD Owner (Fallback) · Terenkripsi'
-      : 'TTD Digital Terenkripsi · Scan QR'
+    const caption = 'Tanda Tangan Digital Terenkripsi · Scan QR'
     const capW = estimateTextWidthPt(caption, 6.4, true)
     pdf.drawText(boxX + Math.max(6, (boxW - capW) / 2), y + 84, caption, {
       size: 6.4,
@@ -869,7 +899,7 @@ export async function buildCustomerInvoiceA4PdfBlob(
     tenantLogoUrl: options.settings?.logo_url,
   })
   const [logoRaster, qrisRaster] = await Promise.all([
-    loadPdfLogoRaster(resolvedLogoUrl),
+    loadPdfLogoRaster(resolvedLogoUrl, options.logoUrl, options.settings?.logo_url),
     !isPaid && options.paymentShareInfo?.qrisImageUrl
       ? loadPdfRasterImage(resolveMediaUrl(options.paymentShareInfo.qrisImageUrl), 128, 128, 4)
       : Promise.resolve(null),

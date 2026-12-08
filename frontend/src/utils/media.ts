@@ -1,7 +1,11 @@
+import niatraFallbackLogoAsset from '../assets/icon-kecil.png'
 import { getApiBaseUrl } from '../services/api'
 import type { SignerInfoDto, UserProfile } from '../types/niatra'
 
+const APP_BASE = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '')
 const MEDIA_BASE = (import.meta.env.VITE_MEDIA_BASE_URL || '').replace(/\/+$/, '')
+
+export const NIATRA_FALLBACK_LOGO_SRC: string = niatraFallbackLogoAsset
 
 export function resolveMediaUrl(path?: string | null): string {
   if (!path) return ''
@@ -11,7 +15,10 @@ export function resolveMediaUrl(path?: string | null): string {
     trimmed.startsWith('http://') ||
     trimmed.startsWith('https://') ||
     trimmed.startsWith('data:') ||
-    trimmed.startsWith('blob:')
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('/assets/') ||
+    trimmed.startsWith('/api/') ||
+    (APP_BASE && (trimmed.startsWith(`${APP_BASE}/`) || trimmed === APP_BASE))
   ) {
     return trimmed
   }
@@ -25,6 +32,16 @@ export function resolveMediaUrl(path?: string | null): string {
 
   const apiBase = getApiBaseUrl().replace(/\/+$/, '')
   return `${apiBase}/${pathWithoutDupApi}`
+}
+
+function buildUploadFallbackCandidates(url: string): string[] {
+  const out = [url]
+  if (url.includes('/api/uploads/')) {
+    out.push(url.replace('/api/uploads/', '/uploads/'))
+  } else if (url.includes('/uploads/')) {
+    out.push(url.replace('/uploads/', '/api/uploads/'))
+  }
+  return Array.from(new Set(out.filter(Boolean)))
 }
 
 function readBlobAsDataUrl(blob: Blob): Promise<string | null> {
@@ -42,28 +59,35 @@ async function fetchMediaBlob(url: string): Promise<Blob | null> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
   const timer =
     typeof window !== 'undefined' && controller
-      ? window.setTimeout(() => controller.abort(), 7500)
+      ? window.setTimeout(() => controller.abort(), 8000)
       : null
   try {
-    try {
-      const resCred = await fetch(url, {
-        mode: 'cors',
-        credentials: 'include',
-        signal: controller?.signal,
-      })
-      if (resCred.ok) {
-        return await resCred.blob()
+    const candidates = buildUploadFallbackCandidates(url)
+    for (const candidateUrl of candidates) {
+      try {
+        const resCred = await fetch(candidateUrl, {
+          mode: 'cors',
+          credentials: 'include',
+          signal: controller?.signal,
+        })
+        if (resCred.ok) {
+          return await resCred.blob()
+        }
+      } catch {
+        // Coba ulang tanpa credentials jika server membalas Access-Control-Allow-Origin: *
       }
-    } catch {
-      // Coba ulang tanpa credentials jika server membalas Access-Control-Allow-Origin: *
-    }
-    const resAnon = await fetch(url, {
-      mode: 'cors',
-      credentials: 'omit',
-      signal: controller?.signal,
-    })
-    if (resAnon.ok) {
-      return await resAnon.blob()
+      try {
+        const resAnon = await fetch(candidateUrl, {
+          mode: 'cors',
+          credentials: 'omit',
+          signal: controller?.signal,
+        })
+        if (resAnon.ok) {
+          return await resAnon.blob()
+        }
+      } catch {
+        // Lanjut ke kandidat URL berikutnya
+      }
     }
     return null
   } catch {
@@ -103,7 +127,7 @@ export async function preloadImageAsDataUrl(imageUrl?: string | null): Promise<s
       if (!sourceForCanvas.startsWith('blob:') && !sourceForCanvas.startsWith('data:')) {
         el.crossOrigin = 'anonymous'
       }
-      const timer = window.setTimeout(() => reject(new Error('timeout')), 7500)
+      const timer = window.setTimeout(() => reject(new Error('timeout')), 8000)
       el.onload = () => {
         window.clearTimeout(timer)
         resolve(el)
@@ -114,6 +138,10 @@ export async function preloadImageAsDataUrl(imageUrl?: string | null): Promise<s
       }
       el.src = sourceForCanvas
     })
+
+    if (typeof img.decode === 'function') {
+      await img.decode().catch(() => undefined)
+    }
 
     const w = Math.max(1, img.naturalWidth || img.width || 96)
     const h = Math.max(1, img.naturalHeight || img.height || 96)

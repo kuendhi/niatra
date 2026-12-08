@@ -325,7 +325,7 @@ export function SettingsTeamPage() {
                 <WetSignaturePadCard
                   dataTestId="team-member-wet-signature-card"
                   title={`Tanda Tangan Basah: ${editingMember.full_name}`}
-                  subtitle="Digunakan saat anggota tim ini membuat transaksi/dokumen. Kosong = otomatis fallback ke TTD Owner."
+                  subtitle="Digunakan saat anggota tim ini membuat transaksi/dokumen. Kosong = otomatis mengikuti pengesahan QR utama usaha."
                   signatureUrl={editingMember.signature_url}
                   signerName={editingMember.full_name}
                   signerRoleLabel={
@@ -431,7 +431,9 @@ export function SettingsTeamPage() {
                       Cabang: {m.branch_name || 'Semua Cabang'}
                     </p>
                     <p className="mt-1 inline-flex items-center rounded-full bg-[#E6F4FB] px-2 py-0.5 text-[10.5px] font-bold text-[#0A6EBD]">
-                      {m.signature_url ? 'TTD Sendiri (QR Resmi)' : 'TTD: Fallback Owner (QR)'}
+                      {m.signature_url
+                        ? 'Tanda Tangan Pribadi (QR)'
+                        : 'Ikut Pengesahan Usaha (QR)'}
                     </p>
                   </div>
 

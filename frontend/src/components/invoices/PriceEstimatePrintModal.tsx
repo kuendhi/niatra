@@ -16,6 +16,7 @@ import {
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import {
+  NIATRA_FALLBACK_LOGO_SRC,
   getBrandInitials,
   preloadImageAsDataUrl,
   resolveEffectiveSigner,
@@ -130,7 +131,7 @@ export function PriceEstimatePrintModal({
   const vendorAddress =
     settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = settings?.store_whatsapp || '-'
-  const resolvedDisplayLogoSrc = logoDataUrl || a4LogoSrc
+  const resolvedDisplayLogoSrc = logoDataUrl || a4LogoSrc || NIATRA_FALLBACK_LOGO_SRC
   const logoSrc = settings?.receipt_show_logo === false ? '' : resolvedDisplayLogoSrc
   const recipientName = (estimate.recipient_name || '').trim() || 'Calon Pembeli / Umum'
   const paperWidthMm = settings?.receipt_paper_size === '80mm' ? '80mm' : '58mm'

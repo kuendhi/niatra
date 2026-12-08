@@ -145,7 +145,7 @@ export function SignatureQrSettingsCard({
               to="/app/settings/profile"
               className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3 text-[12px] font-bold text-[#0A6EBD]"
             >
-              Atur TTD Owner
+              Atur Tanda Tangan
             </Link>
           )}
         </div>
@@ -185,7 +185,7 @@ export function SignatureQrSettingsCard({
                   onClick={onSelectOwnerScroll}
                   className="min-h-[44px] rounded-[10px] bg-[#DC2626] px-3.5 text-[12px] font-extrabold text-white hover:bg-[#B91C1C]"
                 >
-                  Gambar TTD Owner Sekarang
+                  Atur Tanda Tangan Sekarang
                 </button>
               ) : (
                 <Link
@@ -203,17 +203,17 @@ export function SignatureQrSettingsCard({
                   <div className="flex h-[48px] w-[108px] shrink-0 items-center justify-center rounded-[8px] border border-[#0A6EBD]/25 bg-white p-1">
                     <img
                       src={ownerThumb}
-                      alt="TTD Owner"
+                      alt="Pratinjau Tanda Tangan Usaha"
                       className="max-h-full max-w-full object-contain"
                     />
                   </div>
                 )}
                 <div className="min-w-0">
                   <p className="text-[12px] font-extrabold text-[#063A5E]">
-                    TTD Fallback Owner Aktif: {overview.owner_signer_name}
+                    Pengesahan Utama Usaha Aktif ({overview.owner_signer_name})
                   </p>
                   <p className="text-[11px] font-medium text-[#355E78]">
-                    Staf yang belum membuat TTD sendiri otomatis memakai pengesahan QR Owner.
+                    Staf yang belum memiliki tanda tangan pribadi otomatis memakai pengesahan QR utama usaha.
                   </p>
                 </div>
               </div>
@@ -238,10 +238,10 @@ export function SignatureQrSettingsCard({
                     <option key={st.user_public_id} value={st.user_public_id}>
                       {st.full_name} —{' '}
                       {st.has_own_signature
-                        ? 'TTD Sendiri'
+                        ? 'Tanda Tangan Pribadi'
                         : st.missing_signature
                           ? 'Belum Ada TTD'
-                          : 'Fallback Owner'}
+                          : 'Pengesahan Usaha'}
                     </option>
                   ))}
                 </select>
@@ -260,10 +260,10 @@ export function SignatureQrSettingsCard({
                     Status QR:{' '}
                     <span className="font-bold text-[#0A6EBD]">
                       {previewRes.signature_status === 'ready'
-                        ? 'Aktif (TTD Pribadi Terenkripsi)'
+                        ? 'Aktif (Tanda Tangan Pribadi Terenkripsi)'
                         : previewRes.signature_status === 'fallback_owner'
-                          ? 'Aktif (Fallback TTD Owner Terenkripsi)'
-                          : 'Belum Ada TTD (Menunggu Pengaturan Owner)'}
+                          ? 'Aktif (Pengesahan QR Usaha Terenkripsi)'
+                          : 'Belum Ada TTD (Menunggu Pengaturan Usaha)'}
                     </span>
                   </p>
                 </div>
@@ -354,7 +354,7 @@ export function SignatureQrSettingsCard({
                           ? 'TTD Sendiri'
                           : st.missing_signature
                             ? 'Atur TTD'
-                            : 'Fallback Owner'}
+                            : 'Pengesahan Usaha'}
                       </button>
                     ) : (
                       <span
@@ -370,7 +370,7 @@ export function SignatureQrSettingsCard({
                           ? 'TTD Sendiri'
                           : st.missing_signature
                             ? 'Belum Ada TTD'
-                            : 'Fallback Owner'}
+                            : 'Pengesahan Usaha'}
                       </span>
                     )}
                   </div>

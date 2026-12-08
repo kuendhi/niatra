@@ -199,7 +199,7 @@ export function PublicSignatureVerifyPage() {
                 </p>
                 {result.is_fallback_owner && (
                   <p className="mt-1.5 inline-block rounded-full bg-[#E6F4FB] px-2.5 py-0.5 text-[10.5px] font-bold text-[#0A6EBD]">
-                    Pengesahan Otomatis TTD Owner (Fallback)
+                    Pengesahan Digital Resmi Usaha
                   </p>
                 )}
               </div>

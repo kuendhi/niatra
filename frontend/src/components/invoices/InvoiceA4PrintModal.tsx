@@ -26,6 +26,7 @@ import { buildQrSvgModel } from '../../utils/barcodeQrSvg'
 import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import {
+  NIATRA_FALLBACK_LOGO_SRC,
   getBrandInitials,
   preloadImageAsDataUrl,
   resolveEffectiveSigner,
@@ -157,7 +158,7 @@ export function InvoiceA4PrintModal({
   const vendorAddress =
     settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = settings?.store_whatsapp || '-'
-  const resolvedDisplayLogoSrc = logoDataUrl || a4LogoSrc
+  const resolvedDisplayLogoSrc = logoDataUrl || a4LogoSrc || NIATRA_FALLBACK_LOGO_SRC
   const logoSrc = settings?.receipt_show_logo === false ? '' : resolvedDisplayLogoSrc
 
   const isPaid = invoice.status === 'paid' || Number(invoice.remaining_amount) <= 0

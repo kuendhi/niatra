@@ -244,8 +244,8 @@ def decrypt_and_verify_signature_token(
         )
 
     role_note = (
-        f" Menggunakan tanda tangan resmi {signer_role} sebagai fallback Owner."
-        if is_fallback and "owner" in signer_role.lower()
+        " Dokumen disahkan menggunakan tanda tangan digital resmi usaha."
+        if is_fallback
         else ""
     )
     return PublicSignatureVerifyResponse(

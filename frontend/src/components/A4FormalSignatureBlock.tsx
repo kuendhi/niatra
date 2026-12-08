@@ -147,9 +147,7 @@ export function A4FormalSignatureBlock({
                 />
               </div>
               <p className="mt-1 text-[9.5px] font-extrabold tracking-wide text-[#0A6EBD]">
-                {isFallbackOwner
-                  ? 'TTD Owner (Fallback) · Terenkripsi'
-                  : 'TTD Digital Terenkripsi'}
+                Tanda Tangan Digital Terenkripsi
               </p>
               <p className="text-[9px] font-medium text-[#4A6A7C]">
                 Scan QR untuk cek keaslian dokumen
@@ -175,7 +173,7 @@ export function A4FormalSignatureBlock({
                 Tanda Tangan Belum Diatur
               </p>
               <p className="mt-0.5 text-[9.5px] leading-snug text-[#7F1D1D]">
-                QR pengesahan belum aktif karena TTD Owner/Staf kosong.
+                QR pengesahan belum aktif karena tanda tangan belum diatur.
               </p>
               <Link
                 to="/app/settings/profile"
