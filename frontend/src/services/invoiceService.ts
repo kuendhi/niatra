@@ -156,10 +156,29 @@ export interface CustomerInvoiceDto {
   last_payment_attachment_url?: string | null
   status: InvoiceStatus
   notes: string | null
+  can_edit?: boolean
+  edit_blocked_reason?: string | null
   created_at: string
   items: CustomerInvoiceItemDto[]
   payments?: CustomerInvoicePaymentDto[]
   signer_info?: SignerInfoDto | null
+}
+
+export interface CustomerInvoiceUpdatePayload {
+  branch_id?: string | null
+  customer_id?: string | null
+  customer_name?: string | null
+  customer_whatsapp?: string | null
+  customer_address?: string | null
+  invoice_date?: string | null
+  due_date?: string | null
+  billing_mode?: BillingMode
+  recurring_frequency?: RecurringFrequency | null
+  recurring_interval_days?: number | null
+  next_run_date?: string | null
+  is_recurring_active?: boolean
+  notes?: string | null
+  items: CustomerInvoiceItemInputPayload[]
 }
 
 export interface CustomerInvoiceListResponseDto {
@@ -339,6 +358,64 @@ export async function createCustomerInvoice(
   })
   notifyMasterItemsMutated()
   return created
+}
+
+export function isCustomerInvoiceEditable(inv: CustomerInvoiceDto): {
+  canEdit: boolean
+  blockedReason: string | null
+} {
+  if (inv.can_edit === false) {
+    return {
+      canEdit: false,
+      blockedReason:
+        inv.edit_blocked_reason ||
+        'Terkunci sesuai SAK: sudah ada DP/pembayaran atau sudah lunas.',
+    }
+  }
+  const paidNum = Number(inv.paid_amount || 0)
+  const overpaidNum = Number(inv.overpaid_amount || 0)
+  const remNum = Number(inv.remaining_amount || 0)
+  const hasPayments = Boolean(inv.payments && inv.payments.length > 0)
+  if (inv.status === 'paid' || (paidNum > 0 && remNum <= 0)) {
+    return {
+      canEdit: false,
+      blockedReason: 'Terkunci sesuai SAK: tagihan ini sudah lunas.',
+    }
+  }
+  if (inv.status === 'partial' || paidNum > 0 || overpaidNum > 0 || hasPayments) {
+    return {
+      canEdit: false,
+      blockedReason:
+        'Terkunci sesuai SAK: sudah ada DP / pembayaran cicilan.',
+    }
+  }
+  if (remNum <= 0) {
+    return {
+      canEdit: false,
+      blockedReason: 'Terkunci sesuai SAK: tidak ada sisa tagihan yang bisa diubah.',
+    }
+  }
+  return { canEdit: true, blockedReason: null }
+}
+
+export async function updateCustomerInvoice(
+  publicId: string,
+  payload: CustomerInvoiceUpdatePayload,
+): Promise<CustomerInvoiceDto> {
+  if (isDeviceOffline()) {
+    throw new Error(
+      'Edit tagihan / invoice membutuhkan koneksi internet aktif agar jurnal SAK, stok & piutang tersinkron.',
+    )
+  }
+  const updated = await apiRequest<CustomerInvoiceDto>(
+    `/v1/invoices/${encodeURIComponent(publicId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+  )
+  notifyMasterItemsMutated()
+  return updated
 }
 
 export async function payCustomerInvoice(

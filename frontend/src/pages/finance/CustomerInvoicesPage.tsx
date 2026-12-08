@@ -24,6 +24,7 @@ import {
   createEmptyInvoiceDraftRow,
   type InvoiceDraftItemRow,
 } from '../../components/invoices/InvoiceItemsEditor'
+import { InvoiceEditModal } from '../../components/invoices/InvoiceEditModal'
 import {
   readCachedCustomerSuggestions,
   refreshCustomerSuggestionsCache,
@@ -44,6 +45,7 @@ import {
   getPriceEstimates,
   importCustomerInvoicesFile,
   invoiceStatusMeta,
+  isCustomerInvoiceEditable,
   markPriceEstimateConverted,
   payCustomerInvoice,
   processDueRecurringInvoices,
@@ -170,6 +172,7 @@ export function CustomerInvoicesPage() {
     mode: InvoicePrintMode
   } | null>(null)
   const [payTarget, setPayTarget] = useState<CustomerInvoiceDto | null>(null)
+  const [editTarget, setEditTarget] = useState<CustomerInvoiceDto | null>(null)
   const [payAmountInput, setPayAmountInput] = useState('0')
   const [payMethod, setPayMethod] = useState<InvoicePaymentMethod>('cash')
   const [payMethodLabel, setPayMethodLabel] = useState('')
@@ -1894,6 +1897,8 @@ export function CustomerInvoicesPage() {
                   const invOpen = Boolean(openInvoiceIds[inv.public_id])
                   const badge = invoiceStatusMeta(inv.status)
                   const isPaid = inv.status === 'paid' || Number(inv.remaining_amount) <= 0
+                  const { canEdit: canEditInv, blockedReason: editLockedReason } =
+                    isCustomerInvoiceEditable(inv)
                   const statusDotClass =
                     inv.status === 'paid'
                       ? 'bg-[#0A6EBD]'
@@ -2016,6 +2021,37 @@ export function CustomerInvoicesPage() {
                             >
                               Bayar / Lunasi ({formatRupiah(inv.remaining_amount)})
                             </button>
+                          )}
+
+                          {canCreateEdit && (
+                            canEditInv ? (
+                              <button
+                                type="button"
+                                onClick={() => setEditTarget(inv)}
+                                data-testid={`invoice-edit-btn-${inv.public_id}`}
+                                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-[#0A6EBD]/40 bg-white px-3 text-[12.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                              >
+                                Edit Invoice (Belum Ada Pembayaran)
+                              </button>
+                            ) : (
+                              <div
+                                data-testid={`invoice-edit-locked-${inv.public_id}`}
+                                className="rounded-[12px] border border-[#D6EBF7] bg-[#F4FAFE] p-2.5"
+                              >
+                                <button
+                                  type="button"
+                                  disabled
+                                  aria-disabled="true"
+                                  className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-[10px] border border-[#D6EBF7] bg-white/80 px-3 text-[12px] font-bold text-[#5B7A8C] opacity-70"
+                                >
+                                  Edit Terkunci (Sesuai SAK)
+                                </button>
+                                <p className="mt-1.5 text-center text-[11px] font-semibold text-[#5B7A8C]">
+                                  {editLockedReason ||
+                                    'Terkunci sesuai SAK: sudah ada DP/pembayaran atau sudah lunas.'}
+                                </p>
+                              </div>
+                            )
                           )}
 
                           <ul className="space-y-1.5 rounded-[10px] border border-[#D6EBF7] bg-white p-2.5">
@@ -2462,6 +2498,23 @@ export function CustomerInvoicesPage() {
               )
             })()}
           </BottomSheetModal>
+
+          <InvoiceEditModal
+            invoice={editTarget}
+            itemSuggestions={itemSuggestions}
+            canViewCost={canViewCost}
+            onClose={() => setEditTarget(null)}
+            onSaved={async (updated) => {
+              setEditTarget(null)
+              setOpenInvoiceIds((prev) => ({ ...prev, [updated.public_id]: true }))
+              setErrorMsg('')
+              setNoticeMsg(
+                `Invoice ${updated.invoice_no} berhasil diperbarui (${formatRupiah(updated.total_amount)}) — jurnal SAK, stok, piutang & laporan keuangan telah disinkronkan.`,
+              )
+              void refreshCustomerSuggestionsCache()
+              await loadData(true)
+            }}
+          />
         </div>
       )}
     </AppShell>

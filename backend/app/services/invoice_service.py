@@ -31,6 +31,7 @@ from app.schemas.invoice_schema import (
     CustomerInvoiceProcessRecurringResponse,
     CustomerInvoiceResponse,
     CustomerInvoiceSummaryResponse,
+    CustomerInvoiceUpdate,
 )
 from app.services.accounting_service import (
     MONEY_QUANT,
@@ -738,6 +739,40 @@ def build_payment_account_public_map(
     return {int(row_id): str(row_pub) for row_id, row_pub in rows}
 
 
+def evaluate_invoice_edit_eligibility(
+    invoice: CustomerInvoice,
+    *,
+    has_payment_rows_override: Optional[bool] = None,
+) -> Tuple[bool, Optional[str]]:
+    """
+    Validasi SAK ketat: invoice hanya boleh diedit jika belum lunas DAN
+    belum memiliki pembayaran sama sekali (tanpa DP/cicilan parsial).
+    """
+    inv_status = (invoice.status or "").strip().lower()
+    paid_amt = _q2(to_decimal(invoice.paid_amount))
+    overpaid_amt = _q2(to_decimal(invoice.overpaid_amount or ZERO_MONEY))
+    rem_amt = _q2(to_decimal(invoice.remaining_amount))
+    has_pay_rows = (
+        has_payment_rows_override
+        if has_payment_rows_override is not None
+        else len(invoice.payments or []) > 0
+    )
+
+    if inv_status == "cancelled":
+        return False, "Tagihan yang sudah dibatalkan tidak bisa diubah."
+    if inv_status == "paid" or (paid_amt > ZERO_MONEY and rem_amt <= ZERO_MONEY):
+        return False, "Tagihan ini sudah lunas / terbayar penuh sehingga tidak bisa diubah."
+    if paid_amt > ZERO_MONEY or overpaid_amt > ZERO_MONEY or has_pay_rows or inv_status == "partial":
+        return (
+            False,
+            "Tagihan tidak bisa diubah karena sudah ada pembayaran (DP atau cicilan). "
+            "Menurut pembukuan SAK, silakan buat kuitansi/nota baru agar riwayat bayar tetap aman.",
+        )
+    if rem_amt <= ZERO_MONEY and _q2(to_decimal(invoice.total_amount)) > ZERO_MONEY:
+        return False, "Tagihan ini sudah tidak memiliki sisa tagihan sehingga tidak bisa diubah."
+    return True, None
+
+
 def serialize_customer_invoice(
     invoice: CustomerInvoice,
     *,
@@ -804,6 +839,7 @@ def serialize_customer_invoice(
         (p.attachment_url for p in reversed(payment_responses) if p.attachment_url),
         None,
     )
+    can_edit, edit_blocked_reason = evaluate_invoice_edit_eligibility(invoice)
     return CustomerInvoiceResponse(
         public_id=invoice.public_id,
         branch_id=invoice.branch_id,
@@ -830,6 +866,8 @@ def serialize_customer_invoice(
         last_payment_attachment_url=last_payment_att,
         status=invoice.status,  # type: ignore[arg-type]
         notes=invoice.notes,
+        can_edit=can_edit,
+        edit_blocked_reason=edit_blocked_reason,
         signer_info=signer_info,
         created_at=ensure_utc(invoice.created_at) or utcnow(),
         items=item_responses,
@@ -1237,6 +1275,438 @@ def pay_customer_invoice(
     )
     return serialize_customer_invoice(
         invoice, customer=customer, account_pub_map=pub_map, signer_info=inv_signer
+    )
+
+
+def _restore_and_clear_invoice_stock_movements(
+    db: Session,
+    *,
+    tenant_id: str,
+    invoice_public_id: str,
+) -> None:
+    """Kembalikan pengurangan stok katalog & hapus mutasi stok lama invoice sebelum hitung ulang item."""
+    old_movements = (
+        db.execute(
+            select(InventoryMovement).where(
+                InventoryMovement.tenant_id == tenant_id,
+                InventoryMovement.reference_id == invoice_public_id,
+                InventoryMovement.reference_type.in_(("customer_invoice", "customer_invoice_asset")),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    koi_restore_map: Dict[int, int] = {}
+    for mov in old_movements:
+        if mov.movement_type == "sale_out" and mov.koi_item_id is not None:
+            koi_id = int(mov.koi_item_id)
+            koi_restore_map[koi_id] = koi_restore_map.get(koi_id, 0) + max(0, int(mov.qty or 0))
+    if koi_restore_map:
+        koi_rows = (
+            db.execute(
+                select(KoiItem).where(
+                    KoiItem.tenant_id == tenant_id,
+                    KoiItem.id.in_(list(koi_restore_map.keys())),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for koi in koi_rows:
+            koi.stock_qty = int(koi.stock_qty or 0) + koi_restore_map.get(int(koi.id), 0)
+            if koi.stock_qty > 0 and koi.status == "sold":
+                koi.status = "available"
+    for mov in old_movements:
+        db.delete(mov)
+    db.flush()
+
+
+def _reverse_and_supersede_invoice_journals(
+    db: Session,
+    *,
+    tenant_id: str,
+    invoice: CustomerInvoice,
+    prev_customer_name: str,
+    actor_user_id: Optional[int],
+) -> List[str]:
+    """Balikkan jurnal SAK lama invoice secara seimbang dan tandai jurnal lama agar siap dijurnal ulang."""
+    old_entries = (
+        db.execute(
+            select(JournalEntry)
+            .options(selectinload(JournalEntry.lines))
+            .where(
+                JournalEntry.tenant_id == tenant_id,
+                JournalEntry.reference_type == "customer_invoice",
+                JournalEntry.reference_id == invoice.public_id,
+            )
+            .order_by(JournalEntry.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    if not old_entries:
+        return []
+
+    coa_rows = db.execute(
+        select(ChartOfAccount.id, ChartOfAccount.code).where(ChartOfAccount.tenant_id == tenant_id)
+    ).all()
+    coa_id_to_code = {int(cid): str(ccode) for cid, ccode in coa_rows}
+
+    reversal_numbers: List[str] = []
+    for old_je in old_entries:
+        rev_lines: List[Dict[str, Any]] = []
+        for ln in old_je.lines or []:
+            acc_code = coa_id_to_code.get(int(ln.account_id))
+            if not acc_code:
+                continue
+            d_val = _q2(to_decimal(ln.debit))
+            c_val = _q2(to_decimal(ln.credit))
+            if d_val <= ZERO_MONEY and c_val <= ZERO_MONEY:
+                continue
+            rev_lines.append(
+                {
+                    "account_code": acc_code,
+                    "debit": c_val,
+                    "credit": d_val,
+                    "memo": f"Jurnal balik edit tagihan {invoice.invoice_no}"[:255],
+                }
+            )
+        old_je.reference_type = "customer_invoice_revised"
+        old_je.reference_id = f"{invoice.public_id}:old-{old_je.id}"[:36]
+        old_je.description = f"{old_je.description} [Direvisi]"[:255]
+        if len(rev_lines) >= 2:
+            rev_entry = create_balanced_journal(
+                db,
+                tenant_id=tenant_id,
+                branch_id=old_je.branch_id,
+                entry_date=old_je.entry_date,
+                reference_type="customer_invoice_reversal",
+                reference_id=f"{invoice.public_id}:rev-{old_je.id}"[:36],
+                description=(
+                    f"Jurnal balik revisi tagihan {invoice.invoice_no} ({prev_customer_name})"
+                )[:255],
+                lines=rev_lines,
+                created_by=actor_user_id,
+            )
+            reversal_numbers.append(rev_entry.entry_number)
+    db.flush()
+    return reversal_numbers
+
+
+def update_customer_invoice(
+    db: Session,
+    *,
+    tenant_id: str,
+    current_user: User,
+    invoice_public_id: str,
+    payload: CustomerInvoiceUpdate,
+    ip_address: Optional[str] = None,
+) -> CustomerInvoiceResponse:
+    """
+    Edit invoice/tagihan pelanggan secara atomik:
+    - Wajib belum lunas DAN belum memiliki pembayaran sama sekali (`paid_amount == 0.00`).
+    - Membalik jurnal SAK lama & mencatat jurnal SAK baru yang seimbang (Debit == Kredit).
+    - Mengembalikan mutasi stok lama & menerapkan ulang stok + piutang pelanggan + audit log.
+    """
+    invoice = db.execute(
+        select(CustomerInvoice)
+        .options(
+            selectinload(CustomerInvoice.items),
+            selectinload(CustomerInvoice.payments),
+        )
+        .where(
+            CustomerInvoice.tenant_id == tenant_id,
+            CustomerInvoice.public_id == invoice_public_id,
+        )
+    ).scalar_one_or_none()
+    if invoice is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tagihan / invoice tidak ditemukan pada outlet/vendor Anda.",
+        )
+
+    db_payment_exists = (
+        db.execute(
+            select(CustomerInvoicePayment.id)
+            .where(
+                CustomerInvoicePayment.tenant_id == tenant_id,
+                CustomerInvoicePayment.invoice_id == invoice.id,
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        is not None
+    )
+    pay_jrn_exists = (
+        db.execute(
+            select(JournalEntry.id)
+            .where(
+                JournalEntry.tenant_id == tenant_id,
+                JournalEntry.reference_type == "customer_invoice_payment",
+                JournalEntry.reference_id.like(f"{invoice.public_id}:%"),
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        is not None
+    )
+    can_edit, blocked_reason = evaluate_invoice_edit_eligibility(
+        invoice,
+        has_payment_rows_override=(len(invoice.payments or []) > 0 or db_payment_exists or pay_jrn_exists),
+    )
+    if not can_edit:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=blocked_reason
+            or "Tagihan ini tidak memenuhi syarat untuk diubah karena sudah terbayar atau lunas.",
+        )
+
+    prev_customer = db.execute(
+        select(Customer).where(
+            Customer.tenant_id == tenant_id,
+            Customer.id == invoice.customer_id,
+        )
+    ).scalar_one_or_none()
+    prev_customer_name = prev_customer.name if prev_customer is not None else "Pelanggan"
+
+    before_snapshot: Dict[str, Any] = {
+        "invoice_no": invoice.invoice_no,
+        "branch_id": invoice.branch_id,
+        "customer_id": prev_customer.public_id if prev_customer is not None else None,
+        "customer_name": prev_customer_name,
+        "invoice_date": invoice.invoice_date.isoformat(),
+        "due_date": invoice.due_date.isoformat() if invoice.due_date else None,
+        "billing_mode": invoice.billing_mode,
+        "total_amount": str(_q2(to_decimal(invoice.total_amount))),
+        "remaining_amount": str(_q2(to_decimal(invoice.remaining_amount))),
+        "status": invoice.status,
+        "notes": invoice.notes,
+        "items": [
+            {
+                "item_name": it.item_name,
+                "item_type": it.item_type,
+                "qty": str(_q2(to_decimal(it.qty))),
+                "unit_price": str(_q2(to_decimal(it.unit_price))),
+                "subtotal": str(_q2(to_decimal(it.subtotal))),
+            }
+            for it in (invoice.items or [])
+        ],
+    }
+
+    target_branch_pub = payload.branch_id if payload.branch_id else invoice.branch_id
+    branch = resolve_tenant_branch(db, tenant_id, current_user, target_branch_pub)
+    default_wh = get_or_create_default_warehouse(db, tenant_id, branch.public_id)
+
+    has_customer_input = bool(
+        (payload.customer_id and payload.customer_id.strip())
+        or (payload.customer_name and len(payload.customer_name.strip()) >= 2)
+        or (payload.customer_whatsapp and len(payload.customer_whatsapp.strip()) >= 6)
+    )
+    auto_created_cust = False
+    if has_customer_input:
+        customer, auto_created_cust = _resolve_or_create_invoice_customer(
+            db,
+            tenant_id=tenant_id,
+            branch_id=branch.public_id,
+            customer_public_id=payload.customer_id,
+            customer_name=payload.customer_name,
+            customer_whatsapp=payload.customer_whatsapp,
+            customer_address=payload.customer_address,
+            user_id=current_user.id,
+            ip_address=ip_address,
+        )
+    elif prev_customer is not None:
+        customer = prev_customer
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pelanggan tagihan wajib dipilih atau diisi nama / nomor HP.",
+        )
+
+    eff_invoice_date = payload.invoice_date or invoice.invoice_date
+    fields_set = getattr(payload, "model_fields_set", set())
+    eff_due_date = payload.due_date if "due_date" in fields_set else invoice.due_date
+    if eff_due_date is not None and eff_due_date < eff_invoice_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tanggal jatuh tempo tidak boleh lebih awal dari tanggal tagihan.",
+        )
+
+    eff_billing_mode = payload.billing_mode or invoice.billing_mode
+    eff_rec_freq = (
+        payload.recurring_frequency
+        if "recurring_frequency" in fields_set
+        else invoice.recurring_frequency
+    )
+    eff_rec_interval = (
+        payload.recurring_interval_days
+        if "recurring_interval_days" in fields_set
+        else invoice.recurring_interval_days
+    )
+    eff_next_run = payload.next_run_date if "next_run_date" in fields_set else invoice.next_run_date
+    eff_rec_active = (
+        bool(payload.is_recurring_active)
+        if "is_recurring_active" in fields_set and payload.is_recurring_active is not None
+        else bool(invoice.is_recurring_active)
+    )
+
+    if eff_billing_mode == "recurring":
+        if eff_rec_freq is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Frekuensi tagihan rutin wajib dipilih.",
+            )
+        if eff_rec_freq == "custom" and not eff_rec_interval:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Interval hari wajib diisi untuk frekuensi tagihan rutin kustom.",
+            )
+        if eff_next_run is None:
+            eff_next_run = advance_recurring_date(
+                eff_invoice_date,
+                eff_rec_freq,
+                eff_rec_interval,
+            )
+        if eff_rec_freq != "custom":
+            eff_rec_interval = None
+    else:
+        eff_rec_freq = None
+        eff_rec_interval = None
+        eff_next_run = None
+        eff_rec_active = False
+
+    new_total_amount = ZERO_MONEY
+    for item_in in payload.items:
+        new_total_amount += _q2(to_decimal(item_in.qty) * to_decimal(item_in.unit_price))
+    new_total_amount = _q2(new_total_amount)
+    if new_total_amount <= ZERO_MONEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Total nominal tagihan wajib lebih besar dari Rp 0.",
+        )
+
+    # 1. Balikkan mutasi stok lama & hapus item lama invoice
+    _restore_and_clear_invoice_stock_movements(
+        db,
+        tenant_id=tenant_id,
+        invoice_public_id=invoice.public_id,
+    )
+    for old_item in list(invoice.items or []):
+        db.delete(old_item)
+    db.flush()
+
+    # 2. Balikkan jurnal SAK lama secara seimbang
+    reversal_numbers = _reverse_and_supersede_invoice_journals(
+        db,
+        tenant_id=tenant_id,
+        invoice=invoice,
+        prev_customer_name=prev_customer_name,
+        actor_user_id=current_user.id,
+    )
+
+    # 3. Proses item baru (gudang & HPP) serta pembaruan header invoice
+    built_items: List[CustomerInvoiceItem] = []
+    auto_in_cost_total = ZERO_MONEY
+    cogs_out_total = ZERO_MONEY
+    for item_in in payload.items:
+        inv_item, in_cost, out_cost = _resolve_warehouse_and_process_item(
+            db,
+            tenant_id=tenant_id,
+            branch_id=branch.public_id,
+            default_wh=default_wh,
+            invoice_public_id=invoice.public_id,
+            invoice_no=invoice.invoice_no,
+            item_input=item_in,
+        )
+        inv_item.invoice_id = invoice.id
+        built_items.append(inv_item)
+        db.add(inv_item)
+        auto_in_cost_total = _q2(auto_in_cost_total + in_cost)
+        cogs_out_total = _q2(cogs_out_total + out_cost)
+
+    invoice.branch_id = branch.public_id
+    invoice.customer_id = customer.id
+    invoice.invoice_date = eff_invoice_date
+    invoice.due_date = eff_due_date
+    invoice.billing_mode = eff_billing_mode
+    invoice.recurring_frequency = eff_rec_freq
+    invoice.recurring_interval_days = eff_rec_interval
+    invoice.next_run_date = eff_next_run
+    invoice.is_recurring_active = eff_rec_active
+    invoice.total_amount = new_total_amount
+    invoice.paid_amount = ZERO_MONEY
+    invoice.remaining_amount = new_total_amount
+    invoice.overpaid_amount = ZERO_MONEY
+    invoice.last_payment_method = None
+    invoice.last_payment_method_label = None
+    invoice.status = "unpaid"
+    if "notes" in fields_set:
+        invoice.notes = (payload.notes or "").strip() or None
+
+    db.flush()
+
+    # 4. Catat jurnal SAK baru yang seimbang
+    new_journal = _post_customer_invoice_issue_journal(
+        db,
+        invoice=invoice,
+        customer_name=customer.name,
+        items=built_items,
+        payment_method="cash",
+        payment_method_label=None,
+        payment_account_id=None,
+        initial_received=ZERO_MONEY,
+        overpaid_amount=ZERO_MONEY,
+        auto_in_cost_total=auto_in_cost_total,
+        cogs_out_total=cogs_out_total,
+        attachment_url=None,
+        created_by=current_user.id,
+    )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="customer_invoice_updated",
+        entity_type="customer_invoice",
+        entity_public_id=invoice.public_id,
+        before_data=before_snapshot,
+        after_data={
+            "invoice_no": invoice.invoice_no,
+            "branch_id": invoice.branch_id,
+            "customer_id": customer.public_id,
+            "customer_name": customer.name,
+            "invoice_date": invoice.invoice_date.isoformat(),
+            "due_date": invoice.due_date.isoformat() if invoice.due_date else None,
+            "billing_mode": invoice.billing_mode,
+            "total_amount": str(invoice.total_amount),
+            "remaining_amount": str(invoice.remaining_amount),
+            "status": invoice.status,
+            "notes": invoice.notes,
+            "reversal_journal_numbers": reversal_numbers,
+            "new_journal_number": new_journal.entry_number if new_journal else None,
+            "items": [
+                {
+                    "item_name": it.item_name,
+                    "item_type": it.item_type,
+                    "qty": str(_q2(to_decimal(it.qty))),
+                    "unit_price": str(_q2(to_decimal(it.unit_price))),
+                    "subtotal": str(_q2(to_decimal(it.subtotal))),
+                }
+                for it in built_items
+            ],
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(invoice)
+    pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
+    inv_signer = SignerInfoResponse(
+        **resolve_tenant_signer(db, tenant_id, staff_user_id=invoice.created_by)
+    )
+    return serialize_customer_invoice(
+        invoice,
+        customer=customer,
+        auto_created_customer=auto_created_cust,
+        account_pub_map=pub_map,
+        signer_info=inv_signer,
     )
 
 

@@ -138,6 +138,38 @@ class CustomerInvoiceCreate(BaseModel):
         return self
 
 
+class CustomerInvoiceUpdate(BaseModel):
+    branch_id: Optional[str] = Field(default=None, max_length=36)
+    customer_id: Optional[str] = Field(default=None, max_length=36)
+    customer_name: Optional[str] = Field(default=None, max_length=120)
+    customer_whatsapp: Optional[str] = Field(default=None, max_length=30)
+    customer_address: Optional[str] = Field(default=None, max_length=500)
+
+    invoice_date: Optional[date] = None
+    due_date: Optional[date] = None
+    billing_mode: Optional[BillingMode] = None
+    recurring_frequency: Optional[RecurringFrequency] = None
+    recurring_interval_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    next_run_date: Optional[date] = None
+    is_recurring_active: Optional[bool] = None
+
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    initial_paid_amount: Optional[Decimal] = None
+    items: List[CustomerInvoiceItemInput] = Field(min_length=1)
+
+    @field_validator("initial_paid_amount", mode="before")
+    @classmethod
+    def _val_update_init_paid(cls, v: Any) -> Optional[Decimal]:
+        if v is None or v == "":
+            return None
+        parsed = _parse_strict_decimal(v, field_name="initial_paid_amount", allow_zero=True)
+        if parsed > Decimal("0.00"):
+            raise ValueError(
+                "Edit tagihan hanya diizinkan untuk tagihan tanpa pembayaran / DP. Gunakan menu Terima Pembayaran untuk mencatat bayar."
+            )
+        return parsed
+
+
 class CustomerInvoicePayPayload(BaseModel):
     amount: Decimal
     payment_method: InvoicePaymentMethod = "cash"
@@ -234,6 +266,8 @@ class CustomerInvoiceResponse(BaseModel):
     last_payment_attachment_url: Optional[str] = None
     status: InvoiceStatus
     notes: Optional[str] = None
+    can_edit: bool = False
+    edit_blocked_reason: Optional[str] = None
     signer_info: Optional[SignerInfoResponse] = None
     created_at: datetime
     items: List[CustomerInvoiceItemResponse] = []

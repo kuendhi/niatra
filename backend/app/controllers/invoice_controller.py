@@ -21,6 +21,7 @@ from app.schemas.invoice_schema import (
     CustomerInvoiceProcessRecurringResponse,
     CustomerInvoiceResponse,
     CustomerInvoiceSummaryResponse,
+    CustomerInvoiceUpdate,
     InvoiceStatus,
     PriceEstimateCreate,
     PriceEstimateListResponse,
@@ -40,6 +41,7 @@ from app.services.invoice_service import (
     pay_customer_invoice,
     process_due_recurring_invoices,
     serialize_customer_invoice,
+    update_customer_invoice,
 )
 from app.services.pos_finance_helpers import (
     client_ip,
@@ -414,6 +416,26 @@ def create_customer_invoice_endpoint(
         db,
         tenant_id=tenant_id,
         current_user=current_user,
+        payload=payload,
+        ip_address=client_ip(request),
+    )
+
+
+@router.put("/{public_id}", response_model=CustomerInvoiceResponse)
+@router.patch("/{public_id}", response_model=CustomerInvoiceResponse)
+def update_customer_invoice_endpoint(
+    public_id: str,
+    request: Request,
+    payload: CustomerInvoiceUpdate,
+    current_user: User = Depends(_require_invoice_permission("create_edit")),
+    db: Session = Depends(get_db),
+) -> CustomerInvoiceResponse:
+    tenant_id = require_user_tenant_id(current_user)
+    return update_customer_invoice(
+        db,
+        tenant_id=tenant_id,
+        current_user=current_user,
+        invoice_public_id=public_id,
         payload=payload,
         ip_address=client_ip(request),
     )
