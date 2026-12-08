@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { SignatureQrSettingsCard } from '../../components/SignatureQrSettingsCard'
 import { WetSignaturePadCard } from '../../components/WetSignaturePadCard'
 import {
   SettingsFeedbackBanner,
@@ -39,6 +40,7 @@ export function SettingsTeamPage() {
   const [branchId, setBranchId] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [sigRefreshKey, setSigRefreshKey] = useState(0)
 
   const loadTeam = useCallback(async () => {
     if (!isOwner) {
@@ -339,6 +341,7 @@ export function SettingsTeamPage() {
                       },
                     )
                     setEditingMember(updated)
+                    setSigRefreshKey((k) => k + 1)
                     await loadTeam()
                   }}
                   onUploadFile={async (file) => {
@@ -352,6 +355,7 @@ export function SettingsTeamPage() {
                       },
                     )
                     setEditingMember(updated)
+                    setSigRefreshKey((k) => k + 1)
                     await loadTeam()
                   }}
                   onDelete={async () => {
@@ -360,6 +364,7 @@ export function SettingsTeamPage() {
                       { method: 'DELETE' },
                     )
                     setEditingMember(updated)
+                    setSigRefreshKey((k) => k + 1)
                     await loadTeam()
                   }}
                 />
@@ -426,21 +431,33 @@ export function SettingsTeamPage() {
                       Cabang: {m.branch_name || 'Semua Cabang'}
                     </p>
                     <p className="mt-1 inline-flex items-center rounded-full bg-[#E6F4FB] px-2 py-0.5 text-[10.5px] font-bold text-[#0A6EBD]">
-                      {m.signature_url ? 'TTD Basah Tersimpan' : 'TTD: Fallback Owner'}
+                      {m.signature_url ? 'TTD Sendiri (QR Resmi)' : 'TTD: Fallback Owner (QR)'}
                     </p>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => openEditMember(m)}
-                    className="mt-2.5 h-[34px] w-full rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+                    className="mt-2.5 min-h-[44px] w-full rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
                   >
-                    Ubah / Reset PIN
+                    Ubah / Atur TTD &amp; PIN
                   </button>
                 </article>
               ))}
             </div>
           )}
+
+          <SignatureQrSettingsCard
+            refreshTrigger={sigRefreshKey}
+            showProfileLink
+            onSelectStaffById={(pubId) => {
+              const found = members.find((item) => item.public_id === pubId)
+              if (found) {
+                openEditMember(found)
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }
+            }}
+          />
         </div>
       )}
     </AppShell>

@@ -773,6 +773,12 @@ export function InvoiceA4PrintModal({
                   user,
                   fallbackName: vendorName,
                 })}
+                docMeta={{
+                  docType: 'customer_invoice',
+                  docNumber: invoice.invoice_no,
+                  docPublicId: invoice.public_id,
+                  docDate: invoice.invoice_date,
+                }}
                 vendorName={vendorName}
               />
             </footer>

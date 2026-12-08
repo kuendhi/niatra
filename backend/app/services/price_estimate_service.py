@@ -164,7 +164,17 @@ def create_price_estimate(
     )
     db.commit()
     db.refresh(est)
-    signer = resolve_tenant_signer(db, tenant_id, staff_user=current_user)
+    signer = resolve_tenant_signer(
+        db,
+        tenant_id,
+        staff_user=current_user,
+        doc_type="price_estimate",
+        doc_number=est.estimate_no,
+        doc_public_id=est.public_id,
+        doc_date=est.estimate_date.isoformat(),
+        branch_id=est.branch_id,
+        branch_name=branch.name,
+    )
     return serialize_price_estimate(est, signer_info=signer)
 
 
@@ -215,6 +225,11 @@ def list_price_estimates(
                     if getattr(r, "created_by", None) is not None
                     else None
                 ),
+                doc_type="price_estimate",
+                doc_number=r.estimate_no,
+                doc_public_id=r.public_id,
+                doc_date=r.estimate_date.isoformat(),
+                branch_id=r.branch_id,
             ),
         )
         for r in rows
@@ -241,7 +256,16 @@ def get_price_estimate_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Dokumen Perkiraan Harga tidak ditemukan pada outlet Anda.",
         )
-    signer = resolve_tenant_signer(db, tenant_id, staff_user_id=getattr(est, "created_by", None))
+    signer = resolve_tenant_signer(
+        db,
+        tenant_id,
+        staff_user_id=getattr(est, "created_by", None),
+        doc_type="price_estimate",
+        doc_number=est.estimate_no,
+        doc_public_id=est.public_id,
+        doc_date=est.estimate_date.isoformat(),
+        branch_id=est.branch_id,
+    )
     return serialize_price_estimate(est, signer_info=signer)
 
 
@@ -301,7 +325,16 @@ def mark_price_estimate_converted(
     )
     db.commit()
     db.refresh(est)
-    signer = resolve_tenant_signer(db, tenant_id, staff_user_id=getattr(est, "created_by", None) or current_user.id)
+    signer = resolve_tenant_signer(
+        db,
+        tenant_id,
+        staff_user_id=getattr(est, "created_by", None) or current_user.id,
+        doc_type="price_estimate",
+        doc_number=est.estimate_no,
+        doc_public_id=est.public_id,
+        doc_date=est.estimate_date.isoformat(),
+        branch_id=est.branch_id,
+    )
     return serialize_price_estimate(est, signer_info=signer)
 
 

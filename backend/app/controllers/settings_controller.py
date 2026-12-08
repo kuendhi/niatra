@@ -35,6 +35,15 @@ from app.schemas.settings_schema import (
     TenantAiConfigResponse,
     TenantAiConfigUpdateRequest,
 )
+from app.schemas.signature_schema import (
+    SignatureOverviewResponse,
+    SignatureQrTokenRequest,
+    SignatureQrTokenResponse,
+)
+from app.services.signature_verification_service import (
+    get_tenant_signature_overview,
+    issue_signature_qr_token_for_document,
+)
 from app.services.ai_recap_service import resolve_tenant_ai_credentials
 from app.services.audit_service import log_audit
 from app.services.business_mode_service import normalize_business_mode
@@ -1244,6 +1253,43 @@ def clear_team_member_signature(
         member=member,
         new_path=None,
         audit_action="TEAM_MEMBER_SIGNATURE_DELETE",
+    )
+
+
+@router.get("/signatures", response_model=SignatureOverviewResponse)
+def get_signature_settings_overview(
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
+    db: Session = Depends(get_db),
+) -> SignatureOverviewResponse:
+    """Ambil status tanda tangan Owner & Staf per tenant/cabang lengkap dengan fallback & missing_signature."""
+    tenant_id = require_user_tenant_id(current_user)
+    return get_tenant_signature_overview(
+        db,
+        tenant_id=tenant_id,
+        current_user=current_user,
+        branch_public_id=branch_public_id,
+    )
+
+
+@router.post("/signatures/qr-token", response_model=SignatureQrTokenResponse)
+def generate_document_signature_qr_token(
+    payload: SignatureQrTokenRequest,
+    current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
+    db: Session = Depends(get_db),
+) -> SignatureQrTokenResponse:
+    """Terbitkan token QR terenkripsi verifikasi tanda tangan untuk dokumen usaha tenant aktif."""
+    tenant_id = require_user_tenant_id(current_user)
+    return issue_signature_qr_token_for_document(
+        db,
+        tenant_id=tenant_id,
+        current_user=current_user,
+        doc_type=payload.doc_type,
+        doc_number=payload.doc_number,
+        doc_public_id=payload.doc_public_id,
+        doc_date=payload.doc_date,
+        branch_public_id=payload.branch_public_id,
+        staff_user_public_id=payload.staff_user_public_id,
     )
 
 

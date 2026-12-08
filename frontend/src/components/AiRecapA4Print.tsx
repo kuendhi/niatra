@@ -440,6 +440,12 @@ export function AiRecapA4Print({ open, recap, onClose }: AiRecapA4PrintProps) {
                 user,
                 fallbackName: vendorName,
               })}
+              docMeta={{
+                docType: 'ai_recap',
+                docNumber: `AI-${recap.public_id.slice(0, 8).toUpperCase()}`,
+                docPublicId: recap.public_id,
+                docDate: recap.recap_date,
+              }}
               city={vendorCity}
               dateLabel={formatDateLongId(recap.recap_date)}
               vendorName={vendorName}

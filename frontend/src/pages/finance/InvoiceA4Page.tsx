@@ -523,6 +523,12 @@ export function InvoiceA4Page() {
                         user,
                         fallbackName: company.farm_name,
                       })}
+                      docMeta={{
+                        docType: 'recurring_invoice',
+                        docNumber: inv.invoice_number,
+                        docPublicId: inv.public_id,
+                        docDate: inv.issue_date,
+                      }}
                       city={company.city}
                       vendorName={company.farm_name}
                     />

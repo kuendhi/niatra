@@ -452,6 +452,11 @@ export function CustomerReceivableA4PrintModal({
               user,
               fallbackName: vendorName,
             })}
+            docMeta={{
+              docType: 'receivable',
+              docNumber: row.unpaid_invoices[0]?.invoice_no || row.customer_public_id.slice(0, 8),
+              docPublicId: row.customer_public_id,
+            }}
             vendorName={vendorName}
           />
         </div>

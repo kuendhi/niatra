@@ -20,6 +20,7 @@ import { MarketplacePage } from './pages/MarketplacePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PondsPage } from './pages/PondsPage'
 import { PosCashierPage } from './pages/PosCashierPage'
+import { PublicSignatureVerifyPage } from './pages/PublicSignatureVerifyPage'
 import { SuperAdminDueMonitoringPage } from './pages/SuperAdminDueMonitoringPage'
 import { SuperAdminModeAddonsPage } from './pages/SuperAdminModeAddonsPage'
 import { SuperAdminPackagesPage } from './pages/SuperAdminPackagesPage'
@@ -75,6 +76,7 @@ export function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/marketplace" element={<MarketplacePage />} />
+          <Route path="/verify-signature" element={<PublicSignatureVerifyPage />} />
           <Route
             path="/terms-and-conditions"
             element={<LegalDocumentPage initialDoc="terms-and-conditions" />}

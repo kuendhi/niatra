@@ -906,7 +906,16 @@ def create_customer_invoice(
             ).scalar_one_or_none()
             pub_map = build_payment_account_public_map(db, tenant_id, [existing_idemp])
             inv_signer = SignerInfoResponse(
-                **resolve_tenant_signer(db, tenant_id, staff_user_id=existing_idemp.created_by)
+                **resolve_tenant_signer(
+                    db,
+                    tenant_id,
+                    staff_user_id=existing_idemp.created_by,
+                    doc_type="customer_invoice",
+                    doc_number=existing_idemp.invoice_no,
+                    doc_public_id=existing_idemp.public_id,
+                    doc_date=existing_idemp.invoice_date.isoformat(),
+                    branch_id=existing_idemp.branch_id,
+                )
             )
             return serialize_customer_invoice(
                 existing_idemp,
@@ -1094,7 +1103,17 @@ def create_customer_invoice(
     db.refresh(invoice)
     pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
     inv_signer = SignerInfoResponse(
-        **resolve_tenant_signer(db, tenant_id, staff_user=current_user)
+        **resolve_tenant_signer(
+            db,
+            tenant_id,
+            staff_user=current_user,
+            doc_type="customer_invoice",
+            doc_number=invoice.invoice_no,
+            doc_public_id=invoice.public_id,
+            doc_date=invoice.invoice_date.isoformat(),
+            branch_id=invoice.branch_id,
+            branch_name=branch.name,
+        )
     )
     return serialize_customer_invoice(
         invoice,
@@ -1271,7 +1290,16 @@ def pay_customer_invoice(
     db.refresh(invoice)
     pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
     inv_signer = SignerInfoResponse(
-        **resolve_tenant_signer(db, tenant_id, staff_user_id=invoice.created_by)
+        **resolve_tenant_signer(
+            db,
+            tenant_id,
+            staff_user_id=invoice.created_by,
+            doc_type="customer_invoice",
+            doc_number=invoice.invoice_no,
+            doc_public_id=invoice.public_id,
+            doc_date=invoice.invoice_date.isoformat(),
+            branch_id=invoice.branch_id,
+        )
     )
     return serialize_customer_invoice(
         invoice, customer=customer, account_pub_map=pub_map, signer_info=inv_signer
@@ -1699,7 +1727,17 @@ def update_customer_invoice(
     db.refresh(invoice)
     pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
     inv_signer = SignerInfoResponse(
-        **resolve_tenant_signer(db, tenant_id, staff_user_id=invoice.created_by)
+        **resolve_tenant_signer(
+            db,
+            tenant_id,
+            staff_user_id=invoice.created_by,
+            doc_type="customer_invoice",
+            doc_number=invoice.invoice_no,
+            doc_public_id=invoice.public_id,
+            doc_date=invoice.invoice_date.isoformat(),
+            branch_id=invoice.branch_id,
+            branch_name=branch.name,
+        )
     )
     return serialize_customer_invoice(
         invoice,
@@ -1907,7 +1945,16 @@ def process_due_recurring_invoices(
                 ip_address=ip_address,
             )
             rec_signer = SignerInfoResponse(
-                **resolve_tenant_signer(db, tenant_id, staff_user_id=child_inv.created_by)
+                **resolve_tenant_signer(
+                    db,
+                    tenant_id,
+                    staff_user_id=child_inv.created_by,
+                    doc_type="customer_invoice",
+                    doc_number=child_inv.invoice_no,
+                    doc_public_id=child_inv.public_id,
+                    doc_date=child_inv.invoice_date.isoformat(),
+                    branch_id=child_inv.branch_id,
+                )
             )
             generated.append(
                 serialize_customer_invoice(child_inv, customer=customer, signer_info=rec_signer)

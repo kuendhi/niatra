@@ -497,6 +497,12 @@ export function ReceiptA4ModernPrint({
                 user,
                 fallbackName: vendorName,
               })}
+              docMeta={{
+                docType: 'pos_sale',
+                docNumber: invoiceNo,
+                docPublicId: sale.public_id,
+                docDate: sale.transaction_date || sale.sale_date,
+              }}
               vendorName={vendorName}
             />
           </footer>

@@ -51,12 +51,85 @@ export interface ModulePermissionSet {
 
 export type EffectivePermissionsMap = Record<string, ModulePermissionSet>
 
+export type SignatureStatusType = 'ready' | 'fallback_owner' | 'missing_signature'
+
 export interface SignerInfoDto {
   signature_url?: string | null
   signer_name: string
   signer_role_label: string
   signer_user_public_id?: string | null
   is_fallback_owner: boolean
+  signature_status?: SignatureStatusType
+  missing_signature?: boolean
+  qr_token?: string | null
+  qr_verify_url?: string | null
+}
+
+export interface SignatureStaffStatusItemDto {
+  user_public_id: string
+  full_name: string
+  role: string
+  role_label: string
+  branch_id?: string | null
+  branch_name?: string | null
+  has_own_signature: boolean
+  signature_url?: string | null
+  effective_source: 'staff' | 'fallback_owner' | 'missing_signature'
+  signature_status: SignatureStatusType
+  missing_signature: boolean
+  signer_name: string
+  signer_role_label: string
+  is_fallback_owner: boolean
+}
+
+export interface SignatureOverviewResponseDto {
+  tenant_name: string
+  branch_public_id?: string | null
+  branch_name?: string | null
+  owner_configured: boolean
+  owner_signer_name: string
+  owner_signature_url?: string | null
+  missing_signature: boolean
+  setup_notice: string
+  effective_current_user: SignerInfoDto
+  staff_signatures: SignatureStaffStatusItemDto[]
+}
+
+export interface SignatureQrTokenRequestDto {
+  doc_type: string
+  doc_number: string
+  doc_public_id?: string | null
+  doc_date?: string | null
+  branch_public_id?: string | null
+  staff_user_public_id?: string | null
+}
+
+export interface SignatureQrTokenResponseDto {
+  qr_token: string
+  qr_verify_url: string
+  signature_status: SignatureStatusType
+  missing_signature: boolean
+  signer_info: SignerInfoDto
+}
+
+export interface PublicSignatureVerifyResponseDto {
+  valid: boolean
+  status: 'valid' | 'invalid' | 'missing_signature'
+  is_official: boolean
+  is_legal: boolean
+  is_encrypted: boolean
+  verification_badge: string
+  message: string
+  signer_name?: string | null
+  signer_role_label?: string | null
+  is_fallback_owner: boolean
+  business_name?: string | null
+  outlet_name?: string | null
+  document_type?: string | null
+  document_type_label?: string | null
+  document_number?: string | null
+  document_date?: string | null
+  signed_at_wib?: string | null
 }
 
 export interface UserProfile {

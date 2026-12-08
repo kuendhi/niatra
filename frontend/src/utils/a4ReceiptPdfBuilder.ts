@@ -28,6 +28,11 @@ import {
   resolveOutletOrVendorLogoUrl,
 } from './media'
 import { formatPaymentMethodLabel } from './paymentMethods'
+import {
+  ensureSignedQrSigner,
+  resolveSignatureQrUrl,
+  type DocumentQrMetadata,
+} from '../services/signatureService'
 import { terbilangRupiah } from './terbilang'
 
 const A4_WIDTH_PT = 595.28
@@ -187,12 +192,6 @@ async function loadPdfRasterImage(
 
 async function loadPdfLogoRaster(logoUrl?: string | null): Promise<PdfRasterImage | null> {
   return loadPdfRasterImage(logoUrl, 128, 128, 6)
-}
-
-async function loadPdfSignatureRaster(signatureUrl?: string | null): Promise<PdfRasterImage | null> {
-  const resolved = resolveMediaUrl(signatureUrl)
-  if (!resolved) return null
-  return loadPdfRasterImage(resolved, 160, 64, 2)
 }
 
 class MinimalVectorPdfBuilder {
@@ -714,8 +713,9 @@ async function drawFormalSignatureSection(
   city?: string | null,
   fallbackVendorName?: string | null,
   leftVerificationQr?: { value: string; label?: string; qrisRaster?: PdfRasterImage | null } | null,
+  docMeta?: DocumentQrMetadata | null,
 ): Promise<number> {
-  const blockH = 98
+  const blockH = 118
   let y = startY + 8
   if (y + blockH > pageBottomLimit) {
     pdf.newPage()
@@ -728,93 +728,120 @@ async function drawFormalSignatureSection(
     pdf.drawRect(qBoxX, y, qBoxW, blockH, SOFT_BG, BORDER_COLOR, 0.7)
     if (leftVerificationQr.qrisRaster) {
       const qImgRef = pdf.registerImage(leftVerificationQr.qrisRaster)
-      pdf.drawRect(qBoxX + 10, y + 11, 76, 76, WHITE, AQUA_ACCENT, 0.8)
-      pdf.drawImage(qImgRef, qBoxX + 13, y + 14, 70, 70)
-      pdf.drawText(qBoxX + 94, y + 28, 'QRIS PEMBAYARAN', {
+      pdf.drawRect(qBoxX + 10, y + 21, 76, 76, WHITE, AQUA_ACCENT, 0.8)
+      pdf.drawImage(qImgRef, qBoxX + 13, y + 24, 70, 70)
+      pdf.drawText(qBoxX + 94, y + 38, 'QRIS PEMBAYARAN', {
         size: 8.2,
         bold: true,
         rgb: DEEP_BLUE,
       })
-      pdf.drawText(qBoxX + 94, y + 42, 'Scan untuk bayar', { size: 7.8, rgb: TEXT_DARK })
-      pdf.drawText(qBoxX + 94, y + 54, leftVerificationQr.value.slice(0, 20), {
+      pdf.drawText(qBoxX + 94, y + 52, 'Scan untuk bayar', { size: 7.8, rgb: TEXT_DARK })
+      pdf.drawText(qBoxX + 94, y + 64, leftVerificationQr.value.slice(0, 20), {
         size: 7.5,
         bold: true,
         rgb: POND_BLUE,
       })
     } else {
-      drawVectorQrCode(pdf, leftVerificationQr.value, qBoxX + 10, y + 15, 68)
-      pdf.drawText(qBoxX + 86, y + 30, 'QR VERIFIKASI', {
+      drawVectorQrCode(pdf, leftVerificationQr.value, qBoxX + 10, y + 25, 68)
+      pdf.drawText(qBoxX + 86, y + 40, 'ID DOKUMEN', {
         size: 8.0,
         bold: true,
         rgb: DEEP_BLUE,
       })
-      pdf.drawText(qBoxX + 86, y + 43, leftVerificationQr.value.slice(0, 18), {
+      pdf.drawText(qBoxX + 86, y + 53, leftVerificationQr.value.slice(0, 18), {
         size: 7.8,
         bold: true,
         rgb: POND_BLUE,
       })
-      pdf.drawText(qBoxX + 86, y + 56, leftVerificationQr.label || 'Dokumen Resmi', {
+      pdf.drawText(qBoxX + 86, y + 66, leftVerificationQr.label || 'Dokumen Resmi', {
         size: 7.2,
         rgb: TEXT_MUTED,
       })
     }
   }
 
-  const boxW = 200
+  const effectiveSigner = await ensureSignedQrSigner(signer, docMeta)
+  const qrVerifyUrl = resolveSignatureQrUrl(effectiveSigner)
+  const isMissingSignature =
+    Boolean(effectiveSigner?.missing_signature) ||
+    effectiveSigner?.signature_status === 'missing_signature' ||
+    (!qrVerifyUrl && !effectiveSigner?.signature_url)
+
+  const boxW = 212
   const boxX = pdf.marginX + pdf.contentW - boxW
   const place = (city || '').trim() || 'Indonesia'
   const dateText = formatTanggalId(new Date().toISOString())
-  const signerName = (signer?.signer_name || fallbackVendorName || 'Pemilik / Owner').trim()
-  const baseRole = (signer?.signer_role_label || 'Pemilik / Owner').trim()
+  const signerName = (effectiveSigner?.signer_name || fallbackVendorName || 'Pemilik / Owner').trim()
+  const baseRole = (effectiveSigner?.signer_role_label || 'Pemilik / Owner').trim()
+  const isFallbackOwner =
+    Boolean(effectiveSigner?.is_fallback_owner) ||
+    effectiveSigner?.signature_status === 'fallback_owner'
   const roleLabel =
-    signer?.is_fallback_owner && !baseRole.toLowerCase().includes('owner')
+    isFallbackOwner && !baseRole.toLowerCase().includes('owner')
       ? `${baseRole} (Owner)`
       : baseRole
 
   pdf.drawRect(boxX, y, boxW, blockH, SOFT_BG, BORDER_COLOR, 0.7)
   const dateHeader = `${place.slice(0, 22)}, ${dateText}`
-  const dhWidth = estimateTextWidthPt(dateHeader, 7.6, false)
-  pdf.drawText(boxX + Math.max(8, (boxW - dhWidth) / 2), y + 12, dateHeader, {
-    size: 7.6,
+  const dhWidth = estimateTextWidthPt(dateHeader, 7.5, false)
+  pdf.drawText(boxX + Math.max(8, (boxW - dhWidth) / 2), y + 11, dateHeader, {
+    size: 7.5,
     rgb: TEXT_MUTED,
   })
   const disahkan = 'Mengetahui / Disahkan oleh,'
-  const disW = estimateTextWidthPt(disahkan, 8.0, true)
-  pdf.drawText(boxX + Math.max(8, (boxW - disW) / 2), y + 23, disahkan, {
-    size: 8.0,
+  const disW = estimateTextWidthPt(disahkan, 7.8, true)
+  pdf.drawText(boxX + Math.max(8, (boxW - disW) / 2), y + 21, disahkan, {
+    size: 7.8,
     bold: true,
     rgb: DEEP_BLUE,
   })
 
-  const sigRaster = await loadPdfSignatureRaster(signer?.signature_url)
-  if (sigRaster) {
-    const imgRef = pdf.registerImage(sigRaster)
-    pdf.drawImage(imgRef, boxX + 36, y + 27, 128, 42)
+  if (qrVerifyUrl && !isMissingSignature) {
+    const qrSize = 52
+    const qrX = boxX + (boxW - qrSize) / 2
+    drawVectorQrCode(pdf, qrVerifyUrl, qrX, y + 25, qrSize)
+    const caption = isFallbackOwner
+      ? 'TTD Owner (Fallback) · Terenkripsi'
+      : 'TTD Digital Terenkripsi · Scan QR'
+    const capW = estimateTextWidthPt(caption, 6.4, true)
+    pdf.drawText(boxX + Math.max(6, (boxW - capW) / 2), y + 84, caption, {
+      size: 6.4,
+      bold: true,
+      rgb: POND_BLUE,
+    })
   } else {
-    const placeholder = '(Tanda Tangan Basah)'
-    const pw = estimateTextWidthPt(placeholder, 7.2, false)
-    pdf.drawText(boxX + Math.max(8, (boxW - pw) / 2), y + 50, placeholder, {
-      size: 7.2,
+    pdf.drawRect(boxX + 16, y + 30, boxW - 32, 46, WHITE, RED_ALERT, 0.6)
+    const missingTitle = 'Tanda Tangan Belum Diatur'
+    const mtW = estimateTextWidthPt(missingTitle, 7.4, true)
+    pdf.drawText(boxX + Math.max(18, (boxW - mtW) / 2), y + 48, missingTitle, {
+      size: 7.4,
+      bold: true,
+      rgb: RED_ALERT,
+    })
+    const missingHint = 'Atur di Setting Pengaturan Usaha'
+    const mhW = estimateTextWidthPt(missingHint, 6.6, false)
+    pdf.drawText(boxX + Math.max(18, (boxW - mhW) / 2), y + 61, missingHint, {
+      size: 6.6,
       rgb: TEXT_MUTED,
     })
   }
 
-  pdf.drawLine(boxX + 20, y + 71, boxX + boxW - 20, y + 71, POND_BLUE, 0.8)
+  pdf.drawLine(boxX + 20, y + 90, boxX + boxW - 20, y + 90, POND_BLUE, 0.8)
   const nameTxt = signerName.slice(0, 32)
-  const nameW = estimateTextWidthPt(nameTxt, 8.5, true)
-  pdf.drawText(boxX + Math.max(8, (boxW - nameW) / 2), y + 83, nameTxt, {
-    size: 8.5,
+  const nameW = estimateTextWidthPt(nameTxt, 8.3, true)
+  pdf.drawText(boxX + Math.max(8, (boxW - nameW) / 2), y + 101, nameTxt, {
+    size: 8.3,
     bold: true,
     rgb: DEEP_BLUE,
   })
   const roleTxt = roleLabel.slice(0, 34)
-  const roleW = estimateTextWidthPt(roleTxt, 7.3, true)
-  pdf.drawText(boxX + Math.max(8, (boxW - roleW) / 2), y + 93, roleTxt, {
-    size: 7.3,
+  const roleW = estimateTextWidthPt(roleTxt, 7.1, true)
+  pdf.drawText(boxX + Math.max(8, (boxW - roleW) / 2), y + 111, roleTxt, {
+    size: 7.1,
     bold: true,
     rgb: POND_BLUE,
   })
-  return y + blockH
+  return y + blockH + 4
 }
 
 export async function buildCustomerInvoiceA4PdfBlob(
@@ -956,6 +983,12 @@ export async function buildCustomerInvoiceA4PdfBlob(
       label: 'Scan ID Kuitansi',
       qrisRaster,
     },
+    {
+      docType: 'customer_invoice',
+      docNumber: invoice.invoice_no,
+      docPublicId: invoice.public_id,
+      docDate: invoice.invoice_date,
+    },
   )
 
   return pdf.toPdfBlob()
@@ -1052,6 +1085,13 @@ export async function buildPriceEstimateA4PdfBlob(
     estimate.signer_info ?? options.signer,
     null,
     vendorName,
+    null,
+    {
+      docType: 'price_estimate',
+      docNumber: estimate.estimate_no,
+      docPublicId: estimate.public_id,
+      docDate: estimate.estimate_date,
+    },
   )
 
   return pdf.toPdfBlob()
@@ -1154,6 +1194,13 @@ export async function buildPosReceiptA4PdfBlob(
     sale.signer_info ?? signer,
     null,
     vendorName,
+    null,
+    {
+      docType: 'pos_sale',
+      docNumber: invoiceNo,
+      docPublicId: sale.public_id,
+      docDate: sale.transaction_date || sale.sale_date,
+    },
   )
 
   return pdf.toPdfBlob()
@@ -1252,6 +1299,13 @@ export async function buildRecurringInvoiceA4PdfBlob(
     doc.signer_info ?? signer,
     company.city,
     company.farm_name,
+    null,
+    {
+      docType: 'recurring_invoice',
+      docNumber: inv.invoice_number,
+      docPublicId: inv.public_id,
+      docDate: inv.issue_date,
+    },
   )
 
   return pdf.toPdfBlob()
@@ -1427,6 +1481,12 @@ export async function buildCustomerReceivableA4PdfBlob(
     signer,
     null,
     vendorName,
+    null,
+    {
+      docType: 'receivable',
+      docNumber: refNo,
+      docPublicId: row.customer_public_id,
+    },
   )
 
   return pdf.toPdfBlob()
@@ -1526,6 +1586,13 @@ export async function buildAiRecapA4PdfBlob(
     recap.signer_info ?? signer,
     recap.vendor_info?.city,
     vendorName,
+    null,
+    {
+      docType: 'ai_recap',
+      docNumber: `AI-${recap.public_id.slice(0, 8).toUpperCase()}`,
+      docPublicId: recap.public_id,
+      docDate: recap.recap_date,
+    },
   )
 
   return pdf.toPdfBlob()

@@ -139,8 +139,19 @@ def resolve_signer_from_loaded(
     tenant: Optional[Tenant],
     owner_user: Optional[User],
     staff_user: Optional[User] = None,
+    doc_type: Optional[str] = None,
+    doc_number: Optional[str] = None,
+    doc_public_id: Optional[str] = None,
+    doc_date: Optional[str] = None,
+    branch_id: Optional[str] = None,
+    branch_name: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Resolusi sinkron TTD basah terisolasi tenant_id dari objek yang sudah dimuat."""
+    """Resolusi sinkron TTD basah terisolasi tenant_id + status missing_signature & token QR terenkripsi."""
+    from app.services.signature_verification_service import (
+        build_signature_verify_url,
+        encrypt_signature_qr_token,
+    )
+
     valid_owner = (
         owner_user
         if (owner_user is not None and owner_user.tenant_id == tenant_id and owner_user.is_active)
@@ -164,27 +175,65 @@ def resolve_signer_from_loaded(
     )
 
     if valid_staff is not None and staff_sig:
-        return {
-            "signature_path": staff_sig,
-            "signature_url": f"/{staff_sig}",
-            "signer_name": valid_staff.full_name,
-            "signer_role_label": _signer_role_label_id(valid_staff.role),
-            "signer_user_public_id": valid_staff.public_id,
-            "is_fallback_owner": valid_staff.role == "owner",
-        }
+        signer_name = valid_staff.full_name
+        signer_role = _signer_role_label_id(valid_staff.role)
+        signer_pub_id: Optional[str] = valid_staff.public_id
+        is_fallback = valid_staff.role == "owner"
+        sig_path: Optional[str] = staff_sig
+        sig_status = "ready"
+        missing_sig = False
+    else:
+        signer_name = (
+            valid_owner.full_name
+            if valid_owner is not None
+            else (tenant.name if tenant is not None else "Pemilik / Owner")
+        )
+        signer_role = "Pemilik / Owner"
+        signer_pub_id = valid_owner.public_id if valid_owner is not None else None
+        is_fallback = True
+        sig_path = owner_sig or None
+        if owner_sig:
+            sig_status = (
+                "fallback_owner"
+                if (valid_staff is not None and valid_staff.role != "owner")
+                else "ready"
+            )
+            missing_sig = False
+        else:
+            sig_status = "missing_signature"
+            missing_sig = True
 
-    fallback_name = (
-        valid_owner.full_name
-        if valid_owner is not None
-        else (tenant.name if tenant is not None else "Pemilik / Owner")
-    )
+    qr_token: Optional[str] = None
+    qr_verify_url: Optional[str] = None
+    if (doc_number and doc_number.strip()) or (doc_public_id and doc_public_id.strip()):
+        qr_token = encrypt_signature_qr_token(
+            tenant_id=tenant_id,
+            business_name=(tenant.name if tenant is not None else "Usaha Niatra"),
+            doc_type=doc_type or "customer_invoice",
+            doc_number=(doc_number or doc_public_id or "-").strip(),
+            doc_public_id=doc_public_id,
+            doc_date=doc_date,
+            branch_id=branch_id,
+            branch_name=branch_name,
+            signer_name=signer_name,
+            signer_role_label=signer_role,
+            signer_user_public_id=signer_pub_id,
+            is_fallback_owner=is_fallback,
+            signature_status=sig_status,
+        )
+        qr_verify_url = build_signature_verify_url(qr_token)
+
     return {
-        "signature_path": owner_sig or None,
-        "signature_url": f"/{owner_sig}" if owner_sig else None,
-        "signer_name": fallback_name,
-        "signer_role_label": "Pemilik / Owner",
-        "signer_user_public_id": valid_owner.public_id if valid_owner is not None else None,
-        "is_fallback_owner": True,
+        "signature_path": sig_path,
+        "signature_url": f"/{sig_path}" if sig_path else None,
+        "signer_name": signer_name,
+        "signer_role_label": signer_role,
+        "signer_user_public_id": signer_pub_id,
+        "is_fallback_owner": is_fallback,
+        "signature_status": sig_status,
+        "missing_signature": missing_sig,
+        "qr_token": qr_token,
+        "qr_verify_url": qr_verify_url,
     }
 
 
@@ -195,10 +244,16 @@ def resolve_tenant_signer(
     staff_user_id: Optional[int] = None,
     staff_user: Optional[User] = None,
     tenant: Optional[Tenant] = None,
+    doc_type: Optional[str] = None,
+    doc_number: Optional[str] = None,
+    doc_public_id: Optional[str] = None,
+    doc_date: Optional[str] = None,
+    branch_id: Optional[str] = None,
+    branch_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Ambil TTD basah petugas terisolasi tenant_id; jika petugas kosong/belum TTD,
-    otomatis fallback ke TTD Owner pada tenant yang sama.
+    otomatis fallback ke TTD Owner pada tenant yang sama, atau tandai `missing_signature`.
     """
     tenant_obj = tenant or db.execute(
         select(Tenant).where(Tenant.public_id == tenant_id)
@@ -227,6 +282,12 @@ def resolve_tenant_signer(
         tenant=tenant_obj,
         owner_user=owner_user,
         staff_user=resolved_staff,
+        doc_type=doc_type,
+        doc_number=doc_number,
+        doc_public_id=doc_public_id,
+        doc_date=doc_date,
+        branch_id=branch_id,
+        branch_name=branch_name,
     )
 
 

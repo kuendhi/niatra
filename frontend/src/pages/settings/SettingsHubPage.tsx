@@ -70,7 +70,7 @@ export function SettingsHubPage() {
       to: '/app/settings/profile',
       badge: 'Profil',
       title: modeLabels.profileMenu,
-      desc: 'Logo usaha, alamat, WA, & tanda tangan owner',
+      desc: 'Logo usaha, alamat, WA, & tanda tangan QR owner',
       iconPath: 'M3 10.5 12 4l9 6.5V20H3v-9.5ZM9 20v-5h6v5',
     },
     {
@@ -126,7 +126,7 @@ export function SettingsHubPage() {
       to: '/app/settings/team',
       badge: 'Owner',
       title: 'Daftar Tim',
-      desc: 'Akun staf kasir/admin & atur peran masing-masing',
+      desc: 'Akun staf, TTD QR masing-masing, & peran',
       iconPath: 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-3 7a5 5 0 0 1 8 0m4 0a5 5 0 0 1 6 0',
       ownerOnly: true,
     },

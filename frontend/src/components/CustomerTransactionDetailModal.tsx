@@ -323,6 +323,12 @@ export function CustomerTransactionDetailModal({
               user,
               fallbackName: sale.vendor_info?.name || user?.tenant?.name,
             })}
+            docMeta={{
+              docType: 'pos_sale',
+              docNumber: invoiceNo,
+              docPublicId: sale.public_id,
+              docDate: sale.transaction_date || sale.sale_date,
+            }}
             vendorName={sale.vendor_info?.name || user?.tenant?.name}
           />
 

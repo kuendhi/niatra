@@ -209,6 +209,11 @@ def list_customer_invoices_endpoint(
                         if row.created_by is not None
                         else None
                     ),
+                    doc_type="customer_invoice",
+                    doc_number=row.invoice_no,
+                    doc_public_id=row.public_id,
+                    doc_date=row.invoice_date.isoformat(),
+                    branch_id=row.branch_id,
                 )
             ),
         )
@@ -394,7 +399,16 @@ def get_customer_invoice_detail_endpoint(
     ).scalar_one_or_none()
     account_pub_map = build_payment_account_public_map(db, tenant_id, [invoice])
     inv_signer = SignerInfoResponse(
-        **resolve_tenant_signer(db, tenant_id, staff_user_id=invoice.created_by)
+        **resolve_tenant_signer(
+            db,
+            tenant_id,
+            staff_user_id=invoice.created_by,
+            doc_type="customer_invoice",
+            doc_number=invoice.invoice_no,
+            doc_public_id=invoice.public_id,
+            doc_date=invoice.invoice_date.isoformat(),
+            branch_id=invoice.branch_id,
+        )
     )
     return serialize_customer_invoice(
         invoice,

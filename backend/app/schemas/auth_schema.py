@@ -55,6 +55,10 @@ class SignerInfoResponse(BaseModel):
     signer_role_label: str = "Pemilik / Owner"
     signer_user_public_id: Optional[str] = None
     is_fallback_owner: bool = True
+    signature_status: Literal["ready", "fallback_owner", "missing_signature"] = "ready"
+    missing_signature: bool = False
+    qr_token: Optional[str] = None
+    qr_verify_url: Optional[str] = None
 
 
 class TenantSummary(BaseModel):

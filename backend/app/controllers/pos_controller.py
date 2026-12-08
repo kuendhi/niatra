@@ -1087,7 +1087,18 @@ def create_pos_sale(
     ).scalar_one()
     response.status_code = status.HTTP_201_CREATED
     sale_signer = SignerInfoResponse(
-        **resolve_tenant_signer(db, tenant_id, staff_user=current_user, tenant=tenant)
+        **resolve_tenant_signer(
+            db,
+            tenant_id,
+            staff_user=current_user,
+            tenant=tenant,
+            doc_type="pos_sale",
+            doc_number=saved_sale.invoice_number,
+            doc_public_id=saved_sale.public_id,
+            doc_date=saved_sale.sale_date.date().isoformat() if saved_sale.sale_date else None,
+            branch_id=saved_sale.branch_id,
+            branch_name=branch.name if branch is not None else None,
+        )
     )
     return _to_sale_response(
         saved_sale,
@@ -1205,6 +1216,11 @@ def list_pos_sales(
                 tenant=signer_ctx["tenant"],
                 owner_user=signer_ctx["owner"],
                 staff_user=staff_obj,
+                doc_type="pos_sale",
+                doc_number=sale_row.invoice_number,
+                doc_public_id=sale_row.public_id,
+                doc_date=sale_row.sale_date.date().isoformat() if sale_row.sale_date else None,
+                branch_id=sale_row.branch_id,
             )
         )
 
@@ -1275,6 +1291,12 @@ def get_pos_sale_detail(
             tenant_id,
             staff_user_id=sale.created_by,
             tenant=tenant,
+            doc_type="pos_sale",
+            doc_number=sale.invoice_number,
+            doc_public_id=sale.public_id,
+            doc_date=sale.sale_date.date().isoformat() if sale.sale_date else None,
+            branch_id=sale.branch_id,
+            branch_name=branch.name if branch is not None else None,
         )
     )
     return _to_sale_response(

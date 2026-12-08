@@ -604,6 +604,12 @@ export function PriceEstimatePrintModal({
                 user,
                 fallbackName: vendorName,
               })}
+              docMeta={{
+                docType: 'price_estimate',
+                docNumber: estimate.estimate_no,
+                docPublicId: estimate.public_id,
+                docDate: estimate.estimate_date,
+              }}
               vendorName={vendorName}
             />
           </article>

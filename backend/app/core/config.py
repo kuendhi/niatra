@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str
     SECRET_KEY: Optional[str] = None
     INTEGRATION_ENCRYPTION_KEY: Optional[str] = None
+    SIGNATURE_QR_SECRET_KEY: Optional[str] = None
     JWT_ACCESS_MINUTES: int = 15
     JWT_REFRESH_DAYS: int = 7
     CORS_ORIGINS: str = (

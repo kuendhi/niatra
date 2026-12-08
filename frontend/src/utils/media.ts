@@ -174,9 +174,15 @@ export function resolveEffectiveSigner(sources: {
   fallbackName?: string | null
 }): SignerInfoDto {
   const doc = sources.docSigner
-  if (doc && (doc.signature_url || doc.signer_name)) {
+  if (doc && (doc.signature_url || doc.signer_name || doc.qr_verify_url || doc.qr_token)) {
+    const resolvedSigUrl = doc.signature_url || sources.user?.owner_signature_url || null
+    const inferredMissing =
+      typeof doc.missing_signature === 'boolean' ? doc.missing_signature : !resolvedSigUrl
+    const inferredStatus =
+      doc.signature_status ??
+      (inferredMissing ? 'missing_signature' : doc.is_fallback_owner ? 'fallback_owner' : 'ready')
     return {
-      signature_url: doc.signature_url || sources.user?.owner_signature_url || null,
+      signature_url: resolvedSigUrl,
       signer_name:
         doc.signer_name ||
         sources.user?.owner_signer_name ||
@@ -185,6 +191,10 @@ export function resolveEffectiveSigner(sources: {
       signer_role_label: doc.signer_role_label || 'Pemilik / Owner',
       signer_user_public_id: doc.signer_user_public_id || null,
       is_fallback_owner: Boolean(doc.is_fallback_owner),
+      signature_status: inferredStatus,
+      missing_signature: inferredMissing,
+      qr_token: doc.qr_token ?? null,
+      qr_verify_url: doc.qr_verify_url ?? null,
     }
   }
 
@@ -204,11 +214,17 @@ export function resolveEffectiveSigner(sources: {
       signer_role_label: roleLbl,
       signer_user_public_id: u.public_id,
       is_fallback_owner: u.role === 'owner',
+      signature_status: 'ready',
+      missing_signature: false,
+      qr_token: null,
+      qr_verify_url: null,
     }
   }
 
+  const ownerSigUrl = u?.owner_signature_url || null
+  const missingSig = !ownerSigUrl
   return {
-    signature_url: u?.owner_signature_url || null,
+    signature_url: ownerSigUrl,
     signer_name:
       u?.owner_signer_name ||
       u?.tenant?.name ||
@@ -217,5 +233,9 @@ export function resolveEffectiveSigner(sources: {
     signer_role_label: 'Pemilik / Owner',
     signer_user_public_id: null,
     is_fallback_owner: true,
+    signature_status: missingSig ? 'missing_signature' : 'fallback_owner',
+    missing_signature: missingSig,
+    qr_token: null,
+    qr_verify_url: null,
   }
 }

@@ -744,6 +744,11 @@ def get_recurring_invoice_document(
                 staff_user_id=inv.created_by,
                 staff_user=None if inv.created_by is not None else current_user,
                 tenant=tenant,
+                doc_type="recurring_invoice",
+                doc_number=inv.invoice_number,
+                doc_public_id=inv.public_id,
+                doc_date=inv.issue_date.isoformat() if inv.issue_date else None,
+                branch_id=inv.branch_id,
             )
         ),
     )
