@@ -1,6 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { VoiceSaleAgentModal } from './VoiceSaleAgentModal'
+import {
+  getVoiceSaleStatus,
+  type VoiceSaleStatusResponseDto,
+} from '../../services/aiVoiceSaleService'
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
 import { getBusinessModeConfig } from '../../utils/businessModeConfig'
@@ -80,6 +84,24 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
   const canSale = canAccess('pos', 'create_edit')
   const canFinance = canAccess('finance_sak', 'create_edit')
   const [voiceModalOpen, setVoiceModalOpen] = useState(false)
+  const [precheckedAiStatus, setPrecheckedAiStatus] = useState<VoiceSaleStatusResponseDto | null>(
+    null,
+  )
+
+  useEffect(() => {
+    if (!canSale) return
+    let active = true
+    void getVoiceSaleStatus(user?.branch_id)
+      .then((res) => {
+        if (active) setPrecheckedAiStatus(res)
+      })
+      .catch(() => {
+        // Pengecekan ulang tetap dijalankan saat modal suara dibuka
+      })
+    return () => {
+      active = false
+    }
+  }, [canSale, user?.branch_id])
 
   const [hidden, setHidden] = useState<boolean>(() => {
     try {
@@ -156,59 +178,55 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
       <div className="mt-2.5 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3 lg:gap-3">
         {canSale && (
           <div className="anim-bounce-card flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm hover:border-[#0A6EBD]">
-            <Link
-              to="/app/wizard/sale"
-              data-testid="wizard-btn-sale"
-              className="flex min-h-[60px] items-center gap-3"
-            >
-              <span className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[#0A6EBD] text-white">
-                <SaleWizardIcon />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[14.5px] font-extrabold leading-tight text-[#0B2A3F]">
-                  Ada Penjualan Hari Ini?
-                </p>
-                <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
-                  {modeLabels.saleWizardDesc}
-                </p>
-              </div>
-            </Link>
-            <button
-              type="button"
-              onClick={() => setVoiceModalOpen(true)}
-              data-testid="wizard-btn-voice-sale"
-              className="anim-bounce-btn mt-2 flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[12px] border border-[#063A5E]/20 bg-gradient-to-r from-[#063A5E] to-[#0A6EBD] px-3 py-2 text-left text-white shadow-sm hover:opacity-95"
-            >
-              <span className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2EC5E6] text-[#063A5E]">
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    className="h-4 w-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                    <line x1="12" x2="12" y1="19" y2="22" />
-                  </svg>
+            <div className="flex items-center justify-between gap-2.5">
+              <Link
+                to="/app/wizard/sale"
+                data-testid="wizard-btn-sale"
+                className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3"
+              >
+                <span className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[#0A6EBD] text-white">
+                  <SaleWizardIcon />
                 </span>
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-extrabold leading-tight">
-                    Catat Pakai Suara AI
-                  </span>
-                  <span className="block text-[10.5px] font-medium text-[#D6EBF7]">
-                    Sebut 5 data wajib, langsung tersimpan
-                  </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-extrabold leading-tight text-[#0B2A3F]">
+                    Ada Penjualan Hari Ini?
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
+                    {modeLabels.saleWizardDesc}
+                  </p>
+                </div>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setVoiceModalOpen(true)}
+                data-testid="wizard-btn-voice-sale"
+                aria-label="Catat Penjualan Pakai Suara AI (MIC)"
+                title="Catat penjualan pakai suara AI"
+                className="anim-bounce-btn group relative flex h-[54px] w-[54px] shrink-0 flex-col items-center justify-center rounded-full border-2 border-[#FCA5A5]/80 bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] text-white shadow-[0_6px_14px_rgba(220,38,38,0.34),inset_0_2px_3px_rgba(255,255,255,0.45),inset_0_-2px_4px_rgba(127,29,29,0.45)] ring-4 ring-[#FEE2E2]/80 transition-transform active:scale-95 hover:brightness-105"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-2 top-1 h-2 rounded-full bg-gradient-to-b from-white/50 to-transparent"
+                />
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="relative h-5 w-5 drop-shadow-sm"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+                <span className="relative mt-0.5 text-[9.5px] font-black leading-none tracking-[0.06em] drop-shadow-sm">
+                  MIC
                 </span>
-              </span>
-              <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#E6F4FB]">
-                Suara
-              </span>
-            </button>
+              </button>
+            </div>
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
               <Link
                 to="/app/wizard/sale"
@@ -302,6 +320,7 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
       <VoiceSaleAgentModal
         open={voiceModalOpen}
         onClose={() => setVoiceModalOpen(false)}
+        initialAiStatus={precheckedAiStatus}
         onSaleSaved={() => {
           onSaleRecorded?.()
         }}

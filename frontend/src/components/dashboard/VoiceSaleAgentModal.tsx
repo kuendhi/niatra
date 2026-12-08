@@ -20,6 +20,7 @@ interface VoiceSaleAgentModalProps {
   open: boolean
   onClose: () => void
   onSaleSaved?: (sale: PosSaleDto) => void
+  initialAiStatus?: VoiceSaleStatusResponseDto | null
 }
 
 const EMPTY_DRAFT: VoiceSaleDraftStateDto = {
@@ -31,7 +32,7 @@ const EMPTY_DRAFT: VoiceSaleDraftStateDto = {
 }
 
 const INITIAL_ASSISTANT_GREETING =
-  'Silakan tekan tombol mikrofon di bawah lalu ucapkan: nama pembeli, nama item, jumlah item, HPP, dan harga jual.'
+  'Halo! Langsung sebutkan 5 data penjualan: nama pembeli, nama item, jumlah item, HPP, dan harga jual.'
 
 const FIELD_ORDER: Array<{ key: VoiceSaleFieldKey; label: string }> = [
   { key: 'customer_name', label: 'Nama Pembeli' },
@@ -52,14 +53,16 @@ export function VoiceSaleAgentModal({
   open,
   onClose,
   onSaleSaved,
+  initialAiStatus = null,
 }: VoiceSaleAgentModalProps) {
   const { user } = useAuth()
   const { canAccess } = useAccess()
   const canViewCost = user?.role === 'owner' || canAccess('pos', 'view_cost')
 
-  const [statusLoading, setStatusLoading] = useState(true)
-  const [aiStatus, setAiStatus] = useState<VoiceSaleStatusResponseDto | null>(null)
+  const [statusLoading, setStatusLoading] = useState(!initialAiStatus)
+  const [aiStatus, setAiStatus] = useState<VoiceSaleStatusResponseDto | null>(initialAiStatus)
   const [statusError, setStatusError] = useState<string | null>(null)
+  const [micAutoStartSignal, setMicAutoStartSignal] = useState(0)
 
   const [draft, setDraft] = useState<VoiceSaleDraftStateDto>(EMPTY_DRAFT)
   const [messages, setMessages] = useState<VoiceSaleConversationTurnDto[]>([
@@ -71,6 +74,7 @@ export function VoiceSaleAgentModal({
   const [savedResult, setSavedResult] = useState<VoiceSaleAgentResponseDto | null>(null)
 
   const wasListeningRef = useRef(false)
+  const hasAutoStartedForOpenRef = useRef(false)
   const autoSendTimerRef = useRef<number | null>(null)
   const utteranceRef = useRef(utterance)
   utteranceRef.current = utterance
@@ -90,18 +94,27 @@ export function VoiceSaleAgentModal({
         autoSendTimerRef.current = null
       }
       wasListeningRef.current = false
+      hasAutoStartedForOpenRef.current = false
+      setMicAutoStartSignal(0)
       return
     }
     resetConversation()
+    hasAutoStartedForOpenRef.current = false
+    setMicAutoStartSignal(0)
     let active = true
-    setStatusLoading(true)
+    if (initialAiStatus) {
+      setAiStatus(initialAiStatus)
+      setStatusLoading(false)
+    } else {
+      setStatusLoading(true)
+    }
     setStatusError(null)
     void getVoiceSaleStatus(user?.branch_id)
       .then((res) => {
         if (active) setAiStatus(res)
       })
       .catch((err) => {
-        if (active) {
+        if (active && !initialAiStatus) {
           setAiStatus(null)
           setStatusError(
             err instanceof Error
@@ -117,7 +130,15 @@ export function VoiceSaleAgentModal({
     return () => {
       active = false
     }
-  }, [open, resetConversation, user?.branch_id])
+  }, [initialAiStatus, open, resetConversation, user?.branch_id])
+
+  useEffect(() => {
+    if (!open || statusLoading || hasAutoStartedForOpenRef.current) return
+    if (aiStatus?.is_connected && !savedResult) {
+      hasAutoStartedForOpenRef.current = true
+      setMicAutoStartSignal((prev) => prev + 1)
+    }
+  }, [aiStatus?.is_connected, open, savedResult, statusLoading])
 
   const sendUtteranceToAgent = useCallback(
     async (rawText: string) => {
@@ -405,6 +426,7 @@ export function VoiceSaleAgentModal({
               value={utterance}
               onChange={setUtterance}
               onListeningChange={handleListeningChange}
+              autoStartSignal={micAutoStartSignal}
               disabled={submitting || Boolean(aiStatus && !aiStatus.is_connected)}
               label="Tekan & Bicara Sekarang"
               activeLabel="Berhenti & Kirim ke AI"

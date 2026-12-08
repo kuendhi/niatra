@@ -61,6 +61,7 @@ interface VoiceMicButtonProps {
   className?: string
   dataTestId?: string
   onListeningChange?: (listening: boolean) => void
+  autoStartSignal?: number
 }
 
 const MAX_SILENT_RESTARTS = 20
@@ -175,6 +176,7 @@ export function VoiceMicButton({
   className = '',
   dataTestId,
   onListeningChange,
+  autoStartSignal = 0,
 }: VoiceMicButtonProps) {
   const [isListening, setIsListening] = useState(false)
   const [interimText, setInterimText] = useState('')
@@ -183,6 +185,9 @@ export function VoiceMicButton({
   const latestValueRef = useRef(value)
   const onChangeRef = useRef(onChange)
   const onListeningChangeRef = useRef(onListeningChange)
+  const isListeningRef = useRef(isListening)
+  const lastAutoStartSignalRef = useRef(0)
+  isListeningRef.current = isListening
   const userStoppedRef = useRef(true)
   const pendingInterimRef = useRef('')
   const silentRestartsRef = useRef(0)
@@ -448,12 +453,8 @@ export function VoiceMicButton({
     }
   }, [teardownActiveEngines])
 
-  const handleToggle = async () => {
-    if (disabled) return
-    if (isListening) {
-      stopListening(true)
-      return
-    }
+  const startListening = useCallback(async () => {
+    if (disabled || isListeningRef.current) return
     if (!isSupported) {
       setErrorMessage('Dikte suara belum didukung di browser ini. Gunakan Chrome atau aplikasi Android.')
       return
@@ -473,8 +474,27 @@ export function VoiceMicButton({
     setInterimText('')
     userStoppedRef.current = false
     setIsListening(true)
-    startEngineSession()
+    startSessionRef.current()
+  }, [disabled, isSupported])
+
+  const handleToggle = async () => {
+    if (disabled) return
+    if (isListening) {
+      stopListening(true)
+      return
+    }
+    await startListening()
   }
+
+  useEffect(() => {
+    if (disabled) return
+    if (autoStartSignal > 0 && autoStartSignal !== lastAutoStartSignalRef.current) {
+      lastAutoStartSignalRef.current = autoStartSignal
+      if (!isListeningRef.current) {
+        void startListening()
+      }
+    }
+  }, [autoStartSignal, disabled, startListening])
 
   return (
     <div className={`inline-flex flex-col gap-1.5 ${className}`}>
