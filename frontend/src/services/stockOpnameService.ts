@@ -96,10 +96,32 @@ export interface StockOpnameSessionDto {
   offline_queued?: boolean
 }
 
+export interface StockOpnameAnalyticsSummaryDto {
+  today_opname_date: string
+  today_session_count: number
+  today_item_count: number
+  today_item_names: string[]
+  total_session_count: number
+  total_opnamed_item_count: number
+  total_physical_nominal_value: string | null
+  total_discrepancy_nominal_value: string | null
+  total_abs_discrepancy_nominal_value: string | null
+  discrepancy_item_count: number
+  discrepancy_session_count: number
+  active_source_item_count: number
+  not_opnamed_today_count: number
+  never_opnamed_count: number
+  unopnamed_sample_names: string[]
+}
+
 export interface StockOpnameListResponseDto {
   items: StockOpnameSessionDto[]
   total: number
+  page?: number
+  page_size?: number
+  total_pages?: number
   can_view_cost: boolean
+  summary?: StockOpnameAnalyticsSummaryDto | null
   is_cached_offline?: boolean
   cached_at?: number | null
 }
@@ -296,6 +318,12 @@ export async function createStockOpname(
 
 export async function getStockOpnameHistory(params?: {
   source_module?: string
+  branch_public_id?: string
+  q?: string
+  discrepancy_only?: boolean
+  today_only?: boolean
+  page?: number
+  page_size?: number
   limit?: number
 }): Promise<StockOpnameListResponseDto> {
   const mergeWithOffline = (base: StockOpnameListResponseDto): StockOpnameListResponseDto => {
@@ -309,7 +337,7 @@ export async function getStockOpnameHistory(params?: {
     })
     return {
       ...base,
-      items: [...pending, ...base.items],
+      items: (params?.page ?? 1) === 1 ? [...pending, ...base.items] : base.items,
       total: base.total + pending.length,
     }
   }
@@ -332,11 +360,20 @@ export async function getStockOpnameHistory(params?: {
 
   const qs = new URLSearchParams()
   if (params?.source_module) qs.set('source_module', params.source_module)
-  if (params?.limit) qs.set('limit', String(params.limit))
+  if (params?.branch_public_id) qs.set('branch_public_id', params.branch_public_id)
+  if (params?.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params?.discrepancy_only) qs.set('discrepancy_only', 'true')
+  if (params?.today_only) qs.set('today_only', 'true')
+  if (params?.limit) {
+    qs.set('limit', String(params.limit))
+  } else {
+    qs.set('page', String(params?.page ?? 1))
+    qs.set('page_size', String(params?.page_size ?? 20))
+  }
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
   try {
     const res = await apiRequest<StockOpnameListResponseDto>(`/v1/stock-opname${suffix}`)
-    if (!params?.source_module) {
+    if (!params?.source_module && !params?.q && (params?.page ?? 1) === 1 && !params?.discrepancy_only && !params?.today_only) {
       writeTenantLocalCache(null, 'inventory_stock', 'opname_history', res)
     }
     const merged = mergeWithOffline(res)

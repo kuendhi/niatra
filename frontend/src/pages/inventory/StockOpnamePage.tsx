@@ -9,6 +9,7 @@ import {
   createStockOpname,
   getStockOpnameHistory,
   getStockOpnameSources,
+  type StockOpnameAnalyticsSummaryDto,
   type StockOpnameSessionDto,
   type StockOpnameSourceModuleMetaDto,
   type StockOpnameSourceStockItemDto,
@@ -45,6 +46,8 @@ const REASON_OPTIONS = [
   { code: 'rusak', label: 'Rusak' },
   { code: 'lebih_hitung', label: 'Lebih Hitung' },
 ] as const
+
+const OPNAME_PAGE_SIZE = 20
 
 function todayWibIso(): string {
   const now = new Date()
@@ -117,8 +120,17 @@ export function StockOpnamePage() {
   const [customUnitCost, setCustomUnitCost] = useState('')
   const [showCustomForm, setShowCustomForm] = useState(false)
 
-  // Riwayat ber-accordion per hari -> per sesi -> per item opname
+  // Riwayat ber-accordion per hari -> per sesi -> per item opname + Analitik & Paginasi 20 Item
   const [history, setHistory] = useState<StockOpnameSessionDto[]>([])
+  const [historySummary, setHistorySummary] = useState<StockOpnameAnalyticsSummaryDto | null>(null)
+  const [historyPage, setHistoryPage] = useState(1)
+  const [historyTotal, setHistoryTotal] = useState(0)
+  const [historyTotalPages, setHistoryTotalPages] = useState(1)
+  const [historySearch, setHistorySearch] = useState('')
+  const [debouncedHistorySearch, setDebouncedHistorySearch] = useState('')
+  const [historyTodayOnly, setHistoryTodayOnly] = useState(false)
+  const [historyDiscrepancyOnly, setHistoryDiscrepancyOnly] = useState(false)
+  const [sourcePickerPage, setSourcePickerPage] = useState(1)
   const [openDays, setOpenDays] = useState<Record<string, boolean>>({})
   const [openSessions, setOpenSessions] = useState<Record<string, boolean>>({})
   const [openHistoryItems, setOpenHistoryItems] = useState<Record<number, boolean>>({})
@@ -130,6 +142,14 @@ export function StockOpnamePage() {
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedHistorySearch(historySearch.trim())
+      setHistoryPage(1)
+    }, 240)
+    return () => window.clearTimeout(timer)
+  }, [historySearch])
+
   const loadAll = useCallback(async () => {
     if (!canView) return
     setLoading(true)
@@ -137,12 +157,21 @@ export function StockOpnamePage() {
     try {
       const [srcRes, histRes] = await Promise.all([
         getStockOpnameSources(),
-        getStockOpnameHistory({ limit: 80 }),
+        getStockOpnameHistory({
+          q: debouncedHistorySearch || undefined,
+          today_only: historyTodayOnly,
+          discrepancy_only: historyDiscrepancyOnly,
+          page: historyPage,
+          page_size: OPNAME_PAGE_SIZE,
+        }),
       ])
       setSources(srcRes.sources)
       setSourceItems(srcRes.items)
       setCanViewCost(srcRes.can_view_cost)
       setHistory(histRes.items)
+      setHistorySummary(histRes.summary ?? null)
+      setHistoryTotal(histRes.total)
+      setHistoryTotalPages(Math.max(1, histRes.total_pages || 1))
       setIsCachedOffline(Boolean(srcRes.is_cached_offline || histRes.is_cached_offline))
       setCachedAt(srcRes.cached_at ?? histRes.cached_at ?? null)
     } catch (err) {
@@ -150,7 +179,7 @@ export function StockOpnamePage() {
     } finally {
       setLoading(false)
     }
-  }, [canView])
+  }, [canView, debouncedHistorySearch, historyDiscrepancyOnly, historyPage, historyTodayOnly])
 
   useEffect(() => {
     void loadAll()
@@ -207,6 +236,20 @@ export function StockOpnamePage() {
       return it.item_name.toLowerCase().includes(cleanQ)
     })
   }, [itemSearch, selectedSource, sourceItems])
+
+  const sourcePickerTotalPages = Math.max(
+    1,
+    Math.ceil(filteredSourceItems.length / OPNAME_PAGE_SIZE),
+  )
+  const safeSourcePickerPage = Math.min(sourcePickerPage, sourcePickerTotalPages)
+  const pagedSourceItems = useMemo(() => {
+    const start = (safeSourcePickerPage - 1) * OPNAME_PAGE_SIZE
+    return filteredSourceItems.slice(start, start + OPNAME_PAGE_SIZE)
+  }, [filteredSourceItems, safeSourcePickerPage])
+
+  useEffect(() => {
+    setSourcePickerPage(1)
+  }, [itemSearch, selectedSource])
 
   function buildDraftRow(item: StockOpnameSourceStockItemDto, key: string): OpnameDraftRow {
     const sysQtyNum = Number(item.system_qty) || 0
@@ -404,6 +447,11 @@ export function StockOpnamePage() {
   }, [history])
 
   const todayIso = todayWibIso()
+  const historyRangeStart = historyTotal === 0 ? 0 : (historyPage - 1) * OPNAME_PAGE_SIZE + 1
+  const historyRangeEnd =
+    historyTotal === 0 ? 0 : Math.min(historyTotal, historyRangeStart + history.length - 1)
+  const todayItemNamesList = historySummary?.today_item_names ?? []
+  const unopnamedSampleList = historySummary?.unopnamed_sample_names ?? []
 
   return (
     <AppShell title="Stock Opname" subtitle="Hitung Fisik Stok & Sinkron Keuangan">
@@ -493,6 +541,155 @@ export function StockOpnamePage() {
             </div>
           ) : (
             <>
+              {/* Kartu Informasi Analitik Stock Opname Fisik */}
+              <section
+                aria-label="Ringkasan Analitik Stock Opname"
+                className="grid grid-cols-2 gap-[6px] lg:grid-cols-5 lg:gap-3"
+              >
+                {/* 1. Di-Opname Hari Ini */}
+                <button
+                  type="button"
+                  data-testid="opname-kpi-today"
+                  onClick={() => {
+                    setHistoryTodayOnly((v) => !v)
+                    setHistoryPage(1)
+                  }}
+                  className={`pond-card anim-bounce-btn flex min-h-[84px] flex-col justify-between p-2.5 text-left transition lg:p-3 ${
+                    historyTodayOnly
+                      ? 'border-2 border-[#0A6EBD] bg-[#D9F0FB]'
+                      : 'border border-[#D6EBF7] bg-white hover:bg-[#EFF8FD]'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#5B7A8C]">
+                      Di-Opname Hari Ini
+                    </span>
+                    <span className="pond-chip bg-[#D9F0FB] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#063A5E]">
+                      {historyTodayOnly ? 'Aktif' : `${historySummary?.today_session_count ?? 0} sesi`}
+                    </span>
+                  </div>
+                  <div className="mt-1">
+                    <span className="text-[19px] font-extrabold leading-none text-[#0A6EBD]">
+                      {historySummary?.today_item_count ?? 0}{' '}
+                      <span className="text-[11px] font-bold text-[#5B7A8C]">item</span>
+                    </span>
+                    <p className="mt-1 line-clamp-2 text-[10.5px] font-semibold leading-tight text-[#063A5E]">
+                      {todayItemNamesList.length > 0
+                        ? todayItemNamesList.slice(0, 3).join(', ') +
+                          (todayItemNamesList.length > 3
+                            ? ` (+${todayItemNamesList.length - 3} lainnya)`
+                            : '')
+                        : 'Belum ada yang dicek hari ini'}
+                    </p>
+                  </div>
+                </button>
+
+                {/* 2. Total Stock Opname */}
+                <div className="pond-card flex min-h-[84px] flex-col justify-between p-2.5 lg:p-3">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#5B7A8C]">
+                    Total Stock Opname
+                  </span>
+                  <div className="mt-1">
+                    <span className="text-[19px] font-extrabold leading-none text-[#0B2A3F]">
+                      {historySummary?.total_opnamed_item_count ?? historyTotal}{' '}
+                      <span className="text-[11px] font-bold text-[#5B7A8C]">item</span>
+                    </span>
+                    <p className="mt-1 text-[10.5px] font-semibold text-[#5B7A8C]">
+                      {historySummary?.total_session_count ?? historyTotal} sesi tercatat
+                    </p>
+                  </div>
+                </div>
+
+                {/* 3. Total Nilai Nominal (Decimal 18,2 + RBAC HPP Guard) */}
+                <div className="pond-card flex min-h-[84px] flex-col justify-between p-2.5 lg:p-3">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#5B7A8C]">
+                    Total Nilai Nominal
+                  </span>
+                  <div className="mt-1">
+                    <p className="truncate text-[15px] font-extrabold leading-tight text-[#063A5E] lg:text-[16px]">
+                      {canViewCost && historySummary?.total_physical_nominal_value !== null && historySummary?.total_physical_nominal_value !== undefined
+                        ? formatRupiah(historySummary.total_physical_nominal_value)
+                        : canViewCost
+                          ? 'Rp 0'
+                          : 'Terproteksi'}
+                    </p>
+                    <p className="mt-1 truncate text-[10.5px] font-semibold text-[#5B7A8C]">
+                      {canViewCost && historySummary?.total_abs_discrepancy_nominal_value
+                        ? `Selisih fisik: ${formatRupiah(historySummary.total_abs_discrepancy_nominal_value)}`
+                        : 'Nilai fisik terverifikasi'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 4. Item Berselisih / Perlu Penyesuaian */}
+                <button
+                  type="button"
+                  data-testid="opname-kpi-discrepancy"
+                  onClick={() => {
+                    setHistoryDiscrepancyOnly((v) => !v)
+                    setHistoryPage(1)
+                  }}
+                  className={`pond-card anim-bounce-btn flex min-h-[84px] flex-col justify-between p-2.5 text-left transition lg:p-3 ${
+                    historyDiscrepancyOnly
+                      ? 'border-2 border-[#EF4444] bg-[#FEE2E2]/80'
+                      : (historySummary?.discrepancy_item_count ?? 0) > 0
+                        ? 'border border-[#F59E0B]/70 bg-[#FEF3C7]/60 hover:border-[#EF4444]'
+                        : 'border border-[#D6EBF7] bg-white hover:bg-[#EFF8FD]'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#063A5E]">
+                      Item Berselisih
+                    </span>
+                    <span className="pond-chip bg-[#FEF3C7] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#B45309]">
+                      {historyDiscrepancyOnly ? 'Aktif' : 'Saring'}
+                    </span>
+                  </div>
+                  <div className="mt-1">
+                    <span
+                      className={`text-[19px] font-extrabold leading-none ${
+                        (historySummary?.discrepancy_item_count ?? 0) > 0
+                          ? 'text-[#DC2626]'
+                          : 'text-[#0A6EBD]'
+                      }`}
+                    >
+                      {historySummary?.discrepancy_item_count ?? 0}{' '}
+                      <span className="text-[11px] font-bold text-[#5B7A8C]">item</span>
+                    </span>
+                    <p className="mt-1 text-[10.5px] font-semibold text-[#5B7A8C]">
+                      di {historySummary?.discrepancy_session_count ?? 0} sesi penyesuaian
+                    </p>
+                  </div>
+                </button>
+
+                {/* 5. Belum Di-Opname / Pantauan Fisik */}
+                <div className="pond-card col-span-2 flex min-h-[84px] flex-col justify-between p-2.5 lg:col-span-1 lg:p-3">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#5B7A8C]">
+                      Belum Dicek Hari Ini
+                    </span>
+                    {(historySummary?.never_opnamed_count ?? 0) > 0 && (
+                      <span className="pond-chip bg-[#FEE2E2] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#DC2626]">
+                        {historySummary?.never_opnamed_count} blm pernah
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1">
+                    <span className="text-[19px] font-extrabold leading-none text-[#063A5E]">
+                      {historySummary?.not_opnamed_today_count ?? 0}{' '}
+                      <span className="text-[11px] font-bold text-[#5B7A8C]">
+                        / {historySummary?.active_source_item_count ?? 0} aktif
+                      </span>
+                    </span>
+                    <p className="mt-1 truncate text-[10.5px] font-semibold text-[#5B7A8C]">
+                      {unopnamedSampleList.length > 0
+                        ? `Antre: ${unopnamedSampleList.slice(0, 2).join(', ')}`
+                        : 'Semua item aktif sudah dicek hari ini'}
+                    </p>
+                  </div>
+                </div>
+              </section>
+
               {/* Formulir Penghitungan Fisik Ramah Petani */}
               {canEdit && (
                 <form
@@ -639,54 +836,83 @@ export function StockOpnamePage() {
                         Belum ada stok tercatat pada sumber ini. Gunakan tombol &ldquo;+ Item Baru Belum Tercatat&rdquo; jika ditemukan barang fisik.
                       </p>
                     ) : (
-                      <div className="mt-2 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3">
-                        {filteredSourceItems.map((item, idx) => {
-                          const key = `${item.stock_source}:${item.koi_item_public_id || item.item_name}:${item.warehouse_public_id || 'default'}`
-                          const alreadyAdded = draftRows.some((r) => r.rowKey === key)
-                          const sysNum = Number(item.system_qty) || 0
-                          const hetNum = item.selling_price ? Number(item.selling_price) : 0
-                          const badgeClass =
-                            sysNum < 0
-                              ? 'bg-[#FEE2E2] text-[#DC2626]'
-                              : sysNum === 0
-                                ? 'border border-[#F59E0B]/40 bg-[#FEF3C7] text-[#B45309]'
-                                : 'bg-[#E6F4FB] text-[#0A6EBD]'
+                      <>
+                        <div className="mt-2 grid grid-cols-1 gap-[6px] sm:grid-cols-2 lg:grid-cols-3">
+                          {pagedSourceItems.map((item, idx) => {
+                            const key = `${item.stock_source}:${item.koi_item_public_id || item.item_name}:${item.warehouse_public_id || 'default'}`
+                            const alreadyAdded = draftRows.some((r) => r.rowKey === key)
+                            const sysNum = Number(item.system_qty) || 0
+                            const hetNum = item.selling_price ? Number(item.selling_price) : 0
+                            const badgeClass =
+                              sysNum < 0
+                                ? 'bg-[#FEE2E2] text-[#DC2626]'
+                                : sysNum === 0
+                                  ? 'border border-[#F59E0B]/40 bg-[#FEF3C7] text-[#B45309]'
+                                  : 'bg-[#E6F4FB] text-[#0A6EBD]'
 
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() => handleAddSystemItem(item)}
-                              disabled={alreadyAdded}
-                              style={getStaggerStyle(idx)}
-                              className={`anim-stagger-card flex min-h-[48px] items-center justify-between gap-2 rounded-[12px] border px-3 py-2 text-left transition ${
-                                alreadyAdded
-                                  ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] opacity-75'
-                                  : 'border-[var(--border)] bg-white hover:border-[#0A6EBD]'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <p className="truncate text-[12.5px] font-extrabold text-[#0B2A3F]">
-                                  {item.item_name}
-                                </p>
-                                <p className="pond-meta truncate text-[#5B7A8C]">
-                                  {item.warehouse_name || 'Gudang'}
-                                  {hetNum > 0
-                                    ? ` · HET ${formatRupiah(hetNum)}${
-                                        item.het_auto_filled ? ' (Otomatis POS)' : ''
-                                      }`
-                                    : ''}
-                                </p>
-                              </div>
-                              <span
-                                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${badgeClass}`}
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => handleAddSystemItem(item)}
+                                disabled={alreadyAdded}
+                                style={getStaggerStyle(idx)}
+                                className={`anim-stagger-card flex min-h-[48px] items-center justify-between gap-2 rounded-[12px] border px-3 py-2 text-left transition ${
+                                  alreadyAdded
+                                    ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] opacity-75'
+                                    : 'border-[var(--border)] bg-white hover:border-[#0A6EBD]'
+                                }`}
                               >
-                                Stok: {formatQtyText(item.system_qty)} {item.unit_label}
-                              </span>
-                            </button>
-                          )
-                        })}
-                      </div>
+                                <div className="min-w-0">
+                                  <p className="truncate text-[12.5px] font-extrabold text-[#0B2A3F]">
+                                    {item.item_name}
+                                  </p>
+                                  <p className="pond-meta truncate text-[#5B7A8C]">
+                                    {item.warehouse_name || 'Gudang'}
+                                    {hetNum > 0
+                                      ? ` · HET ${formatRupiah(hetNum)}${
+                                          item.het_auto_filled ? ' (Otomatis POS)' : ''
+                                        }`
+                                      : ''}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${badgeClass}`}
+                                >
+                                  Stok: {formatQtyText(item.system_qty)} {item.unit_label}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                        {sourcePickerTotalPages > 1 && (
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#D6EBF7] pt-2">
+                            <span className="pond-meta font-semibold text-[#5B7A8C]">
+                              Halaman {safeSourcePickerPage} / {sourcePickerTotalPages} ({filteredSourceItems.length} item)
+                            </span>
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                disabled={safeSourcePickerPage <= 1}
+                                onClick={() => setSourcePickerPage((p) => Math.max(1, p - 1))}
+                                className="min-h-[44px] rounded-[10px] border border-[#D6EBF7] bg-white px-3 text-[12px] font-bold text-[#063A5E] disabled:opacity-45"
+                              >
+                                Sebelumnya
+                              </button>
+                              <button
+                                type="button"
+                                disabled={safeSourcePickerPage >= sourcePickerTotalPages}
+                                onClick={() =>
+                                  setSourcePickerPage((p) => Math.min(sourcePickerTotalPages, p + 1))
+                                }
+                                className="min-h-[44px] rounded-[10px] border border-[#0A6EBD] bg-[#0A6EBD] px-3 text-[12px] font-bold text-white disabled:opacity-45"
+                              >
+                                Berikutnya
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
 
@@ -969,13 +1195,70 @@ export function StockOpnamePage() {
                 </form>
               )}
 
-              {/* Riwayat Stock Opname (Accordion Per Hari -> Accordion Per Item Log) */}
+              {/* Riwayat Stock Opname (Accordion Per Hari -> Accordion Per Item Log + Paginasi 20 Item) */}
               <section className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <h2 className="pond-h2 text-[#063A5E]">Riwayat Hasil Stock Opname</h2>
-                  <span className="pond-meta font-semibold text-[#5B7A8C]">
-                    Ketuk hari lalu ketuk catatan untuk melihat rincian
-                  </span>
+                <div className="pond-card flex flex-col gap-2 p-2.5 lg:p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="pond-h2 text-[#063A5E]">Riwayat Hasil Stock Opname</h2>
+                      <p className="pond-meta text-[#5B7A8C]">
+                        Ketuk hari lalu ketuk catatan untuk melihat rincian fisik vs sistem.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryTodayOnly(false)
+                          setHistoryDiscrepancyOnly(false)
+                          setHistoryPage(1)
+                        }}
+                        className={`pond-chip min-h-[40px] border px-3 text-[11.5px] font-bold ${
+                          !historyTodayOnly && !historyDiscrepancyOnly
+                            ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                            : 'border-[#D6EBF7] bg-white text-[#063A5E]'
+                        }`}
+                      >
+                        Semua
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryTodayOnly((v) => !v)
+                          setHistoryPage(1)
+                        }}
+                        className={`pond-chip min-h-[40px] border px-3 text-[11.5px] font-bold ${
+                          historyTodayOnly
+                            ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                            : 'border-[#D6EBF7] bg-[#EFF8FD] text-[#063A5E]'
+                        }`}
+                      >
+                        Hari Ini ({historySummary?.today_session_count ?? 0})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryDiscrepancyOnly((v) => !v)
+                          setHistoryPage(1)
+                        }}
+                        className={`pond-chip min-h-[40px] border px-3 text-[11.5px] font-bold ${
+                          historyDiscrepancyOnly
+                            ? 'border-[#EF4444] bg-[#EF4444] text-white'
+                            : 'border-[#F59E0B]/60 bg-[#FEF3C7]/70 text-[#B45309]'
+                        }`}
+                      >
+                        Ada Selisih ({historySummary?.discrepancy_session_count ?? 0})
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="search"
+                    data-testid="opname-history-search"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Cari nama barang, tanggal, atau catatan di riwayat opname..."
+                    className="pond-input min-h-[44px] w-full px-3 text-[12.5px]"
+                  />
                 </div>
 
                 {groupedDays.length === 0 ? (
@@ -1225,6 +1508,36 @@ export function StockOpnamePage() {
                         </section>
                       )
                     })}
+                  </div>
+                )}
+
+                {historyTotal > 0 && (
+                  <div className="pond-card flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                    <span className="pond-meta font-semibold text-[#5B7A8C]">
+                      Menampilkan {historyRangeStart}–{historyRangeEnd} dari{' '}
+                      <strong className="text-[#0B2A3F]">{historyTotal}</strong> sesi · Halaman{' '}
+                      <strong className="text-[#0B2A3F]">{historyPage}</strong> / {historyTotalPages}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={historyPage <= 1 || loading}
+                        data-testid="opname-prev-page"
+                        onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                        className="min-h-[44px] rounded-[12px] border border-[#D6EBF7] bg-white px-4 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#EFF8FD] disabled:opacity-45"
+                      >
+                        Sebelumnya
+                      </button>
+                      <button
+                        type="button"
+                        disabled={historyPage >= historyTotalPages || loading}
+                        data-testid="opname-next-page"
+                        onClick={() => setHistoryPage((p) => Math.min(historyTotalPages, p + 1))}
+                        className="min-h-[44px] rounded-[12px] border border-[#0A6EBD] bg-[#0A6EBD] px-4 text-[12.5px] font-bold text-white hover:bg-[#063A5E] disabled:opacity-45"
+                      >
+                        Berikutnya
+                      </button>
+                    </div>
                   </div>
                 )}
               </section>

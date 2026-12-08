@@ -108,7 +108,29 @@ class StockOpnameSessionResponse(BaseModel):
     items: List[StockOpnameItemResponse] = []
 
 
+class StockOpnameAnalyticsSummary(BaseModel):
+    today_opname_date: date
+    today_session_count: int = 0
+    today_item_count: int = 0
+    today_item_names: List[str] = Field(default_factory=list)
+    total_session_count: int = 0
+    total_opnamed_item_count: int = 0
+    total_physical_nominal_value: Optional[Decimal] = None
+    total_discrepancy_nominal_value: Optional[Decimal] = None
+    total_abs_discrepancy_nominal_value: Optional[Decimal] = None
+    discrepancy_item_count: int = 0
+    discrepancy_session_count: int = 0
+    active_source_item_count: int = 0
+    not_opnamed_today_count: int = 0
+    never_opnamed_count: int = 0
+    unopnamed_sample_names: List[str] = Field(default_factory=list)
+
+
 class StockOpnameListResponse(BaseModel):
     items: List[StockOpnameSessionResponse]
     total: int
+    page: int = 1
+    page_size: int = 20
+    total_pages: int = 1
     can_view_cost: bool
+    summary: Optional[StockOpnameAnalyticsSummary] = None

@@ -22,6 +22,7 @@ from app.services.pos_finance_helpers import (
 )
 from app.services.stock_opname_service import (
     create_stock_opname_session,
+    list_stock_opname_history,
     list_stock_opname_sources,
     serialize_opname_session,
 )
@@ -67,33 +68,37 @@ def create_opname_session(
 @router.get("", response_model=StockOpnameListResponse)
 def list_opname_sessions(
     source_module: Optional[str] = Query(default=None, max_length=40),
-    limit: int = Query(default=60, ge=1, le=200),
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    q: Optional[str] = Query(default=None, max_length=120),
+    discrepancy_only: bool = Query(default=False),
+    today_only: bool = Query(default=False),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    limit: Optional[int] = Query(default=None, ge=1, le=200),
     current_user: User = Depends(require_permission("inventory", "view")),
     db: Session = Depends(get_db),
 ) -> StockOpnameListResponse:
-    """Daftar riwayat sesi Stock Opname milik tenant (terisolasi tenant_id)."""
+    """Daftar riwayat sesi Stock Opname berpaginasi 20 item + ringkasan analitik fisik per tenant_id."""
     tenant_id = require_user_tenant_id(current_user)
     can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        resolved_br = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = resolved_br.public_id
 
-    stmt = (
-        select(StockOpnameSession)
-        .options(selectinload(StockOpnameSession.items))
-        .where(StockOpnameSession.tenant_id == tenant_id)
+    return list_stock_opname_history(
+        db,
+        tenant_id,
+        branch_id=scoped_branch_id,
+        source_module=source_module,
+        q=q,
+        discrepancy_only=discrepancy_only,
+        today_only=today_only,
+        page=page,
+        page_size=page_size,
+        limit=limit,
+        can_view_cost=can_view_cost,
     )
-    if source_module and source_module.strip():
-        stmt = stmt.where(StockOpnameSession.source_module == source_module.strip().lower())
-
-    rows = (
-        db.execute(
-            stmt.order_by(StockOpnameSession.opname_date.desc(), StockOpnameSession.id.desc()).limit(
-                limit
-            )
-        )
-        .scalars()
-        .all()
-    )
-    items = [serialize_opname_session(row, can_view_cost=can_view_cost, include_items=True) for row in rows]
-    return StockOpnameListResponse(items=items, total=len(items), can_view_cost=can_view_cost)
 
 
 @router.get("/{public_id}", response_model=StockOpnameSessionResponse)

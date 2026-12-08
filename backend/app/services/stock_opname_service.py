@@ -1,3 +1,5 @@
+import math
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -12,8 +14,10 @@ from app.models.master_item import MasterItem
 from app.models.pond_warehouse import PondWarehouse
 from app.models.stock_opname import StockOpnameItem, StockOpnameSession
 from app.schemas.stock_opname_schema import (
+    StockOpnameAnalyticsSummary,
     StockOpnameCreateRequest,
     StockOpnameItemResponse,
+    StockOpnameListResponse,
     StockOpnameSessionResponse,
     StockOpnameSourceModuleMeta,
     StockOpnameSourceStockItem,
@@ -834,4 +838,193 @@ def create_stock_opname_session(
             .options(selectinload(StockOpnameSession.items))
             .where(StockOpnameSession.id == session.id)
         ).scalar_one()
+    )
+
+
+def list_stock_opname_history(
+    db: Session,
+    tenant_id: str,
+    *,
+    branch_id: Optional[str] = None,
+    source_module: Optional[str] = None,
+    q: Optional[str] = None,
+    discrepancy_only: bool = False,
+    today_only: bool = False,
+    page: int = 1,
+    page_size: int = 20,
+    limit: Optional[int] = None,
+    can_view_cost: bool = True,
+) -> StockOpnameListResponse:
+    """
+    Ambil riwayat sesi Stock Opname berpaginasi 20 item/halaman beserta kartu ringkasan analitik fisik
+    (hari ini, total opname, total nilai nominal Decimal(18,2), selisih, & item belum opname).
+    """
+    wib_today = (datetime.now(timezone.utc) + timedelta(hours=7)).date()
+    clean_branch = branch_id.strip() if branch_id and branch_id.strip() else None
+    clean_mod = source_module.strip().lower() if source_module and source_module.strip() else None
+
+    base_stmt = (
+        select(StockOpnameSession)
+        .options(selectinload(StockOpnameSession.items))
+        .where(StockOpnameSession.tenant_id == tenant_id)
+    )
+    if clean_branch:
+        base_stmt = base_stmt.where(StockOpnameSession.branch_id == clean_branch)
+    if clean_mod:
+        base_stmt = base_stmt.where(StockOpnameSession.source_module == clean_mod)
+
+    all_sessions = (
+        db.execute(
+            base_stmt.order_by(StockOpnameSession.opname_date.desc(), StockOpnameSession.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+
+    today_session_count = 0
+    today_item_count = 0
+    today_names_seen: Set[str] = set()
+    today_item_names: List[str] = []
+    ever_names_seen: Set[str] = set()
+
+    total_opnamed_item_count = 0
+    total_physical_nominal = ZERO_MONEY
+    total_discrepancy_nominal = ZERO_MONEY
+    total_abs_discrepancy_nominal = ZERO_MONEY
+    discrepancy_item_count = 0
+    discrepancy_session_count = 0
+
+    for sess in all_sessions:
+        is_today = sess.opname_date == wib_today
+        if is_today:
+            today_session_count += 1
+        sess_has_diff = False
+
+        if can_view_cost and sess.total_discrepancy_value is not None:
+            total_discrepancy_nominal += to_decimal(sess.total_discrepancy_value)
+
+        for it in sess.items:
+            total_opnamed_item_count += 1
+            norm_it = _norm_key(it.item_name)
+            if norm_it:
+                ever_names_seen.add(norm_it)
+            if is_today:
+                today_item_count += 1
+                if norm_it and norm_it not in today_names_seen:
+                    today_names_seen.add(norm_it)
+                    today_item_names.append(it.item_name)
+
+            dq = to_decimal(it.diff_qty)
+            if dq != ZERO_MONEY:
+                discrepancy_item_count += 1
+                sess_has_diff = True
+
+            if can_view_cost:
+                unit_c = to_decimal(it.unit_cost)
+                phys_q = to_decimal(it.physical_qty)
+                if unit_c > ZERO_MONEY and phys_q > ZERO_MONEY:
+                    total_physical_nominal += (phys_q * unit_c).quantize(
+                        MONEY_QUANT, rounding=ROUND_HALF_UP
+                    )
+                if it.diff_value is not None:
+                    total_abs_discrepancy_nominal += abs(to_decimal(it.diff_value)).quantize(
+                        MONEY_QUANT, rounding=ROUND_HALF_UP
+                    )
+
+        if sess_has_diff:
+            discrepancy_session_count += 1
+
+    # Hitung item aktif yang belum di-opname hari ini / belum pernah di-opname
+    src_resp = list_stock_opname_sources(db, tenant_id, include_cost=False)
+    unique_active_items: Dict[str, str] = {}
+    for src_item in src_resp.items:
+        if clean_mod and src_item.source_module != clean_mod:
+            continue
+        nk = _norm_key(src_item.item_name)
+        if nk and nk not in unique_active_items:
+            unique_active_items[nk] = src_item.item_name
+
+    not_opnamed_today_names: List[str] = []
+    never_opnamed_count = 0
+    for nk, disp in unique_active_items.items():
+        if nk not in today_names_seen:
+            not_opnamed_today_names.append(disp)
+        if nk not in ever_names_seen:
+            never_opnamed_count += 1
+
+    summary = StockOpnameAnalyticsSummary(
+        today_opname_date=wib_today,
+        today_session_count=today_session_count,
+        today_item_count=today_item_count,
+        today_item_names=today_item_names[:16],
+        total_session_count=len(all_sessions),
+        total_opnamed_item_count=total_opnamed_item_count,
+        total_physical_nominal_value=(
+            total_physical_nominal.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+            if can_view_cost
+            else None
+        ),
+        total_discrepancy_nominal_value=(
+            total_discrepancy_nominal.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+            if can_view_cost
+            else None
+        ),
+        total_abs_discrepancy_nominal_value=(
+            total_abs_discrepancy_nominal.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+            if can_view_cost
+            else None
+        ),
+        discrepancy_item_count=discrepancy_item_count,
+        discrepancy_session_count=discrepancy_session_count,
+        active_source_item_count=len(unique_active_items),
+        not_opnamed_today_count=len(not_opnamed_today_names),
+        never_opnamed_count=never_opnamed_count,
+        unopnamed_sample_names=not_opnamed_today_names[:8],
+    )
+
+    clean_q = q.strip().lower() if q and q.strip() else None
+    filtered_sessions: List[StockOpnameSession] = []
+    for sess in all_sessions:
+        if today_only and sess.opname_date != wib_today:
+            continue
+        if discrepancy_only and not any(to_decimal(it.diff_qty) != ZERO_MONEY for it in sess.items):
+            continue
+        if clean_q:
+            hay = " ".join(
+                [
+                    sess.notes or "",
+                    get_source_module_badge(sess.source_module),
+                    str(sess.opname_date),
+                    " ".join(it.item_name or "" for it in sess.items),
+                ]
+            ).lower()
+            if clean_q not in hay:
+                continue
+        filtered_sessions.append(sess)
+
+    total = len(filtered_sessions)
+    if limit is not None:
+        eff_page = 1
+        eff_size = limit
+        total_pages = 1
+        paged = filtered_sessions[:limit]
+    else:
+        eff_size = max(1, min(100, int(page_size)))
+        total_pages = max(1, math.ceil(total / eff_size))
+        eff_page = min(max(1, int(page)), total_pages)
+        offset = (eff_page - 1) * eff_size
+        paged = filtered_sessions[offset : offset + eff_size]
+
+    serialized = [
+        serialize_opname_session(row, can_view_cost=can_view_cost, include_items=True)
+        for row in paged
+    ]
+    return StockOpnameListResponse(
+        items=serialized,
+        total=total,
+        page=eff_page,
+        page_size=eff_size,
+        total_pages=total_pages,
+        can_view_cost=can_view_cost,
+        summary=summary,
     )
