@@ -355,7 +355,7 @@ export function CustomersPage() {
                           href={waHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-[32px] items-center rounded-[8px] bg-[#E6F4FB] px-2.5 text-[11px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+                          className="inline-flex min-h-[44px] items-center rounded-[10px] bg-[#E6F4FB] px-3 text-[11.5px] font-extrabold text-[#0A6EBD] hover:bg-[#D9F0FB]"
                         >
                           Chat WA
                         </a>
@@ -366,7 +366,7 @@ export function CustomersPage() {
                       )}
                       <Link
                         to={`/app/customers/${cust.public_id}`}
-                        className="inline-flex min-h-[32px] items-center rounded-[8px] px-2 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#EFF8FD]"
+                        className="inline-flex min-h-[44px] items-center rounded-[10px] px-2.5 text-[12px] font-extrabold text-[#0A6EBD] hover:bg-[#EFF8FD]"
                       >
                         {cust.is_incomplete ? 'Lengkapi Profil →' : 'Detail & Edit →'}
                       </Link>

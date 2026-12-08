@@ -150,6 +150,11 @@ class CustomerSummaryStats(BaseModel):
     active_recurring_count: int
     unpaid_recurring_count: int
     unpaid_recurring_total: Decimal
+    customer_invoice_count: int = 0
+    unpaid_customer_invoice_count: int = 0
+    unpaid_customer_invoice_total: Decimal = Decimal("0.00")
+    operational_income_count: int = 0
+    operational_income_total: Decimal = Decimal("0.00")
 
 
 class CustomerPosSaleItemDetail(BaseModel):
@@ -377,6 +382,45 @@ class RecurringInvoicePayPayload(BaseModel):
         )
 
 
+class CustomerInvoicePaymentBrief(BaseModel):
+    public_id: str
+    paid_at: datetime
+    amount: Decimal
+    payment_method: str
+    payment_method_label: Optional[str] = None
+    notes: Optional[str] = None
+    attachment_url: Optional[str] = None
+
+
+class CustomerInvoiceHistoryItem(BaseModel):
+    public_id: str
+    invoice_no: str
+    invoice_date: date
+    due_date: Optional[date] = None
+    billing_mode: str = "one_time"
+    status: str
+    total_amount: Decimal
+    paid_amount: Decimal
+    remaining_amount: Decimal
+    overpaid_amount: Decimal = Decimal("0.00")
+    last_payment_method: Optional[str] = None
+    notes: Optional[str] = None
+    items_summary: List[str] = []
+    payments: List[CustomerInvoicePaymentBrief] = []
+
+
+class CustomerOperationalIncomeItem(BaseModel):
+    public_id: str
+    income_date: date
+    category_account_code: str
+    category_name: Optional[str] = None
+    title: str
+    amount: Decimal
+    payment_method: str
+    notes: Optional[str] = None
+    attachment_url: Optional[str] = None
+
+
 class CustomerDetailResponse(BaseModel):
     customer: CustomerResponse
     summary: CustomerSummaryStats
@@ -384,6 +428,8 @@ class CustomerDetailResponse(BaseModel):
     recurring_invoices: List[RecurringInvoiceResponse]
     pos_sales: List[CustomerPosSaleHistoryItem]
     unpaid_pos_sales: List[CustomerPosSaleHistoryItem] = []
+    customer_invoices: List[CustomerInvoiceHistoryItem] = []
+    operational_incomes: List[CustomerOperationalIncomeItem] = []
 
 
 class ReceivablesKolBreakdownItem(BaseModel):

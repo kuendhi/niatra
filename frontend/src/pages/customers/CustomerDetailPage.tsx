@@ -15,7 +15,7 @@ import { ReceiptA4ModernPrint } from '../../components/ReceiptA4ModernPrint'
 import { ShippingLabelA5Print } from '../../components/ShippingLabelA5Print'
 import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
-import { ReceiptPreviewModal } from '../../components/pos/ReceiptPreviewModal'
+import { ReceiptPreviewModal, paymentMethodLabel } from '../../components/pos/ReceiptPreviewModal'
 import {
   CUSTOMERS_UPDATED_EVENT,
   deleteCustomer,
@@ -478,6 +478,9 @@ export function CustomerDetailPage() {
                     {detail.summary.pos_transaction_count} Nota ·{' '}
                     {formatRupiah(detail.summary.total_pos_spent)}
                   </p>
+                  <p className="mt-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                    Gabungan POS, Tagihan, &amp; Rutin
+                  </p>
                 </div>
                 <div className="pond-card anim-stagger-item p-[8px] lg:p-3.5">
                   <p className="pond-meta font-semibold text-[var(--text-muted)]">Sudah Dibayar</p>
@@ -862,6 +865,144 @@ export function CustomerDetailPage() {
                   </div>
                 )}
               </section>
+
+              {/* Blok Daftar Tagihan & Kuitansi Pelanggan */}
+              <section
+                data-testid="customer-invoices-section"
+                className="pond-card flex flex-col gap-2 p-[8px] sm:p-3 lg:p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="pond-h2 text-[var(--blue-navy-text)]">
+                      Tagihan &amp; Kuitansi Pelanggan ({detail.customer_invoices?.length ?? 0})
+                    </h2>
+                    <p className="pond-meta text-[var(--text-muted)]">
+                      Faktur satu kali, tagihan bulanan, dan riwayat pembayarannya.
+                    </p>
+                  </div>
+                  {canCreateFinance && (
+                    <Link
+                      to="/app/finance/invoices"
+                      className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3 text-[12px]"
+                    >
+                      Buka Menu Tagihan
+                    </Link>
+                  )}
+                </div>
+
+                {(detail.customer_invoices?.length ?? 0) === 0 ? (
+                  <p className="pond-meta py-2 text-[var(--text-muted)]">
+                    Belum ada tagihan atau kuitansi yang tercatat untuk pelanggan ini.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2">
+                    {detail.customer_invoices?.map((cinv, idx) => {
+                      const isPaid = cinv.status === 'paid'
+                      const isPartial = cinv.status === 'partial'
+                      const remDebt = Number(cinv.remaining_amount || 0)
+                      return (
+                        <div
+                          key={cinv.public_id}
+                          style={getStaggerStyle(idx)}
+                          className="anim-stagger-card flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-white p-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span
+                                  className={`pond-chip px-2 py-0.5 text-[10px] font-bold ${
+                                    isPaid
+                                      ? 'bg-[#0A6EBD] text-white'
+                                      : isPartial
+                                        ? 'bg-[#FEF3C7] text-[#B45309]'
+                                        : 'bg-[var(--danger-bg)] text-[#EF4444]'
+                                  }`}
+                                >
+                                  {isPaid ? 'Lunas' : isPartial ? 'Cicilan / DP' : 'Belum Lunas'}
+                                </span>
+                                <span className="pond-meta font-semibold text-[var(--blue-deep)]">
+                                  {formatTanggalId(cinv.invoice_date)}
+                                </span>
+                              </div>
+                              <p className="mt-1 truncate text-[13px] font-extrabold text-[var(--blue-navy-text)]">
+                                {cinv.invoice_no}
+                              </p>
+                              {(cinv.items_summary?.length ?? 0) > 0 && (
+                                <p className="mt-0.5 truncate text-[11px] font-semibold text-[#0A6EBD]">
+                                  {cinv.items_summary?.join(', ')}
+                                </p>
+                              )}
+                              <p className="pond-meta text-[var(--text-muted)]">
+                                Dibayar {formatRupiah(cinv.paid_amount)}
+                                {remDebt > 0 ? ` · Sisa ${formatRupiah(cinv.remaining_amount)}` : ''}
+                                {cinv.due_date ? ` · Tempo ${formatTanggalId(cinv.due_date)}` : ''}
+                              </p>
+                            </div>
+                            <p
+                              className={`shrink-0 text-[14px] font-extrabold ${
+                                isPaid ? 'text-[#0A6EBD]' : 'text-[#EF4444]'
+                              }`}
+                            >
+                              {formatRupiah(cinv.total_amount)}
+                            </p>
+                          </div>
+
+                          {(cinv.payments?.length ?? 0) > 0 && (
+                            <div className="flex flex-wrap gap-1 border-t border-[var(--border-soft)] pt-1.5">
+                              {cinv.payments?.map((pm) => (
+                                <span
+                                  key={pm.public_id}
+                                  className="pond-chip bg-[#EFF8FD] px-2 py-0.5 text-[10px] font-bold text-[#063A5E]"
+                                >
+                                  {paymentMethodLabel(pm.payment_method, pm.payment_method_label)} ·{' '}
+                                  {formatRupiah(pm.amount)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {(detail.operational_incomes?.length ?? 0) > 0 && (
+                <section
+                  data-testid="customer-incomes-section"
+                  className="pond-card flex flex-col gap-2 p-[8px] sm:p-3 lg:p-4"
+                >
+                  <h2 className="pond-h2 text-[var(--blue-navy-text)]">
+                    Riwayat Pemasukan Jasa &amp; Lainnya ({detail.operational_incomes?.length})
+                  </h2>
+                  <div className="divide-y divide-[var(--border-soft)]">
+                    {detail.operational_incomes?.map((inc, idx) => (
+                      <div
+                        key={inc.public_id}
+                        style={getStaggerStyle(idx)}
+                        className="anim-stagger-card flex items-start justify-between gap-2 py-2 text-[12px]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-extrabold text-[#063A5E]">{inc.title}</p>
+                          <p className="pond-meta text-[var(--text-muted)]">
+                            {formatTanggalId(inc.income_date)} ·{' '}
+                            {inc.category_name || inc.category_account_code} ·{' '}
+                            {paymentMethodLabel(inc.payment_method)}
+                          </p>
+                          {inc.notes && (
+                            <p className="pond-meta truncate text-[var(--text-muted)]">
+                              {inc.notes}
+                            </p>
+                          )}
+                        </div>
+                        <p className="shrink-0 text-[13.5px] font-extrabold text-[#0A6EBD]">
+                          {formatRupiah(inc.amount)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* Blok Riwayat Transaksi POS */}
               <section className="pond-card flex flex-col gap-2 p-[8px] sm:p-3 lg:p-4">

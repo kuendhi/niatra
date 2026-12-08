@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.database import get_db
 from app.middlewares.auth_guard import get_current_user
 from app.models.branch import Branch
-from app.models.core_operations import SalesTransaction
+from app.models.core_operations import OperationalIncome, SalesTransaction
+from app.models.customer_invoice import CustomerInvoice
 from app.models.customer_recurring import Customer, RecurringInvoice, RecurringSchedule
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -17,7 +18,10 @@ from app.schemas.auth_schema import SignerInfoResponse
 from app.schemas.customer_recurring_schema import (
     CustomerCreate,
     CustomerDetailResponse,
+    CustomerInvoiceHistoryItem,
+    CustomerInvoicePaymentBrief,
     CustomerListResponse,
+    CustomerOperationalIncomeItem,
     CustomerPosSaleHistoryItem,
     CustomerPosSaleItemDetail,
     CustomerPosVendorInfo,
@@ -42,8 +46,10 @@ from app.services.customer_credit_service import (
     compute_credit_from_sales,
     evaluate_customer_credit_status,
     evaluate_customers_credit_bulk,
+    normalize_phone_digits,
 )
 from app.services.customer_service import (
+    GENERIC_BUYER_NAMES,
     clean_customer_display_name,
     is_customer_profile_incomplete,
     normalize_customer_name,
@@ -886,32 +892,83 @@ def get_customer_detail(
         .all()
     )
 
-    sales_filters = [SalesTransaction.customer_id == customer.id]
-    if customer.whatsapp and customer.whatsapp.strip():
-        sales_filters.append(
-            and_(
-                SalesTransaction.customer_id.is_(None),
-                SalesTransaction.customer_whatsapp == customer.whatsapp.strip(),
-            )
-        )
-    sales_filters.append(
-        and_(
-            SalesTransaction.customer_id.is_(None),
-            SalesTransaction.customer_name == customer.name,
-        )
-    )
+    norm_cust_name = normalize_customer_name(customer.normalized_name or customer.name)
+    norm_cust_phone = normalize_phone_digits(customer.whatsapp)
 
-    pos_rows = (
+    pos_candidates = (
         db.execute(
             select(SalesTransaction)
             .options(selectinload(SalesTransaction.items))
-            .where(SalesTransaction.tenant_id == tenant_id, or_(*sales_filters))
+            .where(
+                SalesTransaction.tenant_id == tenant_id,
+                or_(
+                    SalesTransaction.customer_id == customer.id,
+                    SalesTransaction.customer_id.is_(None),
+                ),
+            )
             .order_by(SalesTransaction.sale_date.desc(), SalesTransaction.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+    pos_rows: List[SalesTransaction] = []
+    for cand in pos_candidates:
+        if cand.customer_id == customer.id:
+            pos_rows.append(cand)
+        elif cand.customer_id is None:
+            cand_digits = normalize_phone_digits(cand.customer_whatsapp)
+            if norm_cust_phone and len(norm_cust_phone) >= 6 and cand_digits == norm_cust_phone:
+                pos_rows.append(cand)
+            elif (
+                len(norm_cust_name) >= 2
+                and norm_cust_name not in GENERIC_BUYER_NAMES
+                and normalize_customer_name(cand.customer_name) == norm_cust_name
+            ):
+                pos_rows.append(cand)
+        if len(pos_rows) >= 50:
+            break
+
+    cust_inv_rows = (
+        db.execute(
+            select(CustomerInvoice)
+            .options(
+                selectinload(CustomerInvoice.items),
+                selectinload(CustomerInvoice.payments),
+            )
+            .where(
+                CustomerInvoice.tenant_id == tenant_id,
+                CustomerInvoice.customer_id == customer.id,
+                CustomerInvoice.status != "cancelled",
+            )
+            .order_by(CustomerInvoice.invoice_date.desc(), CustomerInvoice.id.desc())
             .limit(50)
         )
         .scalars()
         .all()
     )
+
+    op_income_rows: List[OperationalIncome] = []
+    if len(norm_cust_name) >= 2 and norm_cust_name not in GENERIC_BUYER_NAMES:
+        op_income_candidates = (
+            db.execute(
+                select(OperationalIncome)
+                .where(
+                    OperationalIncome.tenant_id == tenant_id,
+                    OperationalIncome.category_account_code != "3101",
+                    OperationalIncome.payer_name.is_not(None),
+                    func.trim(OperationalIncome.payer_name) != "",
+                )
+                .order_by(OperationalIncome.income_date.desc(), OperationalIncome.id.desc())
+                .limit(100)
+            )
+            .scalars()
+            .all()
+        )
+        for inc_row in op_income_candidates:
+            if normalize_customer_name(inc_row.payer_name) == norm_cust_name:
+                op_income_rows.append(inc_row)
+                if len(op_income_rows) >= 50:
+                    break
 
     tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
     branch_map: Dict[str, Branch] = {
@@ -959,8 +1016,6 @@ def get_customer_detail(
         )
 
     credit_metrics = evaluate_customer_credit_status(db, tenant_id, customer.id)
-    if credit_metrics.total_orders == 0 and pos_rows:
-        credit_metrics = compute_credit_from_sales(pos_rows)
 
     active_sched_count = sum(1 for s in schedules if s.is_active)
     unpaid_invs = [i for i in invoices if i.status == "unpaid"]
@@ -1118,6 +1173,74 @@ def get_customer_detail(
         )
     unpaid_pos_items = [it for it in pos_items if it.remaining_debt > ZERO_MONEY]
 
+    cust_invoice_items: List[CustomerInvoiceHistoryItem] = []
+    unpaid_cinv_count = 0
+    unpaid_cinv_total = ZERO_MONEY
+    for cinv in cust_inv_rows:
+        if cinv.status != "paid" and cinv.remaining_amount > ZERO_MONEY:
+            unpaid_cinv_count += 1
+            unpaid_cinv_total += Decimal(str(cinv.remaining_amount or 0)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        cust_invoice_items.append(
+            CustomerInvoiceHistoryItem(
+                public_id=cinv.public_id,
+                invoice_no=cinv.invoice_no,
+                invoice_date=cinv.invoice_date,
+                due_date=cinv.due_date,
+                billing_mode=cinv.billing_mode,
+                status=cinv.status,
+                total_amount=cinv.total_amount,
+                paid_amount=cinv.paid_amount,
+                remaining_amount=cinv.remaining_amount,
+                overpaid_amount=cinv.overpaid_amount,
+                last_payment_method=cinv.last_payment_method,
+                notes=cinv.notes,
+                items_summary=[
+                    f"{it.item_name} ({it.qty:g} {it.unit})" for it in cinv.items[:6]
+                ],
+                payments=[
+                    CustomerInvoicePaymentBrief(
+                        public_id=pm.public_id,
+                        paid_at=(
+                            ensure_utc(pm.created_at)
+                            or datetime.combine(
+                                pm.payment_date, datetime.min.time(), tzinfo=timezone.utc
+                            )
+                        ),
+                        amount=pm.amount_received,
+                        payment_method=pm.payment_method,
+                        payment_method_label=pm.payment_method_label,
+                        notes=pm.notes,
+                        attachment_url=pm.attachment_url,
+                    )
+                    for pm in cinv.payments
+                ],
+            )
+        )
+    unpaid_cinv_total = unpaid_cinv_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    op_income_items: List[CustomerOperationalIncomeItem] = []
+    op_income_total = ZERO_MONEY
+    for inc in op_income_rows:
+        amt_q = Decimal(str(inc.amount or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        op_income_total += amt_q
+        acc_inc = coa_map.get(inc.category_account_code)
+        op_income_items.append(
+            CustomerOperationalIncomeItem(
+                public_id=inc.public_id,
+                income_date=inc.income_date,
+                category_account_code=inc.category_account_code,
+                category_name=acc_inc.name if acc_inc else None,
+                title=inc.title,
+                amount=amt_q,
+                payment_method=inc.payment_method,
+                notes=inc.notes,
+                attachment_url=inc.attachment_url,
+            )
+        )
+    op_income_total = op_income_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
     return CustomerDetailResponse(
         customer=cust_resp,
         summary=CustomerSummaryStats(
@@ -1136,9 +1259,16 @@ def get_customer_detail(
             active_recurring_count=active_sched_count,
             unpaid_recurring_count=len(unpaid_invs),
             unpaid_recurring_total=unpaid_total,
+            customer_invoice_count=len(cust_invoice_items),
+            unpaid_customer_invoice_count=unpaid_cinv_count,
+            unpaid_customer_invoice_total=unpaid_cinv_total,
+            operational_income_count=len(op_income_items),
+            operational_income_total=op_income_total,
         ),
         recurring_schedules=schedule_items,
         recurring_invoices=invoice_items,
         pos_sales=pos_items,
         unpaid_pos_sales=unpaid_pos_items,
+        customer_invoices=cust_invoice_items,
+        operational_incomes=op_income_items,
     )

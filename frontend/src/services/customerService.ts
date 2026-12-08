@@ -147,6 +147,45 @@ export interface CustomerPosSaleHistoryDto {
   signer_info?: SignerInfoDto | null
 }
 
+export interface CustomerInvoicePaymentBriefDto {
+  public_id: string
+  paid_at: string
+  amount: string
+  payment_method: string
+  payment_method_label?: string | null
+  notes?: string | null
+  attachment_url?: string | null
+}
+
+export interface CustomerInvoiceHistoryDto {
+  public_id: string
+  invoice_no: string
+  invoice_date: string
+  due_date?: string | null
+  billing_mode: string
+  status: string
+  total_amount: string
+  paid_amount: string
+  remaining_amount: string
+  overpaid_amount?: string
+  last_payment_method?: string | null
+  notes?: string | null
+  items_summary?: string[]
+  payments?: CustomerInvoicePaymentBriefDto[]
+}
+
+export interface CustomerOperationalIncomeDto {
+  public_id: string
+  income_date: string
+  category_account_code: string
+  category_name?: string | null
+  title: string
+  amount: string
+  payment_method: string
+  notes?: string | null
+  attachment_url?: string | null
+}
+
 export interface CustomerDetailDto {
   customer: CustomerDto
   summary: {
@@ -165,11 +204,18 @@ export interface CustomerDetailDto {
     active_recurring_count: number
     unpaid_recurring_count: number
     unpaid_recurring_total: string
+    customer_invoice_count?: number
+    unpaid_customer_invoice_count?: number
+    unpaid_customer_invoice_total?: string
+    operational_income_count?: number
+    operational_income_total?: string
   }
   recurring_schedules: RecurringScheduleDto[]
   recurring_invoices: RecurringInvoiceDto[]
   pos_sales: CustomerPosSaleHistoryDto[]
   unpaid_pos_sales?: CustomerPosSaleHistoryDto[]
+  customer_invoices?: CustomerInvoiceHistoryDto[]
+  operational_incomes?: CustomerOperationalIncomeDto[]
   is_cached_offline?: boolean
   cached_at?: number | null
 }
@@ -346,6 +392,8 @@ function buildFallbackCustomerDetail(customer: CustomerDto): CustomerDetailDto {
     recurring_invoices: [],
     pos_sales: [],
     unpaid_pos_sales: [],
+    customer_invoices: [],
+    operational_incomes: [],
     is_cached_offline: true,
     cached_at: Date.now(),
   }
