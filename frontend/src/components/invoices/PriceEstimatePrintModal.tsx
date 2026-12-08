@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import QRCode from 'qrcode'
 import {
   buildEstimateThermalReceiptPayload,
   buildEstimateWhatsappUrl,
@@ -16,6 +17,7 @@ import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import {
   getBrandInitials,
+  preloadImageAsDataUrl,
   resolveEffectiveSigner,
   resolveOutletOrVendorLogoUrl,
 } from '../../utils/media'
@@ -53,11 +55,61 @@ export function PriceEstimatePrintModal({
   const [modalNotice, setModalNotice] = useState('')
   const [savingPdf, setSavingPdf] = useState(false)
   const [logoBroken, setLogoBroken] = useState(false)
+  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null)
+  const [qrPngDataUrl, setQrPngDataUrl] = useState<string | null>(null)
+
+  const a4LogoSrc = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: settings?.logo_url,
+    userBranchLogoUrl: user?.branch_logo_url,
+    tenantLogoUrl: user?.tenant?.logo_url,
+  })
 
   useEffect(() => {
     setModalNotice('')
     setLogoBroken(false)
   }, [open, estimate?.public_id, mode, settings?.logo_url, user?.branch_logo_url, user?.tenant?.logo_url])
+
+  useEffect(() => {
+    let active = true
+    if (!open || !a4LogoSrc) {
+      setLogoDataUrl(null)
+      return () => {
+        active = false
+      }
+    }
+    void preloadImageAsDataUrl(a4LogoSrc).then((dataUrl) => {
+      if (active) setLogoDataUrl(dataUrl)
+    })
+    return () => {
+      active = false
+    }
+  }, [open, a4LogoSrc])
+
+  useEffect(() => {
+    let active = true
+    const qrText = (estimate?.estimate_no || '').trim()
+    if (!open || !qrText) {
+      setQrPngDataUrl(null)
+      return () => {
+        active = false
+      }
+    }
+    void QRCode.toDataURL(qrText, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 150,
+      color: { dark: '#0B2A3F', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (active) setQrPngDataUrl(url)
+      })
+      .catch(() => {
+        if (active) setQrPngDataUrl(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [open, estimate?.estimate_no])
 
   useEffect(() => {
     if (!open || !estimate) return undefined
@@ -78,12 +130,8 @@ export function PriceEstimatePrintModal({
   const vendorAddress =
     settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = settings?.store_whatsapp || '-'
-  const a4LogoSrc = resolveOutletOrVendorLogoUrl({
-    branchLogoUrl: settings?.logo_url,
-    userBranchLogoUrl: user?.branch_logo_url,
-    tenantLogoUrl: user?.tenant?.logo_url,
-  })
-  const logoSrc = settings?.receipt_show_logo === false ? '' : a4LogoSrc
+  const resolvedDisplayLogoSrc = logoDataUrl || a4LogoSrc
+  const logoSrc = settings?.receipt_show_logo === false ? '' : resolvedDisplayLogoSrc
   const recipientName = (estimate.recipient_name || '').trim() || 'Calon Pembeli / Umum'
   const paperWidthMm = settings?.receipt_paper_size === '80mm' ? '80mm' : '58mm'
   const whatsappUrl = buildEstimateWhatsappUrl(
@@ -220,7 +268,7 @@ export function PriceEstimatePrintModal({
                     const blob = await buildPriceEstimateA4PdfBlob(estimate, {
                       settings,
                       fallbackFarmName,
-                      logoUrl: a4LogoSrc,
+                      logoUrl: resolvedDisplayLogoSrc,
                       signer: resolveEffectiveSigner({
                         docSigner: estimate.signer_info,
                         user,
@@ -253,7 +301,13 @@ export function PriceEstimatePrintModal({
               {!isRunningInsideNiatraApp() && (
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={async () => {
+                    if (a4LogoSrc && !logoDataUrl) {
+                      const readyUrl = await preloadImageAsDataUrl(a4LogoSrc)
+                      if (readyUrl) setLogoDataUrl(readyUrl)
+                    }
+                    window.print()
+                  }}
                   className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/30 bg-white/15 px-3.5 text-[12.5px] font-bold text-white hover:bg-white/25"
                 >
                   Cetak Langsung
@@ -379,9 +433,9 @@ export function PriceEstimatePrintModal({
             {/* Header Perkiraan Harga */}
             <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#0A6EBD] pb-4">
               <div className="flex min-w-0 flex-1 items-start gap-3">
-                {a4LogoSrc && !logoBroken ? (
+                {resolvedDisplayLogoSrc && !logoBroken ? (
                   <img
-                    src={a4LogoSrc}
+                    src={resolvedDisplayLogoSrc}
                     alt={vendorName}
                     onError={() => setLogoBroken(true)}
                     className="h-14 w-14 shrink-0 rounded-[8px] border border-[#063A5E]/25 bg-white p-1 object-contain"
@@ -408,16 +462,17 @@ export function PriceEstimatePrintModal({
                 </div>
               </div>
 
-              <div className="shrink-0 rounded-[10px] border border-[#2EC5E6] bg-[#EFF8FD] p-3 text-right">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#486581]">
-                  No. Perkiraan Harga
-                </p>
-                <p
-                  data-testid="estimate-a4-no"
-                  className="font-mono text-[14px] font-extrabold text-[#063A5E]"
-                >
-                  {estimate.estimate_no}
-                </p>
+              <div className="flex shrink-0 items-center gap-3 rounded-[10px] border border-[#2EC5E6] bg-[#EFF8FD] p-3 text-right">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#486581]">
+                    No. Perkiraan Harga
+                  </p>
+                  <p
+                    data-testid="estimate-a4-no"
+                    className="font-mono text-[14px] font-extrabold text-[#063A5E]"
+                  >
+                    {estimate.estimate_no}
+                  </p>
                 <p className="mt-0.5 text-[11px] text-[#486581]">
                   Tanggal: {formatTanggalId(estimate.estimate_date)}
                 </p>
@@ -425,6 +480,16 @@ export function PriceEstimatePrintModal({
                   <p className="mt-0.5 text-[11px] font-bold text-[#0A6EBD]">
                     Berlaku s/d: {formatTanggalId(estimate.valid_until)}
                   </p>
+                )}
+                </div>
+                {qrPngDataUrl && (
+                  <div className="flex flex-col items-center rounded-[6px] border border-[#0B2A3F]/20 bg-white p-1">
+                    <img
+                      src={qrPngDataUrl}
+                      alt={`QR Code Perkiraan ${estimate.estimate_no}`}
+                      className="h-[64px] w-[64px] object-contain"
+                    />
+                  </div>
                 )}
               </div>
             </header>

@@ -7,7 +7,12 @@ export function resolveMediaUrl(path?: string | null): string {
   if (!path) return ''
   const trimmed = path.trim()
   if (!trimmed) return ''
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:')
+  ) {
     return trimmed
   }
 
@@ -20,6 +25,114 @@ export function resolveMediaUrl(path?: string | null): string {
 
   const apiBase = getApiBaseUrl().replace(/\/+$/, '')
   return `${apiBase}/${pathWithoutDupApi}`
+}
+
+function readBlobAsDataUrl(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onloadend = () => {
+      resolve(typeof reader.result === 'string' ? reader.result : null)
+    }
+    reader.onerror = () => resolve(null)
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function fetchMediaBlob(url: string): Promise<Blob | null> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer =
+    typeof window !== 'undefined' && controller
+      ? window.setTimeout(() => controller.abort(), 7500)
+      : null
+  try {
+    try {
+      const resCred = await fetch(url, {
+        mode: 'cors',
+        credentials: 'include',
+        signal: controller?.signal,
+      })
+      if (resCred.ok) {
+        return await resCred.blob()
+      }
+    } catch {
+      // Coba ulang tanpa credentials jika server membalas Access-Control-Allow-Origin: *
+    }
+    const resAnon = await fetch(url, {
+      mode: 'cors',
+      credentials: 'omit',
+      signal: controller?.signal,
+    })
+    if (resAnon.ok) {
+      return await resAnon.blob()
+    }
+    return null
+  } catch {
+    return null
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer)
+    }
+  }
+}
+
+export async function preloadImageAsDataUrl(imageUrl?: string | null): Promise<string | null> {
+  const cleanUrl = resolveMediaUrl(imageUrl)
+  if (!cleanUrl || typeof window === 'undefined' || typeof document === 'undefined') {
+    return null
+  }
+  if (cleanUrl.startsWith('data:')) {
+    return cleanUrl
+  }
+
+  let objectUrl: string | null = null
+  try {
+    let sourceForCanvas = cleanUrl
+    const blob = await fetchMediaBlob(cleanUrl)
+    if (blob) {
+      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        objectUrl = URL.createObjectURL(blob)
+        sourceForCanvas = objectUrl
+      } else {
+        const directData = await readBlobAsDataUrl(blob)
+        if (directData) return directData
+      }
+    }
+
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      if (!sourceForCanvas.startsWith('blob:') && !sourceForCanvas.startsWith('data:')) {
+        el.crossOrigin = 'anonymous'
+      }
+      const timer = window.setTimeout(() => reject(new Error('timeout')), 7500)
+      el.onload = () => {
+        window.clearTimeout(timer)
+        resolve(el)
+      }
+      el.onerror = () => {
+        window.clearTimeout(timer)
+        reject(new Error('load error'))
+      }
+      el.src = sourceForCanvas
+    })
+
+    const w = Math.max(1, img.naturalWidth || img.width || 96)
+    const h = Math.max(1, img.naturalHeight || img.height || 96)
+    const canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      return blob ? readBlobAsDataUrl(blob) : null
+    }
+    ctx.drawImage(img, 0, 0, w, h)
+    return canvas.toDataURL('image/png')
+  } catch {
+    return null
+  } finally {
+    if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(objectUrl)
+    }
+  }
 }
 
 export function resolveOutletOrVendorLogoUrl(sources: {

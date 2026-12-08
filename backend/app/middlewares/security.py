@@ -33,7 +33,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Permissions-Policy"] = (
             "camera=(self), geolocation=(self), microphone=(self)"
         )
-        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        is_public_upload = request.url.path.startswith("/api/uploads/") or request.url.path.startswith(
+            "/uploads/"
+        )
+        response.headers["Cross-Origin-Resource-Policy"] = (
+            "cross-origin" if is_public_upload else "same-origin"
+        )
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
         return response
 

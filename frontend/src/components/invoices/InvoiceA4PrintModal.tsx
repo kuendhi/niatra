@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import QRCode from 'qrcode'
 import {
   RECURRING_FREQUENCY_LABELS,
   buildInvoicePaymentInfoLines,
@@ -26,6 +27,7 @@ import { formatTanggalId } from '../../utils/dateId'
 import { formatRupiah } from '../../utils/formatters'
 import {
   getBrandInitials,
+  preloadImageAsDataUrl,
   resolveEffectiveSigner,
   resolveOutletOrVendorLogoUrl,
 } from '../../utils/media'
@@ -75,11 +77,61 @@ export function InvoiceA4PrintModal({
   const [modalNotice, setModalNotice] = useState('')
   const [savingPdf, setSavingPdf] = useState(false)
   const [logoBroken, setLogoBroken] = useState(false)
+  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null)
+  const [qrPngDataUrl, setQrPngDataUrl] = useState<string | null>(null)
+
+  const a4LogoSrc = resolveOutletOrVendorLogoUrl({
+    branchLogoUrl: settings?.logo_url,
+    userBranchLogoUrl: user?.branch_logo_url,
+    tenantLogoUrl: tenantFallback?.logo_url || user?.tenant?.logo_url,
+  })
 
   useEffect(() => {
     setModalNotice('')
     setLogoBroken(false)
   }, [open, invoice?.public_id, mode, settings?.logo_url, user?.branch_logo_url, user?.tenant?.logo_url])
+
+  useEffect(() => {
+    let active = true
+    if (!open || !a4LogoSrc) {
+      setLogoDataUrl(null)
+      return () => {
+        active = false
+      }
+    }
+    void preloadImageAsDataUrl(a4LogoSrc).then((dataUrl) => {
+      if (active) setLogoDataUrl(dataUrl)
+    })
+    return () => {
+      active = false
+    }
+  }, [open, a4LogoSrc])
+
+  useEffect(() => {
+    let active = true
+    const qrText = (invoice?.invoice_no || '').trim()
+    if (!open || !qrText) {
+      setQrPngDataUrl(null)
+      return () => {
+        active = false
+      }
+    }
+    void QRCode.toDataURL(qrText, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 168,
+      color: { dark: '#0B2A3F', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (active) setQrPngDataUrl(url)
+      })
+      .catch(() => {
+        if (active) setQrPngDataUrl(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [open, invoice?.invoice_no])
 
   useEffect(() => {
     if (!open || !invoice) return undefined
@@ -105,12 +157,8 @@ export function InvoiceA4PrintModal({
   const vendorAddress =
     settings?.farm_address || 'Alamat usaha belum dilengkapi di Pengaturan Profil'
   const vendorPhone = settings?.store_whatsapp || '-'
-  const a4LogoSrc = resolveOutletOrVendorLogoUrl({
-    branchLogoUrl: settings?.logo_url,
-    userBranchLogoUrl: user?.branch_logo_url,
-    tenantLogoUrl: tenantFallback?.logo_url || user?.tenant?.logo_url,
-  })
-  const logoSrc = settings?.receipt_show_logo === false ? '' : a4LogoSrc
+  const resolvedDisplayLogoSrc = logoDataUrl || a4LogoSrc
+  const logoSrc = settings?.receipt_show_logo === false ? '' : resolvedDisplayLogoSrc
 
   const isPaid = invoice.status === 'paid' || Number(invoice.remaining_amount) <= 0
   const isPartial = !isPaid && Number(invoice.paid_amount) > 0
@@ -165,7 +213,7 @@ export function InvoiceA4PrintModal({
         settings,
         fallbackFarmName,
         paymentShareInfo,
-        logoUrl: a4LogoSrc,
+        logoUrl: resolvedDisplayLogoSrc,
         signer: resolveEffectiveSigner({
           docSigner: invoice.signer_info,
           user,
@@ -289,7 +337,13 @@ export function InvoiceA4PrintModal({
               {!isRunningInsideNiatraApp() && (
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={async () => {
+                    if (a4LogoSrc && !logoDataUrl) {
+                      const readyUrl = await preloadImageAsDataUrl(a4LogoSrc)
+                      if (readyUrl) setLogoDataUrl(readyUrl)
+                    }
+                    window.print()
+                  }}
                   className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/30 bg-white/15 px-3.5 text-[12.5px] font-bold text-white hover:bg-white/25"
                 >
                   Cetak Langsung
@@ -446,9 +500,9 @@ export function InvoiceA4PrintModal({
             {/* 1. Header Modern + QR Code Nomor Kuitansi (Selaras ReceiptA4ModernPrint) */}
             <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#063A5E] pb-4">
               <div className="flex min-w-0 flex-1 items-start gap-3">
-                {a4LogoSrc && !logoBroken ? (
+                {resolvedDisplayLogoSrc && !logoBroken ? (
                   <img
-                    src={a4LogoSrc}
+                    src={resolvedDisplayLogoSrc}
                     alt={vendorName}
                     onError={() => setLogoBroken(true)}
                     className="h-14 w-14 shrink-0 rounded-[8px] border border-[#063A5E]/25 bg-white p-1 object-contain"
@@ -506,16 +560,24 @@ export function InvoiceA4PrintModal({
                   )}
                 </div>
 
-                {qrModel.size > 0 && qrModel.pathData && (
+                {(qrPngDataUrl || (qrModel.size > 0 && qrModel.pathData)) && (
                   <div className="flex flex-col items-center rounded-[6px] border border-[#0B2A3F]/20 bg-white p-1.5">
-                    <svg
-                      aria-label={`QR Code Kuitansi ${invoice.invoice_no}`}
-                      viewBox={`0 0 ${qrModel.size} ${qrModel.size}`}
-                      className="h-[74px] w-[74px]"
-                    >
-                      <rect x="0" y="0" width={qrModel.size} height={qrModel.size} fill="#FFFFFF" />
-                      <path d={qrModel.pathData} fill="#0B2A3F" />
-                    </svg>
+                    {qrPngDataUrl ? (
+                      <img
+                        src={qrPngDataUrl}
+                        alt={`QR Code Kuitansi ${invoice.invoice_no}`}
+                        className="h-[74px] w-[74px] object-contain"
+                      />
+                    ) : (
+                      <svg
+                        aria-label={`QR Code Kuitansi ${invoice.invoice_no}`}
+                        viewBox={`0 0 ${qrModel.size} ${qrModel.size}`}
+                        className="h-[74px] w-[74px]"
+                      >
+                        <rect x="0" y="0" width={qrModel.size} height={qrModel.size} fill="#FFFFFF" />
+                        <path d={qrModel.pathData} fill="#0B2A3F" />
+                      </svg>
+                    )}
                     <span className="mt-0.5 font-mono text-[8px] font-bold text-[#486581]">
                       {invoice.invoice_no}
                     </span>

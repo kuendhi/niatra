@@ -96,7 +96,10 @@ def _serve_upload_response(filepath: str) -> FileResponse:
     return FileResponse(
         path=str(target),
         media_type=media_type,
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={
+            "Cache-Control": "public, max-age=86400",
+            "Cross-Origin-Resource-Policy": "cross-origin",
+        },
     )
 
 

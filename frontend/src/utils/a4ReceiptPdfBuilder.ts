@@ -1,3 +1,4 @@
+import QRCode from 'qrcode'
 import type { AiRecapItemDto } from '../services/aiRecapService'
 import type { SignerInfoDto } from '../types/niatra'
 import type {
@@ -20,7 +21,12 @@ import type { PosBootstrapReceiptSettings, PosSaleDto } from '../services/posSer
 import type { RecurringInvoiceDocumentDto } from '../services/recurringService'
 import { formatTanggalId, formatTanggalJamId } from './dateId'
 import { formatRupiah } from './formatters'
-import { getBrandInitials, resolveMediaUrl, resolveOutletOrVendorLogoUrl } from './media'
+import {
+  getBrandInitials,
+  preloadImageAsDataUrl,
+  resolveMediaUrl,
+  resolveOutletOrVendorLogoUrl,
+} from './media'
 import { formatPaymentMethodLabel } from './paymentMethods'
 import { terbilangRupiah } from './terbilang'
 
@@ -119,25 +125,38 @@ async function loadPdfRasterImage(
   heightPx = 72,
   pad = 4,
 ): Promise<PdfRasterImage | null> {
-  const cleanUrl = (imageUrl || '').trim()
+  const cleanUrl = resolveMediaUrl(imageUrl)
   if (!cleanUrl || typeof window === 'undefined' || typeof document === 'undefined') {
     return null
   }
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image()
-      el.crossOrigin = 'anonymous'
-      const timer = window.setTimeout(() => reject(new Error('timeout')), 2500)
-      el.onload = () => {
-        window.clearTimeout(timer)
-        resolve(el)
-      }
-      el.onerror = () => {
-        window.clearTimeout(timer)
-        reject(new Error('load error'))
-      }
-      el.src = cleanUrl
-    })
+    const preloadedDataUrl = await preloadImageAsDataUrl(cleanUrl)
+    const srcToLoad = preloadedDataUrl || cleanUrl
+    const loadImgEl = (src: string, useAnonymousCors: boolean) =>
+      new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image()
+        if (useAnonymousCors && !src.startsWith('data:') && !src.startsWith('blob:')) {
+          el.crossOrigin = 'anonymous'
+        }
+        const timer = window.setTimeout(() => reject(new Error('timeout')), 8000)
+        el.onload = () => {
+          window.clearTimeout(timer)
+          resolve(el)
+        }
+        el.onerror = () => {
+          window.clearTimeout(timer)
+          reject(new Error('load error'))
+        }
+        el.src = src
+      })
+
+    let img: HTMLImageElement
+    try {
+      img = await loadImgEl(srcToLoad, !preloadedDataUrl)
+    } catch {
+      img = await loadImgEl(cleanUrl, false)
+    }
+
     const canvas = document.createElement('canvas')
     canvas.width = widthPx
     canvas.height = heightPx
@@ -167,7 +186,7 @@ async function loadPdfRasterImage(
 }
 
 async function loadPdfLogoRaster(logoUrl?: string | null): Promise<PdfRasterImage | null> {
-  return loadPdfRasterImage(logoUrl, 72, 72, 4)
+  return loadPdfRasterImage(logoUrl, 128, 128, 6)
 }
 
 async function loadPdfSignatureRaster(signatureUrl?: string | null): Promise<PdfRasterImage | null> {
@@ -398,6 +417,49 @@ class MinimalVectorPdfBuilder {
   }
 }
 
+function drawVectorQrCode(
+  pdf: MinimalVectorPdfBuilder,
+  qrValue: string,
+  boxX: number,
+  boxY: number,
+  boxSize = 48,
+): void {
+  const clean = (qrValue || '').trim()
+  if (!clean) return
+  try {
+    const qr = QRCode.create(clean, { errorCorrectionLevel: 'M' })
+    const count = qr.modules.size
+    if (!count || count <= 0) return
+
+    pdf.drawRect(boxX, boxY, boxSize, boxSize, WHITE, AQUA_ACCENT, 0.9)
+    const pad = 3.5
+    const cell = (boxSize - pad * 2) / count
+    for (let r = 0; r < count; r += 1) {
+      let c = 0
+      while (c < count) {
+        if (!qr.modules.get(r, c)) {
+          c += 1
+          continue
+        }
+        const startC = c
+        while (c < count && qr.modules.get(r, c)) {
+          c += 1
+        }
+        const runLen = c - startC
+        pdf.drawRect(
+          boxX + pad + startC * cell,
+          boxY + pad + r * cell,
+          runLen * cell + 0.04,
+          cell + 0.04,
+          TEXT_DARK,
+        )
+      }
+    }
+  } catch {
+    // Abaikan jika nilai QR tidak dapat dikodekan
+  }
+}
+
 function drawKopHeader(
   pdf: MinimalVectorPdfBuilder,
   opts: {
@@ -410,6 +472,7 @@ function drawKopHeader(
     statusLabel: string
     statusAlert?: boolean
     logoRaster?: PdfRasterImage | null
+    qrValue?: string | null
   },
 ): number {
   const x = pdf.marginX
@@ -431,10 +494,22 @@ function drawKopHeader(
     pdf.drawText(logoX + 12, logoY + 27, initials, { size: 15, bold: true, rgb: WHITE })
   }
 
+  const hasQr = Boolean((opts.qrValue || '').trim())
+  const qrBoxSize = 48
+  const qrX = x + pdf.contentW - 10 - qrBoxSize
+  const qrY = y + 11
+  if (hasQr && opts.qrValue) {
+    drawVectorQrCode(pdf, opts.qrValue, qrX, qrY, qrBoxSize)
+  }
+
   const textX = x + 64
   pdf.drawText(textX, y + 17, opts.badge, { size: 8.5, bold: true, rgb: AQUA_ACCENT })
-  pdf.drawText(textX, y + 34, opts.vendorName.slice(0, 32), { size: 14, bold: true, rgb: WHITE })
-  const addrLines = wrapPdfText(opts.vendorAddress, pdf.contentW * 0.44, 8.2)
+  pdf.drawText(textX, y + 34, opts.vendorName.slice(0, hasQr ? 27 : 32), {
+    size: 14,
+    bold: true,
+    rgb: WHITE,
+  })
+  const addrLines = wrapPdfText(opts.vendorAddress, pdf.contentW * (hasQr ? 0.37 : 0.44), 8.2)
   pdf.drawText(textX, y + 48, addrLines[0] || '-', { size: 8.2, rgb: WHITE })
   pdf.drawText(textX, y + 61, `Telp / WA: ${opts.vendorPhone || '-'}`, {
     size: 8.2,
@@ -442,7 +517,7 @@ function drawKopHeader(
     rgb: AQUA_ACCENT,
   })
 
-  const rightX = x + pdf.contentW - 12
+  const rightX = hasQr ? qrX - 9 : x + pdf.contentW - 12
   pdf.drawText(rightX, y + 18, 'NO. DOKUMEN', {
     size: 8,
     bold: true,
@@ -638,12 +713,51 @@ async function drawFormalSignatureSection(
   signer?: SignerInfoDto | null,
   city?: string | null,
   fallbackVendorName?: string | null,
+  leftVerificationQr?: { value: string; label?: string; qrisRaster?: PdfRasterImage | null } | null,
 ): Promise<number> {
   const blockH = 98
   let y = startY + 8
   if (y + blockH > pageBottomLimit) {
     pdf.newPage()
     y = 28
+  }
+
+  if (leftVerificationQr && (leftVerificationQr.qrisRaster || leftVerificationQr.value)) {
+    const qBoxW = leftVerificationQr.qrisRaster ? 200 : 170
+    const qBoxX = pdf.marginX
+    pdf.drawRect(qBoxX, y, qBoxW, blockH, SOFT_BG, BORDER_COLOR, 0.7)
+    if (leftVerificationQr.qrisRaster) {
+      const qImgRef = pdf.registerImage(leftVerificationQr.qrisRaster)
+      pdf.drawRect(qBoxX + 10, y + 11, 76, 76, WHITE, AQUA_ACCENT, 0.8)
+      pdf.drawImage(qImgRef, qBoxX + 13, y + 14, 70, 70)
+      pdf.drawText(qBoxX + 94, y + 28, 'QRIS PEMBAYARAN', {
+        size: 8.2,
+        bold: true,
+        rgb: DEEP_BLUE,
+      })
+      pdf.drawText(qBoxX + 94, y + 42, 'Scan untuk bayar', { size: 7.8, rgb: TEXT_DARK })
+      pdf.drawText(qBoxX + 94, y + 54, leftVerificationQr.value.slice(0, 20), {
+        size: 7.5,
+        bold: true,
+        rgb: POND_BLUE,
+      })
+    } else {
+      drawVectorQrCode(pdf, leftVerificationQr.value, qBoxX + 10, y + 15, 68)
+      pdf.drawText(qBoxX + 86, y + 30, 'QR VERIFIKASI', {
+        size: 8.0,
+        bold: true,
+        rgb: DEEP_BLUE,
+      })
+      pdf.drawText(qBoxX + 86, y + 43, leftVerificationQr.value.slice(0, 18), {
+        size: 7.8,
+        bold: true,
+        rgb: POND_BLUE,
+      })
+      pdf.drawText(qBoxX + 86, y + 56, leftVerificationQr.label || 'Dokumen Resmi', {
+        size: 7.2,
+        rgb: TEXT_MUTED,
+      })
+    }
   }
 
   const boxW = 200
@@ -727,7 +841,12 @@ export async function buildCustomerInvoiceA4PdfBlob(
     branchLogoUrl: options.logoUrl,
     tenantLogoUrl: options.settings?.logo_url,
   })
-  const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
+  const [logoRaster, qrisRaster] = await Promise.all([
+    loadPdfLogoRaster(resolvedLogoUrl),
+    !isPaid && options.paymentShareInfo?.qrisImageUrl
+      ? loadPdfRasterImage(resolveMediaUrl(options.paymentShareInfo.qrisImageUrl), 128, 128, 4)
+      : Promise.resolve(null),
+  ])
 
   let y = drawKopHeader(pdf, {
     badge: 'KUITANSI / TAGIHAN RESMI',
@@ -739,6 +858,7 @@ export async function buildCustomerInvoiceA4PdfBlob(
     statusLabel,
     statusAlert: !isPaid,
     logoRaster,
+    qrValue: invoice.invoice_no,
   })
 
   // Kotak Pelanggan
@@ -831,6 +951,11 @@ export async function buildCustomerInvoiceA4PdfBlob(
     invoice.signer_info ?? options.signer,
     null,
     vendorName,
+    {
+      value: invoice.invoice_no,
+      label: 'Scan ID Kuitansi',
+      qrisRaster,
+    },
   )
 
   return pdf.toPdfBlob()
@@ -866,6 +991,7 @@ export async function buildPriceEstimateA4PdfBlob(
     dateLabel: `Tanggal: ${formatTanggalId(estimate.estimate_date)}`,
     statusLabel: estimate.status === 'converted' ? 'Sudah Jadi Kuitansi' : 'Penawaran',
     logoRaster,
+    qrValue: estimate.estimate_no,
   })
 
   const custBoxH = 40
@@ -960,6 +1086,7 @@ export async function buildPosReceiptA4PdfBlob(
     statusLabel: isPaid ? 'LUNAS' : 'BELUM LUNAS',
     statusAlert: !isPaid,
     logoRaster,
+    qrValue: invoiceNo,
   })
 
   const custBoxH = 42
@@ -1058,6 +1185,7 @@ export async function buildRecurringInvoiceA4PdfBlob(
     statusLabel: isPaid ? 'LUNAS' : 'BELUM LUNAS',
     statusAlert: !isPaid,
     logoRaster,
+    qrValue: inv.invoice_number,
   })
 
   const custBoxH = 42

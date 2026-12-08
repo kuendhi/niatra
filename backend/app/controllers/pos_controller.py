@@ -511,7 +511,11 @@ def get_pos_bootstrap(
             receipt_show_whatsapp=setting.receipt_show_whatsapp,
             receipt_header_note=setting.receipt_header_note,
             receipt_footer_note=setting.receipt_footer_note,
-            qris_image_url=f"/{setting.qris_image_path}" if setting.qris_image_path else None,
+            qris_image_url=(
+                f"/{setting.qris_image_path.lstrip('/')}"
+                if setting.qris_image_path
+                else None
+            ),
             bank_name=tenant.bank_name or (primary_bank.bank_name if primary_bank else None),
             bank_account_number=tenant.bank_account_number
             or (primary_bank.account_number if primary_bank else None),
