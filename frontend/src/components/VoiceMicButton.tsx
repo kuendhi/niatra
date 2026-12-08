@@ -57,7 +57,10 @@ interface VoiceMicButtonProps {
   label?: string
   activeLabel?: string
   compact?: boolean
+  hero?: boolean
   className?: string
+  dataTestId?: string
+  onListeningChange?: (listening: boolean) => void
 }
 
 const MAX_SILENT_RESTARTS = 20
@@ -168,7 +171,10 @@ export function VoiceMicButton({
   label = 'Dikte Suara',
   activeLabel = 'Stop Mic',
   compact = false,
+  hero = false,
   className = '',
+  dataTestId,
+  onListeningChange,
 }: VoiceMicButtonProps) {
   const [isListening, setIsListening] = useState(false)
   const [interimText, setInterimText] = useState('')
@@ -176,6 +182,7 @@ export function VoiceMicButton({
 
   const latestValueRef = useRef(value)
   const onChangeRef = useRef(onChange)
+  const onListeningChangeRef = useRef(onListeningChange)
   const userStoppedRef = useRef(true)
   const pendingInterimRef = useRef('')
   const silentRestartsRef = useRef(0)
@@ -194,6 +201,14 @@ export function VoiceMicButton({
   useEffect(() => {
     onChangeRef.current = onChange
   }, [onChange])
+
+  useEffect(() => {
+    onListeningChangeRef.current = onListeningChange
+  }, [onListeningChange])
+
+  useEffect(() => {
+    onListeningChangeRef.current?.(isListening)
+  }, [isListening])
 
   const useAndroidNative = useMemo(() => hasAndroidNativeSpeechBridge(), [])
   const webSpeechCtor = useMemo(() => getWebSpeechRecognitionCtor(), [])
@@ -465,6 +480,7 @@ export function VoiceMicButton({
     <div className={`inline-flex flex-col gap-1.5 ${className}`}>
       <button
         type="button"
+        data-testid={dataTestId}
         onClick={() => void handleToggle()}
         disabled={disabled}
         aria-pressed={isListening}
@@ -475,10 +491,16 @@ export function VoiceMicButton({
               ? 'Tekan untuk menghentikan mikrofon'
               : 'Bicara untuk mengisi catatan otomatis'
         }
-        className={`anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`anim-bounce-btn inline-flex items-center justify-center gap-2 rounded-xl border font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+          hero
+            ? 'min-h-[52px] w-full px-4 py-3 text-[15px] font-extrabold shadow-sm'
+            : 'min-h-[44px] px-3.5 py-2 text-sm'
+        } ${
           isListening
             ? 'border-[#DC2626] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2]'
-            : 'border-[#0A6EBD]/30 bg-[#E6F4FB] text-[#063A5E] hover:bg-[#D5ECFA]'
+            : hero
+              ? 'border-[#063A5E] bg-gradient-to-r from-[#063A5E] to-[#0A6EBD] text-white hover:opacity-95'
+              : 'border-[#0A6EBD]/30 bg-[#E6F4FB] text-[#063A5E] hover:bg-[#D5ECFA]'
         }`}
       >
         {isListening ? (

@@ -239,8 +239,8 @@ export function DashboardPage() {
           </div>
         </section>
 
-        {/* Wizard Harian Terpandu (Zero-Regression TASK_09A) */}
-        <DailyWizardCard />
+        {/* Wizard Harian Terpandu (Zero-Regression TASK_09A & Suara AI TASK_98B) */}
+        <DailyWizardCard onSaleRecorded={() => void loadSummary(true)} />
 
         {/* Pemicu Kuitansi Cepat & Wizard Tagihan 3 Langkah */}
         <DashboardInvoiceSection
