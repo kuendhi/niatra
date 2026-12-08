@@ -51,6 +51,7 @@ import { GeneralLedgerPage } from './pages/finance/GeneralLedgerPage'
 import { IncomeCreatePage } from './pages/finance/IncomeCreatePage'
 import { IncomesPage } from './pages/finance/IncomesPage'
 import { InvoiceA4Page } from './pages/finance/InvoiceA4Page'
+import { PracticalFinancePage } from './pages/finance/PracticalFinancePage'
 import { ProfitLossPage } from './pages/finance/ProfitLossPage'
 import { ReceivablePayPage } from './pages/finance/ReceivablePayPage'
 import { ReceivablesPage } from './pages/finance/ReceivablesPage'
@@ -167,6 +168,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <FinanceHubPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/finance/practical"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <PracticalFinancePage />
               </ProtectedRoute>
             }
           />

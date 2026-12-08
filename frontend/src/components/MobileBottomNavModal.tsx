@@ -11,6 +11,7 @@ import {
 interface MobileMenuItem {
   to: string
   label: string
+  shortLabel?: string
   icon: ReactNode
 }
 
@@ -61,6 +62,16 @@ function FinanceSvg() {
   return (
     <IconSvg>
       <path d="M4 19h16M7 15v-4m5 4V7m5 8v-6" />
+    </IconSvg>
+  )
+}
+
+function PracticalReportSvg() {
+  return (
+    <IconSvg>
+      <rect x="4" y="3" width="16" height="18" rx="2.5" />
+      <path d="M8 8h8M8 12h4m-4 4h8" />
+      <circle cx="15.5" cy="12" r="1" fill="currentColor" />
     </IconSvg>
   )
 }
@@ -289,7 +300,12 @@ function isShortcutActive(pathname: string, target: string): boolean {
     return pathname === '/app' || pathname === '/app/dashboard'
   }
   if (target === '/app/finance') {
-    return pathname.startsWith('/app/finance')
+    return (
+      pathname === '/app/finance' ||
+      (pathname.startsWith('/app/finance/') &&
+        !pathname.startsWith('/app/finance/analytics-report') &&
+        !pathname.startsWith('/app/finance/practical'))
+    )
   }
   if (target === '/app/settings') {
     return pathname.startsWith('/app/settings')
@@ -341,29 +357,66 @@ export function MobileBottomNavModal() {
     }
     const items: MobileMenuItem[] = []
     if (canAccess('dashboard', 'view')) {
-      items.push({ to: '/app', label: 'Beranda', icon: <HomeSvg /> })
+      items.push({ to: '/app', label: 'Beranda', shortLabel: 'Beranda', icon: <HomeSvg /> })
     }
     if (canAccess('pos', 'view')) {
-      items.push({ to: '/app/pos', label: modeLabels.posMenu, icon: <PosSvg /> })
+      items.push({
+        to: '/app/pos',
+        label: modeLabels.posMenu,
+        shortLabel: 'Kasir',
+        icon: <PosSvg />,
+      })
     }
     if (canViewFinance) {
-      items.push({ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceSvg /> })
-      items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
+      items.push({
+        to: '/app/finance/practical',
+        label: 'Laporan Praktis',
+        shortLabel: 'Praktis',
+        icon: <PracticalReportSvg />,
+      })
+      items.push({
+        to: '/app/finance',
+        label: 'Laporan Keuangan',
+        shortLabel: 'Keuangan',
+        icon: <FinanceSvg />,
+      })
+      items.push({
+        to: '/app/ai-recaps',
+        label: 'Rekap AI',
+        shortLabel: 'Rekap AI',
+        icon: <SparkSvg />,
+      })
       items.push({
         to: '/app/finance/analytics-report',
         label: 'Analitik Item & Pelanggan',
+        shortLabel: 'Analitik',
         icon: <AnalyticsSvg />,
       })
     } else if (canViewTax) {
-      items.push({ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceSvg /> })
+      items.push({
+        to: '/app/finance',
+        label: 'Laporan Keuangan',
+        shortLabel: 'Keuangan',
+        icon: <FinanceSvg />,
+      })
     }
     if (canAccess('inventory', 'view')) {
-      items.push({ to: '/app/inventory', label: modeLabels.warehouseMenu, icon: <WarehouseSvg /> })
+      items.push({
+        to: '/app/inventory',
+        label: modeLabels.warehouseMenu,
+        shortLabel: 'Gudang',
+        icon: <WarehouseSvg />,
+      })
     }
     if (canViewSettings) {
-      items.push({ to: '/app/settings', label: 'Pengaturan', icon: <SettingsSvg /> })
+      items.push({
+        to: '/app/settings',
+        label: 'Pengaturan',
+        shortLabel: 'Atur',
+        icon: <SettingsSvg />,
+      })
     }
-    return items.slice(0, 5)
+    return items.slice(0, 6)
   }, [canAccess, canViewFinance, canViewSettings, canViewTax, isSuperAdmin, modeLabels])
 
   const allMenuItems = useMemo<MobileMenuItem[]>(() => {
@@ -405,6 +458,7 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/finance', label: 'Laporan Keuangan', icon: <FinanceSvg /> })
     }
     if (canViewFinance) {
+      items.push({ to: '/app/finance/practical', label: 'Laporan Praktis', icon: <PracticalReportSvg /> })
       items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
       items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
       items.push({
@@ -541,7 +595,7 @@ export function MobileBottomNavModal() {
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         className="fixed inset-x-0 bottom-0 z-[60] flex min-h-[52px] items-center justify-between border-t border-[#D2E8F5] bg-white px-[6px] shadow-[var(--shadow-sticky)]"
       >
-        <div className="flex flex-1 items-center justify-around gap-[2px]">
+        <div className="flex flex-1 items-center justify-around gap-[1px]">
           {quickShortcuts.map((item) => {
             const active = isShortcutActive(location.pathname, item.to)
             return (
@@ -552,7 +606,7 @@ export function MobileBottomNavModal() {
                 title={item.label}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => setMenuOpen(false)}
-                className={`anim-bounce-btn relative flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[12px] ${
+                className={`anim-bounce-btn relative flex min-h-[46px] min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[11px] px-0.5 ${
                   active
                     ? 'bg-[#E6F4FB] text-[#0A6EBD]'
                     : 'text-[#5B7A90] hover:bg-[#EFF8FD]'
@@ -565,6 +619,9 @@ export function MobileBottomNavModal() {
                   />
                 )}
                 {item.icon}
+                <span className="max-w-full truncate text-[9px] font-bold leading-none">
+                  {item.shortLabel || item.label}
+                </span>
               </Link>
             )
           })}

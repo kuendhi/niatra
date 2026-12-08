@@ -55,6 +55,13 @@ export function FinanceHubPage() {
 
   const menuCards = [
     {
+      to: '/app/finance/practical',
+      badge: 'Praktis',
+      title: 'Laporan Praktis',
+      desc: 'Untung, rugi, hutang, uang siap pakai & alasan klik-buka',
+      visible: canViewFinance,
+    },
+    {
       to: '/app/finance/profit-loss',
       badge: 'SAK',
       title: 'Laba Rugi',

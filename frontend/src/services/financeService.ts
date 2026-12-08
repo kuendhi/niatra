@@ -1207,3 +1207,138 @@ export async function reconcileSakJournals(options?: {
     body: JSON.stringify({ dry_run: Boolean(options?.dryRun) }),
   })
 }
+
+export type PracticalPeriodType = 'today' | 'month'
+
+export interface PracticalMetricDetailItemDto {
+  label: string
+  sublabel?: string | null
+  amount?: string | null
+  note?: string | null
+}
+
+export interface PracticalMetricCardDto {
+  key: string
+  title: string
+  amount?: string | null
+  secondary_label?: string | null
+  secondary_amount?: string | null
+  tone: 'primary' | 'deep' | 'warning' | 'danger' | 'muted'
+  reason_summary: string
+  highlights: string[]
+  details: PracticalMetricDetailItemDto[]
+}
+
+export interface PracticalChartPointDto {
+  date: string
+  label: string
+  income: string
+  expense: string
+  profit?: string | null
+  loss?: string | null
+  cash_net: string
+}
+
+export interface PracticalFinanceReportDto {
+  period: PracticalPeriodType
+  period_label: string
+  start_date: string
+  end_date: string
+  branch_public_id?: string | null
+  branch_name: string
+  can_view_cost: boolean
+  profit_amount?: string | null
+  loss_amount?: string | null
+  revenue_total: string
+  expense_total: string
+  cogs_total?: string | null
+  opname_loss_total?: string | null
+  new_debt_total: string
+  debt_paid_total: string
+  total_remaining_debt: string
+  cash_in_period: string
+  cash_out_period: string
+  cash_ready_balance: string
+  inventory_value_total?: string | null
+  cards: PracticalMetricCardDto[]
+  chart_series: PracticalChartPointDto[]
+  is_cached_offline?: boolean
+  cached_at?: number | null
+}
+
+export async function getPracticalFinanceReport(params?: {
+  period?: PracticalPeriodType
+  branch_public_id?: string
+  reference_date?: string
+}): Promise<PracticalFinanceReportDto> {
+  const period: PracticalPeriodType = params?.period === 'month' ? 'month' : 'today'
+  const cleanBranch = params?.branch_public_id?.trim() || ''
+  const cleanRef = params?.reference_date?.trim() || ''
+  const cacheKey = `practical:${period}:${cleanBranch || 'all'}:${cleanRef || 'now'}`
+
+  const readFallback = (): PracticalFinanceReportDto | null => {
+    const exact = readTenantLocalCache<PracticalFinanceReportDto>(null, 'cash_summary', cacheKey)
+    const cached = exact?.data
+      ? exact
+      : readTenantLocalCache<PracticalFinanceReportDto>(
+          null,
+          'cash_summary',
+          `practical:${period}:latest`,
+        )
+    if (!cached?.data) return null
+    return {
+      ...cached.data,
+      is_cached_offline: true,
+      cached_at: cached.updated_at || Date.now(),
+    }
+  }
+
+  if (isDeviceOffline()) {
+    const fb = readFallback()
+    if (fb) return fb
+  }
+
+  try {
+    const res = await apiRequest<PracticalFinanceReportDto>(
+      `/v1/reports/practical${buildQuery({
+        period,
+        branch_public_id: cleanBranch || undefined,
+        reference_date: cleanRef || undefined,
+      })}`,
+    )
+    writeTenantLocalCache(null, 'cash_summary', cacheKey, res)
+    if (!cleanBranch && !cleanRef) {
+      writeTenantLocalCache(null, 'cash_summary', `practical:${period}:latest`, res)
+    }
+    return { ...res, is_cached_offline: false, cached_at: Date.now() }
+  } catch (err) {
+    if (isNetworkDisconnectError(err)) {
+      const fb = readFallback()
+      if (fb) return fb
+    }
+    throw err
+  }
+}
+
+export async function exportPracticalFinancePdf(params?: {
+  period?: PracticalPeriodType
+  branch_public_id?: string
+  reference_date?: string
+}): Promise<'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'> {
+  if (isDeviceOffline()) {
+    throw new Error(
+      'Cetak / simpan PDF membutuhkan koneksi internet untuk mengambil laporan penuh dari server.',
+    )
+  }
+  const period: PracticalPeriodType = params?.period === 'month' ? 'month' : 'today'
+  const qs = buildQuery({
+    period,
+    branch_public_id: params?.branch_public_id?.trim() || undefined,
+    reference_date: params?.reference_date?.trim() || undefined,
+  })
+  const { blob, filename, absoluteUrl } = await apiFetchBinaryBlob(
+    `/v1/reports/practical/export-pdf${qs}`,
+    `niatra-laporan-praktis-${period}.pdf`,
+  )
+  return dispatchPdfToAndroidOrBrowser(blob, absoluteUrl, filename)
+}

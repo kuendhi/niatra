@@ -96,6 +96,16 @@ function FinanceIcon() {
   )
 }
 
+function PracticalReportIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="4" y="3" width="16" height="18" rx="2.5" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8 8h8M8 12h4m-4 4h8" />
+      <circle cx="15.5" cy="12" r="1" fill="currentColor" />
+    </svg>
+  )
+}
+
 function ShieldIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
@@ -245,6 +255,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       : []),
     ...(canViewFinance
       ? [
+          { to: '/app/finance/practical', label: 'Laporan Praktis', icon: <PracticalReportIcon /> },
           { to: '/app/ai-recaps', label: 'Rekap AI', icon: <AiSparkIcon /> },
           {
             to: '/app/finance/analytics-report',
@@ -525,7 +536,8 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               item.to === '/app/finance'
                 ? location.pathname === '/app/finance' ||
                   (location.pathname.startsWith('/app/finance/') &&
-                    !location.pathname.startsWith('/app/finance/analytics-report'))
+                    !location.pathname.startsWith('/app/finance/analytics-report') &&
+                    !location.pathname.startsWith('/app/finance/practical'))
                 : item.to === '/app/settings'
                   ? location.pathname.startsWith('/app/settings')
                   : item.to === '/app'

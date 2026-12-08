@@ -58,6 +58,9 @@ from app.services.financial_report_pdf_service import (
     generate_recurring_ledger_a4_pdf,
     generate_tax_summary_a4_pdf,
 )
+from app.schemas.practical_finance_schema import PracticalFinanceReportResponse
+from app.services.practical_finance_pdf_service import generate_practical_finance_a4_pdf
+from app.services.practical_finance_service import build_practical_finance_report
 from app.services.tax_record_service import (
     list_tenant_tax_records,
     serialize_tax_record,
@@ -68,6 +71,7 @@ from app.services.pos_finance_helpers import (
     build_csv_response,
     client_ip,
     get_or_create_tenant_setting,
+    get_user_can_view_cost,
     require_user_tenant_id,
     resolve_tenant_branch,
     resolve_tenant_branch_optional,
@@ -1502,6 +1506,108 @@ def export_report_pdf_a4(
     date_suffix = utcnow().strftime("%Y%m%d")
     safe_slug = report_type.replace("_", "-")
     filename = f"niatra-{safe_slug}-a4-{date_suffix}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/practical", response_model=PracticalFinanceReportResponse)
+def get_practical_finance_report(
+    period: Literal["today", "month"] = Query(default="today"),
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    reference_date: Optional[date] = Query(default=None),
+    current_user: User = Depends(require_permission("finance_sak", "view")),
+    db: Session = Depends(get_db),
+) -> PracticalFinanceReportResponse:
+    """Laporan Keuangan Praktis Petani/Bos (Hari Ini / Bulan Ini) beserta keterangan sebab & grafik."""
+    tenant_id = require_user_tenant_id(current_user)
+    can_view_cost = get_user_can_view_cost(db, current_user, "finance_sak")
+
+    scoped_branch: Optional[Branch] = None
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        scoped_branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = scoped_branch.public_id
+
+    return build_practical_finance_report(
+        db,
+        tenant_id,
+        period=period,
+        branch_public_id=scoped_branch_id,
+        branch_name=scoped_branch.name if scoped_branch is not None else None,
+        reference_date=reference_date,
+        can_view_cost=can_view_cost,
+    )
+
+
+@router.get("/practical/export-pdf")
+def export_practical_finance_pdf(
+    request: Request,
+    period: Literal["today", "month"] = Query(default="today"),
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    reference_date: Optional[date] = Query(default=None),
+    current_user: User = Depends(require_permission("finance_sak", "view")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Cetak/ekspor PDF A4 Laporan Keuangan Praktis berbasis query penuh database & grafik tren."""
+    tenant_id = require_user_tenant_id(current_user)
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Data vendor / farm tidak ditemukan.",
+        )
+
+    can_view_cost = get_user_can_view_cost(db, current_user, "finance_sak")
+    scoped_branch: Optional[Branch] = None
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        scoped_branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = scoped_branch.public_id
+    else:
+        scoped_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
+
+    report = build_practical_finance_report(
+        db,
+        tenant_id,
+        period=period,
+        branch_public_id=scoped_branch_id,
+        branch_name=scoped_branch.name if scoped_branch is not None else None,
+        reference_date=reference_date,
+        can_view_cost=can_view_cost,
+    )
+    signer_info = resolve_tenant_signer(db, tenant_id, staff_user=current_user, tenant=tenant)
+    pdf_bytes = generate_practical_finance_a4_pdf(
+        report,
+        tenant=tenant,
+        branch=scoped_branch,
+        signer_info=signer_info,
+    )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="PRACTICAL_FINANCE_PDF_EXPORT",
+        entity_type="practical_finance_report",
+        entity_public_id=period,
+        after_data={
+            "period": period,
+            "branch_public_id": scoped_branch_id,
+            "bytes_len": len(pdf_bytes),
+        },
+        ip_address=client_ip(request),
+    )
+    db.commit()
+
+    date_suffix = utcnow().strftime("%Y%m%d")
+    filename = f"niatra-laporan-praktis-{period}-a4-{date_suffix}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
