@@ -1742,7 +1742,7 @@ export async function requestDevicePermission(
   try {
     const bridge = window.NiatraBridge
     if (isAndroidHybridApp() && typeof bridge?.requestPermission === 'function') {
-      const waiter = awaitNativePermissionCallback(key, 6500)
+      const waiter = awaitNativePermissionCallback(key, 20000)
       const raw = bridge.requestPermission(key)
       // Boolean true berarti launcher izin Android berhasil dijalankan (menunggu callback hasil user)
       if (raw === true) {
@@ -1904,9 +1904,9 @@ export async function runWaterfallDevicePermissions(options?: {
     )
     if (hasPendingAndroid) {
       try {
-        const batchWaiter = awaitNativePermissionCallback('all', 8000)
+        const batchWaiter = awaitNativePermissionCallback('all', 45000)
         const rawBatch = window.NiatraBridge.requestAllPermissions()
-        if (rawBatch === false) {
+        if (rawBatch === false || rawBatch === 'granted') {
           batchWaiter.cancel()
         } else if (typeof rawBatch === 'string' && rawBatch.trim().startsWith('{')) {
           batchWaiter.cancel()
