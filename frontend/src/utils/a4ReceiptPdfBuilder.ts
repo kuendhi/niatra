@@ -729,7 +729,11 @@ function drawSummaryAndNotes(
 
   const afterBoxesY = Math.max(y + infoBoxH, y + sumBoxH) + 14
   pdf.drawLine(x, afterBoxesY, x + pdf.contentW, afterBoxesY, BORDER_COLOR, 0.6)
-  const footWrapped = wrapPdfText(footerNote, pdf.contentW, 8.3)
+  const cleanFooter = sanitizeUniversalFooterNote(
+    footerNote,
+    'Terima kasih atas kepercayaan Anda.',
+  )
+  const footWrapped = wrapPdfText(cleanFooter, pdf.contentW, 8.3)
   let fy = afterBoxesY + 13
   for (const fl of footWrapped.slice(0, 2)) {
     pdf.drawText(x, fy, fl, { size: 8.3, rgb: TEXT_MUTED })
@@ -1325,7 +1329,10 @@ export async function buildRecurringInvoiceA4PdfBlob(
     y,
     summaryRows,
     [`Terbilang: ${terbilangRupiah(inv.grand_total)}`, ...payInfoLines],
-    company.receipt_footer_note || 'Dokumen diterbitkan secara elektronik oleh Niatra.',
+    sanitizeUniversalFooterNote(
+      company.receipt_footer_note,
+      'Dokumen diterbitkan secara elektronik oleh Niatra.',
+    ),
     pageLimit,
   )
 

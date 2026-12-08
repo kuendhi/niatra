@@ -62,7 +62,7 @@ from app.models import (
 )
 from app.models.tenant_setting import (
     DEFAULT_RECEIPT_FOOTER,
-    LEGACY_FISH_DOA_FOOTERS,
+    normalize_universal_receipt_footer,
 )
 from app.services.accounting_service import (
     ensure_tenant_coa,
@@ -1234,8 +1234,11 @@ def _migrate_universal_receipt_footer_defaults(db: Session) -> None:
     rows = db.execute(select(TenantSetting)).scalars().all()
     for row in rows:
         raw_note = (row.receipt_footer_note or "").strip()
-        if raw_note and raw_note.casefold() in LEGACY_FISH_DOA_FOOTERS:
-            row.receipt_footer_note = DEFAULT_RECEIPT_FOOTER
+        if not raw_note:
+            continue
+        normalized = normalize_universal_receipt_footer(raw_note)
+        if normalized is not None and normalized != raw_note:
+            row.receipt_footer_note = normalized or DEFAULT_RECEIPT_FOOTER
 
 
 def seed_initial_data(db: Session) -> None:

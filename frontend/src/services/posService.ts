@@ -16,6 +16,7 @@ import {
 } from '../utils/androidBridge'
 import { formatTanggalJamId } from '../utils/dateId'
 import { formatRupiah } from '../utils/formatters'
+import { sanitizeUniversalFooterNote } from '../utils/media'
 import type { ActivePaymentGatewaySummary, SignerInfoDto } from '../types/niatra'
 import {
   readTenantLocalCache,
@@ -455,15 +456,28 @@ function getPosBootstrapCacheKey(): string {
   }
 }
 
+function sanitizeCachedBootstrap(boot: PosBootstrapDto | null): PosBootstrapDto | null {
+  if (!boot?.settings) return boot
+  return {
+    ...boot,
+    settings: {
+      ...boot.settings,
+      receipt_footer_note: boot.settings.receipt_footer_note
+        ? sanitizeUniversalFooterNote(boot.settings.receipt_footer_note)
+        : boot.settings.receipt_footer_note,
+    },
+  }
+}
+
 export function getCachedPosBootstrap(): PosBootstrapDto | null {
   try {
     const raw = localStorage.getItem(getPosBootstrapCacheKey())
-    if (raw) return JSON.parse(raw) as PosBootstrapDto
+    if (raw) return sanitizeCachedBootstrap(JSON.parse(raw) as PosBootstrapDto)
   } catch {
     // Fallback ke mirror localOfflineStore
   }
   const mirrored = readTenantLocalCache<PosBootstrapDto>(null, 'pos_bootstrap', 'default')
-  return mirrored?.data ?? null
+  return sanitizeCachedBootstrap(mirrored?.data ?? null)
 }
 
 function saveCachedPosBootstrap(data: PosBootstrapDto): void {
@@ -590,7 +604,7 @@ function buildOfflinePosSaleDto(
       ? `${payload.shipping_provider}${buyerShippingCents > 0 ? ` (${formatRupiah(centsToDecimalString(buyerShippingCents))})` : ' (Gratis Ongkir)'}`
       : hasShipping
         ? 'Dikirim ke Pembeli'
-        : 'Ambil di Farm'
+        : 'Ambil di Tempat Usaha'
   const templateRaw =
     boot?.receipt_template_body ||
     'Halo {{nama_pelanggan}}, nota {{no_nota}} dari {{nama_farm}} sebesar {{total}} ({{tanggal}}). Pengiriman: {{info_kirim}}.'

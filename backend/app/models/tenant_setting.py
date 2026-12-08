@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Optional
@@ -9,6 +10,22 @@ from app.core.database import Base, _utcnow
 
 DEFAULT_RECEIPT_FOOTER = "Terima kasih atas kepercayaan Anda."
 
+_LEGACY_FISH_DOA_PATTERNS = (
+    re.compile(
+        r"garansi\s+ikan\s*(?:\(\s*doa\s*\))?\s*berlaku\s+sesuai\s+kesepakatan(?:\s+saat\s+pengiriman)?[.!]?",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"garansi\s*(?:\(\s*doa\s*\))?\s*berlaku\s+sesuai\s+kesepakatan(?:\s+saat\s+pengiriman)?[.!]?",
+        re.IGNORECASE,
+    ),
+    re.compile(r"garansi\s+ikan\b[^.\n]*[.!]?", re.IGNORECASE),
+    re.compile(
+        r"semoga\s+(?:ikan\s+)?koi\s+(?:selalu\s+)?sehat\s*(?:&|dan)\s*membawa\s+berkah[.!]?",
+        re.IGNORECASE,
+    ),
+)
+
 LEGACY_FISH_DOA_FOOTERS = frozenset(
     {
         "terima kasih. garansi ikan (doa) berlaku sesuai kesepakatan saat pengiriman.",
@@ -18,15 +35,19 @@ LEGACY_FISH_DOA_FOOTERS = frozenset(
 
 
 def normalize_universal_receipt_footer(note: Optional[str]) -> Optional[str]:
-    """Pastikan catatan bawah nota bawaan bersifat universal (hapus teks spesifik DOA ikan)."""
+    """Pastikan catatan bawah nota bersifat universal (hapus teks/frasa spesifik ikan/DOA/koi)."""
     if note is None:
         return None
     cleaned = note.strip()
     if not cleaned:
         return None
-    if cleaned.casefold() in LEGACY_FISH_DOA_FOOTERS:
+    stripped = cleaned
+    for pat in _LEGACY_FISH_DOA_PATTERNS:
+        stripped = pat.sub(" ", stripped)
+    stripped = re.sub(r"\s+", " ", stripped).strip()
+    if not stripped or re.fullmatch(r"terima\s+kasih[.!]?", stripped, re.IGNORECASE):
         return DEFAULT_RECEIPT_FOOTER
-    return cleaned
+    return stripped
 
 
 class TenantSetting(Base):

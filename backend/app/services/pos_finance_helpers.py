@@ -420,7 +420,7 @@ def render_whatsapp_receipt_text(
     elif shipping_provider:
         info_kirim = shipping_provider
     else:
-        info_kirim = "Ambil langsung di farm"
+        info_kirim = "Ambil langsung di tempat usaha"
 
     rendered = template_body
     replacements = {

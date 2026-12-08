@@ -23,7 +23,7 @@ const TEMPLATE_LABELS: Record<string, { label: string; desc: string }> = {
   },
   shipping_info: {
     label: 'Info Pengiriman / Resi',
-    desc: 'Detail keberangkatan koi via kereta, bus, atau kargo.',
+    desc: 'Detail pengiriman paket via ekspedisi, kurir, atau ambil di tempat.',
   },
   order_confirm: {
     label: 'Konfirmasi Pesanan',
@@ -43,11 +43,11 @@ const QUICK_VARIABLES = [
 function renderSamplePreview(text: string, farmName?: string | null): string {
   return text
     .replace(/\{\{nama_pelanggan\}\}/g, 'Bapak Hendra')
-    .replace(/\{\{nama_farm\}\}/g, farmName || 'Farm Koi Nusantara')
+    .replace(/\{\{nama_farm\}\}/g, farmName || 'Usaha Nusantara')
     .replace(/\{\{no_nota\}\}/g, 'NTR-202612-008')
     .replace(/\{\{total\}\}/g, 'Rp 1.850.000')
     .replace(/\{\{tanggal\}\}/g, '05 Des 2026')
-    .replace(/\{\{info_kirim\}\}/g, 'Kalog Express • Box Sedang Oksigen')
+    .replace(/\{\{info_kirim\}\}/g, 'Ekspedisi Terdaftar • Paket Rapi')
 }
 
 function channelLabel(ch: MessageChannel): string {

@@ -198,18 +198,24 @@ export function getBrandInitials(name?: string | null): string {
 
 export const DEFAULT_UNIVERSAL_RECEIPT_FOOTER = 'Terima kasih atas kepercayaan Anda.'
 
-const LEGACY_FISH_DOA_FOOTERS = new Set([
-  'terima kasih. garansi ikan (doa) berlaku sesuai kesepakatan saat pengiriman.',
-  'garansi ikan (doa) berlaku sesuai kesepakatan saat pengiriman.',
-])
+const LEGACY_FISH_DOA_REGEXES = [
+  /garansi\s+ikan\s*(?:\(\s*doa\s*\))?\s*berlaku\s+sesuai\s+kesepakatan(?:\s+saat\s+pengiriman)?[.!]?/gi,
+  /garansi\s*(?:\(\s*doa\s*\))?\s*berlaku\s+sesuai\s+kesepakatan(?:\s+saat\s+pengiriman)?[.!]?/gi,
+  /garansi\s+ikan\b[^.\n]*[.!]?/gi,
+  /semoga\s+(?:ikan\s+)?koi\s+(?:selalu\s+)?sehat\s*(?:&|dan)\s*membawa\s+berkah[.!]?/gi,
+]
 
 export function sanitizeUniversalFooterNote(
   note?: string | null,
   fallback = DEFAULT_UNIVERSAL_RECEIPT_FOOTER,
 ): string {
-  const clean = (note || '').trim()
+  let clean = (note || '').trim()
   if (!clean) return fallback
-  if (LEGACY_FISH_DOA_FOOTERS.has(clean.toLowerCase())) {
+  for (const pat of LEGACY_FISH_DOA_REGEXES) {
+    clean = clean.replace(pat, ' ')
+  }
+  clean = clean.replace(/\s+/g, ' ').trim()
+  if (!clean || /^terima\s+kasih[.!]?$/i.test(clean)) {
     return fallback
   }
   return clean
