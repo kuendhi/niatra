@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ensureDevicePermissionBeforeFeature,
   hasAndroidNativeSpeechBridge,
-  isRunningInsideNiatraApp,
-  openAndroidAppPermissionSettings,
+  requestDevicePermission,
   startAndroidSpeechRecognition,
   stopAndroidSpeechRecognition,
 } from '../utils/androidBridge'
@@ -67,6 +65,8 @@ interface VoiceMicButtonProps {
 const MAX_SILENT_RESTARTS = 20
 const RESTART_DELAY_MS = 140
 const ECHO_WINDOW_MS = 2500
+const MIC_DENIED_SHORT_MESSAGE =
+  'Izin mikrofon belum diizinkan. Izinkan akses mikrofon agar bisa merekam suara.'
 
 function normalizeSentence(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
@@ -139,7 +139,7 @@ function mapSpeechErrorToIndonesian(rawCode: string, fallback?: string): {
   const code = rawCode.toLowerCase()
   if (code === 'not-allowed' || code === 'service-not-allowed' || code.includes('permission')) {
     return {
-      message: 'Izin mikrofon belum dibuka. Aktifkan izin mikrofon di pengaturan HP/browser.',
+      message: MIC_DENIED_SHORT_MESSAGE,
       fatal: true,
     }
   }
@@ -345,11 +345,12 @@ export function VoiceMicButton({
           }
         },
         onError: (message, fatal) => {
+          const isPermissionMsg = /izin|permission|setelan|pengaturan/i.test(message || '')
           if (fatal) {
-            setErrorMessage(message)
+            setErrorMessage(isPermissionMsg ? MIC_DENIED_SHORT_MESSAGE : message)
             stopListening(false)
           } else if (message) {
-            setErrorMessage(message)
+            setErrorMessage(isPermissionMsg ? MIC_DENIED_SHORT_MESSAGE : message)
           }
         },
         onEnd: () => {
@@ -460,12 +461,9 @@ export function VoiceMicButton({
       return
     }
     setErrorMessage(null)
-    const micPerm = await ensureDevicePermissionBeforeFeature('microphone')
-    if (!micPerm.ok) {
-      setErrorMessage(
-        micPerm.message ||
-          'Izin mikrofon belum aktif. Izinkan Mikrofon HP saat diminta agar bisa mendikte transaksi.',
-      )
+    const micState = await requestDevicePermission('microphone')
+    if (micState === 'denied') {
+      setErrorMessage(MIC_DENIED_SHORT_MESSAGE)
       return
     }
     silentRestartsRef.current = 0
@@ -555,18 +553,9 @@ export function VoiceMicButton({
       ) : null}
 
       {errorMessage ? (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-[#B91C1C]">{errorMessage}</p>
-          {isRunningInsideNiatraApp() ? (
-            <button
-              type="button"
-              onClick={() => openAndroidAppPermissionSettings()}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#B91C1C]/30 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
-            >
-              Buka Pengaturan Izin HP
-            </button>
-          ) : null}
-        </div>
+        <p className="text-xs font-medium text-[#B91C1C]" role="alert">
+          {errorMessage}
+        </p>
       ) : null}
     </div>
   )

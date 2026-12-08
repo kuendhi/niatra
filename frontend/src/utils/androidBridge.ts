@@ -1533,8 +1533,7 @@ const PERMISSION_META: Record<
   microphone: {
     label: 'Mikrofon (Input Suara)',
     purpose: 'Catat transaksi, keterangan item, & catatan kuitansi lewat suara.',
-    guidance:
-      'Buka Setelan HP -> Aplikasi -> Niatra -> Izin -> aktifkan Mikrofon untuk dikte suara.',
+    guidance: 'Izin mikrofon belum diizinkan. Izinkan akses mikrofon agar bisa merekam suara.',
   },
   bluetooth: {
     label: 'Bluetooth (Printer Thermal)',
