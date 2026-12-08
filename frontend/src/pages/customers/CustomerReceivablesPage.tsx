@@ -36,6 +36,7 @@ export function CustomerReceivablesPage() {
   const canPayFinance = canAccess('finance_sak', 'create_edit')
 
   const [statusFilter, setStatusFilter] = useState<ReceivableFilterKey>('all')
+  const [branchFilter, setBranchFilter] = useState<string>('')
   const [search, setSearch] = useState('')
   const [data, setData] = useState<CustomerReceivablesResponseDto | null>(null)
   const [loading, setLoading] = useState(true)
@@ -53,6 +54,7 @@ export function CustomerReceivablesPage() {
       const res = await getCustomerReceivables({
         status: statusFilter,
         q: search.trim() || undefined,
+        branch_id: branchFilter || undefined,
       })
       setData(res)
     } catch (err) {
@@ -60,7 +62,7 @@ export function CustomerReceivablesPage() {
     } finally {
       setLoading(false)
     }
-  }, [canView, search, statusFilter])
+  }, [branchFilter, canView, search, statusFilter])
 
   useEffect(() => {
     void loadReceivables()
@@ -240,7 +242,7 @@ export function CustomerReceivablesPage() {
                     type="button"
                     data-testid={`receivables-filter-${chip.key}`}
                     onClick={() => setStatusFilter(chip.key)}
-                    className={`pond-chip anim-bounce-btn min-h-[36px] border px-3 text-[11px] font-bold ${
+                    className={`pond-chip anim-bounce-btn min-h-[38px] border px-3 text-[11px] font-bold ${
                       isSelected ? chip.active : chip.style
                     }`}
                   >
@@ -249,6 +251,37 @@ export function CustomerReceivablesPage() {
                 )
               })}
             </div>
+
+            {(data?.summary.available_branches?.length ?? 0) > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-soft)] pt-2">
+                <span className="text-[11px] font-extrabold text-[#063A5E]">Filter Outlet:</span>
+                <button
+                  type="button"
+                  onClick={() => setBranchFilter('')}
+                  className={`pond-chip min-h-[38px] border px-3 text-[11px] font-bold ${
+                    branchFilter === ''
+                      ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                      : 'border-[var(--border)] bg-[#EFF8FD] text-[#063A5E]'
+                  }`}
+                >
+                  Semua Outlet
+                </button>
+                {data?.summary.available_branches?.map((br) => (
+                  <button
+                    key={br.public_id}
+                    type="button"
+                    onClick={() => setBranchFilter(br.public_id)}
+                    className={`pond-chip min-h-[38px] border px-3 text-[11px] font-bold ${
+                      branchFilter === br.public_id
+                        ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                        : 'border-[var(--border)] bg-[#EFF8FD] text-[#063A5E]'
+                    }`}
+                  >
+                    {br.name}
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Daftar Rinci Piutang per Pelanggan */}
@@ -339,41 +372,61 @@ export function CustomerReceivablesPage() {
                       <p className="text-[10.5px] font-extrabold uppercase tracking-wide text-[#063A5E]">
                         Nota Belum Lunas &amp; Item Dibeli Waktu Itu
                       </p>
-                      {row.unpaid_invoices.map((inv) => (
-                        <div
-                          key={inv.public_id}
-                          className="flex flex-col gap-1 border-t border-[#E6F4FB] pt-1.5 first:border-t-0 first:pt-0"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-                            <span className="font-mono font-extrabold text-[#063A5E]">
-                              {inv.invoice_no}
-                              {inv.due_date ? ` · Tempo ${formatDueDateShort(inv.due_date)}` : ''}
-                              {inv.overdue_days > 0 ? ` (Lewat ${inv.overdue_days} hr)` : ''}
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-[#DC2626]">
-                                Sisa {formatRupiah(inv.remaining_debt)}
-                              </span>
-                              {canPayFinance && (
-                                <Link
-                                  to={`/app/finance/receivables/${inv.public_id}/pay`}
-                                  className="rounded-[6px] bg-[#0A6EBD] px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-[#085A9C]"
-                                >
-                                  Bayar
-                                </Link>
-                              )}
+                      {row.unpaid_invoices.map((inv) => {
+                        const srcType = inv.source_type || 'pos_sale'
+                        const srcLabel =
+                          srcType === 'customer_invoice'
+                            ? 'Tagihan'
+                            : srcType === 'recurring_income'
+                              ? 'Rutin'
+                              : 'POS'
+                        const payTarget =
+                          srcType === 'recurring_income'
+                            ? `/app/finance/recurring-invoices/${inv.public_id}/pay`
+                            : srcType === 'customer_invoice'
+                              ? '/app/finance/invoices'
+                              : `/app/finance/receivables/${inv.public_id}/pay`
+                        return (
+                          <div
+                            key={`${srcType}:${inv.public_id}`}
+                            className="flex flex-col gap-1 border-t border-[#E6F4FB] pt-1.5 first:border-t-0 first:pt-0"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="pond-chip bg-[#E6F4FB] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#0A6EBD]">
+                                  {srcLabel}
+                                </span>
+                                <span className="font-mono font-extrabold text-[#063A5E]">
+                                  {inv.invoice_no}
+                                  {inv.due_date ? ` · Tempo ${formatDueDateShort(inv.due_date)}` : ''}
+                                  {inv.overdue_days > 0 ? ` (Lewat ${inv.overdue_days} hr)` : ''}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-[#DC2626]">
+                                  Sisa {formatRupiah(inv.remaining_debt)}
+                                </span>
+                                {canPayFinance && (
+                                  <Link
+                                    to={payTarget}
+                                    className="inline-flex min-h-[32px] items-center rounded-[8px] bg-[#0A6EBD] px-2.5 text-[10.5px] font-extrabold text-white hover:bg-[#085A9C]"
+                                  >
+                                    Bayar
+                                  </Link>
+                                )}
+                              </div>
                             </div>
+                            {inv.items_summary.length > 0 && (
+                              <p className="text-[11px] font-semibold text-[#334E68]">
+                                Item:{' '}
+                                {inv.items_summary
+                                  .map((it) => `${it.item_name} (${it.qty} ${it.unit})`)
+                                  .join(', ')}
+                              </p>
+                            )}
                           </div>
-                          {inv.items_summary.length > 0 && (
-                            <p className="text-[11px] font-semibold text-[#334E68]">
-                              Item:{' '}
-                              {inv.items_summary
-                                .map((it) => `${it.item_name} (${it.qty} ${it.unit})`)
-                                .join(', ')}
-                            </p>
-                          )}
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
 
                     {/* 3 Aksi per List Pelanggan */}

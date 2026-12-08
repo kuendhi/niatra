@@ -227,6 +227,27 @@ export interface ReceivablesKolBreakdownItem {
   total_debt: string
 }
 
+export interface ReceivableBranchOptionDto {
+  public_id: string
+  name: string
+  is_main: boolean
+}
+
+export interface CustomerReceivablesGlobalFinancialsDto {
+  branch_public_id?: string | null
+  scope_label: string
+  global_sak_receivables_balance: string
+  global_sak_cash_bank_balance: string
+  global_total_receivables: string
+  global_total_collected: string
+  global_revenue_all_time: string
+  pos_unpaid_total: string
+  customer_invoice_unpaid_total: string
+  recurring_unpaid_total: string
+  walkin_unpaid_total: string
+  walkin_unpaid_count: number
+}
+
 export interface CustomerReceivablesSummary {
   paid_customers_count: number
   paid_total_value: string
@@ -235,6 +256,8 @@ export interface CustomerReceivablesSummary {
   overdue_customers_count: number
   overdue_total_value: string
   kol_breakdown: ReceivablesKolBreakdownItem[]
+  global_financials?: CustomerReceivablesGlobalFinancialsDto | null
+  available_branches?: ReceivableBranchOptionDto[]
 }
 
 export interface CustomerReceivableInvoiceItemSummaryDto {
@@ -247,6 +270,7 @@ export interface CustomerReceivableInvoiceItemSummaryDto {
 export interface CustomerReceivableInvoiceItemDto {
   public_id: string
   invoice_no: string
+  source_type?: 'pos_sale' | 'customer_invoice' | 'recurring_income' | string
   transaction_date: string
   due_date: string | null
   overdue_days: number
@@ -600,6 +624,7 @@ export async function getCustomerDetail(publicId: string): Promise<CustomerDetai
 export async function getCustomerReceivables(params?: {
   status?: 'all' | 'overdue' | 'kol_1_2' | 'kol_3_5' | 'active_debt'
   q?: string
+  branch_id?: string
 }): Promise<CustomerReceivablesResponseDto> {
   const filterCached = (): CustomerReceivablesResponseDto | null => {
     const cached = readCachedCustomerReceivables()
@@ -632,7 +657,8 @@ export async function getCustomerReceivables(params?: {
     if (fallback) return fallback
   }
 
-  const isDefaultQuery = !params?.q && (!params?.status || params.status === 'all')
+  const isDefaultQuery =
+    !params?.q && !params?.branch_id && (!params?.status || params.status === 'all')
   try {
     const res = await apiRequest<CustomerReceivablesResponseDto>(
       `/v1/customers/receivables${buildQuery(params || {})}`,

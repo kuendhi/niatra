@@ -439,6 +439,27 @@ class ReceivablesKolBreakdownItem(BaseModel):
     total_debt: Decimal
 
 
+class ReceivableBranchOption(BaseModel):
+    public_id: str
+    name: str
+    is_main: bool = False
+
+
+class CustomerReceivablesGlobalFinancials(BaseModel):
+    branch_public_id: Optional[str] = None
+    scope_label: str = "Semua Outlet / Vendor"
+    global_sak_receivables_balance: Decimal = Decimal("0.00")
+    global_sak_cash_bank_balance: Decimal = Decimal("0.00")
+    global_total_receivables: Decimal = Decimal("0.00")
+    global_total_collected: Decimal = Decimal("0.00")
+    global_revenue_all_time: Decimal = Decimal("0.00")
+    pos_unpaid_total: Decimal = Decimal("0.00")
+    customer_invoice_unpaid_total: Decimal = Decimal("0.00")
+    recurring_unpaid_total: Decimal = Decimal("0.00")
+    walkin_unpaid_total: Decimal = Decimal("0.00")
+    walkin_unpaid_count: int = 0
+
+
 class CustomerReceivablesSummary(BaseModel):
     paid_customers_count: int
     paid_total_value: Decimal
@@ -447,6 +468,8 @@ class CustomerReceivablesSummary(BaseModel):
     overdue_customers_count: int
     overdue_total_value: Decimal
     kol_breakdown: List[ReceivablesKolBreakdownItem] = []
+    global_financials: Optional[CustomerReceivablesGlobalFinancials] = None
+    available_branches: List[ReceivableBranchOption] = []
 
 
 class CustomerReceivableInvoiceItemSummary(BaseModel):
@@ -459,6 +482,7 @@ class CustomerReceivableInvoiceItemSummary(BaseModel):
 class CustomerReceivableInvoiceItem(BaseModel):
     public_id: str
     invoice_no: str
+    source_type: str = "pos_sale"
     transaction_date: datetime
     due_date: Optional[date] = None
     overdue_days: int = 0

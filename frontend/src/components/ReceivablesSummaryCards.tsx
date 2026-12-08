@@ -360,6 +360,72 @@ export function ReceivablesSummaryCards({
           </div>
         </div>
       </section>
+
+      {summary.global_financials && (
+        <section
+          data-testid="receivables-global-financials-panel"
+          className="pond-card border-[#2EC5E6]/55 bg-[#EFF8FD] p-3 lg:p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[13.5px] font-extrabold text-[#063A5E] lg:text-[15px]">
+                Sinkronisasi Keuangan Global Outlet / Vendor
+              </h2>
+              <p className="text-[11px] font-medium text-[#5B7A8C]">
+                Selaras dengan buku besar SAK, kas/bank, pemasukan &amp; seluruh piutang aktif.
+              </p>
+            </div>
+            <span className="pond-chip bg-[#D9F0FB] px-2.5 py-1 text-[10.5px] font-extrabold text-[#063A5E]">
+              {summary.global_financials.scope_label}
+            </span>
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-2 gap-[6px] lg:grid-cols-4 lg:gap-2.5">
+            <div className="rounded-[12px] border border-[#D6EBF7] bg-white px-2.5 py-2">
+              <p className="text-[10.5px] font-bold text-[#5B7A8C]">Kas &amp; Bank Global (1101+1102)</p>
+              <p className="mt-0.5 text-[13.5px] font-extrabold text-[#0A6EBD] lg:text-[15px]">
+                {formatRupiah(summary.global_financials.global_sak_cash_bank_balance)}
+              </p>
+            </div>
+            <div className="rounded-[12px] border border-[#D6EBF7] bg-white px-2.5 py-2">
+              <p className="text-[10.5px] font-bold text-[#5B7A8C]">Piutang Usaha SAK (1103)</p>
+              <p className="mt-0.5 text-[13.5px] font-extrabold text-[#063A5E] lg:text-[15px]">
+                {formatRupiah(summary.global_financials.global_sak_receivables_balance)}
+              </p>
+            </div>
+            <div className="rounded-[12px] border border-[#D6EBF7] bg-white px-2.5 py-2">
+              <p className="text-[10.5px] font-bold text-[#5B7A8C]">Pembayaran Masuk Global</p>
+              <p className="mt-0.5 text-[13.5px] font-extrabold text-[#0A6EBD] lg:text-[15px]">
+                {formatRupiah(summary.global_financials.global_total_collected)}
+              </p>
+            </div>
+            <div className="rounded-[12px] border border-[#D6EBF7] bg-white px-2.5 py-2">
+              <p className="text-[10.5px] font-bold text-[#5B7A8C]">Total Piutang Aktif Outlet</p>
+              <p className="mt-0.5 text-[13.5px] font-extrabold text-[#DC2626] lg:text-[15px]">
+                {formatRupiah(summary.global_financials.global_total_receivables)}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-2 flex flex-wrap gap-1.5 text-[10.5px] font-bold text-[#063A5E]">
+            <span className="pond-chip border border-[#D6EBF7] bg-white px-2.5 py-0.5">
+              POS: {formatRupiah(summary.global_financials.pos_unpaid_total)}
+            </span>
+            <span className="pond-chip border border-[#D6EBF7] bg-white px-2.5 py-0.5">
+              Tagihan/Kuitansi: {formatRupiah(summary.global_financials.customer_invoice_unpaid_total)}
+            </span>
+            <span className="pond-chip border border-[#D6EBF7] bg-white px-2.5 py-0.5">
+              Tagihan Rutin: {formatRupiah(summary.global_financials.recurring_unpaid_total)}
+            </span>
+            {Number(summary.global_financials.walkin_unpaid_total || 0) > 0 && (
+              <span className="pond-chip border border-[#D97706]/40 bg-[#FEF3C7] px-2.5 py-0.5 text-[#B45309]">
+                Walk-in ({summary.global_financials.walkin_unpaid_count} nota):{' '}
+                {formatRupiah(summary.global_financials.walkin_unpaid_total)}
+              </span>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   )
 }
