@@ -1,3 +1,4 @@
+import math
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -7,12 +8,17 @@ from sqlalchemy.orm import Session
 
 from app.models.core_operations import InventoryMovement
 from app.models.koi_item import KoiItem
+from app.models.master_item import MasterItem
 from app.models.pond_warehouse import PondWarehouse
 from app.services.addon_registry_service import (
     BRIDGE_POND_CULTIVATION,
     BRIDGE_WAREHOUSE,
     get_source_module_badge,
 )
+from app.services.master_item_import_service import normalize_item_name
+from app.services.security_utils import ensure_utc
+
+CRITICAL_STOCK_THRESHOLD = 10
 
 ZERO_MONEY = Decimal("0.00")
 MONEY_QUANT = Decimal("0.01")
@@ -429,3 +435,329 @@ def deduct_existing_stock_for_finance(
     )
     db.flush()
     return total_cost, None, target_wh_id, resolved_mod, resolved_ref, clean_name
+
+
+def compute_tenant_stock_cards(
+    db: Session,
+    tenant_id: str,
+    *,
+    branch_id: Optional[str] = None,
+    q: Optional[str] = None,
+    category: Optional[str] = None,
+    critical_only: bool = False,
+    can_view_cost: bool = True,
+    outlet_is_public_marketplace: bool = False,
+    page: int = 1,
+    page_size: int = 20,
+    paginate: bool = True,
+) -> Dict[str, Any]:
+    """
+    Hitung Kartu Stok & Gudang aktif tenant (termasuk fallback MasterItem & Katalog Koi)
+    dengan isolasi tenant_id & opsional branch_id serta guard HPP (Decimal 18,2).
+    """
+    clean_branch_id = branch_id.strip() if branch_id and branch_id.strip() else None
+
+    wh_rows = (
+        db.execute(select(PondWarehouse).where(PondWarehouse.tenant_id == tenant_id))
+        .scalars()
+        .all()
+    )
+    wh_by_id: Dict[int, PondWarehouse] = {w.id: w for w in wh_rows}
+    wh_by_pub: Dict[str, PondWarehouse] = {w.public_id: w for w in wh_rows}
+
+    master_rows = (
+        db.execute(
+            select(MasterItem).where(
+                MasterItem.tenant_id == tenant_id,
+                MasterItem.is_active.is_(True),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    master_by_norm: Dict[str, MasterItem] = {m.normalized_name: m for m in master_rows}
+
+    koi_stmt = select(KoiItem).where(
+        KoiItem.tenant_id == tenant_id,
+        KoiItem.deleted_at.is_(None),
+    )
+    if clean_branch_id:
+        koi_stmt = koi_stmt.where(KoiItem.branch_id == clean_branch_id)
+    koi_rows = db.execute(koi_stmt.order_by(KoiItem.name.asc(), KoiItem.id.asc())).scalars().all()
+
+    mov_stmt = select(InventoryMovement).where(InventoryMovement.tenant_id == tenant_id)
+    if clean_branch_id:
+        mov_stmt = mov_stmt.where(InventoryMovement.branch_id == clean_branch_id)
+    mov_rows = (
+        db.execute(mov_stmt.order_by(InventoryMovement.created_at.asc(), InventoryMovement.id.asc()))
+        .scalars()
+        .all()
+    )
+
+    koi_mov_stats: Dict[int, Dict[str, Any]] = {}
+    wh_mov_stats: Dict[str, Dict[str, Any]] = {}
+
+    for mov in mov_rows:
+        qty_val = max(0, int(mov.qty or 0))
+        mov_dt = ensure_utc(mov.created_at)
+        if mov.koi_item_id is not None:
+            km = koi_mov_stats.setdefault(
+                mov.koi_item_id,
+                {"total_in": 0, "total_out": 0, "last_movement_at": None},
+            )
+            if mov.movement_type in ("stock_in", "auto_in", "adjustment"):
+                km["total_in"] += qty_val
+            elif mov.movement_type == "sale_out":
+                km["total_out"] += qty_val
+            if mov_dt is not None:
+                km["last_movement_at"] = mov_dt
+            continue
+
+        disp_name, norm_name = normalize_item_name(mov.item_name)
+        if not norm_name:
+            continue
+        wm = wh_mov_stats.setdefault(
+            norm_name,
+            {
+                "display_name": disp_name,
+                "total_in": 0,
+                "total_out": 0,
+                "latest_cost": ZERO_MONEY,
+                "warehouse_id": mov.warehouse_id,
+                "branch_id": mov.branch_id,
+                "is_listed_online": bool(getattr(mov, "is_listed_online", True)),
+                "last_movement_at": mov_dt,
+            },
+        )
+        if mov.movement_type in ("stock_in", "auto_in", "adjustment"):
+            wm["total_in"] += qty_val
+        elif mov.movement_type == "sale_out":
+            wm["total_out"] += qty_val
+        cost_val = _to_money(mov.unit_cost)
+        if cost_val > ZERO_MONEY:
+            wm["latest_cost"] = cost_val
+        wm["display_name"] = disp_name
+        wm["warehouse_id"] = mov.warehouse_id
+        wm["branch_id"] = mov.branch_id
+        wm["is_listed_online"] = bool(getattr(mov, "is_listed_online", True))
+        if mov_dt is not None:
+            wm["last_movement_at"] = mov_dt
+
+    all_cards: List[Dict[str, Any]] = []
+    koi_norm_names: set = set()
+
+    for koi in koi_rows:
+        stock_qty = max(0, int(koi.stock_qty or 0))
+        if koi.status == "sold" and stock_qty <= 0:
+            continue
+        _, koi_norm = normalize_item_name(koi.name)
+        if koi_norm:
+            koi_norm_names.add(koi_norm)
+        km = koi_mov_stats.get(koi.id, {})
+        total_in = int(km.get("total_in", stock_qty) or stock_qty)
+        total_out = int(km.get("total_out", 0) or 0)
+        if total_in < stock_qty + total_out:
+            total_in = stock_qty + total_out
+        clean_var = (koi.variety or "").strip()
+        koi_category = f"Ikan Koi - {clean_var}" if clean_var else "Ikan Koi"
+        unit_hpp_dec = _to_money(koi.cost_price)
+        sell_price_dec = _to_money(koi.promo_price if koi.promo_price is not None else koi.sell_price)
+        inv_value_dec = (unit_hpp_dec * Decimal(stock_qty)).quantize(
+            MONEY_QUANT, rounding=ROUND_HALF_UP
+        )
+        wh_obj = wh_by_pub.get(koi.pond_id) if koi.pond_id else None
+        is_crit = stock_qty < CRITICAL_STOCK_THRESHOLD
+        stock_status = "habis" if stock_qty == 0 else ("kritis" if is_crit else "aman")
+        listed_flag = bool(koi.is_listed_online)
+        all_cards.append(
+            {
+                "public_id": f"koi:{koi.public_id}",
+                "source_kind": "koi_catalog",
+                "branch_id": koi.branch_id,
+                "warehouse_id": wh_obj.id if wh_obj is not None else None,
+                "warehouse_name": wh_obj.name if wh_obj is not None else "Katalog Kolam Koi",
+                "koi_item_id": koi.id,
+                "master_item_public_id": None,
+                "item_name": koi.name,
+                "category": koi_category,
+                "item_code": koi.sku,
+                "barcode": koi.barcode,
+                "barcode_format": koi.barcode_format,
+                "unit_label": "ekor",
+                "stock_qty": stock_qty,
+                "total_in": total_in,
+                "total_out": total_out,
+                "unit_hpp": unit_hpp_dec if can_view_cost else None,
+                "sell_price": sell_price_dec,
+                "inventory_value": inv_value_dec if can_view_cost else None,
+                "_raw_unit_hpp": unit_hpp_dec,
+                "_raw_inventory_value": inv_value_dec,
+                "is_critical": is_crit,
+                "stock_status": stock_status,
+                "is_listed_online": listed_flag,
+                "effective_marketplace_visible": bool(outlet_is_public_marketplace and listed_flag),
+                "last_movement_at": km.get("last_movement_at") or ensure_utc(koi.updated_at or koi.created_at),
+            }
+        )
+
+    all_non_koi_norms = sorted(set(wh_mov_stats.keys()) | set(master_by_norm.keys()))
+    for norm in all_non_koi_norms:
+        wm = wh_mov_stats.get(norm)
+        master = master_by_norm.get(norm)
+        if wm is None:
+            if norm in koi_norm_names:
+                continue
+            if master is None:
+                continue
+            if clean_branch_id and master.branch_id and master.branch_id != clean_branch_id:
+                continue
+            stock_qty = max(0, int(master.default_stock_qty or 0))
+            total_in = stock_qty
+            total_out = 0
+            unit_hpp_dec = _to_money(master.default_cost_price)
+            wh_id: Optional[int] = None
+            wh_name: Optional[str] = "Master Barang"
+            card_branch_id = master.branch_id or clean_branch_id
+            listed_flag = bool(getattr(master, "is_listed_online", True))
+            last_mov_at = ensure_utc(master.updated_at or master.created_at)
+        else:
+            total_in = int(wm["total_in"])
+            total_out = int(wm["total_out"])
+            stock_qty = max(0, total_in - total_out)
+            unit_hpp_dec = (
+                wm["latest_cost"]
+                if wm["latest_cost"] > ZERO_MONEY
+                else (_to_money(master.default_cost_price) if master is not None else ZERO_MONEY)
+            )
+            wh_id = wm["warehouse_id"]
+            wh_obj = wh_by_id.get(wh_id) if wh_id is not None else None
+            wh_name = wh_obj.name if wh_obj is not None else "Gudang Utama"
+            card_branch_id = wm["branch_id"]
+            listed_flag = (
+                bool(getattr(master, "is_listed_online", True))
+                if master is not None
+                else bool(wm["is_listed_online"])
+            )
+            last_mov_at = wm["last_movement_at"]
+
+        disp_name = master.name if master is not None else str(wm["display_name"])  # type: ignore[index]
+        cat_label = (
+            master.category.strip()
+            if master is not None and master.category and master.category.strip()
+            else "Umum"
+        )
+        unit_label = (
+            master.unit_label.strip()
+            if master is not None and master.unit_label and master.unit_label.strip()
+            else "pcs"
+        )
+        sell_price_dec = (
+            _to_money(master.default_sell_price) if master is not None else ZERO_MONEY
+        )
+        inv_value_dec = (unit_hpp_dec * Decimal(stock_qty)).quantize(
+            MONEY_QUANT, rounding=ROUND_HALF_UP
+        )
+        is_crit = stock_qty < CRITICAL_STOCK_THRESHOLD
+        stock_status = "habis" if stock_qty == 0 else ("kritis" if is_crit else "aman")
+        card_pub_id = (
+            f"master:{master.public_id}" if master is not None else f"mov:{norm[:40]}"
+        )
+
+        all_cards.append(
+            {
+                "public_id": card_pub_id,
+                "source_kind": "warehouse_master",
+                "branch_id": card_branch_id,
+                "warehouse_id": wh_id,
+                "warehouse_name": wh_name,
+                "koi_item_id": None,
+                "master_item_public_id": master.public_id if master is not None else None,
+                "item_name": disp_name,
+                "category": cat_label,
+                "item_code": master.item_code if master is not None else None,
+                "barcode": master.barcode if master is not None else None,
+                "barcode_format": master.barcode_format if master is not None else None,
+                "unit_label": unit_label,
+                "stock_qty": stock_qty,
+                "total_in": total_in,
+                "total_out": total_out,
+                "unit_hpp": unit_hpp_dec if can_view_cost else None,
+                "sell_price": sell_price_dec,
+                "inventory_value": inv_value_dec if can_view_cost else None,
+                "_raw_unit_hpp": unit_hpp_dec,
+                "_raw_inventory_value": inv_value_dec,
+                "is_critical": is_crit,
+                "stock_status": stock_status,
+                "is_listed_online": listed_flag,
+                "effective_marketplace_visible": bool(outlet_is_public_marketplace and listed_flag),
+                "last_movement_at": last_mov_at,
+            }
+        )
+
+    categories = sorted({str(c["category"]) for c in all_cards}, key=lambda s: s.lower())
+    critical_stock_count = sum(1 for c in all_cards if int(c["stock_qty"]) < CRITICAL_STOCK_THRESHOLD)
+
+    filtered = list(all_cards)
+    clean_cat = category.strip() if category and category.strip() else None
+    if clean_cat and clean_cat.lower() not in ("all", "semua"):
+        filtered = [c for c in filtered if str(c["category"]).lower() == clean_cat.lower()]
+
+    clean_q = q.strip().lower() if q and q.strip() else None
+    if clean_q:
+        filtered = [
+            c
+            for c in filtered
+            if clean_q in str(c["item_name"]).lower()
+            or clean_q in str(c["category"]).lower()
+            or (c["item_code"] and clean_q in str(c["item_code"]).lower())
+            or (c["barcode"] and clean_q in str(c["barcode"]).lower())
+            or (c["warehouse_name"] and clean_q in str(c["warehouse_name"]).lower())
+        ]
+
+    if critical_only:
+        filtered = [c for c in filtered if int(c["stock_qty"]) < CRITICAL_STOCK_THRESHOLD]
+
+    filtered.sort(
+        key=lambda c: (
+            str(c["category"]).lower(),
+            str(c["item_name"]).lower(),
+            str(c["public_id"]),
+        )
+    )
+
+    total = len(filtered)
+    total_stock_units = sum(int(c["stock_qty"]) for c in filtered)
+    total_inv_value_dec = sum(
+        (c["_raw_inventory_value"] for c in filtered), ZERO_MONEY
+    ).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+
+    if paginate:
+        safe_size = max(1, min(100, int(page_size)))
+        safe_page = max(1, int(page))
+        total_pages = max(1, math.ceil(total / safe_size))
+        offset = (safe_page - 1) * safe_size
+        paged_rows = filtered[offset : offset + safe_size]
+    else:
+        safe_size = max(1, total)
+        safe_page = 1
+        total_pages = 1
+        paged_rows = filtered
+
+    public_items: List[Dict[str, Any]] = []
+    for row in paged_rows:
+        item_copy = {k: v for k, v in row.items() if not k.startswith("_")}
+        public_items.append(item_copy)
+
+    return {
+        "items": public_items,
+        "total": total,
+        "page": safe_page,
+        "page_size": safe_size,
+        "total_pages": total_pages,
+        "categories": categories,
+        "critical_stock_count": critical_stock_count,
+        "total_stock_units": total_stock_units,
+        "total_inventory_value": total_inv_value_dec if can_view_cost else None,
+        "can_view_cost": can_view_cost,
+        "outlet_is_public_marketplace": outlet_is_public_marketplace,
+    }

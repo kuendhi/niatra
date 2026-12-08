@@ -1,4 +1,4 @@
-import { apiRequest } from './api'
+import { apiFetchBinaryBlob, apiRequest } from './api'
 import { notifyMasterItemsMutated } from './masterItemService'
 import {
   readCachedCustomerSuggestions,
@@ -6,6 +6,7 @@ import {
   writeCachedCustomerSuggestions,
 } from './customerService'
 import {
+  dispatchPdfToAndroidOrBrowser,
   enqueueAndroidOfflineAction,
   isAndroidHybridApp,
   isDeviceOffline,
@@ -258,6 +259,10 @@ export interface InventoryMovementDto {
   warehouse_name: string | null
   koi_item_id: number | null
   item_name: string
+  category?: string
+  unit_label?: string
+  current_stock_qty?: number | null
+  is_critical?: boolean
   movement_type: InventoryMovementType
   qty: number
   unit_cost: string | null
@@ -303,9 +308,55 @@ export interface BarcodeLookupResponseDto {
 export interface InventoryMovementListResponseDto {
   items: InventoryMovementDto[]
   total: number
+  page?: number
+  page_size?: number
+  total_pages?: number
+  categories?: string[]
+  critical_stock_count?: number
   can_view_cost: boolean
   missing_hpp_count?: number | null
   outlet_is_public_marketplace?: boolean
+}
+
+export interface InventoryStockCardItemDto {
+  public_id: string
+  source_kind: 'koi_catalog' | 'warehouse_master'
+  branch_id: string | null
+  warehouse_id: number | null
+  warehouse_name: string | null
+  koi_item_id: number | null
+  master_item_public_id: string | null
+  item_name: string
+  category: string
+  item_code: string | null
+  barcode: string | null
+  barcode_format: string | null
+  unit_label: string
+  stock_qty: number
+  total_in: number
+  total_out: number
+  unit_hpp: string | null
+  sell_price: string
+  inventory_value: string | null
+  is_critical: boolean
+  stock_status: 'aman' | 'kritis' | 'habis'
+  is_listed_online: boolean
+  effective_marketplace_visible: boolean
+  last_movement_at: string | null
+}
+
+export interface InventoryStockCardListResponseDto {
+  items: InventoryStockCardItemDto[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+  categories: string[]
+  critical_stock_count: number
+  total_stock_units: number
+  total_inventory_value: string | null
+  can_view_cost: boolean
+  outlet_is_public_marketplace: boolean
 }
 
 export interface InventoryStockInPayload {
@@ -313,6 +364,10 @@ export interface InventoryStockInPayload {
   warehouse_public_id?: string | null
   koi_item_public_id?: string | null
   item_name?: string | null
+  category?: string | null
+  unit_label?: string | null
+  item_code?: string | null
+  barcode?: string | null
   movement_type: 'stock_in' | 'adjustment'
   qty: number
   unit_cost: string
@@ -765,16 +820,94 @@ export async function getPosSaleDetail(publicId: string): Promise<PosSaleDto> {
 export async function getInventoryMovements(params?: {
   movement_type?: string
   warehouse_public_id?: string
+  branch_public_id?: string
+  q?: string
+  category?: string
+  critical_only?: boolean
   missing_hpp?: boolean
+  page?: number
+  page_size?: number
   limit?: number
 }): Promise<InventoryMovementListResponseDto> {
   const qs = new URLSearchParams()
   if (params?.movement_type) qs.set('movement_type', params.movement_type)
   if (params?.warehouse_public_id) qs.set('warehouse_public_id', params.warehouse_public_id)
+  if (params?.branch_public_id) qs.set('branch_public_id', params.branch_public_id)
+  if (params?.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params?.category && params.category.trim()) qs.set('category', params.category.trim())
+  if (params?.critical_only) qs.set('critical_only', 'true')
   if (params?.missing_hpp) qs.set('missing_hpp', 'true')
+  if (params?.page) qs.set('page', String(params.page))
+  if (params?.page_size) qs.set('page_size', String(params.page_size))
   if (params?.limit) qs.set('limit', String(params.limit))
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
   return apiRequest<InventoryMovementListResponseDto>(`/v1/inventory/movements${suffix}`)
+}
+
+export async function getInventoryStockCards(params?: {
+  branch_public_id?: string
+  q?: string
+  category?: string
+  critical_only?: boolean
+  page?: number
+  page_size?: number
+}): Promise<InventoryStockCardListResponseDto> {
+  const qs = new URLSearchParams()
+  if (params?.branch_public_id) qs.set('branch_public_id', params.branch_public_id)
+  if (params?.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params?.category && params.category.trim()) qs.set('category', params.category.trim())
+  if (params?.critical_only) qs.set('critical_only', 'true')
+  qs.set('page', String(params?.page ?? 1))
+  qs.set('page_size', String(params?.page_size ?? 20))
+  return apiRequest<InventoryStockCardListResponseDto>(`/v1/inventory/stock-cards?${qs.toString()}`)
+}
+
+export async function exportInventoryStockCardsPdf(params?: {
+  branch_public_id?: string
+  q?: string
+  category?: string
+  critical_only?: boolean
+}): Promise<'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'> {
+  if (isDeviceOffline()) {
+    throw new Error(
+      'Cetak PDF Stok membutuhkan koneksi internet untuk menarik data lengkap dari server.',
+    )
+  }
+  const qs = new URLSearchParams()
+  if (params?.branch_public_id) qs.set('branch_public_id', params.branch_public_id)
+  if (params?.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params?.category && params.category.trim()) qs.set('category', params.category.trim())
+  if (params?.critical_only) qs.set('critical_only', 'true')
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const { blob, filename, absoluteUrl } = await apiFetchBinaryBlob(
+    `/v1/inventory/stock-cards/export-pdf${suffix}`,
+    'niatra-laporan-stok-a4.pdf',
+  )
+  return dispatchPdfToAndroidOrBrowser(blob, absoluteUrl, filename)
+}
+
+export async function updateKoiItemQuick(
+  koiPublicId: string,
+  payload: {
+    cost_price?: string
+    barcode?: string | null
+    barcode_format?: string | null
+  },
+): Promise<unknown> {
+  return apiRequest<unknown>(`/v1/koi/${encodeURIComponent(koiPublicId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function toggleKoiOnlineQuick(
+  koiPublicId: string,
+  isListedOnline: boolean,
+): Promise<unknown> {
+  return apiRequest<unknown>(`/v1/koi/${encodeURIComponent(koiPublicId)}/toggle-online`, {
+    method: 'PATCH',
+    body: JSON.stringify({ is_listed_online: isListedOnline }),
+  })
 }
 
 export async function updateInventoryMovementHpp(

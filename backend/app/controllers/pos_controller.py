@@ -1,3 +1,4 @@
+import math
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
@@ -29,6 +30,8 @@ from app.schemas.pos_schema import (
     InventoryMovementUpdateBarcodeRequest,
     InventoryMovementUpdateHppRequest,
     InventoryMovementUpdateMarketplaceRequest,
+    InventoryStockCardItemResponse,
+    InventoryStockCardListResponse,
     InventoryStockInCreate,
     StockLookupItemResponse,
     StockLookupResponse,
@@ -70,7 +73,9 @@ from app.services.master_item_import_service import normalize_item_name
 from app.services.auto_item_registry_service import ensure_transaction_item_registered
 from app.services.customer_service import resolve_or_create_tenant_customer
 from app.services.entitlement_service import get_effective_permissions
+from app.services.inventory_pdf_service import generate_grouped_stock_cards_a4_pdf
 from app.services.inventory_service import (
+    compute_tenant_stock_cards,
     compute_warehouse_item_available_qty,
     get_or_create_default_warehouse,
     lookup_tenant_stock_items,
@@ -1350,16 +1355,46 @@ def _sync_item_marketplace_visibility(
 def list_inventory_movements(
     movement_type: Optional[str] = Query(default=None),
     warehouse_public_id: Optional[str] = Query(default=None),
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    q: Optional[str] = Query(default=None, max_length=120),
+    category: Optional[str] = Query(default=None, max_length=60),
+    critical_only: bool = Query(default=False),
     missing_hpp: bool = Query(default=False),
-    limit: int = Query(default=100, ge=1, le=500),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    limit: Optional[int] = Query(default=None, ge=1, le=500),
     current_user: User = Depends(require_permission("inventory", "view")),
     db: Session = Depends(get_db),
 ) -> InventoryMovementListResponse:
     tenant_id = require_user_tenant_id(current_user)
     can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
     outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        scoped_branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = scoped_branch.public_id
+
+    stock_summary = compute_tenant_stock_cards(
+        db,
+        tenant_id,
+        branch_id=scoped_branch_id,
+        can_view_cost=can_view_cost,
+        outlet_is_public_marketplace=outlet_public,
+        paginate=False,
+    )
+    koi_card_map: Dict[int, Dict[str, object]] = {}
+    norm_card_map: Dict[str, Dict[str, object]] = {}
+    for card in stock_summary["items"]:
+        if card.get("koi_item_id") is not None:
+            koi_card_map[int(card["koi_item_id"])] = card
+        else:
+            _, c_norm = normalize_item_name(str(card["item_name"]))
+            if c_norm:
+                norm_card_map[c_norm] = card
 
     stmt = select(InventoryMovement).where(InventoryMovement.tenant_id == tenant_id)
+    if scoped_branch_id:
+        stmt = stmt.where(InventoryMovement.branch_id == scoped_branch_id)
     if movement_type in ("auto_in", "stock_in", "sale_out", "adjustment"):
         stmt = stmt.where(InventoryMovement.movement_type == movement_type)
     if warehouse_public_id:
@@ -1369,12 +1404,8 @@ def list_inventory_movements(
     if missing_hpp and can_view_cost:
         stmt = stmt.where(InventoryMovement.unit_cost <= ZERO_MONEY)
 
-    rows = (
-        db.execute(
-            stmt.order_by(InventoryMovement.created_at.desc(), InventoryMovement.id.desc()).limit(
-                limit
-            )
-        )
+    raw_rows = (
+        db.execute(stmt.order_by(InventoryMovement.created_at.desc(), InventoryMovement.id.desc()))
         .scalars()
         .all()
     )
@@ -1384,26 +1415,65 @@ def list_inventory_movements(
         .all()
     )
     wh_names: Dict[int, str] = {w.id: w.name for w in wh_rows}
-    koi_bc_map, master_bc_map = resolve_movement_barcodes(db, tenant_id, rows)
+    koi_bc_map, master_bc_map = resolve_movement_barcodes(db, tenant_id, raw_rows)
 
-    items = []
-    for r in rows:
+    clean_q = q.strip().lower() if q and q.strip() else None
+    clean_cat = category.strip().lower() if category and category.strip() else None
+
+    filtered_items: List[InventoryMovementResponse] = []
+    for r in raw_rows:
         bc: Optional[str] = None
         bfmt: Optional[str] = None
-        if r.koi_item_id is not None and r.koi_item_id in koi_bc_map:
-            bc, bfmt = koi_bc_map[r.koi_item_id]
+        card_info: Optional[Dict[str, object]] = None
+        if r.koi_item_id is not None:
+            card_info = koi_card_map.get(r.koi_item_id)
+            if r.koi_item_id in koi_bc_map:
+                bc, bfmt = koi_bc_map[r.koi_item_id]
         else:
             norm_n = normalize_item_name(r.item_name)[1]
+            card_info = norm_card_map.get(norm_n)
             if norm_n in master_bc_map:
                 bc, bfmt = master_bc_map[norm_n]
-        items.append(
+
+        item_cat = str(card_info["category"]) if card_info is not None else "Umum"
+        item_unit = str(card_info["unit_label"]) if card_info is not None else "pcs"
+        curr_qty = (
+            int(card_info["stock_qty"])  # type: ignore[arg-type]
+            if card_info is not None and card_info.get("stock_qty") is not None
+            else None
+        )
+        is_crit = bool(card_info["is_critical"]) if card_info is not None else False
+        wh_label = wh_names.get(r.warehouse_id)
+
+        if clean_cat and clean_cat not in ("all", "semua") and item_cat.lower() != clean_cat:
+            continue
+        if critical_only and not is_crit:
+            continue
+        if clean_q:
+            hay = " ".join(
+                [
+                    r.item_name or "",
+                    item_cat,
+                    bc or "",
+                    wh_label or "",
+                    r.notes or "",
+                ]
+            ).lower()
+            if clean_q not in hay:
+                continue
+
+        filtered_items.append(
             InventoryMovementResponse(
                 public_id=r.public_id,
                 branch_id=r.branch_id,
                 warehouse_id=r.warehouse_id,
-                warehouse_name=wh_names.get(r.warehouse_id),
+                warehouse_name=wh_label,
                 koi_item_id=r.koi_item_id,
                 item_name=r.item_name,
+                category=item_cat,
+                unit_label=item_unit,
+                current_stock_qty=curr_qty,
+                is_critical=is_crit,
                 movement_type=r.movement_type,  # type: ignore[arg-type]
                 qty=r.qty,
                 unit_cost=r.unit_cost if can_view_cost else None,
@@ -1422,6 +1492,20 @@ def list_inventory_movements(
                 created_at=ensure_utc(r.created_at) or utcnow(),
             )
         )
+
+    total = len(filtered_items)
+    if limit is not None:
+        eff_page = 1
+        eff_size = limit
+        total_pages = 1
+        paged_items = filtered_items[:limit]
+    else:
+        eff_page = page
+        eff_size = page_size
+        total_pages = max(1, math.ceil(total / eff_size))
+        offset = (eff_page - 1) * eff_size
+        paged_items = filtered_items[offset : offset + eff_size]
+
     missing_hpp_count: Optional[int] = None
     if can_view_cost:
         missing_hpp_count = int(
@@ -1434,11 +1518,144 @@ def list_inventory_movements(
         )
 
     return InventoryMovementListResponse(
-        items=items,
-        total=len(items),
+        items=paged_items,
+        total=total,
+        page=eff_page,
+        page_size=eff_size,
+        total_pages=total_pages,
+        categories=list(stock_summary["categories"]),
+        critical_stock_count=int(stock_summary["critical_stock_count"]),
         can_view_cost=can_view_cost,
         missing_hpp_count=missing_hpp_count,
         outlet_is_public_marketplace=outlet_public,
+    )
+
+
+@router.get("/inventory/stock-cards", response_model=InventoryStockCardListResponse)
+def list_inventory_stock_cards(
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    q: Optional[str] = Query(default=None, max_length=120),
+    category: Optional[str] = Query(default=None, max_length=60),
+    critical_only: bool = Query(default=False),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(require_permission("inventory", "view")),
+    db: Session = Depends(get_db),
+) -> InventoryStockCardListResponse:
+    """Daftar Kartu Stok & Saldo Gudang aktif per item dengan pencarian, kelompok kategori, & hitung stok kritis (<10)."""
+    tenant_id = require_user_tenant_id(current_user)
+    can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        scoped_branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = scoped_branch.public_id
+
+    data = compute_tenant_stock_cards(
+        db,
+        tenant_id,
+        branch_id=scoped_branch_id,
+        q=q,
+        category=category,
+        critical_only=critical_only,
+        can_view_cost=can_view_cost,
+        outlet_is_public_marketplace=outlet_public,
+        page=page,
+        page_size=page_size,
+        paginate=True,
+    )
+    return InventoryStockCardListResponse(
+        items=[InventoryStockCardItemResponse(**row) for row in data["items"]],
+        total=int(data["total"]),
+        page=int(data["page"]),
+        page_size=int(data["page_size"]),
+        total_pages=int(data["total_pages"]),
+        categories=list(data["categories"]),
+        critical_stock_count=int(data["critical_stock_count"]),
+        total_stock_units=int(data["total_stock_units"]),
+        total_inventory_value=data["total_inventory_value"],
+        can_view_cost=can_view_cost,
+        outlet_is_public_marketplace=outlet_public,
+    )
+
+
+@router.get("/inventory/stock-cards/export-pdf")
+def export_inventory_stock_cards_pdf(
+    request: Request,
+    branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    q: Optional[str] = Query(default=None, max_length=120),
+    category: Optional[str] = Query(default=None, max_length=60),
+    critical_only: bool = Query(default=False),
+    current_user: User = Depends(require_permission("inventory", "view")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Ekspor PDF ukuran A4 Laporan Kartu Stok & Gudang terkelompok seluruh item aktif (tanpa batas halaman)."""
+    tenant_id = require_user_tenant_id(current_user)
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Data vendor / farm tidak ditemukan.",
+        )
+
+    can_view_cost = get_user_can_view_cost(db, current_user, "inventory")
+    outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+    scoped_branch: Optional[Branch] = None
+    scoped_branch_id: Optional[str] = None
+    if branch_public_id and branch_public_id.strip():
+        scoped_branch = resolve_tenant_branch(db, tenant_id, current_user, branch_public_id.strip())
+        scoped_branch_id = scoped_branch.public_id
+    else:
+        scoped_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
+
+    full_stock_data = compute_tenant_stock_cards(
+        db,
+        tenant_id,
+        branch_id=scoped_branch_id,
+        q=q,
+        category=category,
+        critical_only=critical_only,
+        can_view_cost=can_view_cost,
+        outlet_is_public_marketplace=outlet_public,
+        paginate=False,
+    )
+    signer_info = resolve_tenant_signer(db, tenant_id, staff_user=current_user, tenant=tenant)
+    pdf_bytes = generate_grouped_stock_cards_a4_pdf(
+        full_stock_data,
+        tenant=tenant,
+        branch=scoped_branch,
+        category_filter=category,
+        search_query=q,
+        critical_only=critical_only,
+        signer_info=signer_info,
+    )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="INVENTORY_STOCK_PDF_EXPORT",
+        entity_type="inventory_stock_report",
+        entity_public_id=scoped_branch_id or "all_branches",
+        after_data={
+            "total_items": int(full_stock_data["total"]),
+            "critical_stock_count": int(full_stock_data["critical_stock_count"]),
+            "bytes_len": len(pdf_bytes),
+        },
+        ip_address=client_ip(request),
+    )
+    db.commit()
+
+    date_suffix = utcnow().strftime("%Y%m%d")
+    filename = f"niatra-laporan-stok-a4-{date_suffix}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -1728,12 +1945,12 @@ def create_manual_stock_in(
         if koi_row.status == "sold" and koi_row.stock_qty > 0:
             koi_row.status = "available"
 
-    item_name = (
+    raw_item_name = (
         payload.item_name.strip()
         if payload.item_name
         else (koi_row.name if koi_row is not None else "")
     )
-    if not item_name:
+    if not raw_item_name:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Nama barang atau item katalog wajib diisi.",
@@ -1759,6 +1976,47 @@ def create_manual_stock_in(
 
     item_listed_online = True if payload.is_listed_online is None else bool(payload.is_listed_online)
     outlet_public = _is_tenant_marketplace_public(db, tenant_id)
+
+    item_name = raw_item_name
+    item_cat_label = (payload.category or "").strip() or "Umum"
+    item_unit_label = (payload.unit_label or "").strip()[:30] or "pcs"
+    if koi_row is None:
+        reg_manual = ensure_transaction_item_registered(
+            db,
+            tenant_id=tenant_id,
+            branch_id=branch.public_id,
+            item_name=raw_item_name,
+            item_code=payload.item_code,
+            barcode=payload.barcode,
+            category=item_cat_label,
+            unit_label=item_unit_label,
+            cost_price=unit_cost,
+            sell_price=ZERO_MONEY,
+            source_tag="manual_stock",
+            warehouse=target_wh,
+            warehouse_movement_handled=True,
+            reference_type="manual_stock",
+            qty=payload.qty,
+            is_listed_online=item_listed_online,
+        )
+        item_name = str(reg_manual.get("canonical_name") or raw_item_name)[:150]
+        if unit_cost > ZERO_MONEY:
+            _, norm_manual = normalize_item_name(item_name)
+            if norm_manual:
+                master_manual = db.execute(
+                    select(MasterItem).where(
+                        MasterItem.tenant_id == tenant_id,
+                        MasterItem.normalized_name == norm_manual,
+                    )
+                ).scalar_one_or_none()
+                if master_manual is not None:
+                    item_cat_label = master_manual.category or item_cat_label
+                    item_unit_label = master_manual.unit_label or item_unit_label
+                    if to_decimal(master_manual.default_cost_price) <= ZERO_MONEY:
+                        master_manual.default_cost_price = unit_cost
+    else:
+        item_cat_label = f"Ikan Koi - {koi_row.variety}" if koi_row.variety else "Ikan Koi"
+        item_unit_label = "ekor"
 
     movement = InventoryMovement(
         tenant_id=tenant_id,
@@ -1837,6 +2095,8 @@ def create_manual_stock_in(
         warehouse_name=target_wh.name,
         koi_item_id=movement.koi_item_id,
         item_name=movement.item_name,
+        category=item_cat_label,
+        unit_label=item_unit_label,
         movement_type=movement.movement_type,  # type: ignore[arg-type]
         qty=movement.qty,
         unit_cost=movement.unit_cost if can_view_cost else None,

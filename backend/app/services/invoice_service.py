@@ -455,38 +455,43 @@ def _resolve_warehouse_and_process_item(
         )
         return inv_item, ZERO_MONEY, cogs_total
 
-    # Item barang belum ada / stok kosong di gudang -> otomatis buat aset gudang baru + catat keluar
-    asset_cost_total = _q2(unit_cost * qty)
-    src_ref = f"inv_asset:{canonical_name.lower()[:40]}"[:64]
-    db.add(
-        InventoryMovement(
-            tenant_id=tenant_id,
-            branch_id=branch_id,
-            warehouse_id=default_wh.id,
-            koi_item_id=None,
-            item_name=canonical_name,
-            movement_type="auto_in",
-            qty=qty_int,
-            unit_cost=unit_cost,
-            total_cost=asset_cost_total,
-            reference_type="customer_invoice_asset",
-            reference_id=invoice_public_id,
-            source_module=BRIDGE_WAREHOUSE,
-            source_ref_id=src_ref,
-            notes=f"Aset gudang otomatis dari tagihan {invoice_no}"[:255],
+    # Item barang belum ada atau stok kurang -> pakai stok gudang yang ada dulu + catat auto_in selisih
+    shortfall_qty = qty_int - available_qty if available_qty > 0 else qty_int
+    asset_cost_total = _q2(unit_cost * Decimal(shortfall_qty))
+    eff_out_cost = latest_cost if (available_qty > 0 and latest_cost > ZERO_MONEY) else unit_cost
+    cogs_total = _q2(eff_out_cost * qty)
+    src_ref = matched_ref or f"inv_asset:{canonical_name.lower()[:40]}"[:64]
+    target_wh_id = matched_wh_id if (available_qty > 0 and matched_wh_id is not None) else default_wh.id
+    if shortfall_qty > 0:
+        db.add(
+            InventoryMovement(
+                tenant_id=tenant_id,
+                branch_id=branch_id,
+                warehouse_id=target_wh_id,
+                koi_item_id=None,
+                item_name=canonical_name,
+                movement_type="auto_in",
+                qty=shortfall_qty,
+                unit_cost=unit_cost,
+                total_cost=asset_cost_total,
+                reference_type="customer_invoice_asset",
+                reference_id=invoice_public_id,
+                source_module=BRIDGE_WAREHOUSE,
+                source_ref_id=src_ref,
+                notes=f"Aset gudang otomatis dari tagihan {invoice_no}"[:255],
+            )
         )
-    )
     db.add(
         InventoryMovement(
             tenant_id=tenant_id,
             branch_id=branch_id,
-            warehouse_id=default_wh.id,
+            warehouse_id=target_wh_id,
             koi_item_id=None,
             item_name=canonical_name,
             movement_type="sale_out",
             qty=qty_int,
-            unit_cost=unit_cost,
-            total_cost=asset_cost_total,
+            unit_cost=eff_out_cost,
+            total_cost=cogs_total,
             reference_type="customer_invoice",
             reference_id=invoice_public_id,
             source_module=BRIDGE_WAREHOUSE,
@@ -508,7 +513,7 @@ def _resolve_warehouse_and_process_item(
         source_module=BRIDGE_WAREHOUSE,
         source_ref_id=src_ref,
     )
-    return inv_item, asset_cost_total, asset_cost_total
+    return inv_item, asset_cost_total, cogs_total
 
 
 def _post_customer_invoice_issue_journal(

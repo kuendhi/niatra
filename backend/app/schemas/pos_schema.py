@@ -334,6 +334,10 @@ class InventoryStockInCreate(BaseModel):
     koi_item_public_id: Optional[str] = Field(default=None, max_length=36)
     koi_item_id: Optional[int] = Field(default=None, ge=1)
     item_name: Optional[str] = Field(default=None, min_length=1, max_length=150)
+    category: Optional[str] = Field(default=None, max_length=60)
+    unit_label: Optional[str] = Field(default=None, max_length=30)
+    item_code: Optional[str] = Field(default=None, max_length=60)
+    barcode: Optional[str] = Field(default=None, max_length=80)
     movement_type: ManualStockMovementType = "stock_in"
     qty: int = Field(..., ge=1, le=100000)
     unit_cost: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
@@ -368,6 +372,10 @@ class InventoryMovementResponse(BaseModel):
     warehouse_name: Optional[str]
     koi_item_id: Optional[int]
     item_name: str
+    category: str = "Umum"
+    unit_label: str = "pcs"
+    current_stock_qty: Optional[int] = None
+    is_critical: bool = False
     movement_type: InventoryMovementType
     qty: int
     unit_cost: Optional[Decimal]
@@ -387,8 +395,54 @@ class InventoryMovementResponse(BaseModel):
 class InventoryMovementListResponse(BaseModel):
     items: List[InventoryMovementResponse]
     total: int
+    page: int = 1
+    page_size: int = 20
+    total_pages: int = 1
+    categories: List[str] = Field(default_factory=list)
+    critical_stock_count: int = 0
     can_view_cost: bool
     missing_hpp_count: Optional[int] = None
+    outlet_is_public_marketplace: bool = False
+
+
+class InventoryStockCardItemResponse(BaseModel):
+    public_id: str
+    source_kind: Literal["koi_catalog", "warehouse_master"]
+    branch_id: Optional[str] = None
+    warehouse_id: Optional[int] = None
+    warehouse_name: Optional[str] = None
+    koi_item_id: Optional[int] = None
+    master_item_public_id: Optional[str] = None
+    item_name: str
+    category: str
+    item_code: Optional[str] = None
+    barcode: Optional[str] = None
+    barcode_format: Optional[str] = None
+    unit_label: str
+    stock_qty: int
+    total_in: int
+    total_out: int
+    unit_hpp: Optional[Decimal] = None
+    sell_price: Decimal
+    inventory_value: Optional[Decimal] = None
+    is_critical: bool
+    stock_status: Literal["aman", "kritis", "habis"]
+    is_listed_online: bool = True
+    effective_marketplace_visible: bool = False
+    last_movement_at: Optional[datetime] = None
+
+
+class InventoryStockCardListResponse(BaseModel):
+    items: List[InventoryStockCardItemResponse]
+    total: int
+    page: int = 1
+    page_size: int = 20
+    total_pages: int = 1
+    categories: List[str] = Field(default_factory=list)
+    critical_stock_count: int = 0
+    total_stock_units: int = 0
+    total_inventory_value: Optional[Decimal] = None
+    can_view_cost: bool
     outlet_is_public_marketplace: bool = False
 
 
