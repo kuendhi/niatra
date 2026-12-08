@@ -286,6 +286,7 @@ export interface CustomerReceivableDetailRowDto {
   company_name: string | null
   phone: string | null
   address: string | null
+  total_orders?: number
   total_debt: string
   total_spent: string
   total_paid: string
@@ -305,6 +306,9 @@ export interface CustomerReceivablesResponseDto {
   signer_info?: SignerInfoDto | null
   items: CustomerReceivableDetailRowDto[]
   total: number
+  page?: number
+  page_size?: number
+  total_pages?: number
   is_cached_offline?: boolean
   cached_at?: number | null
 }
@@ -625,13 +629,18 @@ export async function getCustomerReceivables(params?: {
   status?: 'all' | 'overdue' | 'kol_1_2' | 'kol_3_5' | 'active_debt'
   q?: string
   branch_id?: string
+  page?: number
+  page_size?: number
 }): Promise<CustomerReceivablesResponseDto> {
+  const page = Math.max(1, params?.page || 1)
+  const pageSize = Math.max(1, params?.page_size || 20)
+
   const filterCached = (): CustomerReceivablesResponseDto | null => {
     const cached = readCachedCustomerReceivables()
     if (!cached?.data) return null
     const statusFilter = params?.status || 'all'
     const kw = (params?.q || '').trim().toLowerCase()
-    const items = cached.data.items.filter((row) => {
+    const filtered = cached.data.items.filter((row) => {
       const overdue = Number(row.max_overdue_days || 0)
       if (statusFilter === 'overdue' && overdue <= 0) return false
       if (statusFilter === 'kol_1_2' && !(overdue >= 1 && overdue <= 30)) return false
@@ -643,10 +652,17 @@ export async function getCustomerReceivables(params?: {
       }
       return true
     })
+    const totalCount = filtered.length
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
+    const safePage = Math.min(page, totalPages)
+    const startIdx = (safePage - 1) * pageSize
     return {
       ...cached.data,
-      items,
-      total: items.length,
+      items: filtered.slice(startIdx, startIdx + pageSize),
+      total: totalCount,
+      page: safePage,
+      page_size: pageSize,
+      total_pages: totalPages,
       is_cached_offline: true,
       cached_at: cached.updated_at || Date.now(),
     }
@@ -658,7 +674,11 @@ export async function getCustomerReceivables(params?: {
   }
 
   const isDefaultQuery =
-    !params?.q && !params?.branch_id && (!params?.status || params.status === 'all')
+    !params?.q &&
+    !params?.branch_id &&
+    (!params?.status || params.status === 'all') &&
+    page === 1 &&
+    pageSize === 20
   try {
     const res = await apiRequest<CustomerReceivablesResponseDto>(
       `/v1/customers/receivables${buildQuery(params || {})}`,

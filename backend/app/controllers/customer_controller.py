@@ -612,6 +612,8 @@ def get_customer_receivables_overview(
     status_filter: str = Query(default="all", alias="status"),
     q: Optional[str] = Query(default=None, max_length=100),
     branch_id: Optional[str] = Query(default=None, max_length=36),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=200),
     current_user: User = Depends(_require_customer_permission("view")),
     db: Session = Depends(get_db),
 ) -> CustomerReceivablesResponse:
@@ -1133,6 +1135,7 @@ def get_customer_receivables_overview(
                 company_name=cust.company_name,
                 phone=cust.whatsapp,
                 address=cust.address,
+                total_orders=cr.total_orders,
                 total_debt=cr.total_debt,
                 total_spent=cr.total_spent,
                 total_paid=cr.total_paid,
@@ -1180,6 +1183,12 @@ def get_customer_receivables_overview(
         else f"Semua Outlet ({tenant.name})" if tenant is not None else "Semua Outlet / Vendor"
     )
 
+    total_debtors = len(debtor_rows)
+    total_pages = max(1, (total_debtors + page_size - 1) // page_size)
+    safe_page = min(page, total_pages)
+    start_idx = (safe_page - 1) * page_size
+    paged_rows = debtor_rows[start_idx : start_idx + page_size]
+
     return CustomerReceivablesResponse(
         summary=CustomerReceivablesSummary(
             paid_customers_count=paid_customers_count,
@@ -1220,8 +1229,11 @@ def get_customer_receivables_overview(
         ),
         vendor_info=_build_vendor_info_for_customer_module(tenant, main_branch),
         signer_info=overview_signer,
-        items=debtor_rows,
-        total=len(debtor_rows),
+        items=paged_rows,
+        total=total_debtors,
+        page=safe_page,
+        page_size=page_size,
+        total_pages=total_pages,
     )
 
 

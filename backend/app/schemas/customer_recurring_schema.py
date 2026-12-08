@@ -498,6 +498,7 @@ class CustomerReceivableDetailRow(BaseModel):
     company_name: Optional[str] = None
     phone: Optional[str] = None
     address: Optional[str] = None
+    total_orders: int = 0
     total_debt: Decimal
     total_spent: Decimal
     total_paid: Decimal
@@ -517,3 +518,6 @@ class CustomerReceivablesResponse(BaseModel):
     signer_info: Optional[SignerInfoResponse] = None
     items: List[CustomerReceivableDetailRow] = []
     total: int = 0
+    page: int = 1
+    page_size: int = 20
+    total_pages: int = 1

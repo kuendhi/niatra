@@ -244,6 +244,14 @@ export function CustomerDetailPage() {
   }, [loadDetail])
 
   useEffect(() => {
+    if (!detail || location.hash !== '#riwayat') return
+    const el = document.getElementById('riwayat')
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [detail, location.hash])
+
+  useEffect(() => {
     if (!canView || !publicId) return
     const handleReload = () => {
       void loadDetail()
@@ -1005,7 +1013,7 @@ export function CustomerDetailPage() {
               )}
 
               {/* Blok Riwayat Transaksi POS */}
-              <section className="pond-card flex flex-col gap-2 p-[8px] sm:p-3 lg:p-4">
+              <section id="riwayat" className="pond-card flex flex-col gap-2 p-[8px] sm:p-3 lg:p-4">
                 <h2 className="pond-h2 text-[var(--blue-navy-text)]">
                   Riwayat Transaksi POS ({detail.pos_sales.length})
                 </h2>
