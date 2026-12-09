@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { VoiceIncomeAgentModal } from './VoiceIncomeAgentModal'
 import { VoiceSaleAgentModal } from './VoiceSaleAgentModal'
+import { getVoiceIncomeStatus } from '../../services/aiVoiceIncomeService'
 import {
   getVoiceSaleStatus,
   type VoiceSaleStatusResponseDto,
@@ -74,6 +76,51 @@ function ExpenseWizardIcon() {
   )
 }
 
+function CircularRedMicButton({
+  onClick,
+  testId,
+  ariaLabel,
+  title,
+}: {
+  onClick: () => void
+  testId: string
+  ariaLabel: string
+  title: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testId}
+      aria-label={ariaLabel}
+      title={title}
+      className="anim-bounce-btn group relative flex h-[54px] w-[54px] shrink-0 flex-col items-center justify-center rounded-full border-2 border-[#FCA5A5]/80 bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] text-white shadow-[0_6px_14px_rgba(220,38,38,0.34),inset_0_2px_3px_rgba(255,255,255,0.45),inset_0_-2px_4px_rgba(127,29,29,0.45)] ring-4 ring-[#FEE2E2]/80 transition-transform active:scale-95 hover:brightness-105"
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-2 top-1 h-2 rounded-full bg-gradient-to-b from-white/50 to-transparent"
+      />
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        className="relative h-5 w-5 drop-shadow-sm"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+        <line x1="12" x2="12" y1="19" y2="22" />
+      </svg>
+      <span className="relative mt-0.5 text-[9.5px] font-black leading-none tracking-[0.06em] drop-shadow-sm">
+        MIC
+      </span>
+    </button>
+  )
+}
+
 interface DailyWizardCardProps {
   onSaleRecorded?: () => void
 }
@@ -84,24 +131,37 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
   const canSale = canAccess('pos', 'create_edit')
   const canFinance = canAccess('finance_sak', 'create_edit')
   const [voiceModalOpen, setVoiceModalOpen] = useState(false)
+  const [voiceIncomeModalOpen, setVoiceIncomeModalOpen] = useState(false)
   const [precheckedAiStatus, setPrecheckedAiStatus] = useState<VoiceSaleStatusResponseDto | null>(
     null,
   )
+  const [precheckedIncomeAiStatus, setPrecheckedIncomeAiStatus] =
+    useState<VoiceSaleStatusResponseDto | null>(null)
 
   useEffect(() => {
-    if (!canSale) return
     let active = true
-    void getVoiceSaleStatus(user?.branch_id)
-      .then((res) => {
-        if (active) setPrecheckedAiStatus(res)
-      })
-      .catch(() => {
-        // Pengecekan ulang tetap dijalankan saat modal suara dibuka
-      })
+    if (canSale) {
+      void getVoiceSaleStatus(user?.branch_id)
+        .then((res) => {
+          if (active) setPrecheckedAiStatus(res)
+        })
+        .catch(() => {
+          // Pengecekan ulang tetap dijalankan saat modal suara dibuka
+        })
+    }
+    if (canFinance) {
+      void getVoiceIncomeStatus(user?.branch_id)
+        .then((res) => {
+          if (active) setPrecheckedIncomeAiStatus(res)
+        })
+        .catch(() => {
+          // Pengecekan ulang tetap dijalankan saat modal suara pemasukan dibuka
+        })
+    }
     return () => {
       active = false
     }
-  }, [canSale, user?.branch_id])
+  }, [canFinance, canSale, user?.branch_id])
 
   const [hidden, setHidden] = useState<boolean>(() => {
     try {
@@ -196,36 +256,12 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
                   </p>
                 </div>
               </Link>
-              <button
-                type="button"
+              <CircularRedMicButton
                 onClick={() => setVoiceModalOpen(true)}
-                data-testid="wizard-btn-voice-sale"
-                aria-label="Catat Penjualan Pakai Suara AI (MIC)"
+                testId="wizard-btn-voice-sale"
+                ariaLabel="Catat Penjualan Pakai Suara AI (MIC)"
                 title="Catat penjualan pakai suara AI"
-                className="anim-bounce-btn group relative flex h-[54px] w-[54px] shrink-0 flex-col items-center justify-center rounded-full border-2 border-[#FCA5A5]/80 bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] text-white shadow-[0_6px_14px_rgba(220,38,38,0.34),inset_0_2px_3px_rgba(255,255,255,0.45),inset_0_-2px_4px_rgba(127,29,29,0.45)] ring-4 ring-[#FEE2E2]/80 transition-transform active:scale-95 hover:brightness-105"
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-2 top-1 h-2 rounded-full bg-gradient-to-b from-white/50 to-transparent"
-                />
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  className="relative h-5 w-5 drop-shadow-sm"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                  <line x1="12" x2="12" y1="19" y2="22" />
-                </svg>
-                <span className="relative mt-0.5 text-[9.5px] font-black leading-none tracking-[0.06em] drop-shadow-sm">
-                  MIC
-                </span>
-              </button>
+              />
             </div>
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
               <Link
@@ -246,23 +282,31 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
 
         {canFinance && (
           <div className="anim-bounce-card flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm hover:border-[#0284C7]">
-            <Link
-              to="/app/wizard/income"
-              data-testid="wizard-btn-income"
-              className="flex min-h-[60px] items-center gap-3"
-            >
-              <span className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[#0284C7] text-white">
-                <IncomeWizardIcon />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[14.5px] font-extrabold leading-tight text-[#0B2A3F]">
-                  Ada Pemasukan Hari Ini?
-                </p>
-                <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
-                  {modeLabels.incomeWizardDesc}
-                </p>
-              </div>
-            </Link>
+            <div className="flex items-center justify-between gap-2.5">
+              <Link
+                to="/app/wizard/income"
+                data-testid="wizard-btn-income"
+                className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3"
+              >
+                <span className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[#0284C7] text-white">
+                  <IncomeWizardIcon />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-extrabold leading-tight text-[#0B2A3F]">
+                    Ada Pemasukan Hari Ini?
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
+                    {modeLabels.incomeWizardDesc}
+                  </p>
+                </div>
+              </Link>
+              <CircularRedMicButton
+                onClick={() => setVoiceIncomeModalOpen(true)}
+                testId="wizard-btn-voice-income"
+                ariaLabel="Catat Pemasukan Pakai Suara AI (MIC)"
+                title="Catat pemasukan pakai suara AI"
+              />
+            </div>
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
               <Link
                 to="/app/wizard/income"
@@ -322,6 +366,14 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
         onClose={() => setVoiceModalOpen(false)}
         initialAiStatus={precheckedAiStatus}
         onSaleSaved={() => {
+          onSaleRecorded?.()
+        }}
+      />
+      <VoiceIncomeAgentModal
+        open={voiceIncomeModalOpen}
+        onClose={() => setVoiceIncomeModalOpen(false)}
+        initialAiStatus={precheckedIncomeAiStatus}
+        onIncomeSaved={() => {
           onSaleRecorded?.()
         }}
       />
