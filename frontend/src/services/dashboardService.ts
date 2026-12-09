@@ -1,4 +1,9 @@
 import { apiRequest } from './api'
+import {
+  type AnalyticsItemsBucketDto,
+  type AnalyticsReturnBucketSummaryDto,
+  type ReturnItemsBucketDto,
+} from './financeService'
 import { type CustomerInvoiceSummaryDto } from './invoiceService'
 import { isDeviceOffline, isNetworkDisconnectError } from '../utils/androidBridge'
 import { readTenantLocalCache, writeTenantLocalCache } from '../utils/localOfflineStore'
@@ -39,6 +44,10 @@ export interface DashboardOwnerSummaryDto {
   attention_notes: string[]
   last_7_days_series: DashboardDailySeriesPointDto[]
   receipt_payments?: CustomerInvoiceSummaryDto | null
+  can_view_cost?: boolean
+  bucket_summary?: AnalyticsReturnBucketSummaryDto | null
+  analytic_items_bucket?: AnalyticsItemsBucketDto | null
+  return_items_bucket?: ReturnItemsBucketDto | null
   is_cached_offline?: boolean
   cached_at?: number | null
 }

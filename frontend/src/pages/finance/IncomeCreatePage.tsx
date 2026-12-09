@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { RupiahInput } from '../../components/RupiahInput'
@@ -44,13 +44,14 @@ function incomeMicroNote(code: string): string {
 
 export function IncomeCreatePage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { canAccess } = useAccess()
   const canCreate = canAccess('finance_sak', 'create_edit')
 
   const [categories, setCategories] = useState<IncomeCategoryChip[]>(FALLBACK_CHIPS)
   const [categoryCode, setCategoryCode] = useState('4103')
-  const [title, setTitle] = useState('')
-  const [payerName, setPayerName] = useState('')
+  const [title, setTitle] = useState(() => (searchParams.get('item') || '').trim())
+  const [payerName, setPayerName] = useState(() => (searchParams.get('customer') || '').trim())
   const [amountInput, setAmountInput] = useState('')
   const [incomeDate, setIncomeDate] = useState(() => getDatePresetRange('today').endDate)
   const [paymentMethod, setPaymentMethod] = useState<CashPaymentMethod>('cash')

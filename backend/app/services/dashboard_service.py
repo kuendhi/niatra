@@ -20,6 +20,7 @@ from app.schemas.dashboard_schema import (
 )
 from app.services.accounting_service import MONEY_QUANT, ZERO_MONEY, to_decimal
 from app.services.customer_service import normalize_customer_name
+from app.services.finance_analytics_service import build_finance_analytics_report
 from app.services.invoice_service import get_customer_invoice_summary
 from app.services.security_utils import ensure_utc
 
@@ -96,6 +97,7 @@ def build_owner_dashboard_summary(
     db: Session,
     tenant_id: str,
     *,
+    can_view_cost: bool = True,
     branch_public_id: Optional[str] = None,
     reference_date: Optional[date] = None,
 ) -> DashboardOwnerSummaryResponse:
@@ -458,6 +460,18 @@ def build_owner_dashboard_summary(
         branch_public_id=branch_public_id,
     )
 
+    analytics_buckets = build_finance_analytics_report(
+        db,
+        tenant_id,
+        can_view_cost=can_view_cost,
+        page=1,
+        page_size=10,
+        days="all",
+        transaction_filter="all",
+        branch_public_id=branch_public_id,
+        reference_date=today_wib,
+    )
+
     return DashboardOwnerSummaryResponse(
         today_date=today_wib,
         branch_public_id=branch_public_id,
@@ -486,4 +500,8 @@ def build_owner_dashboard_summary(
         attention_notes=attention_notes,
         last_7_days_series=series,
         receipt_payments=receipt_payments,
+        can_view_cost=can_view_cost,
+        bucket_summary=analytics_buckets.bucket_summary,
+        analytic_items_bucket=analytics_buckets.analytic_items_bucket,
+        return_items_bucket=analytics_buckets.return_items_bucket,
     )

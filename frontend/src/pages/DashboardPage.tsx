@@ -4,6 +4,7 @@ import { AppShell } from '../components/AppShell'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { AiRecapDashboardCard } from '../components/dashboard/AiRecapDashboardCard'
 import { DailyWizardCard } from '../components/dashboard/DailyWizardCard'
+import { DashboardAnalyticReturnBucketsCard } from '../components/dashboard/DashboardAnalyticReturnBucketsCard'
 import {
   DashboardInvoiceSection,
   ReceiptPaymentWidgetCard,
@@ -645,6 +646,12 @@ export function DashboardPage() {
 
             {/* 5 Pelanggan Berpiutang Terlama dengan Tautan ke Detail & Halaman Pelanggan */}
             <OldestReceivablesCard />
+
+            {/* Dua Wadah Terpisah: Barang Terjual / Analisa (Bukan Retur) vs Barang Retur */}
+            <DashboardAnalyticReturnBucketsCard
+              summary={summary}
+              loading={loadingStats && !summary}
+            />
 
             {/* Rekapitulasi Kegiatan Hari Ini (AI — Maks 3x/Hari) */}
             <AiRecapDashboardCard />

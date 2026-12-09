@@ -26,8 +26,9 @@ from app.schemas.analytics_schema import (
 from app.services.accounting_service import MONEY_QUANT, ZERO_MONEY, to_decimal
 from app.services.customer_credit_service import compute_credit_from_sales
 from app.services.customer_service import normalize_customer_name
-from app.services.dashboard_service import WIB_TZ
 from app.services.security_utils import ensure_utc
+
+WIB_TZ = timezone(timedelta(hours=7))
 
 MAX_ANALYTICS_PAGE_SIZE = 20
 

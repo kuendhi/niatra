@@ -4,6 +4,11 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel
 
+from app.schemas.analytics_schema import (
+    AnalyticsItemsBucketContainer,
+    AnalyticsReturnBucketSummary,
+    ReturnItemsBucketContainer,
+)
 from app.schemas.invoice_schema import CustomerInvoiceSummaryResponse
 
 
@@ -43,3 +48,7 @@ class DashboardOwnerSummaryResponse(BaseModel):
     attention_notes: List[str]
     last_7_days_series: List[DashboardDailySeriesPoint]
     receipt_payments: Optional[CustomerInvoiceSummaryResponse] = None
+    can_view_cost: bool = False
+    bucket_summary: Optional[AnalyticsReturnBucketSummary] = None
+    analytic_items_bucket: Optional[AnalyticsItemsBucketContainer] = None
+    return_items_bucket: Optional[ReturnItemsBucketContainer] = None

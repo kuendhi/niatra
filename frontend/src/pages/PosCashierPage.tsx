@@ -467,7 +467,17 @@ export function PosCashierPage() {
     } else if (requestedTab === 'cashier' && activeTab !== 'cashier') {
       setActiveTab('cashier')
     }
-  }, [activeTab, searchParams])
+    const requestedItem = (searchParams.get('item') || '').trim()
+    if (requestedItem && !directName) {
+      setInputMode('direct')
+      setDirectName(requestedItem)
+    }
+    const requestedCustomer = (searchParams.get('customer') || '').trim()
+    if (requestedCustomer && customerName === 'Pelanggan Umum') {
+      setCustomerName(requestedCustomer)
+      setShowBuyerEditor(true)
+    }
+  }, [activeTab, customerName, directName, searchParams])
 
   useEffect(() => {
     void loadBootstrap()
