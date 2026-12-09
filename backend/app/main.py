@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 
 from app.controllers.account_controller import router as account_router
 from app.controllers.accounting_controller import router as accounting_router
+from app.controllers.ai_expense_voice_controller import router as ai_expense_voice_router
 from app.controllers.ai_income_voice_controller import router as ai_income_voice_router
 from app.controllers.ai_recap_controller import router as ai_recap_router
 from app.controllers.ai_sale_voice_controller import router as ai_sale_voice_router
@@ -65,6 +66,7 @@ app.include_router(v1_auth_router)
 app.include_router(account_router)
 app.include_router(accounting_router)
 app.include_router(ai_recap_router)
+app.include_router(ai_expense_voice_router)
 app.include_router(ai_income_voice_router)
 app.include_router(ai_sale_voice_router)
 app.include_router(superadmin_router)

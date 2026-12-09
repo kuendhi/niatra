@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { VoiceExpenseAgentModal } from './VoiceExpenseAgentModal'
 import { VoiceIncomeAgentModal } from './VoiceIncomeAgentModal'
 import { VoiceSaleAgentModal } from './VoiceSaleAgentModal'
+import { getVoiceExpenseStatus } from '../../services/aiVoiceExpenseService'
 import { getVoiceIncomeStatus } from '../../services/aiVoiceIncomeService'
 import {
   getVoiceSaleStatus,
@@ -132,10 +134,13 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
   const canFinance = canAccess('finance_sak', 'create_edit')
   const [voiceModalOpen, setVoiceModalOpen] = useState(false)
   const [voiceIncomeModalOpen, setVoiceIncomeModalOpen] = useState(false)
+  const [voiceExpenseModalOpen, setVoiceExpenseModalOpen] = useState(false)
   const [precheckedAiStatus, setPrecheckedAiStatus] = useState<VoiceSaleStatusResponseDto | null>(
     null,
   )
   const [precheckedIncomeAiStatus, setPrecheckedIncomeAiStatus] =
+    useState<VoiceSaleStatusResponseDto | null>(null)
+  const [precheckedExpenseAiStatus, setPrecheckedExpenseAiStatus] =
     useState<VoiceSaleStatusResponseDto | null>(null)
 
   useEffect(() => {
@@ -156,6 +161,13 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
         })
         .catch(() => {
           // Pengecekan ulang tetap dijalankan saat modal suara pemasukan dibuka
+        })
+      void getVoiceExpenseStatus(user?.branch_id)
+        .then((res) => {
+          if (active) setPrecheckedExpenseAiStatus(res)
+        })
+        .catch(() => {
+          // Pengecekan ulang tetap dijalankan saat modal suara pengeluaran dibuka
         })
     }
     return () => {
@@ -326,23 +338,31 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
 
         {canFinance && (
           <div className="anim-bounce-card flex flex-col justify-between rounded-[14px] border border-[#D6EBF7] bg-white p-2.5 shadow-sm hover:border-[#063A5E]">
-            <Link
-              to="/app/wizard/expense"
-              data-testid="wizard-btn-expense"
-              className="flex min-h-[60px] items-center gap-3"
-            >
-              <span className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[#063A5E] text-white">
-                <ExpenseWizardIcon />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[14.5px] font-extrabold leading-tight text-[#0B2A3F]">
-                  Mau Catat Pengeluaran?
-                </p>
-                <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
-                  {modeLabels.expenseWizardDesc}
-                </p>
-              </div>
-            </Link>
+            <div className="flex items-center justify-between gap-2.5">
+              <Link
+                to="/app/wizard/expense"
+                data-testid="wizard-btn-expense"
+                className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3"
+              >
+                <span className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] bg-[#063A5E] text-white">
+                  <ExpenseWizardIcon />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-extrabold leading-tight text-[#0B2A3F]">
+                    Mau Catat Pengeluaran?
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-[#5B7A8C]">
+                    {modeLabels.expenseWizardDesc}
+                  </p>
+                </div>
+              </Link>
+              <CircularRedMicButton
+                onClick={() => setVoiceExpenseModalOpen(true)}
+                testId="wizard-btn-voice-expense"
+                ariaLabel="Catat Pengeluaran Pakai Suara AI (MIC)"
+                title="Catat pengeluaran pakai suara AI"
+              />
+            </div>
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
               <Link
                 to="/app/wizard/expense"
@@ -374,6 +394,14 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
         onClose={() => setVoiceIncomeModalOpen(false)}
         initialAiStatus={precheckedIncomeAiStatus}
         onIncomeSaved={() => {
+          onSaleRecorded?.()
+        }}
+      />
+      <VoiceExpenseAgentModal
+        open={voiceExpenseModalOpen}
+        onClose={() => setVoiceExpenseModalOpen(false)}
+        initialAiStatus={precheckedExpenseAiStatus}
+        onExpenseSaved={() => {
           onSaleRecorded?.()
         }}
       />
