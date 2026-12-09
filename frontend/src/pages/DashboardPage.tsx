@@ -40,7 +40,7 @@ function formatTodayIndo(rawDate?: string): string {
 export function DashboardPage() {
   const { user } = useAuth()
   const { isOnline, pendingCount, syncing } = useSyncStatus()
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon } = useAccess()
   const tenant = user?.tenant
 
   const canViewFinance = canAccess('finance_sak', 'view')
@@ -134,7 +134,9 @@ export function DashboardPage() {
   const netAbs = Math.abs(Number(summary?.today_net_result || 0))
   const modeCfg = getBusinessModeConfig(tenant?.business_mode)
   const modeLabels = modeCfg.menuLabels
-  const showKoiCatalog = isModuleVisibleForBusinessMode(tenant?.business_mode, 'koi_catalog')
+  const showKoiCatalog =
+    hasAddon('pond_management') &&
+    isModuleVisibleForBusinessMode(tenant?.business_mode, 'koi_catalog')
 
   return (
     <AppShell

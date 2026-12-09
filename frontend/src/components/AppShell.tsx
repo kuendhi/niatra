@@ -278,6 +278,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       label: modeLabels.catalogMenu,
       icon: <KoiIcon />,
       moduleCode: 'inventory',
+      addonCode: 'pond_management',
       businessModuleKey: 'koi_catalog',
     },
     {

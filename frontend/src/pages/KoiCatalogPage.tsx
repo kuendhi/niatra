@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
@@ -23,8 +24,9 @@ const VARIETY_CHIPS = ['Semua', 'Kohaku', 'Showa', 'Sanke', 'Shiro', 'Tancho']
 
 export function KoiCatalogPage() {
   const { user, refreshUser } = useAuth()
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon } = useAccess()
   const isOwner = user?.role === 'owner'
+  const pondAddonActive = hasAddon('pond_management')
   const canViewInventory = canAccess('inventory', 'view')
   const canEdit = canAccess('inventory', 'create_edit')
   const canViewCost = canAccess('inventory', 'view_cost')
@@ -78,6 +80,10 @@ export function KoiCatalogPage() {
   const [storeWhatsapp, setStoreWhatsapp] = useState('')
 
   const loadAll = useCallback(async () => {
+    if (!pondAddonActive || !canViewInventory) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
       const params = new URLSearchParams()
@@ -108,7 +114,7 @@ export function KoiCatalogPage() {
     } finally {
       setLoading(false)
     }
-  }, [selectedVariety, selectedPondId, searchQuery])
+  }, [canViewInventory, pondAddonActive, selectedVariety, selectedPondId, searchQuery])
 
   useEffect(() => {
     void loadAll()
@@ -389,14 +395,40 @@ export function KoiCatalogPage() {
     [ponds],
   )
 
-  if (!canViewInventory) {
+  if (!pondAddonActive || !canViewInventory) {
     return (
       <AppShell title="Katalog Koi">
-        <AccessGuardNotice
-          badgeText="Akses Terbatas"
-          title="Akses Katalog Koi Terbatas"
-          message="Peran Anda belum memiliki izin melihat Katalog Koi & Gudang."
-        />
+        <div className="flex flex-col gap-3">
+          <AccessGuardNotice
+            badgeText={!pondAddonActive ? 'Add-On Diperlukan' : 'Akses Terbatas'}
+            title={
+              !pondAddonActive
+                ? 'Menu Koi Tidak Aktif di Paket Basic'
+                : 'Akses Katalog Koi Terbatas'
+            }
+            message={
+              !pondAddonActive
+                ? 'Halaman Katalog Koi termasuk dalam Add-On Manajemen Kolam & Budidaya (atau Paket Tani & Budidaya). Untuk Paket Basic, silakan kelola barang di Master Barang & Gudang.'
+                : 'Peran Anda belum memiliki izin melihat Katalog Koi & Gudang.'
+            }
+          />
+          {!pondAddonActive && (
+            <div className="flex flex-wrap gap-2">
+              <Link
+                to="/app/master-items"
+                className="pond-btn-primary inline-flex min-h-[44px] items-center justify-center px-4 text-[13px] font-bold"
+              >
+                Buka Master Barang &amp; Gudang
+              </Link>
+              <Link
+                to="/app/settings/addons"
+                className="pond-btn-secondary inline-flex min-h-[44px] items-center justify-center px-4 text-[13px] font-bold"
+              >
+                Lihat Add-On &amp; Paket
+              </Link>
+            </div>
+          )}
+        </div>
       </AppShell>
     )
   }

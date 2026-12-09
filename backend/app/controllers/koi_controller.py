@@ -5,7 +5,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import TenantScopedRepository, get_db
-from app.middlewares.auth_guard import require_tenant_user
+from app.middlewares.auth_guard import require_addon, require_tenant_user
 from app.models.branch import Branch
 from app.models.koi_item import KoiItem
 from app.models.koi_media import KoiMedia
@@ -109,6 +109,7 @@ def list_koi(
     status_filter: Optional[KoiStatus] = Query(default=None, alias="status"),
     is_listed_online: Optional[bool] = Query(default=None),
     q: Optional[str] = Query(default=None, max_length=100),
+    _: User = Depends(require_addon("pond_management")),
     current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
     db: Session = Depends(get_db),
 ) -> List[KoiPrivateResponse]:
@@ -144,6 +145,7 @@ def list_koi(
 @router.get("/koi/{public_id}", response_model=KoiPrivateResponse)
 def get_koi_detail(
     public_id: str,
+    _: User = Depends(require_addon("pond_management")),
     current_user: User = Depends(require_tenant_user("owner", "branch_admin", "staff")),
     db: Session = Depends(get_db),
 ) -> KoiPrivateResponse:
@@ -155,6 +157,7 @@ def get_koi_detail(
 def create_koi(
     payload: KoiCreateRequest,
     request: Request,
+    _: User = Depends(require_addon("pond_management")),
     current_user: User = Depends(require_tenant_user("owner", "branch_admin")),
     db: Session = Depends(get_db),
 ) -> KoiPrivateResponse:
@@ -249,6 +252,7 @@ def update_koi(
     public_id: str,
     payload: KoiUpdateRequest,
     request: Request,
+    _: User = Depends(require_addon("pond_management")),
     current_user: User = Depends(require_tenant_user("owner", "branch_admin")),
     db: Session = Depends(get_db),
 ) -> KoiPrivateResponse:
@@ -379,6 +383,7 @@ def update_koi(
 def delete_koi(
     public_id: str,
     request: Request,
+    _: User = Depends(require_addon("pond_management")),
     current_user: User = Depends(require_tenant_user("owner", "branch_admin")),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -405,6 +410,7 @@ async def upload_koi_media(
     public_id: str,
     request: Request,
     file: UploadFile = File(...),
+    _: User = Depends(require_addon("pond_management")),
     current_user: User = Depends(require_tenant_user("owner", "branch_admin")),
     db: Session = Depends(get_db),
 ) -> KoiMediaResponse:
@@ -451,6 +457,7 @@ def delete_koi_media(
     public_id: str,
     media_id: int,
     request: Request,
+    _: User = Depends(require_addon("pond_management")),
     current_user: User = Depends(require_tenant_user("owner", "branch_admin")),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -504,6 +511,7 @@ def toggle_koi_online(
     public_id: str,
     request: Request,
     payload: Optional[KoiToggleOnlineRequest] = Body(default=None),
+    _: User = Depends(require_addon("pond_management")),
     current_user: User = Depends(require_tenant_user("owner", "branch_admin")),
     db: Session = Depends(get_db),
 ) -> KoiPrivateResponse:

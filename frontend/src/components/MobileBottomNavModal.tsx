@@ -453,7 +453,10 @@ export function MobileBottomNavModal() {
       items.push({ to: '/app/inventory', label: modeLabels.warehouseMenu, icon: <WarehouseSvg /> })
       items.push({ to: '/app/master-items', label: modeLabels.masterItemsMenu, icon: <WarehouseSvg /> })
       items.push({ to: '/app/stock-opname', label: 'Stock Opname', icon: <StockOpnameSvg /> })
-      if (isModuleVisibleForBusinessMode(businessMode, 'koi_catalog')) {
+      if (
+        hasAddon('pond_management') &&
+        isModuleVisibleForBusinessMode(businessMode, 'koi_catalog')
+      ) {
         items.push({ to: '/app/koi', label: modeLabels.catalogMenu, icon: <KoiSvg /> })
       }
     }
