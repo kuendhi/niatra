@@ -246,7 +246,12 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
     ...(checkCanAccess(user, 'pos', 'view') || canViewFinance
       ? [
           { to: '/app/invoices', label: 'Buat Kuitansi', icon: <InvoiceReceiptIcon /> },
-          { to: '/app/proposals', label: 'Proposal / Penawaran', icon: <AnalyticsPieIcon /> },
+          {
+            to: '/app/proposals',
+            label: 'Proposal / Penawaran',
+            icon: <AnalyticsPieIcon />,
+            addonCode: 'proposal',
+          },
           { to: '/app/customers', label: modeLabels.customerMenu, icon: <UsersIcon /> },
           { to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceivableIcon /> },
         ]

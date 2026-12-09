@@ -29,6 +29,7 @@ export type BusinessModeModuleKey =
   | 'multi_branch'
   | 'public_marketplace'
   | 'ai_assistant'
+  | 'proposal'
   | 'fish_keeping'
   | 'fish_cultivation'
   | 'palawija_cultivation'
@@ -89,6 +90,7 @@ export const ALL_MODULE_KEYS: BusinessModeModuleKey[] = [
   'multi_branch',
   'public_marketplace',
   'ai_assistant',
+  'proposal',
   'fish_keeping',
   'fish_cultivation',
   'palawija_cultivation',

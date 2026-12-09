@@ -138,6 +138,22 @@ ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
         "sort_order": 70,
     },
     {
+        "addon_code": "proposal",
+        "name": "Proposal / Penawaran",
+        "category": "bisnis",
+        "availability_status": "tersedia",
+        "is_core": False,
+        "runtime_addon_code": "proposal",
+        "monthly_price": Decimal("15000.00"),
+        "summary": "Buat proposal & penawaran barang/jasa dengan AI narasi, ilustrasi PDF & auto-sync master.",
+        "description": (
+            "Add-On Proposal / Penawaran: susun penawaran barang & jasa lengkap dengan penjabaran "
+            "Kenapa/Bagaimana/Apa, alasan penerimaan oleh AI, auto-save, 4 template PDF modern, "
+            "serta sinkronisasi item barang baru ke Master & Gudang outlet tanpa memotong jurnal SAK."
+        ),
+        "sort_order": 75,
+    },
+    {
         "addon_code": "employee_payroll",
         "name": "Manajemen Karyawan, Absensi & Penggajian",
         "category": "sdm_aset",
@@ -257,6 +273,7 @@ DEFAULT_PACKAGES_SEED: List[Dict[str, Any]] = [
             ("multi_branch", False, "Aktif hingga 3 cabang & transfer stok antarcabang"),
             ("public_marketplace", False, "Etalase Toko Online 2 lapis privasi"),
             ("ai_assistant", False, "Asisten AI Petani & Catat Suara"),
+            ("proposal", False, "Add-On Proposal / Penawaran barang & jasa siap ekspor PDF"),
             ("employee_payroll", False, "Roadmap: Penggajian & Absensi Karyawan"),
             ("fixed_asset_management", False, "Roadmap: Manajemen Aset Tetap (Fixed Asset)"),
         ],
@@ -283,6 +300,7 @@ DEFAULT_PACKAGES_SEED: List[Dict[str, Any]] = [
             ("pond_management", False, "Manajemen Kolam Ikan, Pakan & Karantina aktif penuh"),
             ("public_marketplace", False, "Etalase Toko Online siap jual stok pilihan"),
             ("ai_assistant", False, "Asisten AI Petani & Catat Suara"),
+            ("proposal", False, "Add-On Proposal / Penawaran barang & jasa siap ekspor PDF"),
             ("employee_payroll", False, "Roadmap: Penggajian & Absensi Karyawan"),
             ("fixed_asset_management", False, "Roadmap: Manajemen Aset Tetap (Fixed Asset)"),
             ("fish_keeping", False, "Roadmap: Manajemen Keeping & Penitipan Ikan"),
@@ -295,13 +313,14 @@ DEFAULT_PACKAGES_SEED: List[Dict[str, Any]] = [
 
 PLAN_RUNTIME_ADDONS: Dict[str, Set[str]] = {
     "BASIC": {"core_erp"},
-    "BISNIS": {"core_erp", "multi_branch", "public_marketplace", "ai_assistant"},
+    "BISNIS": {"core_erp", "multi_branch", "public_marketplace", "ai_assistant", "proposal"},
     "TANI_BUDIDAYA": {
         "core_erp",
         "multi_branch",
         "pond_management",
         "public_marketplace",
         "ai_assistant",
+        "proposal",
     },
 }
 
@@ -736,7 +755,7 @@ def update_subscription_plan(
 
     db.flush()
     db.expire(plan, ["features"])
-    return (
+    refreshed_plan = (
         db.scalar(
             select(SubscriptionPlan)
             .where(SubscriptionPlan.id == plan.id)
@@ -745,6 +764,18 @@ def update_subscription_plan(
         )
         or plan
     )
+    if features is not None:
+        enabled_runtime_codes = _resolve_runtime_addons_for_plan(db, refreshed_plan)
+        proposal_in_plan = "proposal" in enabled_runtime_codes
+        for tenant_row in list(db.scalars(select(Tenant)).all()):
+            if normalize_plan_code(tenant_row.subscription_plan, db=db) != refreshed_plan.plan_code:
+                continue
+            addon_rows = ensure_tenant_addons(db, tenant_row)
+            for addon_row in addon_rows:
+                if addon_row.addon_code == "proposal" and addon_row.expires_at is None:
+                    addon_row.is_enabled = proposal_in_plan
+        db.flush()
+    return refreshed_plan
 
 
 def create_addon_catalog_item(

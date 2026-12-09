@@ -144,11 +144,21 @@ function proposalStatusBadge(st: ProposalStatus): string {
 
 export function ProposalsPage() {
   const { user } = useAuth()
-  const { canAccess } = useAccess()
-  const canView = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
+  const { canAccess, hasAddon } = useAccess()
+  const hasProposalAddon = hasAddon('proposal')
+  const canView =
+    hasProposalAddon &&
+    (canAccess('pos', 'view') || canAccess('finance_sak', 'view') || canAccess('proposal', 'view'))
   const canCreateEdit =
-    canAccess('pos', 'create_edit') || canAccess('finance_sak', 'create_edit')
-  const canDelete = canAccess('pos', 'delete') || canAccess('finance_sak', 'delete')
+    hasProposalAddon &&
+    (canAccess('pos', 'create_edit') ||
+      canAccess('finance_sak', 'create_edit') ||
+      canAccess('proposal', 'create_edit'))
+  const canDelete =
+    hasProposalAddon &&
+    (canAccess('pos', 'delete') ||
+      canAccess('finance_sak', 'delete') ||
+      canAccess('proposal', 'delete'))
 
   const [branches, setBranches] = useState<
     Array<{ public_id: string; name: string; logo_url?: string | null }>
@@ -770,7 +780,13 @@ export function ProposalsPage() {
       title="Proposal & Penawaran AI"
       subtitle="Buat proposal barang & jasa dengan narasi Kenapa/Bagaimana/Apa siap edit"
     >
-      {!canView ? (
+      {!hasProposalAddon ? (
+        <AccessGuardNotice
+          badgeText="Add-On Belum Aktif"
+          title="Add-On Proposal / Penawaran Belum Aktif"
+          message="Paket usaha Anda saat ini belum menyertakan Add-On Proposal / Penawaran. Aktifkan lewat menu Pengaturan → Add-On & Paket atau hubungi admin."
+        />
+      ) : !canView ? (
         <AccessGuardNotice message="Akun Anda belum memiliki izin melihat halaman Proposal / Penawaran." />
       ) : (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-[8px] pb-[calc(28px+env(safe-area-inset-bottom,0px))] lg:gap-4 lg:pb-6">

@@ -87,10 +87,11 @@ function getTodayIso(): string {
 
 export function CustomerInvoicesPage() {
   const { user } = useAuth()
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon } = useAccess()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
 
+  const hasProposalAddon = hasAddon('proposal')
   const canView = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
   const canCreateEdit =
     canAccess('pos', 'create_edit') || canAccess('finance_sak', 'create_edit')
@@ -891,13 +892,15 @@ export function CustomerInvoicesPage() {
                     </button>
                   </>
                 )}
-                <Link
-                  to="/app/proposals"
-                  data-testid="invoice-goto-proposals-link"
-                  className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3.5 text-[12px] font-extrabold text-[#063A5E]"
-                >
-                  Proposal / Penawaran
-                </Link>
+                {hasProposalAddon && (
+                  <Link
+                    to="/app/proposals"
+                    data-testid="invoice-goto-proposals-link"
+                    className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3.5 text-[12px] font-extrabold text-[#063A5E]"
+                  >
+                    Proposal / Penawaran
+                  </Link>
+                )}
                 <Link
                   to="/app/customers"
                   className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3.5 text-[12px]"

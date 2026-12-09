@@ -44,6 +44,12 @@ ADDON_CATALOG: List[Dict[str, object]] = [
         "description": "Asisten pintar bahasa Indonesia untuk rekap jual/beli dan saran budidaya koi.",
         "is_core": False,
     },
+    {
+        "addon_code": "proposal",
+        "name": "Proposal / Penawaran",
+        "description": "Susun penawaran barang & jasa lengkap dengan narasi AI, auto-save, & 4 template PDF.",
+        "is_core": False,
+    },
 ]
 
 MODULE_DEFINITIONS: List[Dict[str, Optional[str]]] = [
@@ -53,6 +59,7 @@ MODULE_DEFINITIONS: List[Dict[str, Optional[str]]] = [
     {"module_code": "finance_sak", "label": "Keuangan & Jurnal SAK", "addon_code": None},
     {"module_code": "tax_report", "label": "Laporan Pajak PKP/UMKM", "addon_code": None},
     {"module_code": "settings", "label": "Pengaturan Farm", "addon_code": None},
+    {"module_code": "proposal", "label": "Proposal / Penawaran", "addon_code": "proposal"},
     {"module_code": "branches", "label": "Multi-Cabang", "addon_code": "multi_branch"},
     {"module_code": "ponds", "label": "Kolam & Budidaya", "addon_code": "pond_management"},
     {"module_code": "marketplace", "label": "Marketplace Publik", "addon_code": "public_marketplace"},
@@ -126,6 +133,15 @@ def ensure_tenant_addons(db: Session, tenant: Tenant) -> List[TenantAddon]:
                 max_b = max(1, int(tenant.max_branches or 1))
             elif code == "public_marketplace":
                 enabled = bool(tenant.is_public_marketplace)
+                max_b = 1
+            elif code == "proposal":
+                plan_raw = str(getattr(tenant, "subscription_plan", "") or "").strip().upper()
+                if plan_raw in ("PRO", "PRO_FARM", "ENTERPRISE", "TANI_BUDIDAYA", "FARM", "FARM_BUDIDAYA", "PAKET_TANI_BUDIDAYA"):
+                    enabled = True
+                elif plan_raw in ("BISNIS", "BUSINESS", "PAKET_BISNIS", "GROWTH"):
+                    enabled = True
+                else:
+                    enabled = False
                 max_b = 1
             else:
                 enabled = False

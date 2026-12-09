@@ -442,7 +442,9 @@ export function MobileBottomNavModal() {
     }
     if (canAccess('pos', 'view') || canViewFinance) {
       items.push({ to: '/app/invoices', label: 'Buat Kuitansi', icon: <ReceiptSvg /> })
-      items.push({ to: '/app/proposals', label: 'Proposal / Penawaran', icon: <DocSvg /> })
+      if (hasAddon('proposal')) {
+        items.push({ to: '/app/proposals', label: 'Proposal / Penawaran', icon: <DocSvg /> })
+      }
       items.push({ to: '/app/customers', label: modeLabels.customerMenu, icon: <UsersSvg /> })
       items.push({ to: '/app/customers/receivables', label: 'Detail Piutang', icon: <ReceivableSvg /> })
     }

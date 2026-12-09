@@ -13,7 +13,7 @@ from app.schemas.proposal_schema import (
     ProposalResponse,
     ProposalSavePayload,
 )
-from app.services.entitlement_service import get_effective_permissions
+from app.services.entitlement_service import get_effective_permissions, is_addon_enabled
 from app.services.pos_finance_helpers import client_ip, require_user_tenant_id
 from app.services.proposal_service import (
     create_proposal,
@@ -35,7 +35,16 @@ def _require_proposal_permission(action: str) -> Callable[..., User]:
         current_user: User = Depends(get_current_user),
         db: Session = Depends(get_db),
     ) -> User:
-        if current_user.role in ("superadmin", "owner"):
+        if current_user.role == "superadmin":
+            return current_user
+        if current_user.tenant_id:
+            addon_ok, addon_msg = is_addon_enabled(db, current_user.tenant_id, "proposal")
+            if not addon_ok:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=addon_msg,
+                )
+        if current_user.role == "owner":
             return current_user
         perms, _ = get_effective_permissions(db, current_user)
         has_access = (

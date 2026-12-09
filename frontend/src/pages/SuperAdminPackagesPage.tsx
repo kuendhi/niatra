@@ -34,6 +34,7 @@ const RUNTIME_GUARD_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'pond_management', label: 'Kolam & Budidaya Ikan (pond_management)' },
   { value: 'public_marketplace', label: 'Toko Online Publik (public_marketplace)' },
   { value: 'ai_assistant', label: 'Asisten AI Petani (ai_assistant)' },
+  { value: 'proposal', label: 'Add-On Proposal / Penawaran (proposal)' },
 ]
 
 function sanitizeNumericPriceString(raw: string | number): string {
@@ -652,39 +653,62 @@ export function SuperAdminPackagesPage() {
                     return (
                       <div
                         key={item.addon_code}
+                        data-testid={`pkg-feature-card-${item.addon_code}`}
                         className={`rounded-[12px] border p-2.5 ${
                           checked
                             ? 'border-[var(--blue-pond)] bg-white'
                             : 'border-[var(--border)] bg-white/75'
                         }`}
                       >
-                        <label className="flex min-h-[44px] cursor-pointer items-start justify-between gap-2.5">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[13px] font-extrabold text-[var(--blue-navy-text)]">
                                 {item.name}
                               </span>
-                              <span className="rounded-full bg-[var(--aqua-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--blue-deep)]">
-                                {lockedCore ? 'Wajib Core' : 'Tersedia'}
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  checked
+                                    ? 'bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
+                                    : 'bg-[var(--blue-water-bg-2)] text-[var(--text-muted)]'
+                                }`}
+                              >
+                                {lockedCore
+                                  ? 'Wajib Core'
+                                  : checked
+                                    ? 'Terpasang di Paket'
+                                    : 'Belum di Paket'}
                               </span>
                             </div>
                             <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
                               {item.summary}
                             </p>
                           </div>
-                          <input
-                            type="checkbox"
-                            disabled={lockedCore}
-                            checked={checked}
-                            onChange={(e) =>
-                              setSelectedFeatures((prev) => ({
-                                ...prev,
-                                [item.addon_code]: e.target.checked,
-                              }))
-                            }
-                            className="mt-1 h-5 w-5 shrink-0 accent-[var(--blue-pond)]"
-                          />
-                        </label>
+                          {lockedCore ? (
+                            <span className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 text-[11.5px] font-extrabold text-[var(--blue-deep)]">
+                              Termasuk Inti
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid={`pkg-toggle-addon-${item.addon_code}`}
+                              aria-pressed={checked}
+                              onClick={() =>
+                                setSelectedFeatures((prev) => ({
+                                  ...prev,
+                                  [item.addon_code]: !checked,
+                                }))
+                              }
+                              className={`anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border px-3 text-[12px] font-extrabold ${
+                                checked
+                                  ? 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2]'
+                                  : 'border-[#0A6EBD] bg-[#E6F4FB] text-[#063A5E] hover:bg-[#D9F0FB]'
+                              }`}
+                            >
+                              {checked ? 'Keluarkan dari Paket' : '+ Masukkan ke Paket'}
+                            </button>
+                          )}
+                        </div>
                         {checked && (
                           <input
                             type="text"
@@ -696,7 +720,7 @@ export function SuperAdminPackagesPage() {
                               }))
                             }
                             placeholder="Catatan tampil di paket ini (opsional)"
-                            className="pond-input mt-2 min-h-[38px] w-full px-2.5 text-[12px]"
+                            className="pond-input mt-2 min-h-[40px] w-full px-2.5 text-[12px]"
                           />
                         )}
                       </div>
@@ -716,38 +740,52 @@ export function SuperAdminPackagesPage() {
                     return (
                       <div
                         key={item.addon_code}
+                        data-testid={`pkg-feature-card-${item.addon_code}`}
                         className={`rounded-[12px] border p-2.5 ${
                           checked
                             ? 'border-[var(--blue-pond)] bg-white'
                             : 'border-[var(--border)] bg-white/80'
                         }`}
                       >
-                        <label className="flex min-h-[44px] cursor-pointer items-start justify-between gap-2.5">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[13px] font-extrabold text-[var(--blue-navy-text)]">
                                 {item.name}
                               </span>
-                              <span className="rounded-full bg-[var(--blue-water-bg-2)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-muted)]">
-                                Rencana Add-On
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  checked
+                                    ? 'bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
+                                    : 'bg-[var(--blue-water-bg-2)] text-[var(--text-muted)]'
+                                }`}
+                              >
+                                {checked ? 'Terpasang di Paket' : 'Rencana Add-On'}
                               </span>
                             </div>
                             <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
                               {item.summary}
                             </p>
                           </div>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) =>
+                          <button
+                            type="button"
+                            data-testid={`pkg-toggle-addon-${item.addon_code}`}
+                            aria-pressed={checked}
+                            onClick={() =>
                               setSelectedFeatures((prev) => ({
                                 ...prev,
-                                [item.addon_code]: e.target.checked,
+                                [item.addon_code]: !checked,
                               }))
                             }
-                            className="mt-1 h-5 w-5 shrink-0 accent-[var(--blue-pond)]"
-                          />
-                        </label>
+                            className={`anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border px-3 text-[12px] font-extrabold ${
+                              checked
+                                ? 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2]'
+                                : 'border-[#0A6EBD] bg-[#E6F4FB] text-[#063A5E] hover:bg-[#D9F0FB]'
+                            }`}
+                          >
+                            {checked ? 'Keluarkan dari Paket' : '+ Masukkan ke Paket'}
+                          </button>
+                        </div>
                         {checked && (
                           <input
                             type="text"
@@ -759,7 +797,7 @@ export function SuperAdminPackagesPage() {
                               }))
                             }
                             placeholder="Catatan tampil di paket ini (opsional)"
-                            className="pond-input mt-2 min-h-[38px] w-full px-2.5 text-[12px]"
+                            className="pond-input mt-2 min-h-[40px] w-full px-2.5 text-[12px]"
                           />
                         )}
                       </div>
@@ -1192,6 +1230,7 @@ export function SuperAdminPackagesPage() {
             {filteredCatalog.map((item, idx) => (
               <div
                 key={item.addon_code}
+                data-testid={`addon-catalog-card-${item.addon_code}`}
                 style={getStaggerStyle(idx)}
                 className="anim-stagger-card flex flex-col justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] p-2.5"
               >

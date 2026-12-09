@@ -12,6 +12,7 @@ RuntimeAddonCodeType = Literal[
     "pond_management",
     "public_marketplace",
     "ai_assistant",
+    "proposal",
 ]
 
 
@@ -167,6 +168,7 @@ class SuperAdminAddonUpdateEntry(BaseModel):
         "pond_management",
         "public_marketplace",
         "ai_assistant",
+        "proposal",
     ]
     is_enabled: bool
     max_branches: Optional[int] = Field(default=None, ge=1, le=200)
