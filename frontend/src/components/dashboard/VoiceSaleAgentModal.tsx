@@ -495,16 +495,17 @@ export function VoiceSaleAgentModal({
               className="w-full"
             />
 
-            <div className="flex flex-col gap-1.5 sm:flex-row">
-              <input
-                type="text"
-                value={utterance}
-                onChange={(e) => setUtterance(e.target.value)}
-                disabled={submitting || Boolean(aiStatus && !aiStatus.is_connected)}
-                data-testid="voice-sale-text-input"
-                placeholder="Atau ketik / koreksi: mis. Pelet 3 pcs, HPP 80rb, jual 120rb"
-                className="pond-input min-h-[46px] flex-1 bg-[#FAFDFE] px-3 text-[13px]"
-              />
+            <input
+              type="text"
+              value={utterance}
+              onChange={(e) => setUtterance(e.target.value)}
+              disabled={submitting || Boolean(aiStatus && !aiStatus.is_connected)}
+              data-testid="voice-sale-text-input"
+              placeholder="Atau ketik / koreksi: mis. Pelet 3 pcs, HPP 80rb, jual 120rb"
+              className="pond-input min-h-[46px] w-full bg-[#FAFDFE] px-3 text-[13px]"
+            />
+
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="submit"
                 disabled={
@@ -513,19 +514,28 @@ export function VoiceSaleAgentModal({
                   Boolean(aiStatus && !aiStatus.is_connected)
                 }
                 data-testid="voice-sale-submit-btn"
-                className="pond-btn-primary min-h-[46px] shrink-0 px-5 text-[13.5px] font-extrabold text-white disabled:opacity-55"
+                className="pond-btn-primary inline-flex min-h-[46px] w-full items-center justify-center gap-1.5 px-2 text-[13px] font-extrabold text-white disabled:opacity-55"
               >
-                {submitting ? 'Menyimpan...' : 'Simpan'}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+                <span>{submitting ? 'Menyimpan...' : 'Simpan'}</span>
               </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={handleRepeatRecording}
                 disabled={Boolean(aiStatus && !aiStatus.is_connected)}
                 data-testid="voice-sale-rerecord-btn"
-                className="pond-btn-secondary inline-flex min-h-[46px] items-center justify-center gap-2 px-3 text-[13px] font-extrabold text-[#0A6EBD] disabled:opacity-55"
+                className="pond-btn-secondary inline-flex min-h-[46px] w-full items-center justify-center gap-1.5 px-2 text-[13px] font-extrabold text-[#0A6EBD] disabled:opacity-55"
               >
                 <svg
                   aria-hidden="true"
@@ -540,13 +550,13 @@ export function VoiceSaleAgentModal({
                   <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
                   <path d="M3 3v5h5" />
                 </svg>
-                <span>Ulangi Rekaman</span>
+                <span>Ulangi</span>
               </button>
               <button
                 type="button"
                 onClick={handleCancelBackToDashboard}
                 data-testid="voice-sale-cancel-dashboard-btn"
-                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] px-3 text-[13px] font-extrabold text-[#B91C1C] hover:bg-[#FEE2E2]"
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] px-2 text-[13px] font-extrabold text-[#B91C1C] hover:bg-[#FEE2E2]"
               >
                 <svg
                   aria-hidden="true"
@@ -561,7 +571,7 @@ export function VoiceSaleAgentModal({
                   <path d="M18 6 6 18" />
                   <path d="m6 6 12 12" />
                 </svg>
-                <span>Batal / Kembali ke Dashboard</span>
+                <span>Batal</span>
               </button>
             </div>
           </form>
