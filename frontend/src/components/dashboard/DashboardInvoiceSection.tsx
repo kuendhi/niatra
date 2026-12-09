@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
+import { CircularRedMicButton } from '../CircularRedMicButton'
 import { PaymentChannelInfoBox } from '../PaymentChannelInfoBox'
 import { RupiahInput } from '../RupiahInput'
 import { SmartCustomerNameInput } from '../SmartCustomerNameInput'
 import { VoiceMicButton } from '../VoiceMicButton'
+import { VoiceQuickReceiptAgentModal } from './VoiceQuickReceiptAgentModal'
+import { getVoiceQuickReceiptStatus } from '../../services/aiVoiceQuickReceiptService'
+import type { VoiceSaleStatusResponseDto } from '../../services/aiVoiceSaleService'
 import {
   InvoiceItemsEditor,
   createEmptyInvoiceDraftRow,
@@ -234,6 +238,24 @@ export function DashboardInvoiceSection({
   const [submitting, setSubmitting] = useState(false)
   const [wizardError, setWizardError] = useState('')
   const [createdInvoice, setCreatedInvoice] = useState<CustomerInvoiceDto | null>(null)
+  const [voiceQuickReceiptOpen, setVoiceQuickReceiptOpen] = useState(false)
+  const [precheckedQuickReceiptAiStatus, setPrecheckedQuickReceiptAiStatus] =
+    useState<VoiceSaleStatusResponseDto | null>(null)
+
+  useEffect(() => {
+    if (!canCreateInvoices) return
+    let active = true
+    void getVoiceQuickReceiptStatus(user?.branch_id)
+      .then((res) => {
+        if (active) setPrecheckedQuickReceiptAiStatus(res)
+      })
+      .catch(() => {
+        // Pengecekan ulang dilakukan saat modal dibuka
+      })
+    return () => {
+      active = false
+    }
+  }, [canCreateInvoices, user?.branch_id])
 
   const triggeredRef = useRef(false)
   const canViewCost = Boolean(bootstrap?.can_view_cost)
@@ -491,11 +513,25 @@ export function DashboardInvoiceSection({
       className="pond-card border-[#0A6EBD]/25 p-3 lg:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="pond-h2 text-[#063A5E]">Buat Kuitansi Cepat</h2>
-          <p className="pond-meta text-[#5B7A8C]">
-            Catat tagihan rutin bulanan atau sekali bayar langsung untuk pelanggan.
-          </p>
+        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:flex-1">
+          <div className="min-w-0 flex-1">
+            <h2 className="pond-h2 text-[#063A5E]">Buat Kuitansi Cepat</h2>
+            <p className="pond-meta text-[#5B7A8C]">
+              Catat tagihan rutin bulanan atau sekali bayar langsung untuk pelanggan.
+            </p>
+          </div>
+          {canCreateInvoices && (
+            <CircularRedMicButton
+              onClick={() => {
+                setQuickPayOpen(false)
+                setWizardOpen(false)
+                setVoiceQuickReceiptOpen(true)
+              }}
+              testId="dashboard-quick-receipt-mic-btn"
+              ariaLabel="Buat Kuitansi Cepat Pakai Suara AI (MIC)"
+              title="Buat kuitansi cepat pakai suara AI"
+            />
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1071,6 +1107,18 @@ export function DashboardInvoiceSection({
           )}
         </div>
       )}
+
+      <VoiceQuickReceiptAgentModal
+        open={voiceQuickReceiptOpen}
+        onClose={() => setVoiceQuickReceiptOpen(false)}
+        initialAiStatus={precheckedQuickReceiptAiStatus}
+        onInvoiceSaved={(inv) => {
+          setCreatedInvoice(inv)
+          quickPayLoadedRef.current = false
+          void loadSummary()
+          onInvoiceMutated?.()
+        }}
+      />
     </section>
   )
 }
