@@ -159,7 +159,7 @@ export function PracticalFinancePage() {
       })
       showNiatraToast(
         mode === 'android_bridge' || mode === 'android_url'
-          ? 'Laporan Praktis PDF (A4) telah dikirim ke Aplikasi Android.'
+          ? 'PDF Laporan Praktis berhasil disimpan ke folder Download/Niatra di HP.'
           : 'Laporan Praktis PDF (A4) siap dicetak / disimpan.',
         'info',
       )

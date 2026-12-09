@@ -208,10 +208,10 @@ declare global {
       deleteLocalCacheNamespace?: (tenantId: string, namespace: string) => boolean
       clearTenantLocalCache?: (tenantId: string) => boolean
       getLocalStorageSummary?: (tenantId: string) => string
-      saveOrOpenPdfBase64?: (filename: string, base64Data: string, mimeType: string) => boolean
-      savePdfBase64?: (filename: string, base64Data: string, mimeType: string) => boolean
-      savePdfToDownloads?: (filename: string, base64Data: string, mimeType: string) => boolean
-      saveFileBase64?: (filename: string, base64Data: string, mimeType: string) => boolean
+      saveOrOpenPdfBase64?: (base64Data: string, filename: string) => boolean
+      savePdfBase64?: (base64Data: string, filename: string) => boolean
+      savePdfToDownloads?: (base64Data: string, filename: string) => boolean
+      saveFileBase64?: (base64Data: string, filename: string, mimeType: string) => boolean
       downloadPdfFromUrl?: (fullUrl: string, filename: string) => boolean
       openPdfUrl?: (fullUrl: string, filename: string) => boolean
       checkPermissionStatus?: (permissionName: string) => string
@@ -1003,37 +1003,57 @@ export async function dispatchPdfToAndroidOrBrowser(
   options?: DispatchPdfOptions,
 ): Promise<'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'> {
   if (isRunningInsideNiatraApp()) {
-    try {
-      const bridge = window.NiatraBridge
-      if (
-        bridge &&
-        (typeof bridge.saveOrOpenPdfBase64 === 'function' ||
-          typeof bridge.savePdfBase64 === 'function' ||
-          typeof bridge.savePdfToDownloads === 'function' ||
-          typeof bridge.saveFileBase64 === 'function')
-      ) {
-        const b64 = await blobToPureBase64(blob)
-        const saved =
-          bridge.saveOrOpenPdfBase64?.(filename, b64, 'application/pdf') ||
-          bridge.savePdfBase64?.(filename, b64, 'application/pdf') ||
-          bridge.savePdfToDownloads?.(filename, b64, 'application/pdf') ||
-          bridge.saveFileBase64?.(filename, b64, 'application/pdf')
-        if (saved) {
-          return 'android_bridge'
+    const bridge = window.NiatraBridge
+    let bridgeHadSaveMethod = false
+    if (
+      bridge &&
+      (typeof bridge.saveOrOpenPdfBase64 === 'function' ||
+        typeof bridge.savePdfToDownloads === 'function' ||
+        typeof bridge.savePdfBase64 === 'function' ||
+        typeof bridge.saveFileBase64 === 'function')
+    ) {
+      bridgeHadSaveMethod = true
+      const b64 = await blobToPureBase64(blob)
+      const tryCallBridgeSave = (fn: (() => boolean | undefined) | undefined): boolean => {
+        if (!fn) return false
+        try {
+          return Boolean(fn())
+        } catch {
+          return false
         }
       }
-      if (absoluteUrl && typeof bridge?.downloadPdfFromUrl === 'function') {
+      const saved =
+        tryCallBridgeSave(() => bridge.saveOrOpenPdfBase64?.(b64, filename)) ||
+        tryCallBridgeSave(() => bridge.savePdfToDownloads?.(b64, filename)) ||
+        tryCallBridgeSave(() => bridge.savePdfBase64?.(b64, filename)) ||
+        tryCallBridgeSave(() => bridge.saveFileBase64?.(b64, filename, 'application/pdf'))
+      if (saved) {
+        return 'android_bridge'
+      }
+    }
+
+    if (absoluteUrl && typeof bridge?.downloadPdfFromUrl === 'function') {
+      try {
         if (bridge.downloadPdfFromUrl(absoluteUrl, filename)) {
           return 'android_url'
         }
+      } catch {
+        // Lanjut ke openPdfUrl
       }
-      if (absoluteUrl && typeof bridge?.openPdfUrl === 'function') {
+    }
+    if (absoluteUrl && typeof bridge?.openPdfUrl === 'function') {
+      try {
         if (bridge.openPdfUrl(absoluteUrl, filename)) {
           return 'android_url'
         }
+      } catch {
+        // Lanjut ke fallback
       }
-    } catch {
-      // Lanjut fallback unduh Blob atau URL WebView
+    }
+    if (bridgeHadSaveMethod || bridge) {
+      throw new Error(
+        'Gagal menyimpan PDF ke folder Download HP. Pastikan izin penyimpanan aktif lalu coba lagi.',
+      )
     }
     if (absoluteUrl) {
       const opened = window.open(absoluteUrl, '_blank', 'noopener')
