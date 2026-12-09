@@ -565,10 +565,23 @@ export interface AddonStoreItem {
   duration_options: AddonDurationOption[]
 }
 
+export type AddonPurchaseStatus =
+  | 'pending'
+  | 'waiting_verification'
+  | 'verified'
+  | 'paid'
+  | 'active'
+  | 'rejected'
+  | 'cancelled'
+  | 'expired'
+  | string
+
 export interface AddonPurchaseOrder {
   public_id: string
   tenant_id: string
+  tenant_name?: string | null
   branch_public_id: string | null
+  branch_name?: string | null
   addon_code: string
   runtime_addon_code: string | null
   addon_name: string
@@ -578,18 +591,31 @@ export interface AddonPurchaseOrder {
   unit_monthly_price: string | number
   total_price: string | number
   paid_amount: string | number
-  payment_status: 'pending' | 'paid' | 'active' | 'cancelled' | 'expired' | string
+  payment_status: AddonPurchaseStatus
   payment_method: string
   billing_channel: string | null
   product_ref: string | null
   external_tx_ref: string | null
   payment_notes: string
+  requested_start_date?: string | null
+  verified_at?: string | null
+  verified_by_user_id?: number | null
+  verification_notes?: string | null
   activated_at: string | null
   period_start_at: string | null
   period_end_at: string | null
   days_remaining: number | null
   countdown_status: string | null
   created_at: string
+}
+
+export interface SuperAdminAddonOrderListResponse {
+  items: AddonPurchaseOrder[]
+  waiting_verification_count: number
+  verified_count: number
+  pending_count: number
+  paid_count: number
+  rejected_count: number
 }
 
 export interface AddonStoreCatalogResponse {
@@ -607,7 +633,8 @@ export interface AddonPurchaseCreatePayload {
   duration_code: RentalDurationCode | string
   duration_days?: number | null
   branch_public_id?: string | null
-  payment_status: 'pending' | 'paid' | 'active'
+  requested_start_date?: string | null
+  payment_status: 'pending' | 'waiting_verification' | 'paid' | 'active'
   payment_method: string
   paid_amount?: string | null
   billing_channel?: string | null
@@ -618,7 +645,7 @@ export interface AddonPurchaseCreatePayload {
 }
 
 export interface AddonPurchaseConfirmPayload {
-  payment_status: 'paid' | 'active'
+  payment_status: 'waiting_verification' | 'paid' | 'active'
   paid_amount?: string | null
   billing_channel?: string | null
   external_tx_ref?: string | null

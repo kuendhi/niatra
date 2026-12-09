@@ -1206,6 +1206,27 @@ def _ensure_phase100c_proposal_pdf_template_column() -> None:
             )
 
 
+def _ensure_phase103_addon_order_verification_columns() -> None:
+    """Tambahkan kolom requested_start_date & verifikasi Superadmin pada addon_purchase_orders (TASK_103)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("addon_purchase_orders"):
+        return
+    cols = {col["name"] for col in inspector.get_columns("addon_purchase_orders")}
+    stmts: List[str] = []
+    if "requested_start_date" not in cols:
+        stmts.append("ALTER TABLE addon_purchase_orders ADD COLUMN requested_start_date DATE NULL")
+    if "verified_at" not in cols:
+        stmts.append("ALTER TABLE addon_purchase_orders ADD COLUMN verified_at DATETIME NULL")
+    if "verified_by_user_id" not in cols:
+        stmts.append("ALTER TABLE addon_purchase_orders ADD COLUMN verified_by_user_id INT NULL")
+    if "verification_notes" not in cols:
+        stmts.append("ALTER TABLE addon_purchase_orders ADD COLUMN verification_notes TEXT NULL")
+    if stmts:
+        with engine.begin() as conn:
+            for s in stmts:
+                conn.execute(text(s))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1243,6 +1264,7 @@ def run_migrations() -> None:
     _ensure_phase81a_addon_store_columns()
     _ensure_phase82a_tiered_pricing()
     _ensure_phase100c_proposal_pdf_template_column()
+    _ensure_phase103_addon_order_verification_columns()
     _ensure_all_tenants_coa()
 
 

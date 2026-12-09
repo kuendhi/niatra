@@ -20,13 +20,19 @@ from app.models.user import User
 from app.controllers.rbac_addons_controller import _serialize_addons_summary
 from app.schemas.rbac_addons_schema import (
     AddonCatalogItemResponse,
+    AddonPurchaseActionResponse,
+    AddonPurchaseOrderResponse,
     ApplyPackageRequest,
     PackagesCatalogResponse,
     SubscriptionPlanResponse,
     SuperAdminAddonCatalogCreateRequest,
     SuperAdminAddonCatalogUpdateRequest,
+    SuperAdminAddonOrderListResponse,
+    SuperAdminApproveAddonOrderRequest,
     SuperAdminPackageCreateRequest,
     SuperAdminPackageUpdateRequest,
+    SuperAdminRejectAddonOrderRequest,
+    SuperAdminVerifyAddonOrderRequest,
     TenantAddonsSummaryResponse,
 )
 from app.schemas.superadmin_schema import (
@@ -51,6 +57,12 @@ from app.schemas.superadmin_schema import (
     UpdateVendorBusinessModeRequest,
     UpdateVendorSubscriptionRequest,
     VendorRentalContractResponse,
+)
+from app.services.addon_store_service import (
+    list_superadmin_addon_orders,
+    superadmin_approve_addon_order,
+    superadmin_reject_addon_order,
+    superadmin_verify_addon_order,
 )
 from app.services.accounting_service import ensure_tenant_coa
 from app.services.audit_service import log_audit
@@ -1292,3 +1304,173 @@ def superadmin_confirm_billing_payment(
         payment=TenantBillingPaymentResponse(**res["payment"]),
         contract=VendorRentalContractResponse(**res["contract"]),
     )
+
+
+@router.get("/addon-orders", response_model=SuperAdminAddonOrderListResponse)
+def superadmin_list_addon_orders(
+    status_filter: Optional[str] = None,
+    tenant_id: Optional[str] = None,
+    q: Optional[str] = None,
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SuperAdminAddonOrderListResponse:
+    """Daftar seluruh pesanan pembelian/perpanjangan add-on dari vendor/outlet untuk Verifikasi & ACC Superadmin."""
+    payload = list_superadmin_addon_orders(
+        db,
+        status_filter=status_filter,
+        tenant_id_filter=tenant_id,
+        q=q,
+    )
+    db.commit()
+    return SuperAdminAddonOrderListResponse(**payload)
+
+
+@router.post("/addon-orders/{order_public_id}/verify", response_model=AddonPurchaseActionResponse)
+def superadmin_verify_addon_order_endpoint(
+    order_public_id: str,
+    payload: SuperAdminVerifyAddonOrderRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> AddonPurchaseActionResponse:
+    """Verifikasi bukti transfer pembayaran pesanan add-on oleh Super Admin (opsional langsung ACC)."""
+    try:
+        res = superadmin_verify_addon_order(
+            db,
+            order_public_id=order_public_id,
+            admin_user_id=admin.id,
+            verified_amount=payload.verified_amount,
+            external_tx_ref=payload.external_tx_ref,
+            verification_notes=payload.verification_notes,
+            activate_now=payload.activate_now,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    order_data = res["order"]
+    countdown = res["countdown"]
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=str(order_data["tenant_id"]),
+        action=(
+            "SUPERADMIN_VERIFY_AND_APPROVE_ADDON_ORDER"
+            if payload.activate_now
+            else "SUPERADMIN_VERIFY_ADDON_PAYMENT"
+        ),
+        entity_type="addon_purchase_order",
+        entity_public_id=str(order_data["public_id"]),
+        after_data={
+            "addon_code": order_data["addon_code"],
+            "payment_status": order_data["payment_status"],
+            "paid_amount": str(order_data["paid_amount"]),
+            "external_tx_ref": order_data.get("external_tx_ref"),
+            "verification_notes": order_data.get("verification_notes"),
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return AddonPurchaseActionResponse(
+        order=AddonPurchaseOrderResponse(**order_data),
+        days_remaining=countdown["days_remaining"],
+        countdown_status=str(countdown["countdown_status"]),
+        started_at=countdown["started_at"],
+        expires_at=countdown["expires_at"],
+    )
+
+
+@router.post("/addon-orders/{order_public_id}/approve", response_model=AddonPurchaseActionResponse)
+def superadmin_approve_addon_order_endpoint(
+    order_public_id: str,
+    payload: SuperAdminApproveAddonOrderRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> AddonPurchaseActionResponse:
+    """ACC & aktifkan pesanan add-on pada tenant terkait beserta hitung mundur masa aktif."""
+    try:
+        res = superadmin_approve_addon_order(
+            db,
+            order_public_id=order_public_id,
+            admin_user_id=admin.id,
+            paid_amount=payload.paid_amount,
+            external_tx_ref=payload.external_tx_ref,
+            verification_notes=payload.verification_notes,
+            start_date=payload.start_date,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    order_data = res["order"]
+    countdown = res["countdown"]
+    if not res["already_confirmed"]:
+        log_audit(
+            db,
+            user_id=admin.id,
+            tenant_id=str(order_data["tenant_id"]),
+            action="SUPERADMIN_APPROVE_ADDON_ORDER",
+            entity_type="addon_purchase_order",
+            entity_public_id=str(order_data["public_id"]),
+            after_data={
+                "addon_code": order_data["addon_code"],
+                "payment_status": order_data["payment_status"],
+                "paid_amount": str(order_data["paid_amount"]),
+                "activated_at": str(order_data["activated_at"]),
+                "period_end_at": str(order_data["period_end_at"]),
+                "days_remaining": countdown["days_remaining"],
+            },
+            ip_address=_client_ip(request),
+        )
+    db.commit()
+    return AddonPurchaseActionResponse(
+        order=AddonPurchaseOrderResponse(**order_data),
+        days_remaining=countdown["days_remaining"],
+        countdown_status=str(countdown["countdown_status"]),
+        started_at=countdown["started_at"],
+        expires_at=countdown["expires_at"],
+        already_confirmed=bool(res["already_confirmed"]),
+    )
+
+
+@router.post("/addon-orders/{order_public_id}/reject", response_model=AddonPurchaseOrderResponse)
+def superadmin_reject_addon_order_endpoint(
+    order_public_id: str,
+    payload: SuperAdminRejectAddonOrderRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> AddonPurchaseOrderResponse:
+    """Tolak pesanan add-on yang transfernya tidak valid tanpa mengaktifkan add-on tenant."""
+    try:
+        res = superadmin_reject_addon_order(
+            db,
+            order_public_id=order_public_id,
+            admin_user_id=admin.id,
+            verification_notes=payload.verification_notes,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    order_data = res["order"]
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=str(order_data["tenant_id"]),
+        action="SUPERADMIN_REJECT_ADDON_ORDER",
+        entity_type="addon_purchase_order",
+        entity_public_id=str(order_data["public_id"]),
+        after_data={
+            "addon_code": order_data["addon_code"],
+            "payment_status": order_data["payment_status"],
+            "verification_notes": order_data.get("verification_notes"),
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return AddonPurchaseOrderResponse(**order_data)

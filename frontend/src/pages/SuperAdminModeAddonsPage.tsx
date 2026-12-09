@@ -500,6 +500,12 @@ export function SuperAdminModeAddonsPage() {
               &larr; Daftar Vendor
             </Link>
             <Link
+              to="/superadmin/addon-orders"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3.5 text-[12.5px] font-extrabold text-white hover:bg-white/25"
+            >
+              ACC Add-On
+            </Link>
+            <Link
               to="/superadmin/due-monitoring"
               className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3.5 text-[12.5px] font-extrabold text-white hover:bg-white/25"
             >

@@ -321,6 +321,13 @@ export function SuperAdminPage() {
           </div>
           <div className="mt-2.5 grid grid-cols-2 gap-2 lg:mt-0 lg:flex lg:shrink-0 lg:items-center">
             <Link
+              to="/superadmin/addon-orders"
+              data-testid="superadmin-addon-orders-link"
+              className="anim-bounce-btn flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/40 bg-white/15 px-3.5 py-2 text-[12px] font-extrabold text-white hover:bg-white/25 lg:text-[13px]"
+            >
+              ACC Add-On
+            </Link>
+            <Link
               to="/superadmin/due-monitoring"
               data-testid="superadmin-due-monitoring-link"
               className="anim-bounce-btn flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/40 bg-white/15 px-3.5 py-2 text-[12px] font-extrabold text-white hover:bg-white/25 lg:text-[13px]"

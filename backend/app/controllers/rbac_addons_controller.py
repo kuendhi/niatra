@@ -513,11 +513,13 @@ def purchase_outlet_addon_endpoint(
             payment_status=payload.payment_status,
             payment_method=payload.payment_method,
             paid_amount=payload.paid_amount,
+            requested_start_date=payload.requested_start_date,
             billing_channel=payload.billing_channel,
             product_ref=payload.product_ref,
             external_tx_ref=payload.external_tx_ref,
             payment_notes=payload.payment_notes,
             client_request_id=payload.client_request_id,
+            actor_is_superadmin=(current_user.role == "superadmin"),
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
@@ -583,6 +585,7 @@ def confirm_outlet_addon_order_endpoint(
             billing_channel=payload.billing_channel,
             external_tx_ref=payload.external_tx_ref,
             payment_notes=payload.payment_notes,
+            actor_is_superadmin=(current_user.role == "superadmin"),
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))

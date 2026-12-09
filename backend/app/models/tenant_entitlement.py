@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Optional
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -307,6 +308,10 @@ class AddonPurchaseOrder(TenantMixin, Base):
     product_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     external_tx_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     payment_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    requested_start_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    verification_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     activated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     period_start_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     period_end_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

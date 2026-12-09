@@ -43,6 +43,46 @@ interface AddonCartEntry {
   option: AddonDurationOption
 }
 
+function getTodayWibDateStr(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
+  } catch {
+    return new Date().toISOString().slice(0, 10)
+  }
+}
+
+function getOrderStatusBadge(status: string): { label: string; className: string } {
+  const s = (status || '').toLowerCase()
+  if (s === 'waiting_verification') {
+    return {
+      label: 'Menunggu Verifikasi & ACC',
+      className: 'bg-[#E0F2FE] text-[#0A6EBD] border border-[#2EC5E6]/50',
+    }
+  }
+  if (s === 'verified') {
+    return {
+      label: 'Terverifikasi (Menunggu ACC)',
+      className: 'bg-[#D9F0FB] text-[#063A5E] border border-[#0A6EBD]/30',
+    }
+  }
+  if (s === 'rejected') {
+    return {
+      label: 'Ditolak Admin',
+      className: 'bg-[#FEE2E2] text-[#DC2626]',
+    }
+  }
+  if (s === 'pending') {
+    return {
+      label: 'Menunggu Pembayaran',
+      className: 'bg-[#FEF3C7] text-[#B45309]',
+    }
+  }
+  return {
+    label: 'Lunas & Aktif',
+    className: 'bg-[#D9F0FB] text-[#063A5E]',
+  }
+}
+
 function getCountdownBadgeInfo(params: {
   isCore?: boolean
   isEffectivelyActive: boolean
@@ -92,9 +132,12 @@ export function SettingsAddonsPage() {
   const [errorMsg, setErrorMsg] = useState('')
   const [noticeMsg, setNoticeMsg] = useState('')
 
+  const todayWibDate = useMemo(() => getTodayWibDateStr(), [])
   const [selectedDurations, setSelectedDurations] = useState<Record<string, string>>({})
   const [cart, setCart] = useState<AddonCartEntry[]>([])
+  const [requestedStartDate, setRequestedStartDate] = useState<string>(() => getTodayWibDateStr())
   const [paymentMethod, setPaymentMethod] = useState<'transfer' | 'qris' | 'cash'>('transfer')
+  const [transferRef, setTransferRef] = useState('')
   const [paymentNotes, setPaymentNotes] = useState('')
   const [submittingCheckout, setSubmittingCheckout] = useState(false)
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null)
@@ -197,6 +240,20 @@ export function SettingsAddonsPage() {
     setErrorMsg('')
     setNoticeMsg('')
     try {
+      const isManualVerificationMethod = paymentMethod === 'transfer' || paymentMethod === 'cash'
+      const submitStatus: 'pending' | 'waiting_verification' | 'paid' =
+        mode === 'pending'
+          ? 'pending'
+          : isManualVerificationMethod
+            ? 'waiting_verification'
+            : 'paid'
+      const billingChannel =
+        paymentMethod === 'qris'
+          ? 'qris_outlet'
+          : isManualVerificationMethod
+            ? 'manual_transfer'
+            : 'outlet_settings'
+
       const results = []
       for (const entry of cart) {
         const res = await purchaseOutletAddon({
@@ -204,12 +261,14 @@ export function SettingsAddonsPage() {
           duration_code: entry.option.duration_code,
           duration_days: entry.option.duration_days,
           branch_public_id: selectedBranchId || store?.branch_public_id || null,
-          payment_status: mode,
+          requested_start_date: requestedStartDate || todayWibDate,
+          payment_status: submitStatus,
           payment_method: paymentMethod,
           paid_amount:
             mode === 'paid' ? toExactDecimalString(entry.option.final_price) : null,
-          billing_channel: paymentMethod === 'qris' ? 'qris_outlet' : 'outlet_settings',
+          billing_channel: billingChannel,
           product_ref: entry.option.product_ref,
+          external_tx_ref: transferRef.trim() || null,
           payment_notes: paymentNotes.trim(),
           client_request_id: generateClientRequestId(),
         })
@@ -218,14 +277,28 @@ export function SettingsAddonsPage() {
 
       setCart([])
       setPaymentNotes('')
-      if (mode === 'paid') {
+      setTransferRef('')
+
+      const anyActivated = results.some(
+        (r) => r.order.payment_status === 'paid' || r.order.payment_status === 'active',
+      )
+      const anyWaitingVerification = results.some(
+        (r) => r.order.payment_status === 'waiting_verification',
+      )
+
+      if (anyActivated && !anyWaitingVerification) {
         const firstDays = results[0]?.days_remaining
         setNoticeMsg(
           `Pembayaran ${results.length} add-on berhasil! Status langsung Aktif & hitung mundur${
             typeof firstDays === 'number' ? ` (sisa ${firstDays} hari)` : ''
-          } dimulai hari ini.`,
+          } dimulai sesuai jadwal.`,
         )
         await refreshUser(true)
+      } else if (anyWaitingVerification) {
+        setNoticeMsg(
+          `${results.length} pesanan dikirim! Status: Menunggu Verifikasi Pembayaran & ACC Super Admin sebelum add-on aktif.`,
+        )
+        setShowOrdersHistory(true)
       } else {
         setNoticeMsg(
           `${results.length} pesanan add-on disimpan sebagai Tagihan Tertunda. Ketuk "Bayar & Aktifkan" setelah pembayaran dilakukan.`,
@@ -250,16 +323,29 @@ export function SettingsAddonsPage() {
     setErrorMsg('')
     setNoticeMsg('')
     try {
+      const isManual =
+        order.payment_method === 'transfer' || order.payment_method === 'cash'
       const res = await confirmOutletAddonOrder(order.public_id, {
-        payment_status: 'paid',
+        payment_status: isManual ? 'waiting_verification' : 'paid',
         paid_amount: toExactDecimalString(order.total_price),
-        billing_channel: order.billing_channel || 'outlet_settings',
-        payment_notes: 'Konfirmasi bayar dari Pengaturan Outlet',
+        billing_channel: isManual
+          ? 'manual_transfer'
+          : order.billing_channel || 'outlet_settings',
+        external_tx_ref: order.external_tx_ref || null,
+        payment_notes: isManual
+          ? 'Konfirmasi transfer dikirim dari Pengaturan Outlet'
+          : 'Konfirmasi bayar dari Pengaturan Outlet',
       })
-      setNoticeMsg(
-        `${order.addon_name} sudah dibayar & langsung Aktif (sisa ${res.days_remaining ?? order.duration_days} hari dimulai hari ini).`,
-      )
-      await refreshUser(true)
+      if (res.order.payment_status === 'waiting_verification') {
+        setNoticeMsg(
+          `${order.addon_name} sudah dikirim untuk Verifikasi Pembayaran & ACC Super Admin.`,
+        )
+      } else {
+        setNoticeMsg(
+          `${order.addon_name} sudah dibayar & langsung Aktif (sisa ${res.days_remaining ?? order.duration_days} hari).`,
+        )
+        await refreshUser(true)
+      }
       await loadAll(selectedBranchId || undefined, true)
     } catch (err) {
       setErrorMsg(
@@ -286,6 +372,9 @@ export function SettingsAddonsPage() {
   const storeItemByCode = new Map(storeItems.map((it) => [it.addon_code, it]))
   const recentOrders = store?.recent_orders || []
   const pendingOrdersCount = recentOrders.filter((o) => o.payment_status === 'pending').length
+  const waitingVerifyOrdersCount = recentOrders.filter(
+    (o) => o.payment_status === 'waiting_verification' || o.payment_status === 'verified',
+  ).length
 
   return (
     <AppShell title="Paket & Add-On" subtitle="Belanja Add-On & Masa Aktif Outlet">
@@ -571,8 +660,8 @@ export function SettingsAddonsPage() {
                     Keranjang Belanja Add-On ({cart.length} Item)
                   </h2>
                   <p className="text-[12px] text-[#5B7A8C]">
-                    Outlet: <strong>{store?.branch_name || 'Outlet Utama'}</strong> &bull; Aktif
-                    langsung di hari pembayaran
+                    Outlet: <strong>{store?.branch_name || 'Outlet Utama'}</strong> &bull; Mulai:{' '}
+                    <strong>{formatTanggalId(requestedStartDate || todayWibDate)}</strong>
                   </p>
                 </div>
                 <span className="text-[17px] font-extrabold text-[#0A6EBD] tabular-nums">
@@ -616,6 +705,27 @@ export function SettingsAddonsPage() {
 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div>
+                  <label
+                    htmlFor="addon-requested-start-date"
+                    className="mb-1 block text-[12px] font-bold text-[#0B2A3F]"
+                  >
+                    Tanggal Mulai Aktif
+                  </label>
+                  <input
+                    id="addon-requested-start-date"
+                    data-testid="addon-requested-start-date"
+                    type="date"
+                    min={todayWibDate}
+                    value={requestedStartDate}
+                    onChange={(e) => setRequestedStartDate(e.target.value || todayWibDate)}
+                    className="pond-input min-h-[44px] w-full px-3"
+                  />
+                  <p className="mt-1 text-[11px] font-medium text-[#5B7A8C]">
+                    Jika perpanjang add-on yang masih aktif, masa sewa otomatis disambung dari tanggal habisnya.
+                  </p>
+                </div>
+
+                <div>
                   <label className="mb-1 block text-[12px] font-bold text-[#0B2A3F]">
                     Metode Pembayaran
                   </label>
@@ -630,6 +740,7 @@ export function SettingsAddonsPage() {
                       <button
                         key={m.code}
                         type="button"
+                        data-testid={`addon-method-${m.code}`}
                         onClick={() => setPaymentMethod(m.code)}
                         className={`min-h-[44px] rounded-[10px] border px-2 text-[12px] font-bold ${
                           paymentMethod === m.code
@@ -645,6 +756,25 @@ export function SettingsAddonsPage() {
 
                 <div>
                   <label
+                    htmlFor="addon-transfer-ref"
+                    className="mb-1 block text-[12px] font-bold text-[#0B2A3F]"
+                  >
+                    Referensi Transfer / Nama Pengirim (Opsional)
+                  </label>
+                  <input
+                    id="addon-transfer-ref"
+                    data-testid="addon-transfer-ref"
+                    type="text"
+                    maxLength={120}
+                    value={transferRef}
+                    onChange={(e) => setTransferRef(e.target.value)}
+                    placeholder="Mis. BCA a.n. Budi / Ref 8821"
+                    className="pond-input min-h-[44px] w-full px-3"
+                  />
+                </div>
+
+                <div>
+                  <label
                     htmlFor="addon-payment-notes"
                     className="mb-1 block text-[12px] font-bold text-[#0B2A3F]"
                   >
@@ -656,11 +786,19 @@ export function SettingsAddonsPage() {
                     maxLength={200}
                     value={paymentNotes}
                     onChange={(e) => setPaymentNotes(e.target.value)}
-                    placeholder="Mis. No. referensi transfer / kasir"
+                    placeholder="Mis. Jam transfer / cabang pengirim"
                     className="pond-input min-h-[44px] w-full px-3"
                   />
                 </div>
               </div>
+
+              {(paymentMethod === 'transfer' || paymentMethod === 'cash') && (
+                <div className="rounded-[12px] border border-[#0A6EBD]/25 bg-[#E6F4FB] px-3 py-2 text-[12px] font-semibold text-[#063A5E]">
+                  Pembayaran <strong>{paymentMethod === 'transfer' ? 'Transfer Bank' : 'Tunai'}</strong> sebesar{' '}
+                  <strong className="text-[#0A6EBD] tabular-nums">{formatRupiah(cartTotalRupiah)}</strong>{' '}
+                  akan dicek dulu oleh Super Admin (<strong>Verifikasi Pembayaran &rarr; ACC &amp; Aktifkan</strong>) sebelum fitur add-on menyala.
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
                 <button
@@ -697,6 +835,9 @@ export function SettingsAddonsPage() {
               >
                 <span>
                   Riwayat Pesanan Add-On ({recentOrders.length}
+                  {waitingVerifyOrdersCount > 0
+                    ? ` · ${waitingVerifyOrdersCount} Menunggu Verifikasi/ACC`
+                    : ''}
                   {pendingOrdersCount > 0 ? ` · ${pendingOrdersCount} Menunggu Bayar` : ''})
                 </span>
                 <span className="rounded-full bg-[#EFF8FD] px-2.5 py-0.5 text-[11px] font-bold text-[#0A6EBD]">
@@ -709,6 +850,10 @@ export function SettingsAddonsPage() {
                   {recentOrders.map((ord) => {
                     const isPending = ord.payment_status === 'pending'
                     const isConfirming = confirmingOrderId === ord.public_id
+                    const badge = getOrderStatusBadge(ord.payment_status)
+                    const isManualPending =
+                      isPending &&
+                      (ord.payment_method === 'transfer' || ord.payment_method === 'cash')
                     return (
                       <div
                         key={ord.public_id}
@@ -721,13 +866,9 @@ export function SettingsAddonsPage() {
                               {ord.addon_name}
                             </p>
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
-                                isPending
-                                  ? 'bg-[#FEF3C7] text-[#B45309]'
-                                  : 'bg-[#D9F0FB] text-[#063A5E]'
-                              }`}
+                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${badge.className}`}
                             >
-                              {isPending ? 'Menunggu Pembayaran' : 'Lunas & Aktif'}
+                              {badge.label}
                             </span>
                           </div>
                           <p className="mt-0.5 text-[11.5px] font-semibold text-[#5B7A8C]">
@@ -735,10 +876,20 @@ export function SettingsAddonsPage() {
                             <strong className="text-[#0A6EBD]">
                               {formatRupiah(ord.total_price)}
                             </strong>
+                            {ord.requested_start_date && !ord.activated_at
+                              ? ` · Jadwal Mulai ${formatTanggalId(ord.requested_start_date)}`
+                              : ''}
                             {ord.activated_at
-                              ? ` · Mulai ${formatTanggalId(ord.activated_at)} s/d ${formatTanggalId(ord.period_end_at)}`
+                              ? ` · Aktif ${formatTanggalId(ord.activated_at)} s/d ${formatTanggalId(ord.period_end_at)}`
                               : ''}
                           </p>
+                          {(ord.external_tx_ref || ord.verification_notes) && (
+                            <p className="mt-0.5 text-[11px] font-medium text-[#5B7A8C]">
+                              {ord.external_tx_ref ? `Ref: ${ord.external_tx_ref}` : ''}
+                              {ord.external_tx_ref && ord.verification_notes ? ' · ' : ''}
+                              {ord.verification_notes ? `Catatan Admin: ${ord.verification_notes}` : ''}
+                            </p>
+                          )}
                         </div>
 
                         {isPending && (
@@ -749,7 +900,11 @@ export function SettingsAddonsPage() {
                             onClick={() => void handleConfirmPendingOrder(ord)}
                             className="pond-btn-primary anim-bounce-btn min-h-[44px] shrink-0 px-3.5 text-[12px] font-extrabold disabled:opacity-50"
                           >
-                            {isConfirming ? 'Mengaktifkan...' : 'Bayar & Aktifkan'}
+                            {isConfirming
+                              ? 'Mengirim...'
+                              : isManualPending
+                                ? 'Sudah Transfer · Ajukan ACC'
+                                : 'Bayar & Aktifkan'}
                           </button>
                         )}
                       </div>

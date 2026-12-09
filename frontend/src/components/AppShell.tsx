@@ -302,6 +302,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   const mainNavItems: NavItem[] = isSuperAdmin
     ? [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldIcon /> },
+        { to: '/superadmin/addon-orders', label: 'ACC Add-On', icon: <InvoiceReceiptIcon /> },
         { to: '/superadmin/due-monitoring', label: 'Jatuh Tempo', icon: <ReceivableIcon /> },
         { to: '/superadmin/mode-addons', label: 'Mode & Add-On', icon: <BranchIcon /> },
         { to: '/superadmin/packages', label: 'Paket & Katalog', icon: <PackageLayersIcon /> },

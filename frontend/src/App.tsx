@@ -22,6 +22,7 @@ import { PondsPage } from './pages/PondsPage'
 import { PosCashierPage } from './pages/PosCashierPage'
 import { ProposalsPage } from './pages/proposals/ProposalsPage'
 import { PublicSignatureVerifyPage } from './pages/PublicSignatureVerifyPage'
+import { SuperAdminAddonOrdersPage } from './pages/SuperAdminAddonOrdersPage'
 import { SuperAdminDueMonitoringPage } from './pages/SuperAdminDueMonitoringPage'
 import { SuperAdminModeAddonsPage } from './pages/SuperAdminModeAddonsPage'
 import { SuperAdminPackagesPage } from './pages/SuperAdminPackagesPage'
@@ -115,6 +116,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['superadmin']}>
                 <SuperAdminDueMonitoringPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/superadmin/addon-orders"
+            element={
+              <ProtectedRoute allowedRoles={['superadmin']}>
+                <SuperAdminAddonOrdersPage />
               </ProtectedRoute>
             }
           />

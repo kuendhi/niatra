@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Literal, Optional
 
@@ -304,7 +304,9 @@ class AddonStoreItemResponse(BaseModel):
 class AddonPurchaseOrderResponse(BaseModel):
     public_id: str
     tenant_id: str
+    tenant_name: Optional[str] = None
     branch_public_id: Optional[str] = None
+    branch_name: Optional[str] = None
     addon_code: str
     runtime_addon_code: Optional[str] = None
     addon_name: str
@@ -320,6 +322,10 @@ class AddonPurchaseOrderResponse(BaseModel):
     product_ref: Optional[str] = None
     external_tx_ref: Optional[str] = None
     payment_notes: str = ""
+    requested_start_date: Optional[date] = None
+    verified_at: Optional[datetime] = None
+    verified_by_user_id: Optional[int] = None
+    verification_notes: Optional[str] = None
     activated_at: Optional[datetime] = None
     period_start_at: Optional[datetime] = None
     period_end_at: Optional[datetime] = None
@@ -349,9 +355,10 @@ class AddonPurchaseCreateRequest(BaseModel):
     duration_code: Literal["1_month", "3_months", "6_months", "1_year", "custom"] = "1_month"
     duration_days: Optional[int] = Field(default=None, ge=1, le=3650)
     branch_public_id: Optional[str] = Field(default=None, max_length=36)
-    payment_status: Literal["pending", "paid", "active"] = "pending"
+    payment_status: Literal["pending", "waiting_verification", "paid", "active"] = "pending"
     payment_method: str = Field(default="transfer", min_length=2, max_length=40)
     paid_amount: Optional[Decimal] = None
+    requested_start_date: Optional[date] = None
     billing_channel: Optional[str] = Field(default=None, max_length=40)
     product_ref: Optional[str] = Field(default=None, max_length=120)
     external_tx_ref: Optional[str] = Field(default=None, max_length=120)
@@ -389,4 +396,45 @@ class AddonPurchaseActionResponse(BaseModel):
     expires_at: Optional[datetime] = None
     idempotent_reused: bool = False
     already_confirmed: bool = False
+
+
+class SuperAdminAddonOrderListResponse(BaseModel):
+    items: List[AddonPurchaseOrderResponse] = []
+    waiting_verification_count: int = 0
+    verified_count: int = 0
+    pending_count: int = 0
+    paid_count: int = 0
+    rejected_count: int = 0
+
+
+class SuperAdminVerifyAddonOrderRequest(BaseModel):
+    verified_amount: Optional[Decimal] = None
+    external_tx_ref: Optional[str] = Field(default=None, max_length=120)
+    verification_notes: Optional[str] = Field(default=None, max_length=500)
+    activate_now: bool = False
+
+    @field_validator("verified_amount", mode="before")
+    @classmethod
+    def _validate_verified_amount(cls, value: Any) -> Optional[Decimal]:
+        if value is None:
+            return None
+        return _coerce_strict_decimal_money(value, "Nominal terverifikasi")
+
+
+class SuperAdminApproveAddonOrderRequest(BaseModel):
+    paid_amount: Optional[Decimal] = None
+    external_tx_ref: Optional[str] = Field(default=None, max_length=120)
+    verification_notes: Optional[str] = Field(default=None, max_length=500)
+    start_date: Optional[date] = None
+
+    @field_validator("paid_amount", mode="before")
+    @classmethod
+    def _validate_approve_paid_amount(cls, value: Any) -> Optional[Decimal]:
+        if value is None:
+            return None
+        return _coerce_strict_decimal_money(value, "Nominal pembayaran ACC")
+
+
+class SuperAdminRejectAddonOrderRequest(BaseModel):
+    verification_notes: str = Field(..., min_length=3, max_length=500)
 

@@ -11,11 +11,11 @@ Menyediakan:
 """
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.models.branch import Branch
@@ -45,8 +45,30 @@ STANDARD_ADDON_DURATIONS: Tuple[Dict[str, Any], ...] = tuple(
     d for d in RENTAL_DURATION_CATALOG if d["duration_code"] != "custom"
 )
 VALID_ORDER_CONFIRM_STATUSES: Tuple[str, ...] = ("paid", "active")
-VALID_ORDER_CREATE_STATUSES: Tuple[str, ...] = ("pending", "paid", "active")
+VALID_ORDER_CREATE_STATUSES: Tuple[str, ...] = ("pending", "waiting_verification", "paid", "active")
 _EXPIRING_SOON_DAYS = 7
+
+
+def _ensure_addon_order_verification_columns(db: Session) -> None:
+    """Pastikan kolom tanggal mulai & verifikasi Superadmin ada aman jika AUTO_MIGRATE=false."""
+    bind = db.get_bind()
+    inspector = inspect(bind)
+    if not inspector.has_table("addon_purchase_orders"):
+        return
+    cols = {col["name"] for col in inspector.get_columns("addon_purchase_orders")}
+    stmts: List[str] = []
+    if "requested_start_date" not in cols:
+        stmts.append("ALTER TABLE addon_purchase_orders ADD COLUMN requested_start_date DATE NULL")
+    if "verified_at" not in cols:
+        stmts.append("ALTER TABLE addon_purchase_orders ADD COLUMN verified_at DATETIME NULL")
+    if "verified_by_user_id" not in cols:
+        stmts.append("ALTER TABLE addon_purchase_orders ADD COLUMN verified_by_user_id INT NULL")
+    if "verification_notes" not in cols:
+        stmts.append("ALTER TABLE addon_purchase_orders ADD COLUMN verification_notes TEXT NULL")
+    for s in stmts:
+        db.execute(text(s))
+    if stmts:
+        db.flush()
 
 
 def _q2(val: Any) -> Decimal:
@@ -260,13 +282,17 @@ def serialize_addon_purchase_order(
     order: AddonPurchaseOrder,
     *,
     addon_row: Optional[TenantAddon] = None,
+    tenant_name: Optional[str] = None,
+    branch_name: Optional[str] = None,
     now: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     countdown = evaluate_addon_countdown(addon_row, now=now) if addon_row is not None else None
     return {
         "public_id": order.public_id,
         "tenant_id": order.tenant_id,
+        "tenant_name": tenant_name,
         "branch_public_id": order.branch_public_id,
+        "branch_name": branch_name,
         "addon_code": order.addon_code,
         "runtime_addon_code": order.runtime_addon_code,
         "addon_name": order.addon_name,
@@ -282,6 +308,10 @@ def serialize_addon_purchase_order(
         "product_ref": order.product_ref,
         "external_tx_ref": order.external_tx_ref,
         "payment_notes": order.payment_notes or "",
+        "requested_start_date": getattr(order, "requested_start_date", None),
+        "verified_at": ensure_utc(getattr(order, "verified_at", None)),
+        "verified_by_user_id": getattr(order, "verified_by_user_id", None),
+        "verification_notes": getattr(order, "verification_notes", None),
         "activated_at": ensure_utc(order.activated_at),
         "period_start_at": ensure_utc(order.period_start_at),
         "period_end_at": ensure_utc(order.period_end_at),
@@ -302,6 +332,7 @@ def get_outlet_addon_store_catalog(
     """Katalog belanja add-on per outlet dengan opsi durasi/harga Decimal(18,2) & sisa hari aktif."""
     if ensure_default_packages_and_addons(db):
         db.flush()
+    _ensure_addon_order_verification_columns(db)
     ensure_default_rental_rules(db)
     addon_rows = ensure_tenant_addons(db, tenant)
     row_by_code: Dict[str, TenantAddon] = {r.addon_code: r for r in addon_rows}
@@ -452,9 +483,17 @@ def _activate_addon_from_order(
         if getattr(addon_row, "started_at", None) is None:
             addon_row.started_at = ensure_utc(addon_row.updated_at) or payment_at
     else:
-        period_start = payment_at
-        period_end = payment_at + timedelta(days=int(order.duration_days))
-        addon_row.started_at = payment_at
+        req_start = getattr(order, "requested_start_date", None)
+        if req_start is not None:
+            wib_tz = timezone(timedelta(hours=7))
+            req_dt_utc = datetime(
+                req_start.year, req_start.month, req_start.day, 0, 0, 0, tzinfo=wib_tz
+            ).astimezone(timezone.utc)
+            period_start = req_dt_utc if req_dt_utc > payment_at else payment_at
+        else:
+            period_start = payment_at
+        period_end = period_start + timedelta(days=int(order.duration_days))
+        addon_row.started_at = period_start
 
     addon_row.is_enabled = True
     addon_row.expires_at = period_end
@@ -497,16 +536,19 @@ def purchase_outlet_addon(
     payment_status: str = "pending",
     payment_method: str = "transfer",
     paid_amount: Optional[Decimal] = None,
+    requested_start_date: Optional[date] = None,
     billing_channel: Optional[str] = None,
     product_ref: Optional[str] = None,
     external_tx_ref: Optional[str] = None,
     payment_notes: str = "",
     client_request_id: Optional[str] = None,
     paid_at: Optional[datetime] = None,
+    actor_is_superadmin: bool = True,
 ) -> Dict[str, Any]:
-    """Buat pesanan pembelian/perpanjangan add-on dan aktifkan bila statusnya `paid` / `active`."""
+    """Buat pesanan pembelian/perpanjangan add-on dan aktifkan hanya bila lolos verifikasi/kanal resmi."""
     if ensure_default_packages_and_addons(db):
         db.flush()
+    _ensure_addon_order_verification_columns(db)
     ensure_default_rental_rules(db)
 
     clean_req_id = (client_request_id or "").strip()[:64] or None
@@ -568,12 +610,28 @@ def purchase_outlet_addon(
     )
     server_total = _q2(pricing["final_price"])
 
-    if norm_status in VALID_ORDER_CONFIRM_STATUSES:
-        resolved_paid = _q2(paid_amount) if paid_amount is not None else server_total
-        if resolved_paid < server_total:
-            raise ValueError(
-                f"Nominal pembayaran ({resolved_paid}) kurang dari total harga add-on ({server_total})."
-            )
+    norm_method = (payment_method or "transfer").strip().lower()[:40]
+    norm_channel = billing_channel.strip()[:40] if billing_channel else "outlet_settings"
+    requires_superadmin_acc = bool(
+        (not actor_is_superadmin)
+        and norm_method in ("transfer", "cash")
+        and norm_channel in ("outlet_settings", "manual_transfer")
+    )
+
+    effective_status = norm_status
+    if requires_superadmin_acc and norm_status in VALID_ORDER_CONFIRM_STATUSES:
+        effective_status = "waiting_verification"
+
+    if norm_status in VALID_ORDER_CONFIRM_STATUSES or effective_status == "waiting_verification":
+        if paid_amount is not None:
+            checked_paid = _q2(paid_amount)
+            if checked_paid < server_total:
+                raise ValueError(
+                    f"Nominal pembayaran ({checked_paid}) kurang dari total harga add-on ({server_total})."
+                )
+        resolved_paid = server_total if effective_status in VALID_ORDER_CONFIRM_STATUSES else ZERO_MONEY
+        if paid_amount is not None and effective_status in VALID_ORDER_CONFIRM_STATUSES:
+            resolved_paid = _q2(paid_amount)
     else:
         resolved_paid = ZERO_MONEY
 
@@ -589,12 +647,13 @@ def purchase_outlet_addon(
         unit_monthly_price=_q2(pricing["unit_monthly_price"]),
         total_price=server_total,
         paid_amount=resolved_paid,
-        payment_status=norm_status,
-        payment_method=(payment_method or "transfer").strip().lower()[:40],
-        billing_channel=(billing_channel.strip()[:40] if billing_channel else "outlet_settings"),
+        payment_status=effective_status,
+        payment_method=norm_method,
+        billing_channel=norm_channel,
         product_ref=(product_ref.strip()[:120] if product_ref else str(pricing["product_ref"])),
         external_tx_ref=(external_tx_ref.strip()[:120] if external_tx_ref else None),
         payment_notes=(payment_notes or "").strip(),
+        requested_start_date=requested_start_date,
         created_by_user_id=actor_user_id,
         client_request_id=clean_req_id,
     )
@@ -603,14 +662,14 @@ def purchase_outlet_addon(
 
     payment_at = ensure_utc(paid_at) or utcnow()
     addon_row: Optional[TenantAddon] = None
-    if norm_status in VALID_ORDER_CONFIRM_STATUSES:
+    if effective_status in VALID_ORDER_CONFIRM_STATUSES:
         addon_row = _activate_addon_from_order(
             db,
             tenant=tenant,
             order=order,
             payment_at=payment_at,
             confirmed_by_user_id=actor_user_id,
-            target_status=norm_status,
+            target_status=effective_status,
             paid_amount=resolved_paid,
         )
     else:
@@ -637,8 +696,10 @@ def confirm_addon_purchase_payment(
     external_tx_ref: Optional[str] = None,
     payment_notes: Optional[str] = None,
     paid_at: Optional[datetime] = None,
+    actor_is_superadmin: bool = True,
 ) -> Dict[str, Any]:
-    """Konfirmasi pembayaran order add-on (`paid`/`active`) dan mulai hitung mundur sejak hari bayar."""
+    """Konfirmasi pembayaran order add-on (`paid`/`active`) atau teruskan transfer manual ke antrean ACC Superadmin."""
+    _ensure_addon_order_verification_columns(db)
     norm_status = (payment_status or "paid").strip().lower()
     if norm_status not in VALID_ORDER_CONFIRM_STATUSES:
         raise ValueError("Status konfirmasi pembayaran add-on wajib 'paid' atau 'active'.")
@@ -673,6 +734,30 @@ def confirm_addon_purchase_payment(
             f"Nominal pembayaran ({resolved_paid}) kurang dari total tagihan ({expected_total})."
         )
 
+    eff_channel = (billing_channel or order.billing_channel or "outlet_settings").strip()
+    is_manual_transfer = (order.payment_method or "").lower() in ("transfer", "cash") and (
+        eff_channel in ("outlet_settings", "manual_transfer")
+    )
+    if (not actor_is_superadmin) and is_manual_transfer:
+        order.payment_status = "waiting_verification"
+        order.billing_channel = eff_channel[:40]
+        if external_tx_ref:
+            order.external_tx_ref = external_tx_ref.strip()[:120]
+        if payment_notes:
+            order.payment_notes = payment_notes.strip()
+        db.flush()
+        rows = ensure_tenant_addons(db, tenant)
+        a_row = next(
+            (r for r in rows if r.addon_code == str(order.runtime_addon_code or order.addon_code)),
+            None,
+        )
+        return {
+            "order": serialize_addon_purchase_order(order, addon_row=a_row, now=payment_at),
+            "addon_row": a_row,
+            "countdown": evaluate_addon_countdown(a_row, now=payment_at),
+            "already_confirmed": False,
+        }
+
     addon_row = _activate_addon_from_order(
         db,
         tenant=tenant,
@@ -690,4 +775,264 @@ def confirm_addon_purchase_payment(
         "addon_row": addon_row,
         "countdown": evaluate_addon_countdown(addon_row, now=payment_at),
         "already_confirmed": False,
+    }
+
+
+def list_superadmin_addon_orders(
+    db: Session,
+    *,
+    status_filter: Optional[str] = None,
+    tenant_id_filter: Optional[str] = None,
+    q: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Daftar seluruh pesanan add-on lintas vendor beserta status verifikasi & ACC (Superadmin only)."""
+    _ensure_addon_order_verification_columns(db)
+    all_orders = list(
+        db.execute(select(AddonPurchaseOrder).order_by(AddonPurchaseOrder.id.desc()).limit(200))
+        .scalars()
+        .all()
+    )
+    tenants = {
+        t.public_id: t
+        for t in db.execute(select(Tenant)).scalars().all()
+    }
+    branches = {
+        b.public_id: b
+        for b in db.execute(select(Branch)).scalars().all()
+    }
+
+    counts = {
+        "waiting_verification": 0,
+        "verified": 0,
+        "pending": 0,
+        "paid": 0,
+        "rejected": 0,
+    }
+    for ord_row in all_orders:
+        st = (ord_row.payment_status or "pending").lower()
+        if st in ("paid", "active"):
+            counts["paid"] += 1
+        elif st in counts:
+            counts[st] += 1
+
+    kw = (q or "").strip().lower()
+    st_filter = (status_filter or "").strip().lower()
+    tid_filter = (tenant_id_filter or "").strip()
+
+    filtered: List[Dict[str, Any]] = []
+    for ord_row in all_orders:
+        if tid_filter and ord_row.tenant_id != tid_filter:
+            continue
+        st = (ord_row.payment_status or "pending").lower()
+        if st_filter and st_filter != "all":
+            if st_filter == "paid":
+                if st not in ("paid", "active"):
+                    continue
+            elif st != st_filter:
+                continue
+
+        tenant_obj = tenants.get(ord_row.tenant_id)
+        t_name = tenant_obj.name if tenant_obj is not None else ord_row.tenant_id
+        branch_obj = branches.get(ord_row.branch_public_id or "")
+        b_name = branch_obj.name if branch_obj is not None else None
+        if kw:
+            haystack = " ".join(
+                [
+                    t_name or "",
+                    b_name or "",
+                    ord_row.addon_name or "",
+                    ord_row.addon_code or "",
+                    ord_row.external_tx_ref or "",
+                    ord_row.payment_notes or "",
+                ]
+            ).lower()
+            if kw not in haystack:
+                continue
+
+        filtered.append(
+            serialize_addon_purchase_order(
+                ord_row,
+                tenant_name=t_name,
+                branch_name=b_name,
+            )
+        )
+
+    return {
+        "items": filtered,
+        "waiting_verification_count": counts["waiting_verification"],
+        "verified_count": counts["verified"],
+        "pending_count": counts["pending"],
+        "paid_count": counts["paid"],
+        "rejected_count": counts["rejected"],
+    }
+
+
+def _load_superadmin_target_order(
+    db: Session,
+    order_public_id: str,
+) -> Tuple[AddonPurchaseOrder, Tenant]:
+    _ensure_addon_order_verification_columns(db)
+    order = db.execute(
+        select(AddonPurchaseOrder).where(AddonPurchaseOrder.public_id == order_public_id)
+    ).scalar_one_or_none()
+    if order is None:
+        raise LookupError("Pesanan add-on tidak ditemukan.")
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == order.tenant_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise LookupError("Vendor/tenant pemilik pesanan add-on tidak ditemukan.")
+    return order, tenant
+
+
+def superadmin_verify_addon_order(
+    db: Session,
+    *,
+    order_public_id: str,
+    admin_user_id: int,
+    verified_amount: Optional[Decimal] = None,
+    external_tx_ref: Optional[str] = None,
+    verification_notes: Optional[str] = None,
+    activate_now: bool = False,
+) -> Dict[str, Any]:
+    """Verifikasi pembayaran transfer pesanan add-on tenant (`verified` atau langsung ACC)."""
+    order, tenant = _load_superadmin_target_order(db, order_public_id)
+    if order.payment_status in VALID_ORDER_CONFIRM_STATUSES and order.activated_at is not None:
+        raise ValueError("Pesanan add-on ini sudah diverifikasi dan aktif.")
+
+    expected_total = _q2(order.total_price)
+    checked_amount = _q2(verified_amount) if verified_amount is not None else expected_total
+    if checked_amount < expected_total:
+        raise ValueError(
+            f"Nominal verifikasi ({checked_amount}) kurang dari total tagihan ({expected_total})."
+        )
+
+    now_ts = utcnow()
+    order.verified_at = now_ts
+    order.verified_by_user_id = admin_user_id
+    order.paid_amount = checked_amount
+    if external_tx_ref:
+        order.external_tx_ref = external_tx_ref.strip()[:120]
+    if verification_notes:
+        order.verification_notes = verification_notes.strip()
+
+    addon_row: Optional[TenantAddon] = None
+    if activate_now:
+        addon_row = _activate_addon_from_order(
+            db,
+            tenant=tenant,
+            order=order,
+            payment_at=now_ts,
+            confirmed_by_user_id=admin_user_id,
+            target_status="paid",
+            paid_amount=checked_amount,
+            external_tx_ref=external_tx_ref,
+        )
+    else:
+        order.payment_status = "verified"
+        db.flush()
+        rows = ensure_tenant_addons(db, tenant)
+        addon_row = next(
+            (r for r in rows if r.addon_code == str(order.runtime_addon_code or order.addon_code)),
+            None,
+        )
+
+    return {
+        "order": serialize_addon_purchase_order(
+            order,
+            addon_row=addon_row,
+            tenant_name=tenant.name,
+            now=now_ts,
+        ),
+        "countdown": evaluate_addon_countdown(addon_row, now=now_ts),
+        "tenant": tenant,
+    }
+
+
+def superadmin_approve_addon_order(
+    db: Session,
+    *,
+    order_public_id: str,
+    admin_user_id: int,
+    paid_amount: Optional[Decimal] = None,
+    external_tx_ref: Optional[str] = None,
+    verification_notes: Optional[str] = None,
+    start_date: Optional[date] = None,
+) -> Dict[str, Any]:
+    """ACC & aktifkan pesanan add-on milik tenant oleh Super Admin."""
+    order, tenant = _load_superadmin_target_order(db, order_public_id)
+    now_ts = utcnow()
+    if order.payment_status in VALID_ORDER_CONFIRM_STATUSES and order.activated_at is not None:
+        rows = ensure_tenant_addons(db, tenant)
+        a_row = next(
+            (r for r in rows if r.addon_code == str(order.runtime_addon_code or order.addon_code)),
+            None,
+        )
+        return {
+            "order": serialize_addon_purchase_order(
+                order, addon_row=a_row, tenant_name=tenant.name, now=now_ts
+            ),
+            "countdown": evaluate_addon_countdown(a_row, now=now_ts),
+            "already_confirmed": True,
+            "tenant": tenant,
+        }
+
+    expected_total = _q2(order.total_price)
+    resolved_paid = _q2(paid_amount) if paid_amount is not None else (
+        _q2(order.paid_amount) if _q2(order.paid_amount) >= expected_total else expected_total
+    )
+    if resolved_paid < expected_total:
+        raise ValueError(
+            f"Nominal ACC ({resolved_paid}) kurang dari total tagihan ({expected_total})."
+        )
+
+    if start_date is not None:
+        order.requested_start_date = start_date
+    if order.verified_at is None:
+        order.verified_at = now_ts
+        order.verified_by_user_id = admin_user_id
+    if verification_notes:
+        order.verification_notes = verification_notes.strip()
+
+    addon_row = _activate_addon_from_order(
+        db,
+        tenant=tenant,
+        order=order,
+        payment_at=now_ts,
+        confirmed_by_user_id=admin_user_id,
+        target_status="paid",
+        paid_amount=resolved_paid,
+        external_tx_ref=external_tx_ref,
+    )
+    return {
+        "order": serialize_addon_purchase_order(
+            order, addon_row=addon_row, tenant_name=tenant.name, now=now_ts
+        ),
+        "countdown": evaluate_addon_countdown(addon_row, now=now_ts),
+        "already_confirmed": False,
+        "tenant": tenant,
+    }
+
+
+def superadmin_reject_addon_order(
+    db: Session,
+    *,
+    order_public_id: str,
+    admin_user_id: int,
+    verification_notes: str,
+) -> Dict[str, Any]:
+    """Tolak pesanan add-on yang bukti transfernya tidak valid tanpa mengaktifkan add-on tenant."""
+    order, tenant = _load_superadmin_target_order(db, order_public_id)
+    if order.payment_status in VALID_ORDER_CONFIRM_STATUSES and order.activated_at is not None:
+        raise ValueError("Pesanan yang sudah aktif tidak bisa ditolak.")
+    now_ts = utcnow()
+    order.payment_status = "rejected"
+    order.verified_at = now_ts
+    order.verified_by_user_id = admin_user_id
+    order.verification_notes = verification_notes.strip()
+    order.paid_amount = ZERO_MONEY
+    db.flush()
+    return {
+        "order": serialize_addon_purchase_order(order, tenant_name=tenant.name, now=now_ts),
+        "tenant": tenant,
     }

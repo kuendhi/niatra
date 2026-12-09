@@ -349,10 +349,10 @@ export function MobileBottomNavModal() {
     if (isSuperAdmin) {
       return [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldSvg /> },
+        { to: '/superadmin/addon-orders', label: 'ACC Add-On', icon: <ReceiptSvg /> },
         { to: '/superadmin/due-monitoring', label: 'Jatuh Tempo', icon: <ReceivableSvg /> },
         { to: '/superadmin/mode-addons', label: 'Mode & Add-On', icon: <BranchSvg /> },
         { to: '/superadmin/packages', label: 'Paket', icon: <SettingsSvg /> },
-        { to: '/', label: 'Status', icon: <HomeSvg /> },
       ]
     }
     const items: MobileMenuItem[] = []
@@ -423,6 +423,7 @@ export function MobileBottomNavModal() {
     if (isSuperAdmin) {
       return [
         { to: '/superadmin', label: 'Vendor', icon: <ShieldSvg /> },
+        { to: '/superadmin/addon-orders', label: 'ACC Add-On', icon: <ReceiptSvg /> },
         { to: '/superadmin/due-monitoring', label: 'Jatuh Tempo', icon: <ReceivableSvg /> },
         { to: '/superadmin/mode-addons', label: 'Mode & Add-On', icon: <BranchSvg /> },
         { to: '/superadmin/packages', label: 'Paket & Katalog', icon: <SettingsSvg /> },

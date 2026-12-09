@@ -1,6 +1,8 @@
 import { apiRequest } from './api'
 import type {
   AddonCatalogItem,
+  AddonPurchaseActionResponse,
+  AddonPurchaseOrder,
   BillingDueMonitoringResponse,
   PackagesCatalogResponse,
   RentalDurationCode,
@@ -9,6 +11,7 @@ import type {
   RentalQuote,
   RentalScopeType,
   SubscriptionPlanItem,
+  SuperAdminAddonOrderListResponse,
   SuperAdminTenant,
   TenantBillingPayment,
   VendorRentalContract,
@@ -259,4 +262,66 @@ export function confirmTenantBillingPayment(
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+export function fetchSuperAdminAddonOrders(params?: {
+  status_filter?: string
+  tenant_id?: string
+  q?: string
+}): Promise<SuperAdminAddonOrderListResponse> {
+  const qs = new URLSearchParams()
+  if (params?.status_filter) qs.set('status_filter', params.status_filter)
+  if (params?.tenant_id) qs.set('tenant_id', params.tenant_id)
+  if (params?.q) qs.set('q', params.q)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiRequest<SuperAdminAddonOrderListResponse>(`/superadmin/addon-orders${suffix}`)
+}
+
+export function verifySuperAdminAddonOrder(
+  orderPublicId: string,
+  payload: {
+    verified_amount?: string | null
+    external_tx_ref?: string | null
+    verification_notes?: string
+    activate_now?: boolean
+  },
+): Promise<AddonPurchaseActionResponse> {
+  return apiRequest<AddonPurchaseActionResponse>(
+    `/superadmin/addon-orders/${encodeURIComponent(orderPublicId)}/verify`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function approveSuperAdminAddonOrder(
+  orderPublicId: string,
+  payload: {
+    paid_amount?: string | null
+    external_tx_ref?: string | null
+    verification_notes?: string
+    start_date?: string | null
+  },
+): Promise<AddonPurchaseActionResponse> {
+  return apiRequest<AddonPurchaseActionResponse>(
+    `/superadmin/addon-orders/${encodeURIComponent(orderPublicId)}/approve`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function rejectSuperAdminAddonOrder(
+  orderPublicId: string,
+  payload: { verification_notes: string },
+): Promise<AddonPurchaseOrder> {
+  return apiRequest<AddonPurchaseOrder>(
+    `/superadmin/addon-orders/${encodeURIComponent(orderPublicId)}/reject`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
 }
