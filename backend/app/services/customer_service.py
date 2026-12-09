@@ -17,6 +17,8 @@ GENERIC_BUYER_NAMES = frozenset(
         "pembeli langsung",
         "walk-in",
         "walk in",
+        "walk-in customer",
+        "walk in customer",
         "guest",
         "anonim",
         "tanpa nama",

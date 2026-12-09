@@ -2,11 +2,14 @@ import json
 import re
 import uuid
 from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_HALF_UP
+from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, Request, Response, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.customer_recurring import Customer
 from app.models.user import User
 from app.schemas.ai_sale_voice_schema import (
     MONEY_QUANT,
@@ -22,6 +25,7 @@ from app.services.ai_recap_service import (
     _extract_json_dict,
     resolve_tenant_ai_credentials,
 )
+from app.services.customer_service import GENERIC_BUYER_NAMES
 from app.services.pos_finance_helpers import (
     get_user_can_view_cost,
     require_user_tenant_id,
@@ -30,6 +34,37 @@ from app.services.pos_finance_helpers import (
 
 _ANTI_LOSS_MULTIPLIER = Decimal("1.02")
 DEFAULT_VOICE_CUSTOMER_NAME = "Walk-in Customer"
+CUSTOMER_MATCH_SIMILARITY_THRESHOLD = 0.80
+_VOICE_HONORIFIC_TOKENS = frozenset(
+    {
+        "pak",
+        "bapak",
+        "bp",
+        "bpk",
+        "bu",
+        "ibu",
+        "mas",
+        "mbak",
+        "mba",
+        "cak",
+        "ning",
+        "om",
+        "tante",
+        "bang",
+        "abang",
+        "kak",
+        "kakak",
+        "koh",
+        "ko",
+        "ci",
+        "cik",
+        "h",
+        "hj",
+        "dr",
+        "drs",
+        "ir",
+    }
+)
 _FIELD_LABELS_ID: Dict[VoiceSaleFieldKey, str] = {
     "customer_name": "nama pembeli",
     "item_name": "nama item",
@@ -128,6 +163,7 @@ def _parse_voice_fields_deterministic(utterance: str) -> Dict[str, Any]:
     cust_patterns = (
         r"\b(?:pembeli|pelanggan|customer|atas nama|untuk(?:\s+pembeli)?|ke)\s*(?:nya|adalah|:)?\s*([A-Za-z0-9' ._-]{2,60}?)(?=\s*(?:,|;|\bbeli\b|\bmembeli\b|\bitem\b|\bproduk\b|\bbarang\b|\bjumlah\b|\bqty\b|\bhpp\b|\bmodal\b|\bharga\b|$))",
         r"\bnama\s*(?:pembeli|pelanggan)?\s*(?:nya|adalah|:)?\s*([A-Za-z0-9' ._-]{2,60}?)(?=\s*(?:,|;|\bbeli\b|\bmembeli\b|\bitem\b|\bproduk\b|\bbarang\b|\bjumlah\b|\bqty\b|\bhpp\b|\bmodal\b|\bharga\b|$))",
+        r"^\s*(?!catat\b|tolong\b|penjualan\b|jual\b|terjual\b|saya\b|aku\b|admin\b)([A-Za-z][A-Za-z0-9' ._-]{1,50}?)\s+(?:beli|membeli|ambil|order|pesan)\b",
     )
     for pat in cust_patterns:
         m = re.search(pat, text, flags=re.IGNORECASE)
@@ -267,11 +303,103 @@ def _merge_draft_from_sources(
 
     return VoiceSaleDraftState(
         customer_name=merged_cust,
+        customer_public_id=base_draft.customer_public_id,
+        customer_matched=base_draft.customer_matched,
+        customer_similarity_pct=base_draft.customer_similarity_pct,
         item_name=merged_item,
         qty=merged_qty,
         unit_hpp=merged_hpp,
         unit_price=merged_price,
     )
+
+
+def _normalize_name_for_similarity(raw_name: Optional[str]) -> Tuple[str, str]:
+    """Rapikan huruf kecil/tanda baca dan siapkan versi tanpa sapaan umum (pak/bu/mas/mbak/cak/ning)."""
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", (raw_name or "").strip().lower())
+    tokens = [tok for tok in cleaned.split() if tok]
+    if not tokens:
+        return "", ""
+    full_norm = " ".join(tokens)
+    stripped_tokens = [tok for tok in tokens if tok not in _VOICE_HONORIFIC_TOKENS]
+    if not stripped_tokens:
+        stripped_tokens = tokens
+    return full_norm, " ".join(stripped_tokens)
+
+
+def _compute_name_similarity_ratio(spoken_name: str, candidate_name: str) -> float:
+    """Hitung rasio kemiripan nama (~0.00-1.00) dengan prioritas kecocokan kata & karakter."""
+    q_full, q_core = _normalize_name_for_similarity(spoken_name)
+    c_full, c_core = _normalize_name_for_similarity(candidate_name)
+    if not q_core or not c_core:
+        return 0.0
+    if q_full == c_full or q_core == c_core:
+        return 1.0
+    if len(q_core) < 3 or len(c_core) < 3:
+        return 0.0
+
+    ratio_full = SequenceMatcher(None, q_full, c_full).ratio()
+    ratio_core = SequenceMatcher(None, q_core, c_core).ratio()
+    q_sorted = " ".join(sorted(q_core.split()))
+    c_sorted = " ".join(sorted(c_core.split()))
+    ratio_sorted = SequenceMatcher(None, q_sorted, c_sorted).ratio()
+    return max(ratio_full, ratio_core, ratio_sorted)
+
+
+def _resolve_tenant_customer_match(
+    db: Session,
+    *,
+    tenant_id: str,
+    spoken_customer: Optional[str],
+) -> Tuple[str, Optional[str], bool, Optional[int]]:
+    """
+    Cocokkan nama pembeli hasil ekstraksi ke master pelanggan milik tenant (~80%-90%+).
+    Jika nama tidak disebut -> tetap DEFAULT_VOICE_CUSTOMER_NAME ('Walk-in Customer').
+    Jika ada pelanggan database >= 80% mirip -> pilih skor tertinggi dan ganti nama ke nama database.
+    """
+    clean_spoken = _clean_text_field(spoken_customer, 120)
+    if not clean_spoken:
+        return DEFAULT_VOICE_CUSTOMER_NAME, None, False, None
+
+    norm_lower = " ".join(clean_spoken.lower().split())
+    if (
+        norm_lower == DEFAULT_VOICE_CUSTOMER_NAME.lower()
+        or norm_lower in GENERIC_BUYER_NAMES
+    ):
+        return DEFAULT_VOICE_CUSTOMER_NAME, None, False, None
+
+    tenant_customers = (
+        db.execute(
+            select(Customer)
+            .where(Customer.tenant_id == tenant_id)
+            .order_by(Customer.is_active.desc(), Customer.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+    best_cust: Optional[Customer] = None
+    best_score: float = 0.0
+    for cust in tenant_customers:
+        score = _compute_name_similarity_ratio(clean_spoken, cust.name)
+        if cust.company_name:
+            comp_score = _compute_name_similarity_ratio(clean_spoken, cust.company_name)
+            if comp_score > score:
+                score = comp_score
+        if score >= CUSTOMER_MATCH_SIMILARITY_THRESHOLD:
+            if score > best_score or (
+                abs(score - best_score) < 1e-6
+                and best_cust is not None
+                and cust.is_active
+                and not best_cust.is_active
+            ):
+                best_score = score
+                best_cust = cust
+
+    if best_cust is not None:
+        pct = min(100, max(80, int(round(best_score * 100))))
+        return best_cust.name, best_cust.public_id, True, pct
+
+    return clean_spoken, None, False, None
 
 
 def _compute_missing_required(draft: VoiceSaleDraftState) -> Tuple[List[VoiceSaleFieldKey], List[str]]:
@@ -296,7 +424,12 @@ def _format_missing_question(
 ) -> str:
     captured_parts: List[str] = []
     if draft.customer_name:
-        captured_parts.append(f"pembeli {draft.customer_name}")
+        if draft.customer_matched and draft.customer_similarity_pct is not None:
+            captured_parts.append(
+                f"pembeli {draft.customer_name} (cocok data pelanggan {draft.customer_similarity_pct}%)"
+            )
+        else:
+            captured_parts.append(f"pembeli {draft.customer_name}")
     if draft.item_name:
         qty_txt = (
             f" ({int(draft.qty)}x)"
@@ -395,14 +528,23 @@ def process_voice_sale_turn(
         llm_payload=llm_parsed,
         fallback_payload=fallback_parsed,
     )
-    if not merged_draft.customer_name:
-        merged_draft = VoiceSaleDraftState(
-            customer_name=DEFAULT_VOICE_CUSTOMER_NAME,
-            item_name=merged_draft.item_name,
-            qty=merged_draft.qty,
-            unit_hpp=merged_draft.unit_hpp,
-            unit_price=merged_draft.unit_price,
+    resolved_cust_name, matched_cust_pub_id, cust_matched, cust_sim_pct = (
+        _resolve_tenant_customer_match(
+            db,
+            tenant_id=tenant_id,
+            spoken_customer=merged_draft.customer_name,
         )
+    )
+    merged_draft = VoiceSaleDraftState(
+        customer_name=resolved_cust_name,
+        customer_public_id=matched_cust_pub_id,
+        customer_matched=cust_matched,
+        customer_similarity_pct=cust_sim_pct,
+        item_name=merged_draft.item_name,
+        qty=merged_draft.qty,
+        unit_hpp=merged_draft.unit_hpp,
+        unit_price=merged_draft.unit_price,
+    )
 
     missing_fields, missing_labels = _compute_missing_required(merged_draft)
     est_qty = merged_draft.qty or Decimal("0.00")
@@ -443,6 +585,9 @@ def process_voice_sale_turn(
             missing_field_labels=[_FIELD_LABELS_ID["qty"]],
             draft=VoiceSaleDraftState(
                 customer_name=merged_draft.customer_name,
+                customer_public_id=merged_draft.customer_public_id,
+                customer_matched=merged_draft.customer_matched,
+                customer_similarity_pct=merged_draft.customer_similarity_pct,
                 item_name=merged_draft.item_name,
                 qty=None,
                 unit_hpp=merged_draft.unit_hpp,
@@ -472,6 +617,9 @@ def process_voice_sale_turn(
                 missing_field_labels=[_FIELD_LABELS_ID["unit_price"]],
                 draft=VoiceSaleDraftState(
                     customer_name=merged_draft.customer_name,
+                    customer_public_id=merged_draft.customer_public_id,
+                    customer_matched=merged_draft.customer_matched,
+                    customer_similarity_pct=merged_draft.customer_similarity_pct,
                     item_name=merged_draft.item_name,
                     qty=merged_draft.qty,
                     unit_hpp=merged_draft.unit_hpp,
@@ -489,6 +637,7 @@ def process_voice_sale_turn(
     pos_payload = PosSaleCreate(
         client_request_id=(payload.client_request_id or "").strip() or str(uuid.uuid4()),
         branch_public_id=branch.public_id,
+        customer_public_id=merged_draft.customer_public_id,
         customer_name=merged_draft.customer_name,
         payment_method=payload.payment_method,
         notes="Dicatat lewat Asisten AI Suara Penjualan Hari Ini",

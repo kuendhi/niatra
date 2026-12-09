@@ -28,6 +28,9 @@ def _quantize_optional_decimal(value: object) -> Optional[Decimal]:
 
 class VoiceSaleDraftState(BaseModel):
     customer_name: Optional[str] = Field(default=None, max_length=120)
+    customer_public_id: Optional[str] = Field(default=None, max_length=36)
+    customer_matched: bool = False
+    customer_similarity_pct: Optional[int] = Field(default=None, ge=0, le=100)
     item_name: Optional[str] = Field(default=None, max_length=150)
     qty: Optional[Decimal] = Field(default=None, gt=Decimal("0.00"))
     unit_hpp: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))

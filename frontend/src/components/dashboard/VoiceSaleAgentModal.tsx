@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { BottomSheetModal } from '../BottomSheetModal'
 import { VoiceMicButton } from '../VoiceMicButton'
 import {
+  extractSpokenCustomerPreview,
   getVoiceSaleStatus,
+  matchTenantCustomerByName,
   submitVoiceSaleTurn,
   type VoiceSaleAgentResponseDto,
   type VoiceSaleConversationTurnDto,
@@ -11,6 +13,11 @@ import {
   type VoiceSaleFieldKey,
   type VoiceSaleStatusResponseDto,
 } from '../../services/aiVoiceSaleService'
+import {
+  readCachedCustomerSuggestions,
+  refreshCustomerSuggestionsCache,
+  type CustomerSuggestionDto,
+} from '../../services/customerService'
 import type { PosSaleDto } from '../../services/posService'
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
@@ -27,6 +34,9 @@ const DEFAULT_WALKIN_CUSTOMER = 'Walk-in Customer'
 
 const EMPTY_DRAFT: VoiceSaleDraftStateDto = {
   customer_name: DEFAULT_WALKIN_CUSTOMER,
+  customer_public_id: null,
+  customer_matched: false,
+  customer_similarity_pct: null,
   item_name: null,
   qty: null,
   unit_hpp: null,
@@ -75,6 +85,9 @@ export function VoiceSaleAgentModal({
     { role: 'assistant', text: INITIAL_ASSISTANT_GREETING },
   ])
   const [utterance, setUtterance] = useState('')
+  const [knownCustomers, setKnownCustomers] = useState<CustomerSuggestionDto[]>(() =>
+    readCachedCustomerSuggestions(),
+  )
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [savedResult, setSavedResult] = useState<VoiceSaleAgentResponseDto | null>(null)
@@ -147,6 +160,14 @@ export function VoiceSaleAgentModal({
         if (active) setStatusLoading(false)
       })
 
+    void refreshCustomerSuggestionsCache()
+      .then((items) => {
+        if (active && items.length > 0) setKnownCustomers(items)
+      })
+      .catch(() => {
+        // Cache pelanggan lokal tetap tersedia jika ada
+      })
+
     return () => {
       active = false
     }
@@ -159,6 +180,34 @@ export function VoiceSaleAgentModal({
       setMicAutoStartSignal((prev) => prev + 1)
     }
   }, [aiStatus?.is_connected, open, savedResult, statusLoading])
+
+  const previewCustomerResolution = useMemo(() => {
+    const spoken = extractSpokenCustomerPreview(utterance)
+    if (spoken) {
+      return matchTenantCustomerByName(spoken, knownCustomers)
+    }
+    const draftName = draft.customer_name?.trim() || DEFAULT_WALKIN_CUSTOMER
+    if (
+      draftName.toLowerCase() !== DEFAULT_WALKIN_CUSTOMER.toLowerCase() &&
+      !draft.customer_matched &&
+      knownCustomers.length > 0
+    ) {
+      return matchTenantCustomerByName(draftName, knownCustomers)
+    }
+    return {
+      customerName: draftName,
+      customerPublicId: draft.customer_public_id ?? null,
+      matched: Boolean(draft.customer_matched),
+      similarityPct: draft.customer_similarity_pct ?? null,
+    }
+  }, [
+    draft.customer_matched,
+    draft.customer_name,
+    draft.customer_public_id,
+    draft.customer_similarity_pct,
+    knownCustomers,
+    utterance,
+  ])
 
   const sendUtteranceToAgent = useCallback(
     async (rawText: string) => {
@@ -180,14 +229,20 @@ export function VoiceSaleAgentModal({
       setUtterance('')
       utteranceRef.current = ''
 
+      const outgoingDraft: VoiceSaleDraftStateDto = {
+        ...draft,
+        customer_name:
+          previewCustomerResolution.customerName || DEFAULT_WALKIN_CUSTOMER,
+        customer_public_id: previewCustomerResolution.customerPublicId,
+        customer_matched: previewCustomerResolution.matched,
+        customer_similarity_pct: previewCustomerResolution.similarityPct,
+      }
+
       try {
         const res = await submitVoiceSaleTurn({
           utterance: cleanText,
           branch_public_id: user?.branch_id || null,
-          draft: {
-            ...draft,
-            customer_name: draft.customer_name?.trim() || DEFAULT_WALKIN_CUSTOMER,
-          },
+          draft: outgoingDraft,
           history: messages,
           payment_method: 'cash',
         })
@@ -195,6 +250,9 @@ export function VoiceSaleAgentModal({
         setDraft({
           ...res.draft,
           customer_name: res.draft.customer_name?.trim() || DEFAULT_WALKIN_CUSTOMER,
+          customer_public_id: res.draft.customer_public_id ?? null,
+          customer_matched: Boolean(res.draft.customer_matched),
+          customer_similarity_pct: res.draft.customer_similarity_pct ?? null,
         })
         setMessages((prev) => [
           ...prev,
@@ -202,6 +260,7 @@ export function VoiceSaleAgentModal({
         ])
         if (res.status === 'saved' && res.sale) {
           setSavedResult(res)
+          void refreshCustomerSuggestionsCache()
           onSaleSaved?.(res.sale)
         }
       } catch (err) {
@@ -217,7 +276,16 @@ export function VoiceSaleAgentModal({
         }
       }
     },
-    [aiStatus, draft, messages, onSaleSaved, savedResult, submitting, user?.branch_id],
+    [
+      aiStatus,
+      draft,
+      messages,
+      onSaleSaved,
+      previewCustomerResolution,
+      savedResult,
+      submitting,
+      user?.branch_id,
+    ],
   )
 
   const handleListeningChange = useCallback(
@@ -366,7 +434,10 @@ export function VoiceSaleAgentModal({
           </div>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
             {FIELD_ORDER.map((f) => {
-              const rawVal = draft[f.key]
+              const rawVal =
+                f.key === 'customer_name'
+                  ? previewCustomerResolution.customerName
+                  : draft[f.key]
               let displayVal: string | null = null
               if (rawVal) {
                 if (f.key === 'qty') {
@@ -379,6 +450,8 @@ export function VoiceSaleAgentModal({
                   displayVal = rawVal
                 }
               }
+              const isCustomerMatched =
+                f.key === 'customer_name' && previewCustomerResolution.matched
               const isFilled = Boolean(displayVal)
               return (
                 <div
@@ -390,7 +463,17 @@ export function VoiceSaleAgentModal({
                       : 'border-dashed border-[#94B4C7] bg-white'
                   }`}
                 >
-                  <p className="text-[10px] font-bold text-[#4A6A7C]">{f.label}</p>
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-[10px] font-bold text-[#4A6A7C]">{f.label}</p>
+                    {isCustomerMatched && (
+                      <span
+                        data-testid="voice-sale-customer-matched-badge"
+                        className="rounded-full bg-[#0A6EBD] px-1.5 py-0.5 text-[9px] font-extrabold text-white"
+                      >
+                        DB {previewCustomerResolution.similarityPct || 80}%
+                      </span>
+                    )}
+                  </div>
                   <p
                     className={`mt-0.5 truncate text-[12.5px] font-extrabold ${
                       isFilled ? 'text-[#063A5E]' : 'text-[#94A3B8]'
