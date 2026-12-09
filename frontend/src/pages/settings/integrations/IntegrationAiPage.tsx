@@ -22,6 +22,29 @@ interface AiDraft {
   priority_order: number
 }
 
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
+const GEMINI_SUGGESTED_MODELS: Array<{ value: string; label: string }> = [
+  { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Disarankan)' },
+  { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
+]
+
+function normalizeDisplayModel(providerCode: string, rawModel: string): string {
+  const cleaned = (rawModel || '').trim()
+  if (providerCode === 'gemini') {
+    const stripped = cleaned.toLowerCase().startsWith('models/') ? cleaned.slice(7).trim() : cleaned
+    if (!stripped || stripped.toLowerCase() === 'gemini-2.5-flash') {
+      return DEFAULT_GEMINI_MODEL
+    }
+    return stripped
+  }
+  if (providerCode === 'openrouter') {
+    if (!cleaned || cleaned.toLowerCase() === 'google/gemini-2.5-flash') {
+      return 'google/gemini-3.5-flash-lite'
+    }
+  }
+  return cleaned
+}
+
 export function IntegrationAiPage() {
   const { user } = useAuth()
   const isOwner = user?.role === 'owner'
@@ -38,7 +61,7 @@ export function IntegrationAiPage() {
     const next: Record<string, AiDraft> = {}
     rows.forEach((row) => {
       next[row.provider_code] = {
-        model_name: row.model_name,
+        model_name: normalizeDisplayModel(row.provider_code, row.model_name),
         api_key: '',
         is_active: row.is_active,
         is_primary: row.is_primary,
@@ -216,12 +239,43 @@ export function IntegrationAiPage() {
                     <input
                       type="text"
                       required
+                      placeholder={
+                        item.provider_code === 'gemini'
+                          ? 'Contoh: gemini-3.5-flash-lite'
+                          : item.provider_code === 'openrouter'
+                            ? 'Contoh: google/gemini-3.5-flash-lite'
+                            : 'Masukkan nama model AI'
+                      }
                       value={draft.model_name}
                       onChange={(e) =>
                         updateDraft(item.provider_code, { model_name: e.target.value })
                       }
-                      className="pond-input w-full px-3 text-[13px] font-medium"
+                      className="pond-input min-h-[44px] w-full px-3 text-[13px] font-medium"
                     />
+                    {item.provider_code === 'gemini' && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {GEMINI_SUGGESTED_MODELS.map((preset) => {
+                          const selected =
+                            draft.model_name.trim().toLowerCase() === preset.value.toLowerCase()
+                          return (
+                            <button
+                              key={preset.value}
+                              type="button"
+                              onClick={() =>
+                                updateDraft(item.provider_code, { model_name: preset.value })
+                              }
+                              className={`min-h-[34px] rounded-[9px] border px-2.5 text-[11px] font-bold transition ${
+                                selected
+                                  ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                                  : 'border-[#D6EBF7] bg-[#EFF8FD] text-[#063A5E] hover:bg-[#D9F0FB]'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   <SecretInput
@@ -231,6 +285,9 @@ export function IntegrationAiPage() {
                     hasStored={item.has_api_key}
                     maskedValue={item.api_key_masked}
                     placeholder={`Masukkan API Key ${item.display_name}`}
+                    showPasteButton
+                    pasteTestId={`ai-paste-key-${item.provider_code}`}
+                    inputTestId={`ai-key-input-${item.provider_code}`}
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">

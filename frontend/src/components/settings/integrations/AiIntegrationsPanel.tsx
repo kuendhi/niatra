@@ -264,6 +264,9 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                   hasStored={item.has_api_key}
                   maskedValue={item.api_key_masked}
                   placeholder={`Masukkan API Key ${item.display_name}`}
+                  showPasteButton
+                  pasteTestId={`ai-paste-key-${item.provider_code}`}
+                  inputTestId={`ai-key-input-${item.provider_code}`}
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../../stores/authStore'
 import type { ActivePaymentGatewaySummary, ProfileSettings } from '../../types/niatra'
 import { useAccess } from '../../utils/access'
+import { readClipboardTextForPaste } from '../../utils/androidBridge'
 import { resolveMediaUrl } from '../../utils/media'
 import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
 import { WetSignaturePadCard } from '../../components/WetSignaturePadCard'
@@ -64,6 +65,8 @@ export function SettingsProfilePage() {
   const [aiApiKey, setAiApiKey] = useState('')
   const [savingAi, setSavingAi] = useState(false)
   const [aiFeedback, setAiFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [aiKeyPasteNote, setAiKeyPasteNote] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const aiKeyInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (!canViewSettings) {
@@ -858,20 +861,62 @@ export function SettingsProfilePage() {
                       </span>
                     )}
                   </label>
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    disabled={!isOwner}
-                    value={aiApiKey}
-                    onChange={(e) => setAiApiKey(e.target.value)}
-                    placeholder={
-                      aiConfig?.has_api_key
-                        ? 'Biarkan kosong bila tidak ingin mengganti API Key tersimpan'
-                        : 'Tempel API Key dari penyedia AI Anda'
-                    }
-                    data-testid="settings-ai-key-input"
-                    className="pond-input w-full"
-                  />
+                  <div className="flex items-stretch gap-1.5">
+                    <input
+                      ref={aiKeyInputRef}
+                      type="password"
+                      autoComplete="off"
+                      disabled={!isOwner}
+                      value={aiApiKey}
+                      onChange={(e) => {
+                        setAiApiKey(e.target.value)
+                        if (aiKeyPasteNote) setAiKeyPasteNote(null)
+                      }}
+                      placeholder={
+                        aiConfig?.has_api_key
+                          ? 'Biarkan kosong bila tidak ingin mengganti API Key tersimpan'
+                          : 'Tempel API Key dari penyedia AI Anda'
+                      }
+                      data-testid="settings-ai-key-input"
+                      className="pond-input min-h-[44px] min-w-0 flex-1 px-3"
+                    />
+                    {isOwner && (
+                      <button
+                        type="button"
+                        data-testid="settings-ai-key-paste-btn"
+                        onClick={async () => {
+                          setAiKeyPasteNote(null)
+                          const res = await readClipboardTextForPaste()
+                          if (res.ok && res.text) {
+                            setAiApiKey(res.text.trim())
+                            setAiKeyPasteNote({ type: 'ok', text: 'Kunci API sudah ditempel.' })
+                            return
+                          }
+                          aiKeyInputRef.current?.focus()
+                          setAiKeyPasteNote({
+                            type: 'err',
+                            text:
+                              res.reason === 'empty'
+                                ? 'Belum ada tulisan yang disalin di HP. Salin dulu kunci API lalu tekan Tempel.'
+                                : 'HP belum mengizinkan tempel otomatis. Tekan kotak kunci di atas untuk tempel manual.',
+                          })
+                        }}
+                        className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+                      >
+                        Tempel
+                      </button>
+                    )}
+                  </div>
+                  {aiKeyPasteNote && (
+                    <p
+                      role="status"
+                      className={`mt-1 text-[11px] font-semibold leading-snug ${
+                        aiKeyPasteNote.type === 'ok' ? 'text-[#0A6EBD]' : 'text-[#B45309]'
+                      }`}
+                    >
+                      {aiKeyPasteNote.text}
+                    </p>
+                  )}
                 </div>
               </div>
 

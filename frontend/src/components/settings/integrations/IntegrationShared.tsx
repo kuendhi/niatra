@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { AccessGuardNotice } from '../../AccessGuardNotice'
 import { AppShell } from '../../AppShell'
 import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
 import { useAuth } from '../../../stores/authStore'
+import { readClipboardTextForPaste } from '../../../utils/androidBridge'
 import { SettingsFeedbackBanner, SettingsPageHeader } from '../SettingsPageHeader'
 
 interface SecretInputProps {
@@ -13,6 +14,9 @@ interface SecretInputProps {
   maskedValue: string
   placeholder?: string
   maxLength?: number
+  showPasteButton?: boolean
+  pasteTestId?: string
+  inputTestId?: string
 }
 
 export function SecretInput({
@@ -23,8 +27,43 @@ export function SecretInput({
   maskedValue,
   placeholder = 'Masukkan kunci rahasia...',
   maxLength = 500,
+  showPasteButton = true,
+  pasteTestId,
+  inputTestId,
 }: SecretInputProps) {
   const [visible, setVisible] = useState(false)
+  const [pasting, setPasting] = useState(false)
+  const [pasteNote, setPasteNote] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  async function handlePasteClick() {
+    if (pasting) return
+    setPasting(true)
+    setPasteNote(null)
+    try {
+      const res = await readClipboardTextForPaste()
+      if (res.ok && res.text) {
+        const cleaned = res.text.trim().slice(0, maxLength)
+        onChange(cleaned)
+        setPasteNote({ type: 'ok', text: 'Kunci API sudah ditempel.' })
+        return
+      }
+      inputRef.current?.focus()
+      if (res.reason === 'empty') {
+        setPasteNote({
+          type: 'err',
+          text: 'Belum ada tulisan yang disalin di HP. Salin dulu kunci API lalu tekan Tempel.',
+        })
+      } else {
+        setPasteNote({
+          type: 'err',
+          text: 'HP belum mengizinkan tempel otomatis. Tekan kotak input di atas untuk tempel manual.',
+        })
+      }
+    } finally {
+      setPasting(false)
+    }
+  }
 
   return (
     <div>
@@ -36,26 +75,67 @@ export function SecretInput({
           </span>
         )}
       </div>
-      <div className="relative flex items-center">
-        <input
-          type={visible ? 'text' : 'password'}
-          value={value}
-          maxLength={maxLength}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={
-            hasStored ? `${maskedValue || '••••••••'} (kosongkan jika tetap)` : placeholder
-          }
-          className="pond-input w-full pr-14 pl-3 text-[13px] font-medium"
-        />
-        <button
-          type="button"
-          onClick={() => setVisible((prev) => !prev)}
-          aria-label={visible ? `Sembunyikan ${label}` : `Tampilkan ${label}`}
-          className="absolute right-1.5 h-[28px] rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
-        >
-          {visible ? 'Tutup' : 'Lihat'}
-        </button>
+      <div className="flex items-stretch gap-1.5">
+        <div className="relative flex min-w-0 flex-1 items-center">
+          <input
+            ref={inputRef}
+            type={visible ? 'text' : 'password'}
+            value={value}
+            maxLength={maxLength}
+            data-testid={inputTestId}
+            onChange={(e) => {
+              onChange(e.target.value)
+              if (pasteNote) setPasteNote(null)
+            }}
+            placeholder={
+              hasStored ? `${maskedValue || '••••••••'} (kosongkan jika tetap)` : placeholder
+            }
+            className="pond-input min-h-[44px] w-full pr-14 pl-3 text-[13px] font-medium"
+          />
+          <button
+            type="button"
+            onClick={() => setVisible((prev) => !prev)}
+            aria-label={visible ? `Sembunyikan ${label}` : `Tampilkan ${label}`}
+            className="absolute right-1.5 h-[32px] rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+          >
+            {visible ? 'Tutup' : 'Lihat'}
+          </button>
+        </div>
+        {showPasteButton && (
+          <button
+            type="button"
+            disabled={pasting}
+            data-testid={pasteTestId}
+            onClick={() => void handlePasteClick()}
+            className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB] disabled:opacity-55"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-4 w-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="8" y="2" width="8" height="4" rx="1" />
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+            </svg>
+            <span>{pasting ? '...' : 'Tempel'}</span>
+          </button>
+        )}
       </div>
+      {pasteNote && (
+        <p
+          role="status"
+          className={`mt-1 text-[11px] font-semibold leading-snug ${
+            pasteNote.type === 'ok' ? 'text-[#0A6EBD]' : 'text-[#B45309]'
+          }`}
+        >
+          {pasteNote.text}
+        </p>
+      )}
     </div>
   )
 }

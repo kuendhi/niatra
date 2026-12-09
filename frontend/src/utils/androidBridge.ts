@@ -242,6 +242,8 @@ declare global {
       ) => void
       canScanBarcode?: () => boolean
       startBarcodeScanner?: (requestId: string) => boolean
+      readClipboardText?: () => string
+      getClipboardText?: () => string
     }
     onNiatraPrinterResult?: (result: RawAndroidPrinterResult) => void
     onNiatraSpeechResult?: (detail: NativeSpeechResultDetail | string) => void
@@ -2031,4 +2033,65 @@ export function openAndroidAppPermissionSettings(): boolean {
     // Abaikan error membuka settings native
   }
   return false
+}
+
+export interface ClipboardReadResult {
+  ok: boolean
+  text: string
+  reason?: 'empty' | 'blocked' | 'unsupported'
+}
+
+export async function readClipboardTextForPaste(): Promise<ClipboardReadResult> {
+  if (typeof window === 'undefined') {
+    return { ok: false, text: '', reason: 'unsupported' }
+  }
+
+  // 1. Prioritaskan Android Kotlin WebView Bridge jika tersedia
+  try {
+    const reader =
+      window.NiatraBridge?.readClipboardText ?? window.NiatraBridge?.getClipboardText
+    if (typeof reader === 'function') {
+      const raw = reader()
+      if (typeof raw === 'string') {
+        const trimmedRaw = raw.trim()
+        if (trimmedRaw.startsWith('{')) {
+          const parsed = JSON.parse(trimmedRaw) as {
+            ok?: boolean
+            text?: string
+            reason?: string
+          }
+          const pasted = typeof parsed.text === 'string' ? parsed.text.trim() : ''
+          if (parsed.ok && pasted) {
+            return { ok: true, text: pasted }
+          }
+          if (parsed.reason === 'empty') {
+            return { ok: false, text: '', reason: 'empty' }
+          }
+          if (parsed.reason === 'blocked') {
+            return { ok: false, text: '', reason: 'blocked' }
+          }
+        } else if (trimmedRaw) {
+          return { ok: true, text: trimmedRaw }
+        } else {
+          return { ok: false, text: '', reason: 'empty' }
+        }
+      }
+    }
+  } catch {
+    // Lanjut ke fallback Web Clipboard API
+  }
+
+  // 2. Fallback browser Web Clipboard API
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      const text = (await navigator.clipboard.readText()).trim()
+      if (text) {
+        return { ok: true, text }
+      }
+      return { ok: false, text: '', reason: 'empty' }
+    }
+    return { ok: false, text: '', reason: 'unsupported' }
+  } catch {
+    return { ok: false, text: '', reason: 'blocked' }
+  }
 }
