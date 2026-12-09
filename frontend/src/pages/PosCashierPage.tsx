@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
@@ -27,6 +28,7 @@ import {
   paymentStatusMeta,
 } from '../components/pos/ReceiptPreviewModal'
 import {
+  buildThermalReceiptPayloadFromSale,
   centsToDecimalString,
   createPosSale,
   generateClientRequestId,
@@ -35,6 +37,7 @@ import {
   getPosSales,
   lookupPosBarcode,
   toMoneyCents,
+  triggerDirectThermalPrintNoPreview,
   type BarcodeLookupMatchDto,
   type PosBootstrapCatalogItem,
   type PosBootstrapDto,
@@ -107,7 +110,10 @@ export function PosCashierPage() {
   const canViewPos = canAccess('pos', 'view')
   const canCreateSale = canAccess('pos', 'create_edit')
 
-  const [activeTab, setActiveTab] = useState<'cashier' | 'history'>('cashier')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [activeTab, setActiveTab] = useState<'cashier' | 'history'>(() =>
+    searchParams.get('tab') === 'history' ? 'history' : 'cashier',
+  )
   const [bootstrap, setBootstrap] = useState<PosBootstrapDto | null>(null)
   const [loadingBoot, setLoadingBoot] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
@@ -193,6 +199,7 @@ export function PosCashierPage() {
   const [historyItems, setHistoryItems] = useState<PosSaleDto[]>([])
   const [historyTotal, setHistoryTotal] = useState(0)
   const [loadingHistory, setLoadingHistory] = useState(false)
+  const [printingHistorySaleId, setPrintingHistorySaleId] = useState<string | null>(null)
   const [historySearch, setHistorySearch] = useState('')
   const [historyStatus, setHistoryStatus] = useState('')
   const [historyStartDate, setHistoryStartDate] = useState('')
@@ -242,6 +249,15 @@ export function PosCashierPage() {
       setLoadingHistory(false)
     }
   }, [canViewPos, historyEndDate, historySearch, historyStartDate, historyStatus])
+
+  useEffect(() => {
+    const requestedTab = searchParams.get('tab')
+    if (requestedTab === 'history' && activeTab !== 'history') {
+      setActiveTab('history')
+    } else if (requestedTab === 'cashier' && activeTab !== 'cashier') {
+      setActiveTab('cashier')
+    }
+  }, [activeTab, searchParams])
 
   useEffect(() => {
     void loadBootstrap()
@@ -1061,6 +1077,50 @@ export function PosCashierPage() {
     }
   }
 
+  async function handleDirectThermalPrintFromHistory(sale: PosSaleDto) {
+    if (printingHistorySaleId) return
+    setErrorMsg('')
+    setSuccessMsg('')
+    setPrintingHistorySaleId(sale.public_id)
+    try {
+      let fullSale = sale
+      if (!sale.items || sale.items.length === 0) {
+        try {
+          fullSale = await getPosSaleDetail(sale.public_id)
+        } catch {
+          fullSale = sale
+        }
+      }
+      const payload = buildThermalReceiptPayloadFromSale(
+        fullSale,
+        bootstrap?.settings ?? null,
+        user?.tenant?.public_id || user?.tenant_id || null,
+      )
+      const mode = triggerDirectThermalPrintNoPreview(payload, (res) => {
+        setPrintingHistorySaleId(null)
+        if (res.success) {
+          const printerLabel = res.printerName || 'Printer Thermal'
+          const pingInfo = res.pingMs > 0 ? ` (Ping ${res.pingMs} ms)` : ''
+          setSuccessMsg(
+            `Struk ${fullSale.invoice_number} berhasil dicetak ke ${printerLabel}${pingInfo}.`,
+          )
+        } else {
+          setErrorMsg(res.message)
+        }
+      })
+      if (mode === 'android') {
+        setSuccessMsg(
+          `Mengirim struk ${fullSale.invoice_number} langsung ke printer thermal...`,
+        )
+      }
+    } catch (err) {
+      setPrintingHistorySaleId(null)
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mencetak struk thermal langsung.',
+      )
+    }
+  }
+
   function renderCartAndPaymentPanel(inSheet: boolean) {
     const activeMethods = bootstrap?.active_payment_methods ?? ['cash']
     const payAccounts = bootstrap?.payment_accounts ?? []
@@ -1537,7 +1597,10 @@ export function PosCashierPage() {
               <div className="flex shrink-0 gap-1 rounded-[12px] bg-[var(--blue-water-bg)] p-1">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('cashier')}
+                  onClick={() => {
+                    setActiveTab('cashier')
+                    setSearchParams({}, { replace: true })
+                  }}
                   className={`anim-bounce-btn min-h-[40px] rounded-[10px] px-3 text-[12px] font-bold ${
                     activeTab === 'cashier'
                       ? 'bg-[var(--blue-pond)] text-white shadow-sm'
@@ -1548,14 +1611,18 @@ export function PosCashierPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('history')}
+                  data-testid="pos-tab-history-btn"
+                  onClick={() => {
+                    setActiveTab('history')
+                    setSearchParams({ tab: 'history' }, { replace: true })
+                  }}
                   className={`anim-bounce-btn min-h-[40px] rounded-[10px] px-3 text-[12px] font-bold ${
                     activeTab === 'history'
                       ? 'bg-[var(--blue-pond)] text-white shadow-sm'
                       : 'text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]'
                   }`}
                 >
-                  Riwayat Nota
+                  Log Struk / Riwayat
                 </button>
               </div>
             </div>
@@ -2437,11 +2504,25 @@ export function PosCashierPage() {
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
                               <button
                                 type="button"
+                                data-testid="history-direct-thermal-btn"
+                                disabled={printingHistorySaleId !== null}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  void handleDirectThermalPrintFromHistory(sale)
+                                }}
+                                className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[10px] px-3 text-[11.5px] font-extrabold text-white disabled:opacity-55"
+                              >
+                                {printingHistorySaleId === sale.public_id
+                                  ? 'Mencetak...'
+                                  : 'Cetak Thermal Langsung'}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   void openHistoryReceipt(sale.public_id)
                                 }}
-                                className="rounded-[8px] border border-[var(--border)] bg-[#EFF8FD] px-2.5 py-1 text-[10.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
+                                className="min-h-[44px] rounded-[10px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-1 text-[11.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
                               >
                                 Detail / Kwitansi
                               </button>
@@ -2453,7 +2534,7 @@ export function PosCashierPage() {
                                     e.stopPropagation()
                                     void openHistoryShippingLabel(sale.public_id)
                                   }}
-                                  className="rounded-[8px] border border-[#0A6EBD] bg-[#0A6EBD] px-2.5 py-1 text-[10.5px] font-extrabold text-white hover:bg-[#085A9C]"
+                                  className="min-h-[44px] rounded-[10px] border border-[#063A5E] bg-[#063A5E] px-3 py-1 text-[11.5px] font-extrabold text-white hover:bg-[#0A3552]"
                                 >
                                   Cetak Resi (A5)
                                 </button>

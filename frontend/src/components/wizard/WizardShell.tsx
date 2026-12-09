@@ -12,6 +12,8 @@ interface WizardShellProps {
   onBack?: () => void
   fullModeTo: string
   fullModeLabel?: string
+  quickLinkTo?: string
+  quickLinkLabel?: string
   isCompleted?: boolean
   children: ReactNode
 }
@@ -26,6 +28,8 @@ export function WizardShell({
   onBack,
   fullModeTo,
   fullModeLabel = 'Buka Mode Lengkap',
+  quickLinkTo,
+  quickLinkLabel,
   isCompleted = false,
   children,
 }: WizardShellProps) {
@@ -55,12 +59,23 @@ export function WizardShell({
               </Link>
             )}
 
-            <Link
-              to={fullModeTo}
-              className="anim-bounce-btn inline-flex min-h-[36px] items-center rounded-[10px] px-2.5 text-[11.5px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
-            >
-              {fullModeLabel}
-            </Link>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {quickLinkTo && quickLinkLabel && (
+                <Link
+                  to={quickLinkTo}
+                  data-testid="wizard-log-struk-link"
+                  className="anim-bounce-btn inline-flex min-h-[38px] items-center rounded-[10px] border border-[#0A6EBD]/35 bg-[#E6F4FB] px-2.5 text-[11.5px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+                >
+                  {quickLinkLabel}
+                </Link>
+              )}
+              <Link
+                to={fullModeTo}
+                className="anim-bounce-btn inline-flex min-h-[36px] items-center rounded-[10px] px-2.5 text-[11.5px] font-bold text-[#0A6EBD] hover:bg-[#D9F0FB]"
+              >
+                {fullModeLabel}
+              </Link>
+            </div>
           </div>
 
           {!isCompleted && (

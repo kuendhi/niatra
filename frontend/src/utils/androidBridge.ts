@@ -34,6 +34,8 @@ export interface ReceiptSalePayload {
 }
 
 export interface ReceiptPrintPayload {
+  tenant_id?: string | null
+  direct_no_preview?: boolean
   paperSize: '58mm' | '80mm'
   farmName: string
   farmAddress: string | null
@@ -58,6 +60,7 @@ export interface PrinterTestResult {
   printerName: string
   pingMs: number
   message: string
+  invoiceNumber?: string
 }
 
 export interface RawAndroidPrinterResult {
@@ -68,6 +71,8 @@ export interface RawAndroidPrinterResult {
   ping_ms?: number
   pingMs?: number
   message?: string
+  invoice_number?: string
+  invoiceNumber?: string
 }
 
 interface RawConnectedPrinterInfo {
@@ -174,6 +179,7 @@ declare global {
       getConnectedPrinterInfo?: () => string
       testThermalPrinter?: (paperSize: string) => void
       printReceipt?: (jsonPayload: string) => void
+      printReceiptDirect?: (jsonPayload: string) => void
       enqueueOfflineAction?: (actionJson: string) => string
       getPendingSyncCount?: () => number
       getPendingSyncList?: () => string
@@ -799,6 +805,7 @@ function normalizePrinterResult(
     printerName,
     pingMs,
     message,
+    invoiceNumber: String(raw?.invoice_number ?? raw?.invoiceNumber ?? ''),
   }
 }
 
@@ -878,21 +885,45 @@ export function runAndroidThermalTest(
   })
 }
 
-export function sendReceiptToAndroidPrinter(
+export async function sendReceiptToAndroidPrinter(
   receiptPayload: ReceiptPrintPayload,
 ): Promise<PrinterTestResult> {
-  if (!isAndroidHybridApp() || typeof window.NiatraBridge?.printReceipt !== 'function') {
-    return Promise.resolve({
+  const bridge = window.NiatraBridge
+  const hasDirectPrint = typeof bridge?.printReceiptDirect === 'function'
+  const hasLegacyPrint = typeof bridge?.printReceipt === 'function'
+  if (!isAndroidHybridApp() || (!hasDirectPrint && !hasLegacyPrint)) {
+    return {
       action: 'print_receipt',
       success: false,
       printerName: '',
       pingMs: 0,
-      message: 'Driver cetak Bluetooth hanya tersedia di Aplikasi Android Niatra.',
-    })
+      message: 'Driver cetak Bluetooth langsung hanya tersedia di Aplikasi Android Niatra.',
+      invoiceNumber: receiptPayload.sale.invoice_number,
+    }
+  }
+
+  try {
+    const btStatus = bridge?.checkPermissionStatus?.('bluetooth')
+    if (btStatus === 'prompt' && typeof bridge?.requestPermission === 'function') {
+      bridge.requestPermission('bluetooth')
+    }
+  } catch {
+    // Tetap lanjutkan proses cetak agar bridge Kotlin menangani izin bila diperlukan
+  }
+
+  const enrichedPayload: ReceiptPrintPayload = {
+    ...receiptPayload,
+    tenant_id: resolveCurrentTenantId(receiptPayload.tenant_id || undefined),
+    direct_no_preview: true,
   }
 
   return awaitBridgeCallback('print_receipt', () => {
-    window.NiatraBridge?.printReceipt?.(JSON.stringify(receiptPayload))
+    const serialized = JSON.stringify(enrichedPayload)
+    if (hasDirectPrint) {
+      bridge?.printReceiptDirect?.(serialized)
+    } else {
+      bridge?.printReceipt?.(serialized)
+    }
   })
 }
 

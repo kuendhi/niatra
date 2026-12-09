@@ -11,6 +11,7 @@ import {
   isAndroidHybridApp,
   isDeviceOffline,
   isNetworkDisconnectError,
+  showNiatraToast,
   type PrinterTestResult,
   type ReceiptPrintPayload,
 } from '../utils/androidBridge'
@@ -679,6 +680,65 @@ function buildOfflinePosSaleDto(
     created_at: nowIso,
     offline_queued: true,
   }
+}
+
+export function buildThermalReceiptPayloadFromSale(
+  sale: PosSaleDto,
+  settings?: PosBootstrapReceiptSettings | null,
+  tenantId?: string | null,
+): ThermalReceiptBridgePayload {
+  const effectiveFarmName =
+    settings?.farm_name || sale.vendor_info?.name || 'Niatra Farm'
+  const effectiveAddress =
+    settings?.farm_address ?? sale.vendor_info?.address ?? null
+  const effectiveWa =
+    settings?.store_whatsapp ?? sale.vendor_info?.whatsapp ?? sale.vendor_info?.phone ?? null
+  const showWa =
+    settings?.receipt_show_whatsapp ?? Boolean(effectiveWa)
+
+  return {
+    tenant_id: tenantId || null,
+    direct_no_preview: true,
+    paperSize: settings?.receipt_paper_size || '58mm',
+    farmName: effectiveFarmName,
+    farmAddress: effectiveAddress,
+    storeWhatsapp: effectiveWa,
+    show_whatsapp: showWa,
+    headerNote: settings?.receipt_header_note ?? null,
+    footerNote: settings?.receipt_footer_note
+      ? sanitizeUniversalFooterNote(settings.receipt_footer_note)
+      : null,
+    sale,
+  }
+}
+
+export function triggerDirectThermalPrintNoPreview(
+  receiptData: ThermalReceiptBridgePayload,
+  onResult?: (result: PrinterTestResult) => void,
+): 'android' | 'unavailable' {
+  if (isAndroidHybridApp()) {
+    void sendReceiptToAndroidPrinter({
+      ...receiptData,
+      direct_no_preview: true,
+    }).then((result) => {
+      showAndroidPrinterToast(result)
+      onResult?.(result)
+    })
+    return 'android'
+  }
+
+  const msg =
+    'Cetak thermal langsung terhubung via Aplikasi Android Niatra (Bluetooth). Buka lewat aplikasi Android untuk mencetak tanpa preview.'
+  showNiatraToast(msg, 'warning')
+  onResult?.({
+    action: 'print_receipt',
+    success: false,
+    printerName: '',
+    pingMs: 0,
+    message: msg,
+    invoiceNumber: receiptData.sale.invoice_number,
+  })
+  return 'unavailable'
 }
 
 export function triggerReceiptPrint(

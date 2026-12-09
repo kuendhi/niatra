@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { BottomSheetModal } from '../BottomSheetModal'
 import { AttachmentThumbnail, ImagePreviewLightbox } from '../ImagePreviewLightbox'
 import {
+  buildThermalReceiptPayloadFromSale,
   triggerReceiptPrint,
   type PosBootstrapReceiptSettings,
   type PosSaleDto,
@@ -108,18 +109,11 @@ export function ReceiptPreviewModal({
   function handlePrint() {
     if (!sale) return
     const target = triggerReceiptPrint(
-      {
-        paperSize: effectiveSettings.receipt_paper_size,
-        farmName: effectiveSettings.farm_name,
-        farmAddress: effectiveSettings.farm_address,
-        storeWhatsapp: effectiveSettings.store_whatsapp,
-        show_whatsapp: effectiveSettings.receipt_show_whatsapp,
-        headerNote: effectiveSettings.receipt_header_note,
-        footerNote: effectiveSettings.receipt_footer_note
-          ? sanitizeUniversalFooterNote(effectiveSettings.receipt_footer_note)
-          : null,
+      buildThermalReceiptPayloadFromSale(
         sale,
-      },
+        effectiveSettings,
+        user?.tenant?.public_id || user?.tenant_id || null,
+      ),
       (result) => {
         if (result.success) {
           const printerLabel = result.printerName || 'Printer Thermal'

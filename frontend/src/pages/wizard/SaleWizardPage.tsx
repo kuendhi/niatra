@@ -22,13 +22,14 @@ import { type CustomerSuggestionDto } from '../../services/customerService'
 import { getDatePresetRange } from '../../services/financeService'
 import { type MasterItemLookupDto } from '../../services/masterItemService'
 import {
+  buildThermalReceiptPayloadFromSale,
   centsToDecimalString,
   createPosSale,
   generateClientRequestId,
   getPosBootstrap,
   lookupPosBarcode,
   toMoneyCents,
-  triggerReceiptPrint,
+  triggerDirectThermalPrintNoPreview,
   type BarcodeLookupMatchDto,
   type PosBootstrapDto,
   type PosSaleDto,
@@ -631,40 +632,16 @@ export function SaleWizardPage() {
 
   function handlePrintThermal() {
     if (!createdSale) return
-    const fallbackSettings = boot?.settings || {
-      farm_name: 'Niatra Farm',
-      farm_address: null,
-      store_whatsapp: null,
-      logo_url: null,
-      is_pkp: false,
-      tax_enabled: false,
-      tax_percent: '0.00',
-      umkm_final_tax_enabled: false,
-      umkm_final_tax_percent: '0.50',
-      receipt_paper_size: '58mm' as const,
-      receipt_show_logo: true,
-      receipt_show_whatsapp: true,
-      receipt_header_note: null,
-      receipt_footer_note: null,
-      qris_image_url: null,
-    }
-    const mode = triggerReceiptPrint(
-      {
-        paperSize: fallbackSettings.receipt_paper_size,
-        farmName: fallbackSettings.farm_name,
-        farmAddress: fallbackSettings.farm_address,
-        storeWhatsapp: fallbackSettings.store_whatsapp,
-        show_whatsapp: fallbackSettings.receipt_show_whatsapp,
-        headerNote: fallbackSettings.receipt_header_note,
-        footerNote: fallbackSettings.receipt_footer_note,
-        sale: createdSale,
-      },
-      (res) => setPrintFeedback(res.message),
+    const payload = buildThermalReceiptPayloadFromSale(
+      createdSale,
+      boot?.settings || null,
+      user?.tenant?.public_id || user?.tenant_id || null,
     )
-    if (mode === 'browser') {
-      setReceiptModalOpen(true)
-    } else {
-      setPrintFeedback('Mengirim struk ke printer Bluetooth...')
+    const mode = triggerDirectThermalPrintNoPreview(payload, (res) => {
+      setPrintFeedback(res.message)
+    })
+    if (mode === 'android') {
+      setPrintFeedback('Mengirim struk langsung ke printer thermal Bluetooth...')
     }
   }
 
@@ -718,6 +695,8 @@ export function SaleWizardPage() {
       totalSteps={3}
       stepPrompt={stepPrompts[step]}
       onBack={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2) : 1))}
+      quickLinkTo="/app/pos?tab=history"
+      quickLinkLabel="Log Struk"
       fullModeTo="/app/pos"
       fullModeLabel="Buka Mode Lengkap"
       isCompleted={Boolean(createdSale)}
@@ -791,10 +770,11 @@ export function SaleWizardPage() {
           <div className="grid w-full grid-cols-1 gap-[6px] sm:grid-cols-2">
             <button
               type="button"
+              data-testid="wizard-direct-thermal-btn"
               onClick={handlePrintThermal}
               className="pond-btn-primary anim-bounce-btn min-h-[48px] px-4 text-[13.5px]"
             >
-              Cetak Struk Thermal
+              Cetak Thermal Langsung
             </button>
             <button
               type="button"
@@ -806,10 +786,17 @@ export function SaleWizardPage() {
             <button
               type="button"
               onClick={() => setReceiptModalOpen(true)}
-              className="anim-bounce-btn min-h-[44px] rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-4 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB] sm:col-span-2"
+              className="anim-bounce-btn min-h-[44px] rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-4 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#D9F0FB]"
             >
               Lihat / Cetak Data Lengkap Nota
             </button>
+            <Link
+              to="/app/pos?tab=history"
+              data-testid="wizard-success-log-struk-link"
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#0A6EBD]/35 bg-white px-4 text-[12.5px] font-extrabold text-[#0A6EBD] hover:bg-[#EFF8FD]"
+            >
+              Buka Log Struk &rarr;
+            </Link>
             {createdSale.has_shipping && (
               <button
                 type="button"
