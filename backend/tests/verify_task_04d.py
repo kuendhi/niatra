@@ -180,7 +180,7 @@ def main() -> None:
         sc, ai_list = owner_a.request("GET", "/api/v1/settings/integrations/ai")
         assert sc == 200 and isinstance(ai_list, list) and len(ai_list) == 6, f"Preset AI salah: {ai_list}"
         codes = {item["provider_code"]: item["model_name"] for item in ai_list}
-        assert codes["gemini"] == "gemini-2.5-flash"
+        assert codes["gemini"] == "gemini-3.5-flash-lite"
         assert codes["openai"] == "gpt-4o-mini"
         assert codes["anthropic"] == "claude-3-5-haiku-latest"
         assert codes["groq"] == "llama-3.3-70b-versatile"
@@ -191,7 +191,7 @@ def main() -> None:
             "PUT",
             "/api/v1/settings/integrations/ai/gemini",
             {
-                "model_name": "gemini-2.5-flash",
+                "model_name": "gemini-3.5-flash-lite",
                 "api_key": secret_ai_key,
                 "is_active": True,
                 "is_primary": True,
@@ -199,6 +199,7 @@ def main() -> None:
             },
         )
         assert sc == 200 and isinstance(ai_saved, dict), f"Simpan AI gagal: {sc} {ai_saved}"
+        assert ai_saved["model_name"] == "gemini-3.5-flash-lite"
         assert ai_saved["has_api_key"] is True
         assert ai_saved["api_key_masked"] == mask_secret(secret_ai_key)
         assert secret_ai_key not in json.dumps(ai_saved), "API key mentah bocor di response!"

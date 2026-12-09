@@ -36,7 +36,9 @@ from app.services.audit_service import log_audit
 from app.services.dashboard_service import WIB_TZ, build_owner_dashboard_summary
 from app.services.integration_tester import (
     ALLOWED_AI_HOSTS,
+    DEFAULT_GEMINI_MODEL,
     SAFE_MODEL_PATTERN,
+    normalize_ai_model_name,
     validate_whitelisted_url,
 )
 from app.services.pos_finance_helpers import resolve_effective_logo_url
@@ -46,12 +48,12 @@ MAX_RECAPS_PER_DAY = 3
 AI_RECAP_TIMEOUT_SECONDS = 15.0
 
 DEFAULT_AI_MODELS: Dict[str, str] = {
-    "gemini": "gemini-2.5-flash",
+    "gemini": DEFAULT_GEMINI_MODEL,
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-haiku-latest",
     "groq": "llama-3.3-70b-versatile",
     "deepseek": "deepseek-chat",
-    "openrouter": "google/gemini-2.5-flash",
+    "openrouter": "google/gemini-3.5-flash-lite",
     "custom_compatible": "gpt-4o-mini",
 }
 
@@ -137,15 +139,9 @@ def resolve_tenant_ai_credentials(
             decrypted = tenant.ai_api_key.strip()
         if decrypted:
             provider = (tenant.ai_provider or "gemini").strip().lower()
-            model = (tenant.ai_model or DEFAULT_AI_MODELS.get(provider, "gemini-2.5-flash")).strip()
+            raw_model = tenant.ai_model or DEFAULT_AI_MODELS.get(provider, DEFAULT_GEMINI_MODEL)
+            model = normalize_ai_model_name(provider, raw_model)
             return True, provider, model, decrypted, "API AI terkoneksi dan siap digunakan."
-        return (
-            False,
-            tenant.ai_provider,
-            tenant.ai_model,
-            None,
-            "Isi kunci API dulu di pengaturan agar fitur suara dan AI bisa dipakai.",
-        )
 
     provider_row = db.execute(
         select(TenantAiProvider)
@@ -161,15 +157,18 @@ def resolve_tenant_ai_credentials(
         decrypted = (decrypt_secret(provider_row.api_key_enc) or "").strip()
         if decrypted:
             provider = provider_row.provider_code.strip().lower()
-            model = (
-                provider_row.model_name or DEFAULT_AI_MODELS.get(provider, "gemini-2.5-flash")
-            ).strip()
+            raw_model = provider_row.model_name or DEFAULT_AI_MODELS.get(
+                provider, DEFAULT_GEMINI_MODEL
+            )
+            model = normalize_ai_model_name(provider, raw_model)
             return True, provider, model, decrypted, "API AI terkoneksi melalui Pengaturan Integrasi AI."
 
     return (
         False,
         tenant.ai_provider,
-        tenant.ai_model,
+        normalize_ai_model_name(tenant.ai_provider or "gemini", tenant.ai_model)
+        if tenant.ai_model
+        else None,
         None,
         "Isi kunci API dulu di pengaturan agar fitur suara dan AI bisa dipakai.",
     )
@@ -552,8 +551,11 @@ def _call_external_llm(
     prompt: str,
 ) -> str:
     """Panggil endpoint LLM eksternal secara aman & hemat token tanpa mengekspos API key."""
-    safe_model = (model_name or DEFAULT_AI_MODELS.get(provider_code, "gemini-2.5-flash")).strip()
-    if not SAFE_MODEL_PATTERN.match(safe_model):
+    safe_model = normalize_ai_model_name(
+        provider_code,
+        model_name or DEFAULT_AI_MODELS.get(provider_code, DEFAULT_GEMINI_MODEL),
+    )
+    if not safe_model or not SAFE_MODEL_PATTERN.match(safe_model):
         raise ValueError("Nama model AI tidak valid.")
 
     with httpx.Client(timeout=AI_RECAP_TIMEOUT_SECONDS, follow_redirects=False) as client:
@@ -621,7 +623,15 @@ def _call_external_llm(
             )
 
         if resp.status_code != 200:
-            raise ValueError(f"Layanan AI merespons HTTP {resp.status_code}.")
+            if resp.status_code in (401, 403):
+                raise ValueError("Kunci API AI tidak valid atau belum aktif di penyedia layanan.")
+            if resp.status_code == 404:
+                raise ValueError(
+                    f"Model AI '{safe_model}' tidak ditemukan. Perbarui model ke '{DEFAULT_GEMINI_MODEL}' di Pengaturan AI."
+                )
+            if resp.status_code == 429:
+                raise ValueError("Batas pemakaian / kuota API AI sedang penuh. Coba lagi sebentar.")
+            raise ValueError(f"Layanan AI gagal merespons (HTTP {resp.status_code}).")
         return _extract_llm_text(provider_code, resp.json())
 
 
@@ -885,7 +895,7 @@ def generate_daily_recap(
     try:
         raw_llm = _call_external_llm(
             provider_code=provider_code,
-            model_name=model_name or DEFAULT_AI_MODELS.get(provider_code, "gemini-2.5-flash"),
+            model_name=model_name or DEFAULT_AI_MODELS.get(provider_code, DEFAULT_GEMINI_MODEL),
             api_key=api_key,
             prompt=prompt,
         )

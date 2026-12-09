@@ -843,7 +843,7 @@ export function SettingsProfilePage() {
                     disabled={!isOwner}
                     value={aiModel}
                     onChange={(e) => setAiModel(e.target.value)}
-                    placeholder="Contoh: gemini-2.5-flash / gpt-4o-mini"
+                    placeholder="Contoh: gemini-3.5-flash-lite / gpt-4o-mini"
                     data-testid="settings-ai-model-input"
                     className="pond-input w-full"
                   />

@@ -43,6 +43,7 @@ from app.services.integration_tester import (
     ALLOWED_AI_HOSTS,
     PAYMENT_GATEWAY_PRESETS,
     WHATSAPP_GATEWAY_PRESETS,
+    normalize_ai_model_name,
     test_ai_provider_connection,
     test_payment_gateway_connection,
     test_smtp_connection,
@@ -124,7 +125,7 @@ def _serialize_ai_item(
         public_id=row.public_id,
         provider_code=row.provider_code,
         display_name=row.display_name,
-        model_name=row.model_name,
+        model_name=normalize_ai_model_name(row.provider_code, row.model_name),
         api_key_masked=mask_encrypted_secret(row.api_key_enc),
         has_api_key=bool(row.api_key_enc),
         base_url=row.base_url,
@@ -289,12 +290,14 @@ def upsert_ai_integration(
         else None
     )
 
+    normalized_model = normalize_ai_model_name(provider_code, payload.model_name)
+
     if row is None:
         row = TenantAiProvider(
             tenant_id=target_tenant,
             provider_code=provider_code,
             display_name=(payload.display_name or str(preset["display_name"])).strip(),
-            model_name=payload.model_name.strip(),
+            model_name=normalized_model,
             api_key_enc=None if is_masked_or_empty(payload.api_key) else encrypt_secret(payload.api_key),
             base_url=clean_base_url,
             is_active=payload.is_active,
@@ -306,7 +309,7 @@ def upsert_ai_integration(
     else:
         if payload.display_name:
             row.display_name = payload.display_name.strip()
-        row.model_name = payload.model_name.strip()
+        row.model_name = normalized_model
         if not is_masked_or_empty(payload.api_key):
             row.api_key_enc = encrypt_secret(payload.api_key)
         row.base_url = clean_base_url

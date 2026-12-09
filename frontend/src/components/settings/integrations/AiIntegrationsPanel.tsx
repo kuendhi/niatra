@@ -16,6 +16,29 @@ interface AiIntegrationsPanelProps {
   onFeedback: (type: 'ok' | 'err', text: string) => void
 }
 
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
+const GEMINI_SUGGESTED_MODELS: Array<{ value: string; label: string }> = [
+  { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Disarankan)' },
+  { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
+]
+
+function normalizeDisplayModel(providerCode: string, rawModel: string): string {
+  const cleaned = (rawModel || '').trim()
+  if (providerCode === 'gemini') {
+    const stripped = cleaned.toLowerCase().startsWith('models/') ? cleaned.slice(7).trim() : cleaned
+    if (!stripped || stripped.toLowerCase() === 'gemini-2.5-flash') {
+      return DEFAULT_GEMINI_MODEL
+    }
+    return stripped
+  }
+  if (providerCode === 'openrouter') {
+    if (!cleaned || cleaned.toLowerCase() === 'google/gemini-2.5-flash') {
+      return 'google/gemini-3.5-flash-lite'
+    }
+  }
+  return cleaned
+}
+
 export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
   const [items, setItems] = useState<AiProviderItem[]>([])
   const [drafts, setDrafts] = useState<Record<string, AiDraft>>({})
@@ -28,7 +51,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
     const next: Record<string, AiDraft> = {}
     rows.forEach((row) => {
       next[row.provider_code] = {
-        model_name: row.model_name,
+        model_name: normalizeDisplayModel(row.provider_code, row.model_name),
         api_key: '',
         is_active: row.is_active,
         is_primary: row.is_primary,
@@ -85,7 +108,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
           method: 'PUT',
           body: JSON.stringify({
             display_name: item.display_name,
-            model_name: draft.model_name.trim(),
+            model_name: normalizeDisplayModel(item.provider_code, draft.model_name),
             api_key: draft.api_key.trim() || undefined,
             is_active: overridePrimary ? true : draft.is_active,
             is_primary: overridePrimary ?? draft.is_primary,
@@ -194,12 +217,44 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                   <input
                     type="text"
                     required
+                    data-testid={`ai-model-input-${item.provider_code}`}
+                    placeholder={
+                      item.provider_code === 'gemini'
+                        ? 'Contoh: gemini-3.5-flash-lite'
+                        : item.provider_code === 'openrouter'
+                          ? 'Contoh: google/gemini-3.5-flash-lite'
+                          : 'Masukkan nama model AI'
+                    }
                     value={draft.model_name}
                     onChange={(e) =>
                       updateDraft(item.provider_code, { model_name: e.target.value })
                     }
-                    className="pond-input w-full px-3 text-[13px] font-medium"
+                    className="pond-input min-h-[44px] w-full px-3 text-[13px] font-medium"
                   />
+                  {item.provider_code === 'gemini' && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {GEMINI_SUGGESTED_MODELS.map((preset) => {
+                        const selected =
+                          draft.model_name.trim().toLowerCase() === preset.value.toLowerCase()
+                        return (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            onClick={() =>
+                              updateDraft(item.provider_code, { model_name: preset.value })
+                            }
+                            className={`min-h-[34px] rounded-[9px] border px-2.5 text-[11px] font-bold transition ${
+                              selected
+                                ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
+                                : 'border-[#D6EBF7] bg-[#EFF8FD] text-[#063A5E] hover:bg-[#D9F0FB]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <SecretInput
@@ -212,7 +267,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <label className="flex cursor-pointer items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 py-1.5">
+                  <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 py-1.5">
                     <input
                       type="checkbox"
                       checked={draft.is_active}
@@ -231,7 +286,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                       type="button"
                       disabled={isSaving}
                       onClick={() => void handleSave(item, true)}
-                      className="h-[32px] rounded-[10px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-2.5 text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]/80 disabled:opacity-50"
+                      className="min-h-[44px] rounded-[10px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]/80 disabled:opacity-50"
                     >
                       Jadikan Utama
                     </button>
@@ -251,7 +306,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                 type="button"
                 disabled={isSaving || !draft.model_name.trim()}
                 onClick={() => void handleSave(item)}
-                className="pond-btn-primary h-[40px] w-full text-[13px] disabled:opacity-55"
+                className="pond-btn-primary min-h-[44px] w-full text-[13px] disabled:opacity-55"
               >
                 {isSaving ? 'Menyimpan...' : 'Simpan'}
               </button>
@@ -259,7 +314,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                 type="button"
                 disabled={isTesting || !item.has_api_key}
                 onClick={() => void handleTest(item)}
-                className="flex h-[40px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-[var(--blue-pond)]/35 bg-white px-2 text-[12.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--blue-water-bg-2)] disabled:opacity-50"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-[var(--blue-pond)]/35 bg-white px-2 text-[12.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--blue-water-bg-2)] disabled:opacity-50"
               >
                 {isTesting ? (
                   <>

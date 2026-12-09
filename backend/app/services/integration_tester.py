@@ -19,11 +19,44 @@ from app.schemas.settings_schema import ActivePaymentGatewaySummary
 
 TEST_TIMEOUT_SECONDS = 12.0
 
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+LEGACY_GEMINI_MODEL_ALIASES: Dict[str, str] = {
+    "gemini-2.5-flash": DEFAULT_GEMINI_MODEL,
+    "models/gemini-2.5-flash": DEFAULT_GEMINI_MODEL,
+}
+LEGACY_OPENROUTER_GEMINI_ALIASES: Dict[str, str] = {
+    "google/gemini-2.5-flash": "google/gemini-3.5-flash-lite",
+}
+
+
+def normalize_ai_model_name(provider_code: str, raw_model: Optional[str]) -> str:
+    """Normalisasi nama model AI (migrasi gemini-2.5-flash -> gemini-3.5-flash-lite & rapikan prefix models/)."""
+    code = (provider_code or "").strip().lower()
+    cleaned = (raw_model or "").strip()
+    if code == "gemini":
+        if not cleaned:
+            return DEFAULT_GEMINI_MODEL
+        lowered = cleaned.lower()
+        if lowered in LEGACY_GEMINI_MODEL_ALIASES:
+            return LEGACY_GEMINI_MODEL_ALIASES[lowered]
+        if lowered.startswith("models/"):
+            stripped = cleaned[7:].strip()
+            if not stripped:
+                return DEFAULT_GEMINI_MODEL
+            return LEGACY_GEMINI_MODEL_ALIASES.get(stripped.lower(), stripped)
+        return cleaned
+    if code == "openrouter":
+        if not cleaned:
+            return "google/gemini-3.5-flash-lite"
+        return LEGACY_OPENROUTER_GEMINI_ALIASES.get(cleaned.lower(), cleaned)
+    return cleaned
+
+
 AI_PROVIDER_PRESETS: List[Dict[str, object]] = [
     {
         "provider_code": "gemini",
         "display_name": "Google Gemini",
-        "model_name": "gemini-2.5-flash",
+        "model_name": DEFAULT_GEMINI_MODEL,
         "priority_order": 1,
     },
     {
@@ -53,7 +86,7 @@ AI_PROVIDER_PRESETS: List[Dict[str, object]] = [
     {
         "provider_code": "openrouter",
         "display_name": "OpenRouter",
-        "model_name": "google/gemini-2.5-flash",
+        "model_name": "google/gemini-3.5-flash-lite",
         "priority_order": 6,
     },
 ]
@@ -233,9 +266,9 @@ def test_ai_provider_connection(
     if not api_key:
         return "failed", "API Key belum diisi.", 0
 
-    safe_model = (model_name or "").strip()
-    if not SAFE_MODEL_PATTERN.match(safe_model):
-        return "failed", "Nama model tidak valid.", 0
+    safe_model = normalize_ai_model_name(provider_code, model_name)
+    if not safe_model or not SAFE_MODEL_PATTERN.match(safe_model):
+        return "failed", "Nama model AI tidak valid. Gunakan contoh seperti gemini-3.5-flash-lite.", 0
 
     try:
         with _http_client() as client:
@@ -311,6 +344,25 @@ def test_ai_provider_connection(
         if 200 <= resp.status_code < 300:
             return "success", f"Koneksi {provider_code.upper()} sukses ({latency_ms} ms).", latency_ms
         detail = _extract_error_detail(resp)
+        if provider_code == "gemini":
+            if resp.status_code == 404:
+                return (
+                    "failed",
+                    f"Model '{safe_model}' tidak ditemukan oleh Google Gemini. Coba gunakan '{DEFAULT_GEMINI_MODEL}'. ({detail})",
+                    latency_ms,
+                )
+            if resp.status_code in (400, 401, 403):
+                return (
+                    "failed",
+                    f"Kunci API atau setelan Google Gemini ditolak ({detail}). Pastikan API Key valid dan aktif.",
+                    latency_ms,
+                )
+            if resp.status_code == 429:
+                return (
+                    "failed",
+                    "Batas pemakaian / kuota API Google Gemini sedang penuh. Coba lagi sebentar.",
+                    latency_ms,
+                )
         return "failed", f"Ditolak {provider_code.upper()}: {detail}", latency_ms
     except Exception as exc:
         latency_ms = int((time.monotonic() - start) * 1000)

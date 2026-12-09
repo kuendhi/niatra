@@ -52,7 +52,10 @@ from app.services.ai_recap_service import resolve_tenant_ai_credentials
 from app.services.audit_service import log_audit
 from app.services.business_mode_service import normalize_business_mode
 from app.services.entitlement_service import get_effective_permissions
-from app.services.integration_tester import get_active_payment_gateway_summaries
+from app.services.integration_tester import (
+    get_active_payment_gateway_summaries,
+    normalize_ai_model_name,
+)
 from app.services.media_service import (
     MAX_QRIS_RAW_BYTES,
     delete_uploaded_media_file,
@@ -1318,10 +1321,17 @@ def _to_tenant_ai_config_response(
     is_conn, resolved_provider, resolved_model, _, conn_msg = resolve_tenant_ai_credentials(
         db, tenant.public_id
     )
+    effective_provider = tenant.ai_provider or resolved_provider
+    effective_raw_model = tenant.ai_model or resolved_model
+    normalized_model = (
+        normalize_ai_model_name(effective_provider, effective_raw_model)
+        if effective_provider and effective_raw_model
+        else effective_raw_model
+    )
     return TenantAiConfigResponse(
         ai_api_enabled=bool(tenant.ai_api_enabled),
-        ai_provider=tenant.ai_provider or resolved_provider,
-        ai_model=tenant.ai_model or resolved_model,
+        ai_provider=effective_provider,
+        ai_model=normalized_model,
         has_api_key=has_key or is_conn,
         api_key_masked=masked or ("••••••••" if is_conn else ""),
         is_connected=is_conn,
@@ -1367,7 +1377,13 @@ def update_tenant_ai_config(
     elif payload.ai_api_enabled:
         provider_val = (tenant.ai_provider or "gemini").strip().lower()
 
-    model_val = payload.ai_model.strip() if payload.ai_model and payload.ai_model.strip() else None
+    raw_model = payload.ai_model.strip() if payload.ai_model and payload.ai_model.strip() else None
+    target_provider = provider_val if provider_val is not None else tenant.ai_provider
+    model_val = (
+        normalize_ai_model_name(target_provider, raw_model)
+        if raw_model and target_provider
+        else raw_model
+    )
 
     if payload.clear_api_key:
         tenant.ai_api_key = None
