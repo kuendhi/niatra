@@ -162,17 +162,17 @@ export async function listProposals(params?: {
   if (params?.page) qs.set('page', String(params.page))
   if (params?.per_page) qs.set('per_page', String(params.per_page))
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  return apiRequest<ProposalListResponseDto>(`/api/v1/proposals${suffix}`)
+  return apiRequest<ProposalListResponseDto>(`/v1/proposals${suffix}`)
 }
 
 export async function getProposalDetail(publicId: string): Promise<ProposalResponseDto> {
-  return apiRequest<ProposalResponseDto>(`/api/v1/proposals/${encodeURIComponent(publicId)}`)
+  return apiRequest<ProposalResponseDto>(`/v1/proposals/${encodeURIComponent(publicId)}`)
 }
 
 export async function createProposal(
   payload: ProposalSavePayload,
 ): Promise<ProposalResponseDto> {
-  const res = await apiRequest<ProposalResponseDto>('/api/v1/proposals', {
+  const res = await apiRequest<ProposalResponseDto>('/v1/proposals', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
@@ -187,7 +187,7 @@ export async function updateProposal(
   payload: ProposalSavePayload,
 ): Promise<ProposalResponseDto> {
   const res = await apiRequest<ProposalResponseDto>(
-    `/api/v1/proposals/${encodeURIComponent(publicId)}`,
+    `/v1/proposals/${encodeURIComponent(publicId)}`,
     {
       method: 'PUT',
       body: JSON.stringify(payload),
@@ -200,7 +200,7 @@ export async function updateProposal(
 }
 
 export async function deleteProposal(publicId: string): Promise<{ message: string }> {
-  return apiRequest<{ message: string }>(`/api/v1/proposals/${encodeURIComponent(publicId)}`, {
+  return apiRequest<{ message: string }>(`/v1/proposals/${encodeURIComponent(publicId)}`, {
     method: 'DELETE',
   })
 }
@@ -208,7 +208,7 @@ export async function deleteProposal(publicId: string): Promise<{ message: strin
 export async function generateProposalAiNarrative(
   payload: ProposalAiGeneratePayload,
 ): Promise<ProposalAiNarrativeResponseDto> {
-  return apiRequest<ProposalAiNarrativeResponseDto>('/api/v1/proposals/generate-narrative', {
+  return apiRequest<ProposalAiNarrativeResponseDto>('/v1/proposals/generate-narrative', {
     method: 'POST',
     body: JSON.stringify(payload),
   })

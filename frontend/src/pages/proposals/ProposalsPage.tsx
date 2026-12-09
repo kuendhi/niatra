@@ -9,23 +9,8 @@ import { VoiceMicButton } from '../../components/VoiceMicButton'
 import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import type { MasterItemLookupDto } from '../../services/masterItemService'
 import { getPosBootstrap } from '../../services/posService'
-import {
-  PROPOSAL_PDF_TEMPLATE_META,
-  PROPOSAL_STATUS_LABELS,
-  createProposal,
-  deleteProposal,
-  generateProposalAiNarrative,
-  getProposalDetail,
-  listProposals,
-  updateProposal,
-  type ProposalItemInputPayload,
-  type ProposalItemType,
-  type ProposalPdfTemplate,
-  type ProposalResponseDto,
-  type ProposalSavePayload,
-  type ProposalStatus,
-  type ProposalSyncSummaryDto,
-} from '../../services/proposalService'
+import { ApiError } from '../../services/api'
+import { listProposals, updateProposal, createProposal, deleteProposal, generateProposalAiNarrative, getProposalDetail, PROPOSAL_PDF_TEMPLATE_META, PROPOSAL_STATUS_LABELS, type ProposalItemInputPayload, type ProposalItemType, type ProposalPdfTemplate, type ProposalResponseDto, type ProposalSavePayload, type ProposalStatus, type ProposalSyncSummaryDto } from '../../services/proposalService'
 import { useAuth } from '../../stores/authStore'
 import { useAccess } from '../../utils/access'
 import { buildProposalA4PdfBlob } from '../../utils/a4ReceiptPdfBuilder'
@@ -64,6 +49,24 @@ interface ProposalDraftForm {
 }
 
 type AutoSaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
+
+function formatProposalFriendlyError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    const raw = (err.message || '').trim()
+    if (err.status === 404 || /^not found$/i.test(raw) || raw === '') {
+      return fallback
+    }
+    return raw
+  }
+  if (err instanceof Error) {
+    const raw = (err.message || '').trim()
+    if (/^not found$/i.test(raw) || raw === '') {
+      return fallback
+    }
+    return raw
+  }
+  return fallback
+}
 
 function getTodayIso(): string {
   const now = new Date()
@@ -212,7 +215,7 @@ export function ProposalsPage() {
         setTotalCount(res.total_count)
       } catch (err) {
         setErrorMsg(
-          err instanceof Error ? err.message : 'Gagal memuat daftar Proposal / Penawaran.',
+          formatProposalFriendlyError(err, 'Daftar Proposal belum tersedia atau masih kosong.'),
         )
       } finally {
         setListLoading(false)
@@ -333,7 +336,10 @@ export function ProposalsPage() {
       } catch (err) {
         setAutoSaveState('error')
         setErrorMsg(
-          err instanceof Error ? err.message : 'Gagal auto-save proposal. Silakan coba lagi.',
+          formatProposalFriendlyError(
+            err,
+            'Gagal auto-save proposal. Silakan tekan Simpan Sekarang.',
+          ),
         )
         return null
       } finally {
@@ -478,8 +484,8 @@ export function ProposalsPage() {
         contextNotes: '',
       })
       setRows(
-        detail.items.length > 0
-          ? detail.items.map((it) => ({
+        (detail.items || []).length > 0
+          ? (detail.items || []).map((it) => ({
               rowKey: `${it.id}-${Math.random().toString(36).slice(2, 6)}`,
               itemType: it.item_type,
               itemName: it.item_name,
@@ -504,7 +510,13 @@ export function ProposalsPage() {
       }, 60)
     } catch (err) {
       isHydratingRef.current = false
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuka dokumen proposal.')
+      setErrorMsg(
+        formatProposalFriendlyError(
+          err,
+          'Dokumen proposal tidak ditemukan atau sudah dihapus. Daftar akan diperbarui.',
+        ),
+      )
+      void fetchList(page)
     }
   }
 
@@ -536,7 +548,7 @@ export function ProposalsPage() {
       markFormDirty()
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal menyusun narasi proposal AI.',
+        formatProposalFriendlyError(err, 'Gagal menyusun narasi proposal AI.'),
       )
     } finally {
       setAiGenerating(false)
@@ -560,7 +572,7 @@ export function ProposalsPage() {
         await fetchList(page)
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus proposal.')
+      setErrorMsg(formatProposalFriendlyError(err, 'Gagal menghapus proposal.'))
     } finally {
       setDeletingId(null)
     }
@@ -629,7 +641,12 @@ export function ProposalsPage() {
         vendorPhone: vendorMeta?.phone || '-',
         logoUrl: branch?.logo_url || vendorMeta?.logoUrl || null,
         branchName: branch?.name || null,
-        pdfTemplate: targetProposal.pdf_template || form.pdfTemplate,
+        pdfTemplate:
+          (targetProposal.pdf_template &&
+            PROPOSAL_PDF_TEMPLATE_META[targetProposal.pdf_template] &&
+            targetProposal.pdf_template) ||
+          form.pdfTemplate ||
+          'brosur_ilustrasi',
       })
       const rawSlug = (targetProposal.proposal_no || targetProposal.title || 'proposal')
         .toLowerCase()
@@ -643,7 +660,7 @@ export function ProposalsPage() {
       setPdfNotice(feedback.message)
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal membuat file PDF proposal.',
+        formatProposalFriendlyError(err, 'Gagal membuat file PDF proposal.'),
       )
     } finally {
       setPdfExportingId(null)
@@ -1541,7 +1558,7 @@ export function ProposalsPage() {
                               prop.status,
                             )}`}
                           >
-                            {PROPOSAL_STATUS_LABELS[prop.status]}
+                            {PROPOSAL_STATUS_LABELS[prop.status] || 'Draf'}
                           </span>
                           {hasNarrative && (
                             <span className="rounded-full bg-[#EFF8FD] px-2 py-0.5 text-[10.5px] font-bold text-[#0A6EBD]">
@@ -1549,22 +1566,20 @@ export function ProposalsPage() {
                             </span>
                           )}
                           <span className="rounded-full border border-[#D6EBF7] bg-[#FAFDFE] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E]">
-                            {
-                              PROPOSAL_PDF_TEMPLATE_META[
-                                prop.pdf_template || 'brosur_ilustrasi'
-                              ].label
-                            }
+                            {(prop.pdf_template &&
+                              PROPOSAL_PDF_TEMPLATE_META[prop.pdf_template]?.label) ||
+                              PROPOSAL_PDF_TEMPLATE_META.brosur_ilustrasi.label}
                           </span>
                           <span className="text-[11px] text-[#5B7A8C]">
                             {formatTanggalId(prop.proposal_date)}
                           </span>
                         </div>
                         <p className="mt-0.5 truncate text-[14px] font-extrabold text-[#0B2A3F]">
-                          {prop.title}
+                          {prop.title || 'Proposal Penawaran'}
                         </p>
                         <p className="truncate text-[12px] text-[#5B7A8C]">
                           {prop.recipient_company || prop.recipient_name || 'Penerima belum diisi'} ·{' '}
-                          {prop.items.length} item ·{' '}
+                          {(prop.items || []).length} item ·{' '}
                           <strong className="font-mono text-[#0A6EBD]">
                             {formatRupiah(prop.total_amount)}
                           </strong>

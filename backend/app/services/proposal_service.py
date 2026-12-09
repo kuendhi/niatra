@@ -36,6 +36,7 @@ from app.services.pos_finance_helpers import (
     load_tenant_signer_context,
     resolve_signer_from_loaded,
     resolve_tenant_branch,
+    resolve_tenant_branch_optional,
     resolve_tenant_signer,
 )
 from app.services.security_utils import ensure_utc, utcnow
@@ -331,7 +332,7 @@ def list_proposals(
                 doc_type="proposal",
                 doc_public_id=row.public_id,
                 doc_number=row.proposal_no,
-                doc_date=row.proposal_date.isoformat(),
+                doc_date=row.proposal_date.isoformat() if row.proposal_date else utcnow().date().isoformat(),
                 branch_id=row.branch_id,
                 branch_name=branch_map.get(row.branch_id or ""),
             ),
@@ -514,9 +515,17 @@ def update_proposal(
         "items_count": len(prop.items or []),
     }
 
-    target_branch = resolve_tenant_branch(
-        db, tenant_id, current_user, payload.branch_id or prop.branch_id
-    )
+    requested_branch_id = payload.branch_id.strip() if payload.branch_id else None
+    if requested_branch_id:
+        target_branch = resolve_tenant_branch(
+            db, tenant_id, current_user, requested_branch_id
+        )
+    else:
+        target_branch = resolve_tenant_branch_optional(
+            db, tenant_id, current_user, prop.branch_id
+        )
+        if target_branch is None:
+            target_branch = resolve_tenant_branch(db, tenant_id, current_user, None)
     now_ts = utcnow()
     clean_reasons = _normalize_reasons(payload.acceptance_reasons)
 
