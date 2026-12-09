@@ -1,3 +1,13 @@
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  if (target instanceof HTMLElement && target.isContentEditable) return true
+  return Boolean(
+    target.closest(
+      'input, textarea, select, [contenteditable=""], [contenteditable="true"], [data-allow-paste="true"]',
+    ),
+  )
+}
+
 /**
  * Frontend Shield (Anti-Intip)
  * Aktif hanya pada mode produksi agar debugging lokal tetap nyaman.
@@ -8,6 +18,9 @@ export function activateSecurityShield(): void {
   }
 
   document.addEventListener('contextmenu', (event) => {
+    if (isEditableEventTarget(event.target)) {
+      return
+    }
     event.preventDefault()
   })
 

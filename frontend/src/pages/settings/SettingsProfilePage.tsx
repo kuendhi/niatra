@@ -866,6 +866,10 @@ export function SettingsProfilePage() {
                       ref={aiKeyInputRef}
                       type="password"
                       autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      data-allow-paste="true"
                       disabled={!isOwner}
                       value={aiApiKey}
                       onChange={(e) => {
@@ -878,7 +882,7 @@ export function SettingsProfilePage() {
                           : 'Tempel API Key dari penyedia AI Anda'
                       }
                       data-testid="settings-ai-key-input"
-                      className="pond-input min-h-[44px] min-w-0 flex-1 px-3"
+                      className="pond-input min-h-[44px] min-w-0 flex-1 select-text px-3"
                     />
                     {isOwner && (
                       <button
@@ -893,12 +897,15 @@ export function SettingsProfilePage() {
                             return
                           }
                           aiKeyInputRef.current?.focus()
+                          if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+                            window.requestAnimationFrame(() => aiKeyInputRef.current?.focus())
+                          }
                           setAiKeyPasteNote({
                             type: 'err',
                             text:
                               res.reason === 'empty'
-                                ? 'Belum ada tulisan yang disalin di HP. Salin dulu kunci API lalu tekan Tempel.'
-                                : 'HP belum mengizinkan tempel otomatis. Tekan kotak kunci di atas untuk tempel manual.',
+                                ? 'Belum ada tulisan yang disalin di HP. Salin dulu kunci API, lalu tekan Tempel atau ketuk tahan kotak di atas untuk menempel.'
+                                : 'HP menolak tempel otomatis. Tekan ulang tombol Tempel atau ketuk tahan kotak kunci di atas untuk menempel tanpa mengetik satu per satu.',
                           })
                         }}
                         className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"

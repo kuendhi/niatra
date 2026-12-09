@@ -49,15 +49,18 @@ export function SecretInput({
         return
       }
       inputRef.current?.focus()
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => inputRef.current?.focus())
+      }
       if (res.reason === 'empty') {
         setPasteNote({
           type: 'err',
-          text: 'Belum ada tulisan yang disalin di HP. Salin dulu kunci API lalu tekan Tempel.',
+          text: 'Belum ada tulisan yang disalin di HP. Salin dulu kunci API, lalu tekan Tempel atau ketuk tahan kotak di atas untuk menempel.',
         })
       } else {
         setPasteNote({
           type: 'err',
-          text: 'HP belum mengizinkan tempel otomatis. Tekan kotak input di atas untuk tempel manual.',
+          text: 'HP menolak tempel otomatis. Tekan ulang tombol Tempel atau ketuk tahan kotak API Key di atas untuk menempel tanpa mengetik satu per satu.',
         })
       }
     } finally {
@@ -82,6 +85,11 @@ export function SecretInput({
             type={visible ? 'text' : 'password'}
             value={value}
             maxLength={maxLength}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            data-allow-paste="true"
             data-testid={inputTestId}
             onChange={(e) => {
               onChange(e.target.value)
@@ -90,13 +98,13 @@ export function SecretInput({
             placeholder={
               hasStored ? `${maskedValue || '••••••••'} (kosongkan jika tetap)` : placeholder
             }
-            className="pond-input min-h-[44px] w-full pr-14 pl-3 text-[13px] font-medium"
+            className="pond-input min-h-[44px] w-full select-text pr-16 pl-3 text-[13px] font-medium"
           />
           <button
             type="button"
             onClick={() => setVisible((prev) => !prev)}
             aria-label={visible ? `Sembunyikan ${label}` : `Tampilkan ${label}`}
-            className="absolute right-1.5 h-[32px] rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+            className="z-10 absolute right-1.5 h-[32px] rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
           >
             {visible ? 'Tutup' : 'Lihat'}
           </button>

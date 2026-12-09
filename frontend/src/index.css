@@ -216,6 +216,9 @@ p, li {
   border-radius: var(--radius-input);
   min-height: 40px;
   font-size: 13px;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
 }
 
 @media (min-width: 1024px) {
