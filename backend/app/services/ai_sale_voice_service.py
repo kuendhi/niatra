@@ -29,6 +29,7 @@ from app.services.pos_finance_helpers import (
 )
 
 _ANTI_LOSS_MULTIPLIER = Decimal("1.02")
+DEFAULT_VOICE_CUSTOMER_NAME = "Walk-in Customer"
 _FIELD_LABELS_ID: Dict[VoiceSaleFieldKey, str] = {
     "customer_name": "nama pembeli",
     "item_name": "nama item",
@@ -138,6 +139,7 @@ def _parse_voice_fields_deterministic(utterance: str) -> Dict[str, Any]:
 
     item_patterns = (
         r"\b(?:nama\s+item|item|produk|barang|beli|membeli)\b\s*(?:nya|adalah|:)?\s*([A-Za-z0-9' ._+/\-]{2,80}?)(?=\s*(?:,|;|\bjumlah\b|\bqty\b|\bsebanyak\b|\bhpp\b|\bmodal\b|\bharga\b|\d+\s*(?:pcs|ekor|buah|unit|pack|dus|box|kg)\b|$))",
+        r"^\s*(?:tolong\s+catat\s+|catat\s+|penjualan\s+|jual\s+|terjual\s+)?(?!hpp\b|modal\b|harga\b|pembeli\b|pelanggan\b|customer\b)([A-Za-z][A-Za-z0-9' ._+/\-]{1,70}?)(?=\s*(?:,|;|\bjumlah\b|\bqty\b|\bsebanyak\b|\d+\s*(?:pcs|ekor|buah|unit|pack|dus|box|botol|kg)\b))",
     )
     for pat in item_patterns:
         m = re.search(pat, text, flags=re.IGNORECASE)
@@ -207,7 +209,9 @@ def _build_voice_extraction_prompt(
         "5. unit_price (harga jual per item dalam rupiah, contoh '120000.00')\n\n"
         "ATURAN KETAT:\n"
         "- Pertahankan nilai pada draft saat ini kecuali perintah suara baru menambah atau meralatnya.\n"
-        "- JANGAN pernah mengarang angka jika tidak disebut user; isi null jika belum disebut.\n"
+        "- Jika nama pembeli tidak disebut oleh user, isi customer_name dengan null (sistem otomatis memakai 'Walk-in Customer').\n"
+        "- Jika draft saat ini customer_name = 'Walk-in Customer' dan ucapan admin terbaru menyebut nama pembeli asli, ganti customer_name dengan nama pembeli tersebut.\n"
+        "- JANGAN pernah mengarang angka atau nama orang jika tidak disebut user; isi null jika belum disebut.\n"
         "- DILARANG menanyakan atau meminta data lain di luar 5 data wajib tersebut (jangan tanya ongkir, metode bayar, alamat, WA, pajak, diskon, atau tanggal).\n"
         "- Balas HANYA JSON valid dengan format persis:\n"
         '{"customer_name": null, "item_name": null, "qty": null, "unit_hpp": null, "unit_price": null}\n\n'
@@ -231,7 +235,7 @@ def _merge_draft_from_sources(
 
     if isinstance(llm_payload, dict):
         c_llm = _clean_text_field(llm_payload.get("customer_name"), 120)
-        if c_llm is not None:
+        if c_llm is not None and c_llm.lower() != DEFAULT_VOICE_CUSTOMER_NAME.lower():
             merged_cust = c_llm
         i_llm = _clean_text_field(llm_payload.get("item_name"), 150)
         if i_llm is not None:
@@ -247,7 +251,10 @@ def _merge_draft_from_sources(
             merged_price = p_llm
 
     allow_override = llm_payload is None
-    if (allow_override or merged_cust is None) and fallback_payload.get("customer_name"):
+    is_default_walkin = (merged_cust or "").strip().lower() == DEFAULT_VOICE_CUSTOMER_NAME.lower()
+    if (allow_override or merged_cust is None or is_default_walkin) and fallback_payload.get(
+        "customer_name"
+    ):
         merged_cust = str(fallback_payload["customer_name"])
     if (allow_override or merged_item is None) and fallback_payload.get("item_name"):
         merged_item = str(fallback_payload["item_name"])
@@ -388,6 +395,14 @@ def process_voice_sale_turn(
         llm_payload=llm_parsed,
         fallback_payload=fallback_parsed,
     )
+    if not merged_draft.customer_name:
+        merged_draft = VoiceSaleDraftState(
+            customer_name=DEFAULT_VOICE_CUSTOMER_NAME,
+            item_name=merged_draft.item_name,
+            qty=merged_draft.qty,
+            unit_hpp=merged_draft.unit_hpp,
+            unit_price=merged_draft.unit_price,
+        )
 
     missing_fields, missing_labels = _compute_missing_required(merged_draft)
     est_qty = merged_draft.qty or Decimal("0.00")

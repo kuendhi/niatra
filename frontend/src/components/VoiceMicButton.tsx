@@ -60,6 +60,8 @@ interface VoiceMicButtonProps {
   dataTestId?: string
   onListeningChange?: (listening: boolean) => void
   autoStartSignal?: number
+  stopSignal?: number
+  restartSignal?: number
 }
 
 const MAX_SILENT_RESTARTS = 20
@@ -177,6 +179,8 @@ export function VoiceMicButton({
   dataTestId,
   onListeningChange,
   autoStartSignal = 0,
+  stopSignal = 0,
+  restartSignal = 0,
 }: VoiceMicButtonProps) {
   const [isListening, setIsListening] = useState(false)
   const [interimText, setInterimText] = useState('')
@@ -187,6 +191,8 @@ export function VoiceMicButton({
   const onListeningChangeRef = useRef(onListeningChange)
   const isListeningRef = useRef(isListening)
   const lastAutoStartSignalRef = useRef(0)
+  const lastStopSignalRef = useRef(0)
+  const lastRestartSignalRef = useRef(0)
   isListeningRef.current = isListening
   const userStoppedRef = useRef(true)
   const pendingInterimRef = useRef('')
@@ -484,6 +490,17 @@ export function VoiceMicButton({
     await startListening()
   }
 
+  const discardAndStopListening = useCallback(() => {
+    userStoppedRef.current = true
+    pendingInterimRef.current = ''
+    lastCommittedRef.current = { norm: '', atMs: 0 }
+    setInterimText('')
+    setErrorMessage(null)
+    teardownActiveEngines()
+    isListeningRef.current = false
+    setIsListening(false)
+  }, [teardownActiveEngines])
+
   useEffect(() => {
     if (disabled) return
     if (autoStartSignal > 0 && autoStartSignal !== lastAutoStartSignalRef.current) {
@@ -493,6 +510,22 @@ export function VoiceMicButton({
       }
     }
   }, [autoStartSignal, disabled, startListening])
+
+  useEffect(() => {
+    if (stopSignal > 0 && stopSignal !== lastStopSignalRef.current) {
+      lastStopSignalRef.current = stopSignal
+      discardAndStopListening()
+    }
+  }, [discardAndStopListening, stopSignal])
+
+  useEffect(() => {
+    if (disabled) return
+    if (restartSignal > 0 && restartSignal !== lastRestartSignalRef.current) {
+      lastRestartSignalRef.current = restartSignal
+      discardAndStopListening()
+      void startListening()
+    }
+  }, [disabled, discardAndStopListening, restartSignal, startListening])
 
   return (
     <div className={`inline-flex flex-col gap-1.5 ${className}`}>

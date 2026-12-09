@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { BottomSheetModal } from '../BottomSheetModal'
 import { VoiceMicButton } from '../VoiceMicButton'
 import {
@@ -23,8 +23,10 @@ interface VoiceSaleAgentModalProps {
   initialAiStatus?: VoiceSaleStatusResponseDto | null
 }
 
+const DEFAULT_WALKIN_CUSTOMER = 'Walk-in Customer'
+
 const EMPTY_DRAFT: VoiceSaleDraftStateDto = {
-  customer_name: null,
+  customer_name: DEFAULT_WALKIN_CUSTOMER,
   item_name: null,
   qty: null,
   unit_hpp: null,
@@ -32,7 +34,7 @@ const EMPTY_DRAFT: VoiceSaleDraftStateDto = {
 }
 
 const INITIAL_ASSISTANT_GREETING =
-  'Halo! Langsung sebutkan 5 data penjualan: nama pembeli, nama item, jumlah item, HPP, dan harga jual.'
+  'Halo! Sebutkan penjualan hari ini: nama item, jumlah, HPP, harga jual (dan nama pembeli jika ada, default Walk-in Customer).'
 
 const FIELD_ORDER: Array<{ key: VoiceSaleFieldKey; label: string }> = [
   { key: 'customer_name', label: 'Nama Pembeli' },
@@ -57,12 +59,16 @@ export function VoiceSaleAgentModal({
 }: VoiceSaleAgentModalProps) {
   const { user } = useAuth()
   const { canAccess } = useAccess()
+  const navigate = useNavigate()
+  const location = useLocation()
   const canViewCost = user?.role === 'owner' || canAccess('pos', 'view_cost')
 
   const [statusLoading, setStatusLoading] = useState(!initialAiStatus)
   const [aiStatus, setAiStatus] = useState<VoiceSaleStatusResponseDto | null>(initialAiStatus)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [micAutoStartSignal, setMicAutoStartSignal] = useState(0)
+  const [micStopSignal, setMicStopSignal] = useState(0)
+  const [micRestartSignal, setMicRestartSignal] = useState(0)
 
   const [draft, setDraft] = useState<VoiceSaleDraftStateDto>(EMPTY_DRAFT)
   const [messages, setMessages] = useState<VoiceSaleConversationTurnDto[]>([
@@ -75,29 +81,43 @@ export function VoiceSaleAgentModal({
 
   const wasListeningRef = useRef(false)
   const hasAutoStartedForOpenRef = useRef(false)
+  const suppressNextAutoSendRef = useRef(false)
+  const sessionTokenRef = useRef(0)
   const autoSendTimerRef = useRef<number | null>(null)
   const utteranceRef = useRef(utterance)
   utteranceRef.current = utterance
 
   const resetConversation = useCallback(() => {
-    setDraft(EMPTY_DRAFT)
+    if (autoSendTimerRef.current !== null) {
+      window.clearTimeout(autoSendTimerRef.current)
+      autoSendTimerRef.current = null
+    }
+    wasListeningRef.current = false
+    utteranceRef.current = ''
+    setDraft({ ...EMPTY_DRAFT })
     setMessages([{ role: 'assistant', text: INITIAL_ASSISTANT_GREETING }])
     setUtterance('')
     setErrorMsg(null)
     setSavedResult(null)
+    setSubmitting(false)
   }, [])
 
   useEffect(() => {
     if (!open) {
+      sessionTokenRef.current += 1
       if (autoSendTimerRef.current !== null) {
         window.clearTimeout(autoSendTimerRef.current)
         autoSendTimerRef.current = null
       }
       wasListeningRef.current = false
+      suppressNextAutoSendRef.current = true
       hasAutoStartedForOpenRef.current = false
+      setMicStopSignal((prev) => prev + 1)
       setMicAutoStartSignal(0)
       return
     }
+    sessionTokenRef.current += 1
+    suppressNextAutoSendRef.current = false
     resetConversation()
     hasAutoStartedForOpenRef.current = false
     setMicAutoStartSignal(0)
@@ -149,6 +169,7 @@ export function VoiceSaleAgentModal({
         return
       }
 
+      const activeToken = sessionTokenRef.current
       setSubmitting(true)
       setErrorMsg(null)
       const nextHistory: VoiceSaleConversationTurnDto[] = [
@@ -157,16 +178,24 @@ export function VoiceSaleAgentModal({
       ]
       setMessages(nextHistory)
       setUtterance('')
+      utteranceRef.current = ''
 
       try {
         const res = await submitVoiceSaleTurn({
           utterance: cleanText,
           branch_public_id: user?.branch_id || null,
-          draft,
+          draft: {
+            ...draft,
+            customer_name: draft.customer_name?.trim() || DEFAULT_WALKIN_CUSTOMER,
+          },
           history: messages,
           payment_method: 'cash',
         })
-        setDraft(res.draft)
+        if (sessionTokenRef.current !== activeToken) return
+        setDraft({
+          ...res.draft,
+          customer_name: res.draft.customer_name?.trim() || DEFAULT_WALKIN_CUSTOMER,
+        })
         setMessages((prev) => [
           ...prev,
           { role: 'assistant', text: res.assistant_message },
@@ -176,13 +205,16 @@ export function VoiceSaleAgentModal({
           onSaleSaved?.(res.sale)
         }
       } catch (err) {
+        if (sessionTokenRef.current !== activeToken) return
         setErrorMsg(
           err instanceof Error
             ? err.message
             : 'Perintah suara belum berhasil diproses AI. Coba ucapkan ulang.',
         )
       } finally {
-        setSubmitting(false)
+        if (sessionTokenRef.current === activeToken) {
+          setSubmitting(false)
+        }
       }
     },
     [aiStatus, draft, messages, onSaleSaved, savedResult, submitting, user?.branch_id],
@@ -191,7 +223,17 @@ export function VoiceSaleAgentModal({
   const handleListeningChange = useCallback(
     (listening: boolean) => {
       if (listening) {
+        suppressNextAutoSendRef.current = false
         wasListeningRef.current = true
+        if (autoSendTimerRef.current !== null) {
+          window.clearTimeout(autoSendTimerRef.current)
+          autoSendTimerRef.current = null
+        }
+        return
+      }
+      if (suppressNextAutoSendRef.current) {
+        suppressNextAutoSendRef.current = false
+        wasListeningRef.current = false
         if (autoSendTimerRef.current !== null) {
           window.clearTimeout(autoSendTimerRef.current)
           autoSendTimerRef.current = null
@@ -215,6 +257,24 @@ export function VoiceSaleAgentModal({
     [savedResult, sendUtteranceToAgent],
   )
 
+  const handleRepeatRecording = useCallback(() => {
+    sessionTokenRef.current += 1
+    suppressNextAutoSendRef.current = true
+    resetConversation()
+    setMicRestartSignal((prev) => prev + 1)
+  }, [resetConversation])
+
+  const handleCancelBackToDashboard = useCallback(() => {
+    sessionTokenRef.current += 1
+    suppressNextAutoSendRef.current = true
+    resetConversation()
+    setMicStopSignal((prev) => prev + 1)
+    onClose()
+    if (location.pathname !== '/app') {
+      navigate('/app')
+    }
+  }, [location.pathname, navigate, onClose, resetConversation])
+
   function handleFormSubmit(e: FormEvent) {
     e.preventDefault()
     void sendUtteranceToAgent(utterance)
@@ -230,7 +290,7 @@ export function VoiceSaleAgentModal({
   return (
     <BottomSheetModal
       open={open}
-      onClose={onClose}
+      onClose={handleCancelBackToDashboard}
       title="Catat Penjualan Hari Ini Pakai Suara AI"
     >
       <div className="flex flex-col gap-3" data-testid="voice-sale-agent-modal">
@@ -427,9 +487,11 @@ export function VoiceSaleAgentModal({
               onChange={setUtterance}
               onListeningChange={handleListeningChange}
               autoStartSignal={micAutoStartSignal}
+              stopSignal={micStopSignal}
+              restartSignal={micRestartSignal}
               disabled={submitting || Boolean(aiStatus && !aiStatus.is_connected)}
               label="Tekan & Bicara Sekarang"
-              activeLabel="Berhenti & Kirim ke AI"
+              activeLabel="Berhenti & Simpan"
               className="w-full"
             />
 
@@ -440,7 +502,7 @@ export function VoiceSaleAgentModal({
                 onChange={(e) => setUtterance(e.target.value)}
                 disabled={submitting || Boolean(aiStatus && !aiStatus.is_connected)}
                 data-testid="voice-sale-text-input"
-                placeholder="Atau ketik / koreksi: mis. Budi beli Pelet 3, HPP 80rb, jual 120rb"
+                placeholder="Atau ketik / koreksi: mis. Pelet 3 pcs, HPP 80rb, jual 120rb"
                 className="pond-input min-h-[46px] flex-1 bg-[#FAFDFE] px-3 text-[13px]"
               />
               <button
@@ -451,9 +513,55 @@ export function VoiceSaleAgentModal({
                   Boolean(aiStatus && !aiStatus.is_connected)
                 }
                 data-testid="voice-sale-submit-btn"
-                className="pond-btn-primary min-h-[46px] shrink-0 px-4 text-[13px] font-extrabold text-white disabled:opacity-55"
+                className="pond-btn-primary min-h-[46px] shrink-0 px-5 text-[13.5px] font-extrabold text-white disabled:opacity-55"
               >
-                {submitting ? 'Memproses...' : 'Kirim ke AI'}
+                {submitting ? 'Menyimpan...' : 'Simpan'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={handleRepeatRecording}
+                disabled={Boolean(aiStatus && !aiStatus.is_connected)}
+                data-testid="voice-sale-rerecord-btn"
+                className="pond-btn-secondary inline-flex min-h-[46px] items-center justify-center gap-2 px-3 text-[13px] font-extrabold text-[#0A6EBD] disabled:opacity-55"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+                <span>Ulangi Rekaman</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelBackToDashboard}
+                data-testid="voice-sale-cancel-dashboard-btn"
+                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] px-3 text-[13px] font-extrabold text-[#B91C1C] hover:bg-[#FEE2E2]"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+                <span>Batal / Kembali ke Dashboard</span>
               </button>
             </div>
           </form>
