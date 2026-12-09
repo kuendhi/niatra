@@ -2437,3 +2437,80 @@ def reconcile_tenant_sak_journals(
         if sp.is_active:
             sp.rollback()
         raise
+
+
+def reverse_entries_by_reference(
+    db: Session,
+    *,
+    tenant_id: str,
+    reference_type: str,
+    reference_id: str,
+    superseded_reference_type: str,
+    reversal_reference_type: str,
+    memo_label: str,
+    description_tag: str,
+    actor_user_id: Optional[int],
+) -> List[str]:
+    """
+    Balikkan seluruh Jurnal Umum SAK seimbang berdasarkan reference_type & reference_id
+    lalu tandai entri lama (`superseded_reference_type`) agar tidak memicu jurnal ulang.
+    """
+    old_entries = (
+        db.execute(
+            select(JournalEntry)
+            .options(selectinload(JournalEntry.lines))
+            .where(
+                JournalEntry.tenant_id == tenant_id,
+                JournalEntry.reference_type == reference_type,
+                JournalEntry.reference_id == reference_id,
+            )
+            .order_by(JournalEntry.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+    if not old_entries:
+        return []
+
+    coa_rows = db.execute(
+        select(ChartOfAccount.id, ChartOfAccount.code).where(ChartOfAccount.tenant_id == tenant_id)
+    ).all()
+    coa_id_to_code: Dict[int, str] = {int(cid): str(ccode) for cid, ccode in coa_rows}
+
+    reversal_numbers: List[str] = []
+    for old_je in old_entries:
+        rev_lines: List[Dict[str, Any]] = []
+        for ln in old_je.lines or []:
+            acc_code = coa_id_to_code.get(int(ln.account_id))
+            if not acc_code:
+                continue
+            d_val = to_decimal(ln.debit)
+            c_val = to_decimal(ln.credit)
+            if d_val <= ZERO_MONEY and c_val <= ZERO_MONEY:
+                continue
+            rev_lines.append(
+                {
+                    "account_code": acc_code,
+                    "debit": c_val,
+                    "credit": d_val,
+                    "memo": memo_label[:255],
+                }
+            )
+        old_je.reference_type = superseded_reference_type[:40]
+        old_je.reference_id = f"old-{old_je.id}:{reference_id}"[:36]
+        old_je.description = f"{old_je.description} [{description_tag}]"[:255]
+        if len(rev_lines) >= 2:
+            rev_entry = create_balanced_journal(
+                db,
+                tenant_id=tenant_id,
+                branch_id=old_je.branch_id,
+                entry_date=old_je.entry_date,
+                reference_type=reversal_reference_type[:40],
+                reference_id=f"rev-{old_je.id}:{reference_id}"[:36],
+                description=f"{memo_label} ({old_je.entry_number})"[:255],
+                lines=rev_lines,
+                created_by=actor_user_id,
+            )
+            reversal_numbers.append(rev_entry.entry_number)
+    db.flush()
+    return reversal_numbers

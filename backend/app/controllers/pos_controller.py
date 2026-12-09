@@ -12,7 +12,7 @@ from app.core.database import TenantScopedRepository, get_db
 from app.middlewares.auth_guard import get_current_user, require_permission
 from app.services.integration_tester import get_active_payment_gateway_summaries
 from app.models.branch import Branch
-from app.models.core_operations import InventoryMovement, SalesItem, SalesTransaction
+from app.models.core_operations import InventoryMovement, ReceivablePayment, SalesItem, SalesTransaction
 from app.models.customer_recurring import Customer
 from app.models.koi_item import KoiItem
 from app.models.master_item import MasterItem
@@ -45,9 +45,11 @@ from app.schemas.pos_schema import (
     PosBootstrapShippingRate,
     PosBootstrapWarehouseItem,
     PosSaleCreate,
+    PosSaleDeleteResponse,
     PosSaleItemResponse,
     PosSaleListResponse,
     PosSaleResponse,
+    PosSaleUpdate,
     PosVendorInfo,
     SalePaymentMethod,
 )
@@ -56,6 +58,7 @@ from app.services.accounting_service import (
     create_balanced_journal,
     format_compact_items_summary,
     post_pos_sale_journal,
+    reverse_entries_by_reference,
     to_decimal,
 )
 from app.services.addon_registry_service import (
@@ -80,6 +83,7 @@ from app.services.inventory_service import (
     compute_warehouse_item_available_qty,
     get_or_create_default_warehouse,
     lookup_tenant_stock_items,
+    restore_and_clear_movements_by_reference,
 )
 from app.services.pos_finance_helpers import (
     client_ip,
@@ -1309,6 +1313,542 @@ def get_pos_sale_detail(
         branch=branch,
         customer=customer,
         signer_info=detail_signer,
+    )
+
+
+@router.put("/pos/sales/{public_id}", response_model=PosSaleResponse)
+def update_pos_sale(
+    public_id: str,
+    payload: PosSaleUpdate,
+    request: Request,
+    current_user: User = Depends(require_permission("pos", "create_edit")),
+    db: Session = Depends(get_db),
+) -> PosSaleResponse:
+    """Ubah nota penjualan POS/Wizard secara aman (anti-rugi 2%, pulihkan & potong stok ulang, balik & posting Jurnal SAK)."""
+    tenant_id = require_user_tenant_id(current_user)
+    sale = db.execute(
+        select(SalesTransaction)
+        .options(selectinload(SalesTransaction.items))
+        .where(
+            SalesTransaction.tenant_id == tenant_id,
+            SalesTransaction.public_id == public_id,
+        )
+    ).scalar_one_or_none()
+    if sale is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Nota penjualan tidak ditemukan.",
+        )
+
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant tidak ditemukan.")
+
+    has_followups = (
+        db.execute(
+            select(ReceivablePayment.id)
+            .where(
+                ReceivablePayment.tenant_id == tenant_id,
+                ReceivablePayment.sale_id == sale.id,
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        is not None
+    )
+    if has_followups:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Nota ini sudah punya riwayat cicilan piutang susulan, sehingga nominal dan item "
+                "tidak dapat diubah langsung. Kelola pembayaran di menu Piutang."
+            ),
+        )
+
+    can_view_cost = get_user_can_view_cost(db, current_user, "pos")
+    template_body = get_receipt_template_body(db, tenant_id)
+    branch = db.execute(
+        select(Branch).where(
+            Branch.tenant_id == tenant_id,
+            Branch.public_id == sale.branch_id,
+        )
+    ).scalar_one_or_none()
+    if branch is None:
+        branch = resolve_tenant_branch(db, tenant_id, current_user, None)
+    default_wh = get_or_create_default_warehouse(db, tenant_id, branch.public_id)
+    pay_account = resolve_payment_account(
+        db,
+        tenant_id,
+        payment_account_public_id=payload.payment_account_public_id,
+        payment_account_id=payload.payment_account_id,
+    )
+    setting = get_or_create_tenant_setting(db, tenant_id)
+
+    before_data = {
+        "invoice_number": sale.invoice_number,
+        "customer_name": sale.customer_name,
+        "grand_total": sale.grand_total,
+        "paid_amount": sale.paid_amount,
+        "payment_method": sale.payment_method,
+        "items_count": len(sale.items or []),
+    }
+
+    # Pulihkan dulu stok & balikkan jurnal lama di dalam transaksi ini sebelum hitung item baru
+    restore_and_clear_movements_by_reference(
+        db,
+        tenant_id=tenant_id,
+        reference_types=("pos_sale",),
+        reference_id=sale.public_id,
+    )
+    reversal_numbers = reverse_entries_by_reference(
+        db,
+        tenant_id=tenant_id,
+        reference_type="pos_sale",
+        reference_id=sale.public_id,
+        superseded_reference_type="pos_sale_revised",
+        reversal_reference_type="pos_sale_reversal",
+        memo_label=f"Jurnal balik ubah nota {sale.invoice_number}",
+        description_tag="Diubah",
+        actor_user_id=current_user.id,
+    )
+
+    prepared_items: List[SalesItem] = []
+    subtotal_sales = ZERO_MONEY
+    total_hpp = ZERO_MONEY
+
+    for idx, item_in in enumerate(payload.items, start=1):
+        explicit_wh = _resolve_warehouse_for_tenant(
+            db,
+            tenant_id,
+            warehouse_public_id=item_in.warehouse_public_id,
+            warehouse_id=item_in.warehouse_id,
+        )
+        if item_in.source_mode == "direct":
+            item_name = (item_in.item_name or "").strip()
+            if not item_name:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Nama item pada baris ke-{idx} wajib diisi.",
+                )
+            if item_in.unit_price is None:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Harga jual item '{item_name}' wajib diisi.",
+                )
+            unit_price = to_decimal(item_in.unit_price)
+            use_existing_stock = bool(item_in.use_existing_stock)
+            if use_existing_stock:
+                (
+                    avail_qty,
+                    latest_wh_cost,
+                    matched_wh_id,
+                    matched_mod,
+                    matched_ref,
+                ) = compute_warehouse_item_available_qty(
+                    db,
+                    tenant_id,
+                    item_name=item_name,
+                    warehouse_id=explicit_wh.id if explicit_wh is not None else None,
+                )
+                if avail_qty < item_in.qty:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Stok '{item_name}' di gudang tidak mencukupi (tersisa {avail_qty}).",
+                    )
+                req_hpp = to_decimal(item_in.unit_hpp) if item_in.unit_hpp is not None else ZERO_MONEY
+                unit_hpp = req_hpp if req_hpp > ZERO_MONEY else latest_wh_cost
+                target_wh_id = (
+                    explicit_wh.id
+                    if explicit_wh is not None
+                    else (matched_wh_id if matched_wh_id is not None else default_wh.id)
+                )
+                item_source_module: Optional[str] = item_in.source_module or matched_mod or BRIDGE_WAREHOUSE
+                item_source_ref_id: Optional[str] = item_in.source_ref_id or matched_ref
+            else:
+                unit_hpp = to_decimal(item_in.unit_hpp) if item_in.unit_hpp is not None else ZERO_MONEY
+                target_wh_id = explicit_wh.id if explicit_wh is not None else default_wh.id
+                item_source_module = item_in.source_module
+                item_source_ref_id = item_in.source_ref_id
+            koi_id: Optional[int] = None
+        else:
+            use_existing_stock = False
+            if not item_in.koi_item_public_id and item_in.koi_item_id is None:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"ID item katalog wajib dipilih pada baris ke-{idx}.",
+                )
+            koi_stmt = select(KoiItem).where(
+                KoiItem.tenant_id == tenant_id,
+                KoiItem.deleted_at.is_(None),
+            )
+            if item_in.koi_item_public_id:
+                koi_stmt = koi_stmt.where(KoiItem.public_id == item_in.koi_item_public_id)
+            else:
+                koi_stmt = koi_stmt.where(KoiItem.id == item_in.koi_item_id)
+            koi = db.execute(koi_stmt).scalar_one_or_none()
+            if koi is None:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Item katalog pada baris ke-{idx} tidak ditemukan.",
+                )
+            if koi.stock_qty < item_in.qty:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Stok '{koi.name}' tidak mencukupi (tersisa {koi.stock_qty}).",
+                )
+            item_name = (item_in.item_name or koi.name).strip()
+            default_sell = koi.promo_price if koi.promo_price is not None else koi.sell_price
+            unit_price = to_decimal(item_in.unit_price) if item_in.unit_price is not None else to_decimal(default_sell)
+            unit_hpp = to_decimal(koi.cost_price)
+            koi_id = koi.id
+            if explicit_wh is not None:
+                target_wh_id = explicit_wh.id
+            elif koi.pond_id:
+                pond_row = db.execute(
+                    select(PondWarehouse).where(
+                        PondWarehouse.tenant_id == tenant_id,
+                        PondWarehouse.public_id == koi.pond_id,
+                    )
+                ).scalar_one_or_none()
+                target_wh_id = pond_row.id if pond_row is not None else default_wh.id
+            else:
+                target_wh_id = default_wh.id
+            item_source_module = item_in.source_module or (
+                BRIDGE_POND_CULTIVATION if koi.pond_id else BRIDGE_WAREHOUSE
+            )
+            item_source_ref_id = item_in.source_ref_id or f"koi:{koi.public_id}"
+
+        sub_price = (unit_price * item_in.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        sub_hpp = (unit_hpp * item_in.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        subtotal_sales += sub_price
+        total_hpp += sub_hpp
+
+        sale_item_row = SalesItem(
+            tenant_id=tenant_id,
+            sale_id=sale.id,
+            source_mode=item_in.source_mode,
+            koi_item_id=koi_id,
+            warehouse_id=target_wh_id,
+            item_name=item_name,
+            qty=item_in.qty,
+            unit_hpp=unit_hpp,
+            unit_price=unit_price,
+            subtotal_hpp=sub_hpp,
+            subtotal_price=sub_price,
+            attachment_url=item_in.attachment_url,
+            source_module=item_source_module,
+            source_ref_id=item_source_ref_id,
+        )
+        setattr(sale_item_row, "_use_existing_stock", use_existing_stock)
+        setattr(
+            sale_item_row,
+            "_is_listed_online",
+            True if item_in.is_listed_online is None else bool(item_in.is_listed_online),
+        )
+        setattr(sale_item_row, "_item_code", item_in.item_code)
+        setattr(sale_item_row, "_barcode", item_in.barcode)
+        setattr(sale_item_row, "_unit_label", (item_in.unit_label or "").strip()[:30] or "pcs")
+        prepared_items.append(sale_item_row)
+
+    subtotal_sales = subtotal_sales.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_hpp = total_hpp.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    discount_amount = to_decimal(payload.discount_amount)
+    if discount_amount > subtotal_sales:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Diskon tidak boleh melebihi subtotal penjualan.",
+        )
+
+    try:
+        validate_anti_loss_margin(
+            items_resolved=prepared_items,
+            subtotal_sales=subtotal_sales,
+            discount_amount=discount_amount,
+            can_view_cost=can_view_cost,
+        )
+    except HTTPException:
+        db.rollback()
+        raise
+
+    raw_packing_fee = to_decimal(payload.packing_fee)
+    raw_shipping_fee = to_decimal(payload.shipping_fee)
+    has_shipping = (
+        bool(payload.has_shipping)
+        if payload.has_shipping is not None
+        else bool(sale.has_shipping or raw_shipping_fee > ZERO_MONEY or raw_packing_fee > ZERO_MONEY)
+    )
+    packing_fee = raw_packing_fee if has_shipping else ZERO_MONEY
+    shipping_fee = raw_shipping_fee if has_shipping else ZERO_MONEY
+    shipping_payer = payload.shipping_payer if has_shipping else "buyer"
+    packing_payer = payload.packing_payer if has_shipping else "buyer"
+    buyer_packing_fee = packing_fee if (has_shipping and packing_payer == "buyer") else ZERO_MONEY
+    buyer_shipping_fee = shipping_fee if (has_shipping and shipping_payer == "buyer") else ZERO_MONEY
+
+    dpp_sales = (subtotal_sales - discount_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    dpp_amount = (dpp_sales + buyer_packing_fee).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    is_pkp_applied = bool(sale.is_pkp_applied)
+    tax_percent = to_decimal(sale.tax_percent) if is_pkp_applied else ZERO_MONEY
+    tax_amount = (
+        (dpp_amount * tax_percent / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if is_pkp_applied
+        else ZERO_MONEY
+    )
+    grand_total = (dpp_amount + tax_amount + buyer_shipping_fee).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if grand_total <= ZERO_MONEY:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Total transaksi wajib lebih besar dari Rp 0.",
+        )
+
+    if payload.payment_method == "tempo":
+        paid_amount = to_decimal(payload.paid_amount) if payload.paid_amount is not None else ZERO_MONEY
+        if paid_amount < ZERO_MONEY or paid_amount >= grand_total:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Pembayaran tempo wajib memiliki DP lebih kecil dari total tagihan.",
+            )
+        remaining_debt = (grand_total - paid_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        payment_status = "unpaid" if paid_amount == ZERO_MONEY else "partial"
+    else:
+        paid_amount = grand_total
+        remaining_debt = ZERO_MONEY
+        payment_status = "paid"
+
+    resolved_customer, resolved_customer_name = resolve_or_create_tenant_customer(
+        db,
+        tenant_id=tenant_id,
+        branch_id=branch.public_id,
+        customer_id=payload.customer_public_id or payload.customer_id,
+        customer_name=payload.customer_name,
+        user_id=current_user.id,
+        ip_address=client_ip(request),
+    )
+
+    sale.sale_date = ensure_utc(payload.sale_date) or sale.sale_date
+    sale.customer_id = resolved_customer.id if resolved_customer is not None else None
+    sale.customer_name = resolved_customer_name
+    sale.customer_whatsapp = (
+        payload.customer_whatsapp.strip()
+        if payload.customer_whatsapp and payload.customer_whatsapp.strip()
+        else None
+    )
+    sale.has_shipping = has_shipping
+    sale.shipping_payer = shipping_payer
+    sale.packing_payer = packing_payer
+    sale.shipping_fee = shipping_fee
+    sale.packing_fee = packing_fee
+    if payload.shipping_provider is not None:
+        sale.shipping_provider = payload.shipping_provider.strip() or None
+    if payload.packing_name is not None:
+        sale.packing_name = payload.packing_name.strip() or None
+    sale.subtotal_sales = subtotal_sales
+    sale.discount_amount = discount_amount
+    sale.dpp_amount = dpp_amount
+    sale.tax_amount = tax_amount
+    sale.grand_total = grand_total
+    sale.total_hpp = total_hpp
+    sale.payment_method = payload.payment_method
+    sale.payment_account_id = pay_account.id if pay_account is not None else None
+    sale.paid_amount = paid_amount
+    sale.remaining_debt = remaining_debt
+    sale.due_date = payload.due_date if remaining_debt > ZERO_MONEY else None
+    sale.payment_status = payment_status
+    sale.notes = payload.notes.strip() if payload.notes and payload.notes.strip() else None
+    if payload.attachment_url is not None:
+        sale.attachment_url = payload.attachment_url
+
+    sale.items.clear()
+    db.flush()
+    for line_item in prepared_items:
+        sale.items.append(line_item)
+    db.flush()
+
+    try:
+        post_pos_sale_journal(
+            db,
+            sale=sale,
+            items=prepared_items,
+            dp_payment_channel=payload.dp_payment_channel,
+            created_by=current_user.id,
+        )
+    except (ValueError, TypeError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    for line_item in prepared_items:
+        if line_item.source_mode == "direct":
+            ensure_transaction_item_registered(
+                db,
+                tenant_id=tenant_id,
+                branch_id=branch.public_id,
+                item_name=line_item.item_name,
+                item_code=getattr(line_item, "_item_code", None),
+                barcode=getattr(line_item, "_barcode", None),
+                unit_label=getattr(line_item, "_unit_label", "pcs"),
+                cost_price=line_item.unit_hpp,
+                sell_price=line_item.unit_price,
+                source_tag="auto_pos",
+                warehouse=default_wh,
+                warehouse_movement_handled=True,
+                reference_type="pos_sale",
+                reference_id=sale.public_id,
+                qty=line_item.qty,
+                is_listed_online=bool(getattr(line_item, "_is_listed_online", True)),
+            )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="POS_SALE_UPDATE",
+        entity_type="sales_transaction",
+        entity_public_id=sale.public_id,
+        before_data=before_data,
+        after_data={
+            "invoice_number": sale.invoice_number,
+            "customer_name": sale.customer_name,
+            "grand_total": sale.grand_total,
+            "paid_amount": sale.paid_amount,
+            "payment_method": sale.payment_method,
+            "items_count": len(prepared_items),
+            "reversal_journal_numbers": reversal_numbers,
+        },
+        ip_address=client_ip(request),
+    )
+    db.commit()
+
+    updated_sale = db.execute(
+        select(SalesTransaction)
+        .options(selectinload(SalesTransaction.items))
+        .where(SalesTransaction.id == sale.id)
+    ).scalar_one()
+    sale_signer = SignerInfoResponse(
+        **resolve_tenant_signer(
+            db,
+            tenant_id,
+            staff_user_id=updated_sale.created_by,
+            tenant=tenant,
+            doc_type="pos_sale",
+            doc_number=updated_sale.invoice_number,
+            doc_public_id=updated_sale.public_id,
+            doc_date=updated_sale.sale_date.date().isoformat() if updated_sale.sale_date else None,
+            branch_id=updated_sale.branch_id,
+            branch_name=branch.name if branch is not None else None,
+        )
+    )
+    return _to_sale_response(
+        updated_sale,
+        farm_name=tenant.name,
+        template_body=template_body,
+        can_view_cost=can_view_cost,
+        customer_public_id=resolved_customer.public_id if resolved_customer is not None else None,
+        tenant=tenant,
+        branch=branch,
+        customer=resolved_customer,
+        signer_info=sale_signer,
+    )
+
+
+@router.delete("/pos/sales/{public_id}", response_model=PosSaleDeleteResponse)
+def delete_pos_sale(
+    public_id: str,
+    request: Request,
+    current_user: User = Depends(require_permission("pos", "create_edit")),
+    db: Session = Depends(get_db),
+) -> PosSaleDeleteResponse:
+    """Hapus nota penjualan POS/Wizard milik tenant, balikkan Jurnal SAK, & kembalikan stok."""
+    tenant_id = require_user_tenant_id(current_user)
+    sale = db.execute(
+        select(SalesTransaction)
+        .options(selectinload(SalesTransaction.items))
+        .where(
+            SalesTransaction.tenant_id == tenant_id,
+            SalesTransaction.public_id == public_id,
+        )
+    ).scalar_one_or_none()
+    if sale is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Nota penjualan tidak ditemukan.",
+        )
+
+    has_followups = (
+        db.execute(
+            select(ReceivablePayment.id)
+            .where(
+                ReceivablePayment.tenant_id == tenant_id,
+                ReceivablePayment.sale_id == sale.id,
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        is not None
+    )
+    if has_followups:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Nota ini sudah punya pembayaran cicilan piutang susulan. "
+                "Batalkan atau sesuaikan di menu Piutang terlebih dahulu."
+            ),
+        )
+
+    invoice_num = sale.invoice_number
+    before_data = {
+        "invoice_number": invoice_num,
+        "customer_name": sale.customer_name,
+        "grand_total": sale.grand_total,
+        "paid_amount": sale.paid_amount,
+        "payment_method": sale.payment_method,
+    }
+
+    reversal_numbers = reverse_entries_by_reference(
+        db,
+        tenant_id=tenant_id,
+        reference_type="pos_sale",
+        reference_id=sale.public_id,
+        superseded_reference_type="pos_sale_deleted",
+        reversal_reference_type="pos_sale_reversal",
+        memo_label=f"Jurnal balik hapus nota {invoice_num}",
+        description_tag="Dihapus",
+        actor_user_id=current_user.id,
+    )
+    restore_and_clear_movements_by_reference(
+        db,
+        tenant_id=tenant_id,
+        reference_types=("pos_sale",),
+        reference_id=sale.public_id,
+    )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="POS_SALE_DELETE",
+        entity_type="sales_transaction",
+        entity_public_id=sale.public_id,
+        before_data=before_data,
+        after_data={"deleted": True, "reversal_journal_numbers": reversal_numbers},
+        ip_address=client_ip(request),
+    )
+    db.delete(sale)
+    db.commit()
+
+    return PosSaleDeleteResponse(
+        public_id=public_id,
+        invoice_number=invoice_num,
+        deleted=True,
+        message=f"Nota {invoice_num} berhasil dihapus dan stok serta pembukuan sudah disesuaikan.",
+        reversal_journal_numbers=reversal_numbers,
     )
 
 

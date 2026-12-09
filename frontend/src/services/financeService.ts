@@ -743,6 +743,44 @@ export async function createIncome(
   }
 }
 
+export interface OperationalIncomeUpdatePayload {
+  income_date?: string
+  category_account_code: string
+  title: string
+  payer_name?: string | null
+  amount: string
+  payment_method: CashPaymentMethod
+  payment_account_public_id?: string | null
+  notes?: string | null
+  attachment_url?: string | null
+}
+
+export interface OperationalIncomeDeleteResponseDto {
+  public_id: string
+  deleted: boolean
+  message: string
+  reversal_journal_numbers: string[]
+}
+
+export async function updateIncome(
+  publicId: string,
+  payload: OperationalIncomeUpdatePayload,
+): Promise<OperationalIncomeDto> {
+  return apiRequest<OperationalIncomeDto>(`/v1/finance/incomes/${encodeURIComponent(publicId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteIncome(
+  publicId: string,
+): Promise<OperationalIncomeDeleteResponseDto> {
+  return apiRequest<OperationalIncomeDeleteResponseDto>(
+    `/v1/finance/incomes/${encodeURIComponent(publicId)}`,
+    { method: 'DELETE' },
+  )
+}
+
 export async function getProfitLoss(params?: {
   start_date?: string
   end_date?: string

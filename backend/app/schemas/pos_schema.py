@@ -141,6 +141,89 @@ class PosSaleCreate(BaseModel):
         return self
 
 
+class PosSaleUpdate(BaseModel):
+    sale_date: Optional[datetime] = None
+    customer_public_id: Optional[str] = Field(default=None, max_length=36)
+    customer_id: Optional[str] = Field(default=None, max_length=36)
+    customer_name: str = Field(default="Pelanggan Umum", min_length=1, max_length=120)
+    customer_whatsapp: Optional[str] = Field(default=None, max_length=30)
+    shipping_recipient_name: Optional[str] = Field(default=None, max_length=150)
+    shipping_recipient_phone: Optional[str] = Field(default=None, max_length=30)
+    shipping_address: Optional[str] = Field(default=None, max_length=1000)
+    shipping_provider: Optional[str] = Field(default=None, max_length=100)
+    shipping_fee: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    packing_name: Optional[str] = Field(default=None, max_length=100)
+    packing_fee: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    has_shipping: Optional[bool] = None
+    shipping_payer: ShippingPayer = "buyer"
+    packing_payer: ShippingPayer = "buyer"
+    estimated_shipping_days: Optional[int] = Field(default=None, ge=0, le=365)
+    shipping_date: Optional[date] = None
+    estimated_arrival_date: Optional[date] = None
+    shipping_receipt_url: Optional[str] = Field(default=None, max_length=255)
+    discount_amount: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    payment_method: SalePaymentMethod = "cash"
+    dp_payment_channel: Optional[SaleDpChannel] = None
+    payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_account_id: Optional[int] = Field(default=None, ge=1)
+    paid_amount: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
+    due_date: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
+    items: List[PosSaleItemCreate] = Field(..., min_length=1, max_length=200)
+
+    @field_validator("shipping_fee", "packing_fee", "discount_amount", "paid_amount", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_sale_update_payment_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_SALE_METHODS_TUPLE,
+            default="cash",
+        )
+
+    @field_validator("dp_payment_channel", mode="before")
+    @classmethod
+    def norm_sale_update_dp_payment_channel(cls, value: object) -> Optional[str]:
+        if value is None or str(value).strip() == "":
+            return None
+        return normalize_payment_method(
+            str(value),
+            allowed=_SALE_DP_CHANNELS_TUPLE,
+            default=None,
+        )
+
+    @field_validator("attachment_url", "shipping_receipt_url", mode="before")
+    @classmethod
+    def check_sale_update_attachment_url(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(value)
+
+    @model_validator(mode="after")
+    def validate_update_shipping_dates(self) -> "PosSaleUpdate":
+        if (
+            self.has_shipping is not False
+            and self.shipping_date is not None
+            and self.estimated_arrival_date is not None
+            and self.estimated_arrival_date < self.shipping_date
+        ):
+            raise ValueError(
+                "Perkiraan tanggal sampai tidak boleh lebih awal dari tanggal pengiriman."
+            )
+        return self
+
+
+class PosSaleDeleteResponse(BaseModel):
+    public_id: str
+    invoice_number: str
+    deleted: bool = True
+    message: str
+    reversal_journal_numbers: List[str] = Field(default_factory=list)
+
+
 class PosSaleItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

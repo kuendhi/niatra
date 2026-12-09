@@ -277,7 +277,7 @@ export function IncomeWizardPage() {
             </p>
           </div>
 
-          <div className="grid w-full grid-cols-1 gap-[6px] sm:grid-cols-2">
+          <div className="grid w-full grid-cols-1 gap-[6px] sm:grid-cols-3">
             <button
               type="button"
               onClick={handleReset}
@@ -286,8 +286,15 @@ export function IncomeWizardPage() {
               Catat Pemasukan Lagi
             </button>
             <Link
-              to="/app/dashboard"
+              to="/app/finance/incomes"
+              data-testid="wizard-income-history-link"
               className="pond-btn-secondary inline-flex min-h-[48px] items-center justify-center px-4 text-[13.5px]"
+            >
+              Lihat / Ubah Catatan
+            </Link>
+            <Link
+              to="/app/dashboard"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-[14px] border border-[#D6EBF7] bg-white px-4 text-[13.5px] font-bold text-[#063A5E] hover:bg-[#EFF8FD]"
             >
               Kembali ke Dashboard
             </Link>

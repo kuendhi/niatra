@@ -881,6 +881,36 @@ export async function getPosSales(params?: {
   }
 }
 
+export interface PosSaleDeleteResponseDto {
+  public_id: string
+  invoice_number: string
+  deleted: boolean
+  message: string
+  reversal_journal_numbers: string[]
+}
+
+export async function updatePosSale(
+  publicId: string,
+  payload: Omit<PosSaleCreatePayload, 'client_request_id' | 'branch_public_id'>,
+): Promise<PosSaleDto> {
+  const updated = await apiRequest<PosSaleDto>(`/v1/pos/sales/${encodeURIComponent(publicId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+  void refreshCustomerSuggestionsCache()
+  notifyMasterItemsMutated()
+  return updated
+}
+
+export async function deletePosSale(publicId: string): Promise<PosSaleDeleteResponseDto> {
+  const res = await apiRequest<PosSaleDeleteResponseDto>(
+    `/v1/pos/sales/${encodeURIComponent(publicId)}`,
+    { method: 'DELETE' },
+  )
+  notifyMasterItemsMutated()
+  return res
+}
+
 export async function getPosSaleDetail(publicId: string): Promise<PosSaleDto> {
   const localMatch = readOfflinePosReceipts().find(
     (item) => item.public_id === publicId || item.client_request_id === publicId,

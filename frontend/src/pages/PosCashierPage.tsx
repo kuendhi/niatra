@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
@@ -31,6 +31,7 @@ import {
   buildThermalReceiptPayloadFromSale,
   centsToDecimalString,
   createPosSale,
+  deletePosSale,
   generateClientRequestId,
   getPosBootstrap,
   getPosSaleDetail,
@@ -38,6 +39,7 @@ import {
   lookupPosBarcode,
   toMoneyCents,
   triggerDirectThermalPrintNoPreview,
+  updatePosSale,
   type BarcodeLookupMatchDto,
   type PosBootstrapCatalogItem,
   type PosBootstrapDto,
@@ -50,7 +52,7 @@ import {
 import { type MasterItemLookupDto } from '../services/masterItemService'
 import { useAccess } from '../utils/access'
 import { formatBarcodeLabel, isLikelyBarcodeQuery, normalizeBarcodeInput } from '../utils/barcodeFormat'
-import { type SyncStatusEventDetail } from '../utils/androidBridge'
+import { showNiatraToast, type SyncStatusEventDetail } from '../utils/androidBridge'
 import { useAuth } from '../stores/authStore'
 import { useSyncStatus } from '../stores/syncStore'
 import {
@@ -95,6 +97,19 @@ interface DirectStockLinkState {
   useExistingStock: boolean
   maxStock: number | null
   badge: string
+}
+
+interface EditableSaleLineRow {
+  rowKey: string
+  sourceMode: SaleSourceMode
+  koiItemId: number | null
+  warehouseId: number | null
+  itemName: string
+  qtyInput: string
+  unitPriceInput: string
+  unitHppInput: string
+  sourceModule?: string | null
+  sourceRefId?: string | null
 }
 
 function defaultDueDate(): string {
@@ -204,6 +219,20 @@ export function PosCashierPage() {
   const [historyStatus, setHistoryStatus] = useState('')
   const [historyStartDate, setHistoryStartDate] = useState('')
   const [historyEndDate, setHistoryEndDate] = useState('')
+  const [expandedHistorySaleId, setExpandedHistorySaleId] = useState<string | null>(null)
+  const [loadingEditSaleId, setLoadingEditSaleId] = useState<string | null>(null)
+  const [editingSale, setEditingSale] = useState<PosSaleDto | null>(null)
+  const [editSaleCustomerName, setEditSaleCustomerName] = useState('')
+  const [editSaleWhatsapp, setEditSaleWhatsapp] = useState('')
+  const [editSaleMethod, setEditSaleMethod] = useState<SalePaymentMethod>('cash')
+  const [editSaleDiscount, setEditSaleDiscount] = useState('')
+  const [editSalePaid, setEditSalePaid] = useState('')
+  const [editSaleDueDate, setEditSaleDueDate] = useState('')
+  const [editSaleNotes, setEditSaleNotes] = useState('')
+  const [editSaleRows, setEditSaleRows] = useState<EditableSaleLineRow[]>([])
+  const [savingEditSale, setSavingEditSale] = useState(false)
+  const [deletingSale, setDeletingSale] = useState<PosSaleDto | null>(null)
+  const [confirmDeletingSale, setConfirmDeletingSale] = useState(false)
 
   const loadBootstrap = useCallback(async () => {
     if (!canViewPos) return
@@ -249,6 +278,187 @@ export function PosCashierPage() {
       setLoadingHistory(false)
     }
   }, [canViewPos, historyEndDate, historySearch, historyStartDate, historyStatus])
+
+  const editSaleTotals = useMemo(() => {
+    let subtotalCents = 0
+    let totalHppCents = 0
+    for (const r of editSaleRows) {
+      const q = Math.max(0, Math.floor(Number(r.qtyInput || 0)))
+      const pCents = toMoneyCents(r.unitPriceInput)
+      const hCents = toMoneyCents(r.unitHppInput)
+      subtotalCents += q * pCents
+      totalHppCents += q * hCents
+    }
+    const discountCents = Math.min(subtotalCents, toMoneyCents(editSaleDiscount))
+    const packingCents = editingSale?.has_shipping && editingSale.packing_payer !== 'vendor'
+      ? toMoneyCents(editingSale.packing_fee)
+      : 0
+    const shippingCents = editingSale?.has_shipping && editingSale.shipping_payer !== 'vendor'
+      ? toMoneyCents(editingSale.shipping_fee)
+      : 0
+    const dppCents = Math.max(0, subtotalCents - discountCents + packingCents)
+    const isPkp = Boolean(editingSale?.is_pkp_applied)
+    const taxRate = isPkp ? Number(editingSale?.tax_percent || 0) : 0
+    const taxCents = isPkp ? Math.round((dppCents * taxRate) / 100) : 0
+    const grandTotalCents = dppCents + taxCents + shippingCents
+    const antiLoss = checkSaleAntiLoss(
+      totalHppCents / 100,
+      subtotalCents / 100,
+      discountCents / 100,
+    )
+    return {
+      subtotalCents,
+      discountCents,
+      taxCents,
+      shippingCents,
+      packingCents,
+      grandTotalCents,
+      antiLoss,
+    }
+  }, [editSaleDiscount, editSaleRows, editingSale])
+
+  async function handleOpenEditSaleModal(sale: PosSaleDto) {
+    if (loadingEditSaleId) return
+    setLoadingEditSaleId(sale.public_id)
+    setErrorMsg('')
+    setSuccessMsg('')
+    try {
+      const detail = await getPosSaleDetail(sale.public_id)
+      setEditingSale(detail)
+      setEditSaleCustomerName(detail.customer_name || 'Walk-in Customer')
+      setEditSaleWhatsapp(detail.customer_whatsapp || '')
+      setEditSaleMethod(detail.payment_method)
+      setEditSaleDiscount(
+        Number(detail.discount_amount || 0) > 0
+          ? String(detail.discount_amount).replace(/\.00$/, '')
+          : '',
+      )
+      setEditSalePaid(
+        Number(detail.paid_amount || 0) > 0
+          ? String(detail.paid_amount).replace(/\.00$/, '')
+          : '0',
+      )
+      setEditSaleDueDate(detail.due_date || defaultDueDate())
+      setEditSaleNotes(detail.notes || '')
+      setEditSaleRows(
+        (detail.items || []).map((it) => ({
+          rowKey: `${it.id}-${generateClientRequestId().slice(0, 6)}`,
+          sourceMode: it.source_mode,
+          koiItemId: it.koi_item_id ?? null,
+          warehouseId: it.warehouse_id ?? null,
+          itemName: it.item_name,
+          qtyInput: String(it.qty || 1),
+          unitPriceInput: String(it.unit_price || '').replace(/\.00$/, ''),
+          unitHppInput: it.unit_hpp ? String(it.unit_hpp).replace(/\.00$/, '') : '0',
+          sourceModule: it.source_module ?? null,
+          sourceRefId: it.source_ref_id ?? null,
+        })),
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuka form edit nota.')
+    } finally {
+      setLoadingEditSaleId(null)
+    }
+  }
+
+  async function handleSaveEditSale(e: FormEvent) {
+    e.preventDefault()
+    if (!editingSale || savingEditSale) return
+    if (editSaleRows.length === 0) {
+      setErrorMsg('Minimal harus ada 1 item pada nota penjualan.')
+      return
+    }
+    const itemsPayload = editSaleRows.map((r) => {
+      const qtyNum = Math.max(1, Math.floor(Number(r.qtyInput || 1)))
+      const priceCents = toMoneyCents(r.unitPriceInput)
+      const hppCents = toMoneyCents(r.unitHppInput)
+      return {
+        source_mode: r.sourceMode,
+        koi_item_id: r.koiItemId,
+        warehouse_id: r.warehouseId,
+        item_name: r.itemName.trim(),
+        qty: qtyNum,
+        unit_price: centsToDecimalString(priceCents),
+        unit_hpp:
+          bootstrap?.can_view_cost || hppCents > 0 ? centsToDecimalString(hppCents) : undefined,
+        use_existing_stock: r.sourceMode === 'direct' && r.sourceModule === 'warehouse',
+        source_module: r.sourceModule ?? undefined,
+        source_ref_id: r.sourceRefId ?? undefined,
+      }
+    })
+    if (itemsPayload.some((it) => !it.item_name)) {
+      setErrorMsg('Semua nama barang wajib diisi.')
+      return
+    }
+    if (editSaleTotals.grandTotalCents <= 0) {
+      setErrorMsg('Total penjualan wajib lebih besar dari Rp 0.')
+      return
+    }
+    if (bootstrap?.can_view_cost && editSaleTotals.antiLoss.isLoss) {
+      setErrorMsg(buildSaleAntiLossMessage(editSaleTotals.antiLoss.minTotalSales, true))
+      return
+    }
+    const paidValCents =
+      editSaleMethod === 'tempo' ? Math.max(0, toMoneyCents(editSalePaid)) : editSaleTotals.grandTotalCents
+    if (editSaleMethod === 'tempo' && paidValCents >= editSaleTotals.grandTotalCents) {
+      setErrorMsg('Untuk Tempo/Cicilan, DP wajib lebih kecil dari total nota.')
+      return
+    }
+
+    setSavingEditSale(true)
+    setErrorMsg('')
+    try {
+      const updated = await updatePosSale(editingSale.public_id, {
+        customer_name: editSaleCustomerName.trim() || 'Walk-in Customer',
+        customer_whatsapp: editSaleWhatsapp.trim() || null,
+        shipping_fee: editingSale.shipping_fee || '0.00',
+        packing_fee: editingSale.packing_fee || '0.00',
+        has_shipping: Boolean(editingSale.has_shipping),
+        shipping_payer: editingSale.shipping_payer || 'buyer',
+        packing_payer: editingSale.packing_payer || 'buyer',
+        shipping_provider: editingSale.shipping_provider ?? null,
+        packing_name: editingSale.packing_name ?? null,
+        discount_amount: centsToDecimalString(editSaleTotals.discountCents),
+        payment_method: editSaleMethod,
+        paid_amount:
+          editSaleMethod === 'tempo'
+            ? centsToDecimalString(paidValCents)
+            : centsToDecimalString(editSaleTotals.grandTotalCents),
+        due_date: editSaleMethod === 'tempo' ? editSaleDueDate || null : null,
+        notes: editSaleNotes.trim() || null,
+        items: itemsPayload,
+      })
+      setEditingSale(null)
+      setExpandedHistorySaleId(null)
+      setSuccessMsg(
+        `Nota ${updated.invoice_number} berhasil diperbarui & stok/pembukuan sudah disesuaikan.`,
+      )
+      showNiatraToast(`Nota ${updated.invoice_number} diperbarui.`, 'info')
+      await Promise.all([loadHistory(), loadBootstrap()])
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui nota penjualan.')
+    } finally {
+      setSavingEditSale(false)
+    }
+  }
+
+  async function handleConfirmDeleteSale() {
+    if (!deletingSale || confirmDeletingSale) return
+    setConfirmDeletingSale(true)
+    setErrorMsg('')
+    try {
+      const res = await deletePosSale(deletingSale.public_id)
+      setDeletingSale(null)
+      setExpandedHistorySaleId(null)
+      setSuccessMsg(res.message)
+      showNiatraToast(`Nota ${res.invoice_number} dihapus.`, 'info')
+      await Promise.all([loadHistory(), loadBootstrap()])
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus nota penjualan.')
+    } finally {
+      setConfirmDeletingSale(false)
+    }
+  }
 
   useEffect(() => {
     const requestedTab = searchParams.get('tab')
@@ -2539,7 +2749,53 @@ export function PosCashierPage() {
                                   Cetak Resi (A5)
                                 </button>
                               )}
+                              {canCreateSale && !sale.offline_queued && (
+                                <button
+                                  type="button"
+                                  data-testid={`pos-history-toggle-actions-${sale.public_id}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setExpandedHistorySaleId((prev) =>
+                                      prev === sale.public_id ? null : sale.public_id,
+                                    )
+                                  }}
+                                  className="min-h-[44px] rounded-[10px] border border-[#D6EBF7] bg-white px-3 py-1 text-[11.5px] font-bold text-[#063A5E] hover:bg-[#EFF8FD]"
+                                >
+                                  {expandedHistorySaleId === sale.public_id ? 'Tutup' : 'Ubah / Hapus'}
+                                </button>
+                              )}
                             </div>
+                            {canCreateSale &&
+                              !sale.offline_queued &&
+                              expandedHistorySaleId === sale.public_id && (
+                                <div
+                                  className="anim-panel-enter mt-2 grid grid-cols-2 gap-1.5 border-t border-[#EAF4FA] pt-2"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <button
+                                    type="button"
+                                    data-testid={`pos-history-edit-btn-${sale.public_id}`}
+                                    disabled={loadingEditSaleId !== null}
+                                    onClick={() => void handleOpenEditSaleModal(sale)}
+                                    className="anim-bounce-btn min-h-[44px] rounded-[10px] border border-[#0A6EBD] bg-[#EFF8FD] px-2.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB] disabled:opacity-55"
+                                  >
+                                    {loadingEditSaleId === sale.public_id
+                                      ? 'Membuka...'
+                                      : 'Ubah Catatan'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid={`pos-history-delete-btn-${sale.public_id}`}
+                                    onClick={() => {
+                                      setErrorMsg('')
+                                      setDeletingSale(sale)
+                                    }}
+                                    className="anim-bounce-btn min-h-[44px] rounded-[10px] border border-[#EF4444]/40 bg-[#FEE2E2] px-2.5 text-[12px] font-extrabold text-[#DC2626] hover:bg-[#FECACA]"
+                                  >
+                                    Hapus Catatan
+                                  </button>
+                                </div>
+                              )}
                           </div>
                         </div>
                         <div className="shrink-0 text-right">
@@ -2664,6 +2920,331 @@ export function PosCashierPage() {
             title={previewImg?.title}
             onClose={() => setPreviewImg(null)}
           />
+
+          <BottomSheetModal
+            open={editingSale !== null}
+            title={
+              editingSale ? `Ubah Catatan (${editingSale.invoice_number})` : 'Ubah Catatan Penjualan'
+            }
+            onClose={() => {
+              if (!savingEditSale) setEditingSale(null)
+            }}
+          >
+            {editingSale && (
+              <form onSubmit={(e) => void handleSaveEditSale(e)} className="space-y-3">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[12px] font-bold text-[#0B2A3F]">
+                      Nama Pembeli
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={editSaleCustomerName}
+                      onChange={(e) => setEditSaleCustomerName(e.target.value)}
+                      className="pond-input min-h-[44px] w-full px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[12px] font-bold text-[#0B2A3F]">
+                      No. WhatsApp (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={30}
+                      value={editSaleWhatsapp}
+                      onChange={(e) => setEditSaleWhatsapp(e.target.value)}
+                      placeholder="08..."
+                      className="pond-input min-h-[44px] w-full px-3"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[12.5px] font-extrabold text-[#063A5E]">
+                      Rincian Barang Terjual ({editSaleRows.length})
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditSaleRows((prev) => [
+                          ...prev,
+                          {
+                            rowKey: generateClientRequestId(),
+                            sourceMode: 'direct',
+                            koiItemId: null,
+                            warehouseId: null,
+                            itemName: '',
+                            qtyInput: '1',
+                            unitPriceInput: '',
+                            unitHppInput: '0',
+                          },
+                        ])
+                      }
+                      className="min-h-[36px] rounded-[10px] border border-[#0A6EBD] bg-[#EFF8FD] px-2.5 text-[11.5px] font-extrabold text-[#063A5E]"
+                    >
+                      + Tambah Barang
+                    </button>
+                  </div>
+
+                  {editSaleRows.map((row, rIdx) => (
+                    <div
+                      key={row.rowKey}
+                      className="space-y-2 rounded-[12px] border border-[#D6EBF7] bg-[#F8FCFF] p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#5B7A8C]">
+                          Item #{rIdx + 1}{' '}
+                          {row.sourceMode === 'catalog' ? '(Dari Katalog)' : ''}
+                        </span>
+                        {editSaleRows.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditSaleRows((prev) =>
+                                prev.filter((item) => item.rowKey !== row.rowKey),
+                              )
+                            }
+                            className="text-[11px] font-bold text-[#DC2626]"
+                          >
+                            Hapus Barang
+                          </button>
+                        )}
+                      </div>
+
+                      <input
+                        type="text"
+                        required
+                        disabled={row.sourceMode === 'catalog'}
+                        value={row.itemName}
+                        onChange={(e) =>
+                          setEditSaleRows((prev) =>
+                            prev.map((item) =>
+                              item.rowKey === row.rowKey
+                                ? { ...item, itemName: e.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        placeholder="Nama barang"
+                        className="pond-input min-h-[44px] w-full px-3 disabled:bg-[#EFF8FD]"
+                      />
+
+                      <div
+                        className={`grid gap-2 ${
+                          bootstrap?.can_view_cost ? 'grid-cols-3' : 'grid-cols-2'
+                        }`}
+                      >
+                        <div>
+                          <label className="mb-0.5 block text-[11px] font-bold text-[#5B7A8C]">
+                            Jumlah
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={100000}
+                            value={row.qtyInput}
+                            onChange={(e) =>
+                              setEditSaleRows((prev) =>
+                                prev.map((item) =>
+                                  item.rowKey === row.rowKey
+                                    ? { ...item, qtyInput: e.target.value }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="pond-input min-h-[44px] w-full px-2.5"
+                          />
+                        </div>
+
+                        {bootstrap?.can_view_cost && (
+                          <div>
+                            <label className="mb-0.5 block text-[11px] font-bold text-[#5B7A8C]">
+                              HPP / Modal
+                            </label>
+                            <RupiahInput
+                              value={row.unitHppInput}
+                              disabled={row.sourceMode === 'catalog'}
+                              onChange={(val) =>
+                                setEditSaleRows((prev) =>
+                                  prev.map((item) =>
+                                    item.rowKey === row.rowKey
+                                      ? { ...item, unitHppInput: val }
+                                      : item,
+                                  ),
+                                )
+                              }
+                              inputClassName="pond-input min-h-[44px] w-full px-2.5"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="mb-0.5 block text-[11px] font-bold text-[#5B7A8C]">
+                            Harga Jual
+                          </label>
+                          <RupiahInput
+                            value={row.unitPriceInput}
+                            onChange={(val) =>
+                              setEditSaleRows((prev) =>
+                                prev.map((item) =>
+                                  item.rowKey === row.rowKey
+                                    ? { ...item, unitPriceInput: val }
+                                    : item,
+                                ),
+                              )
+                            }
+                            inputClassName="pond-input min-h-[44px] w-full px-2.5 font-bold"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {bootstrap?.can_view_cost && editSaleTotals.antiLoss.isLoss && (
+                  <div className="rounded-[12px] border border-[#EF4444]/40 bg-[#FEE2E2] px-3 py-2 text-[12px] font-bold text-[#DC2626]">
+                    {buildSaleAntiLossMessage(editSaleTotals.antiLoss.minTotalSales, true)}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[12px] font-bold text-[#0B2A3F]">
+                      Diskon Nota (Rp)
+                    </label>
+                    <RupiahInput
+                      value={editSaleDiscount}
+                      onChange={setEditSaleDiscount}
+                      placeholder="0"
+                      inputClassName="pond-input min-h-[44px] w-full px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[12px] font-bold text-[#0B2A3F]">
+                      Cara Bayar
+                    </label>
+                    <select
+                      value={editSaleMethod}
+                      onChange={(e) => setEditSaleMethod(e.target.value as SalePaymentMethod)}
+                      className="pond-input min-h-[44px] w-full px-3"
+                    >
+                      <option value="cash">Tunai</option>
+                      <option value="transfer">Transfer Bank</option>
+                      <option value="qris">QRIS</option>
+                      <option value="tempo">Tempo / Kasbon</option>
+                    </select>
+                  </div>
+                </div>
+
+                {editSaleMethod === 'tempo' && (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[12px] font-bold text-[#0B2A3F]">
+                        DP Dibayar (Rp)
+                      </label>
+                      <RupiahInput
+                        value={editSalePaid}
+                        onChange={setEditSalePaid}
+                        inputClassName="pond-input min-h-[44px] w-full px-3"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-bold text-[#0B2A3F]">
+                        Jatuh Tempo
+                      </label>
+                      <input
+                        type="date"
+                        value={editSaleDueDate}
+                        onChange={(e) => setEditSaleDueDate(e.target.value)}
+                        className="pond-input min-h-[44px] w-full px-3"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block text-[12px] font-bold text-[#0B2A3F]">
+                    Catatan Nota (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={editSaleNotes}
+                    onChange={(e) => setEditSaleNotes(e.target.value)}
+                    className="pond-input min-h-[44px] w-full px-3"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between rounded-[12px] bg-[#EFF8FD] px-3 py-2">
+                  <span className="text-[12.5px] font-bold text-[#063A5E]">
+                    Total Nota Baru
+                  </span>
+                  <span className="text-[16px] font-extrabold text-[#0A6EBD] tabular-nums">
+                    {formatRupiah(centsToDecimalString(editSaleTotals.grandTotalCents))}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={savingEditSale}
+                    data-testid="pos-sale-save-edit-btn"
+                    className="pond-btn-primary min-h-[48px] px-3 text-[13.5px] font-extrabold disabled:opacity-55"
+                  >
+                    {savingEditSale ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingEditSale}
+                    onClick={() => setEditingSale(null)}
+                    className="min-h-[48px] rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 text-[13.5px] font-extrabold text-[#063A5E]"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </form>
+            )}
+          </BottomSheetModal>
+
+          <BottomSheetModal
+            open={deletingSale !== null}
+            title="Hapus Catatan Penjualan?"
+            onClose={() => {
+              if (!confirmDeletingSale) setDeletingSale(null)
+            }}
+          >
+            {deletingSale && (
+              <div className="space-y-3">
+                <p className="text-[13.5px] leading-relaxed text-[#0B2A3F]">
+                  Yakin mau hapus nota <strong>{deletingSale.invoice_number}</strong> atas nama{' '}
+                  <strong>{deletingSale.customer_name}</strong> senilai{' '}
+                  <strong className="text-[#0A6EBD]">{formatRupiah(deletingSale.grand_total)}</strong>? Stok barang &amp; data pembukuan juga akan disesuaikan otomatis.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={confirmDeletingSale}
+                    data-testid="pos-sale-confirm-delete-btn"
+                    onClick={() => void handleConfirmDeleteSale()}
+                    className="min-h-[48px] rounded-[12px] bg-[#DC2626] px-3 text-[13.5px] font-extrabold text-white hover:bg-[#B91C1C] disabled:opacity-55"
+                  >
+                    {confirmDeletingSale ? 'Menghapus...' : 'Ya, Hapus Nota'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={confirmDeletingSale}
+                    onClick={() => setDeletingSale(null)}
+                    className="min-h-[48px] rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 text-[13.5px] font-extrabold text-[#063A5E]"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
+          </BottomSheetModal>
         </div>
       )}
     </AppShell>

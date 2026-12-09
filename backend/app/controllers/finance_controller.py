@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.middlewares.auth_guard import require_permission
 from app.models.branch import Branch
 from app.models.core_operations import (
+    InventoryMovement,
     OperationalExpense,
     OperationalIncome,
     ReceivablePayment,
@@ -26,8 +27,10 @@ from app.schemas.finance_schema import (
     OperationalExpenseListResponse,
     OperationalExpenseResponse,
     OperationalIncomeCreate,
+    OperationalIncomeDeleteResponse,
     OperationalIncomeListResponse,
     OperationalIncomeResponse,
+    OperationalIncomeUpdate,
     ReceivableItemResponse,
     ReceivableListResponse,
     ReceivablePaymentCreate,
@@ -46,6 +49,7 @@ from app.services.accounting_service import (
     post_operational_expense_journal,
     post_operational_income_journal,
     post_receivable_payment_journal,
+    reverse_entries_by_reference,
     to_decimal,
 )
 from app.schemas.analytics_schema import FinanceAnalyticsReportResponse
@@ -59,7 +63,10 @@ from app.services.finance_analytics_service import (
     MAX_ANALYTICS_PAGE_SIZE,
     build_finance_analytics_report,
 )
-from app.services.inventory_service import deduct_existing_stock_for_finance
+from app.services.inventory_service import (
+    deduct_existing_stock_for_finance,
+    restore_and_clear_movements_by_reference,
+)
 from app.services.tax_record_service import (
     confirm_tax_payment,
     list_tenant_tax_records,
@@ -858,6 +865,217 @@ def create_operational_income(
     acc = coa_map.get(income.category_account_code)
     response.status_code = status.HTTP_201_CREATED
     return _serialize_income(income, acc.name if acc else None)
+
+
+@router.put("/incomes/{public_id}", response_model=OperationalIncomeResponse)
+def update_operational_income(
+    public_id: str,
+    payload: OperationalIncomeUpdate,
+    request: Request,
+    current_user: User = Depends(require_permission("finance_sak", "create_edit")),
+    db: Session = Depends(get_db),
+) -> OperationalIncomeResponse:
+    """Ubah catatan pemasukan non-POS milik tenant aktif dan sinkronkan Jurnal SAK secara seimbang."""
+    tenant_id = require_user_tenant_id(current_user)
+    coa_map = ensure_tenant_coa(db, tenant_id)
+    income = db.execute(
+        select(OperationalIncome).where(
+            OperationalIncome.tenant_id == tenant_id,
+            OperationalIncome.public_id == public_id,
+        )
+    ).scalar_one_or_none()
+    if income is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Catatan pemasukan tidak ditemukan.",
+        )
+
+    target_code = payload.category_account_code.strip()
+    if target_code not in ALLOWED_INCOME_CATEGORY_CODES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Kode kategori pemasukan '{target_code}' tidak valid. "
+                f"Pilih salah satu: {', '.join(ALLOWED_INCOME_CATEGORY_CODES)}."
+            ),
+        )
+
+    existing_movs = (
+        db.execute(
+            select(InventoryMovement).where(
+                InventoryMovement.tenant_id == tenant_id,
+                InventoryMovement.reference_type == "operational_income",
+                InventoryMovement.reference_id == income.public_id,
+                InventoryMovement.movement_type == "sale_out",
+            )
+        )
+        .scalars()
+        .all()
+    )
+    existing_cogs = sum((to_decimal(m.total_cost) for m in existing_movs), ZERO_MONEY).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if target_code == "3101" and existing_movs:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Catatan pemasukan dari stok gudang tidak bisa diubah ke Tambahan Modal (3101).",
+        )
+
+    new_amount = to_decimal(payload.amount)
+    if new_amount <= ZERO_MONEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nominal pemasukan harus lebih besar dari 0.",
+        )
+
+    pay_account = resolve_payment_account(
+        db,
+        tenant_id,
+        payment_account_public_id=payload.payment_account_public_id,
+        payment_account_id=payload.payment_account_id,
+    )
+
+    before_data = {
+        "income_date": income.income_date,
+        "category_account_code": income.category_account_code,
+        "title": income.title,
+        "payer_name": income.payer_name,
+        "amount": income.amount,
+        "payment_method": income.payment_method,
+        "notes": income.notes,
+        "attachment_url": income.attachment_url,
+    }
+
+    try:
+        reversal_numbers = reverse_entries_by_reference(
+            db,
+            tenant_id=tenant_id,
+            reference_type="operational_income",
+            reference_id=income.public_id,
+            superseded_reference_type="operational_income_revised",
+            reversal_reference_type="operational_income_reversal",
+            memo_label=f"Jurnal balik ubah pemasukan: {income.title}",
+            description_tag="Diubah",
+            actor_user_id=current_user.id,
+        )
+
+        income.income_date = payload.income_date or income.income_date
+        income.category_account_code = target_code
+        income.title = payload.title.strip()
+        income.payer_name = payload.payer_name.strip() if payload.payer_name and payload.payer_name.strip() else None
+        income.amount = new_amount
+        income.payment_method = payload.payment_method
+        income.payment_account_id = pay_account.id if pay_account is not None else None
+        income.notes = payload.notes.strip() if payload.notes and payload.notes.strip() else None
+        if payload.attachment_url is not None:
+            income.attachment_url = payload.attachment_url
+        db.flush()
+
+        post_operational_income_journal(
+            db,
+            income=income,
+            created_by=current_user.id,
+            cogs_amount=existing_cogs,
+        )
+    except (ValueError, TypeError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="OPERATIONAL_INCOME_UPDATE",
+        entity_type="operational_income",
+        entity_public_id=income.public_id,
+        before_data=before_data,
+        after_data={
+            "income_date": income.income_date,
+            "category_account_code": income.category_account_code,
+            "title": income.title,
+            "payer_name": income.payer_name,
+            "amount": income.amount,
+            "payment_method": income.payment_method,
+            "notes": income.notes,
+            "reversal_journal_numbers": reversal_numbers,
+        },
+        ip_address=client_ip(request),
+    )
+    db.commit()
+    db.refresh(income)
+
+    acc = coa_map.get(income.category_account_code)
+    return _serialize_income(income, acc.name if acc else None)
+
+
+@router.delete("/incomes/{public_id}", response_model=OperationalIncomeDeleteResponse)
+def delete_operational_income(
+    public_id: str,
+    request: Request,
+    current_user: User = Depends(require_permission("finance_sak", "create_edit")),
+    db: Session = Depends(get_db),
+) -> OperationalIncomeDeleteResponse:
+    """Hapus catatan pemasukan non-POS milik tenant, balikkan Jurnal SAK, & pulihkan stok bila ada."""
+    tenant_id = require_user_tenant_id(current_user)
+    income = db.execute(
+        select(OperationalIncome).where(
+            OperationalIncome.tenant_id == tenant_id,
+            OperationalIncome.public_id == public_id,
+        )
+    ).scalar_one_or_none()
+    if income is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Catatan pemasukan tidak ditemukan.",
+        )
+
+    before_data = {
+        "income_date": income.income_date,
+        "category_account_code": income.category_account_code,
+        "title": income.title,
+        "payer_name": income.payer_name,
+        "amount": income.amount,
+        "payment_method": income.payment_method,
+    }
+
+    reversal_numbers = reverse_entries_by_reference(
+        db,
+        tenant_id=tenant_id,
+        reference_type="operational_income",
+        reference_id=income.public_id,
+        superseded_reference_type="operational_income_deleted",
+        reversal_reference_type="operational_income_reversal",
+        memo_label=f"Jurnal balik hapus pemasukan: {income.title}",
+        description_tag="Dihapus",
+        actor_user_id=current_user.id,
+    )
+    restore_and_clear_movements_by_reference(
+        db,
+        tenant_id=tenant_id,
+        reference_types=("operational_income",),
+        reference_id=income.public_id,
+    )
+
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="OPERATIONAL_INCOME_DELETE",
+        entity_type="operational_income",
+        entity_public_id=income.public_id,
+        before_data=before_data,
+        after_data={"deleted": True, "reversal_journal_numbers": reversal_numbers},
+        ip_address=client_ip(request),
+    )
+    db.delete(income)
+    db.commit()
+
+    return OperationalIncomeDeleteResponse(
+        public_id=public_id,
+        deleted=True,
+        message="Catatan pemasukan berhasil dihapus dan pembukuan sudah disesuaikan.",
+        reversal_journal_numbers=reversal_numbers,
+    )
 
 
 @router.get("/tax", response_model=TaxRecordListResponse)

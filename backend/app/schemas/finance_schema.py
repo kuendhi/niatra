@@ -221,6 +221,45 @@ class OperationalIncomeCreate(BaseModel):
         )
 
 
+class OperationalIncomeUpdate(BaseModel):
+    income_date: Optional[date] = None
+    category_account_code: str = Field(..., min_length=4, max_length=20)
+    title: str = Field(..., min_length=2, max_length=150)
+    payer_name: Optional[str] = Field(default=None, max_length=120)
+    amount: Decimal = Field(..., gt=Decimal("0.00"))
+    payment_method: CashPaymentMethod = "cash"
+    payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
+    payment_account_id: Optional[int] = Field(default=None, ge=1)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    attachment_url: Optional[str] = Field(default=None, max_length=255)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def check_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+    @field_validator("attachment_url", mode="before")
+    @classmethod
+    def check_income_update_attachment_url(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_internal_attachment_url(value)
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_income_update_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_CASH_METHODS_TUPLE,
+            default="cash",
+        )
+
+
+class OperationalIncomeDeleteResponse(BaseModel):
+    public_id: str
+    deleted: bool = True
+    message: str
+    reversal_journal_numbers: List[str] = Field(default_factory=list)
+
+
 class OperationalIncomeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

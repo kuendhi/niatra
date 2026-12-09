@@ -761,3 +761,61 @@ def compute_tenant_stock_cards(
         "can_view_cost": can_view_cost,
         "outlet_is_public_marketplace": outlet_is_public_marketplace,
     }
+
+
+def restore_and_clear_movements_by_reference(
+    db: Session,
+    *,
+    tenant_id: str,
+    reference_types: Tuple[str, ...],
+    reference_id: str,
+) -> Decimal:
+    """
+    Kembalikan stok katalog (`KoiItem.stock_qty`) & hapus mutasi stok lama milik transaksi
+    (`operational_income`, `pos_sale`, dll.) secara aman & terisolasi `tenant_id`.
+    """
+    old_movements = (
+        db.execute(
+            select(InventoryMovement).where(
+                InventoryMovement.tenant_id == tenant_id,
+                InventoryMovement.reference_type.in_(list(reference_types)),
+                InventoryMovement.reference_id == reference_id,
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not old_movements:
+        return ZERO_MONEY
+
+    koi_restore_map: Dict[int, int] = {}
+    restored_cogs = ZERO_MONEY
+    for mov in old_movements:
+        if mov.movement_type == "sale_out":
+            restored_cogs = (restored_cogs + _to_money(mov.total_cost)).quantize(
+                MONEY_QUANT, rounding=ROUND_HALF_UP
+            )
+            if mov.koi_item_id is not None:
+                koi_id = int(mov.koi_item_id)
+                koi_restore_map[koi_id] = koi_restore_map.get(koi_id, 0) + max(0, int(mov.qty or 0))
+
+    if koi_restore_map:
+        koi_rows = (
+            db.execute(
+                select(KoiItem).where(
+                    KoiItem.tenant_id == tenant_id,
+                    KoiItem.id.in_(list(koi_restore_map.keys())),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for koi in koi_rows:
+            koi.stock_qty = int(koi.stock_qty or 0) + koi_restore_map.get(int(koi.id), 0)
+            if koi.stock_qty > 0 and koi.status == "sold":
+                koi.status = "available"
+
+    for mov in old_movements:
+        db.delete(mov)
+    db.flush()
+    return restored_cogs
