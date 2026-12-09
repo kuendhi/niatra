@@ -241,21 +241,30 @@ export function DashboardInvoiceSection({
   const [voiceQuickReceiptOpen, setVoiceQuickReceiptOpen] = useState(false)
   const [precheckedQuickReceiptAiStatus, setPrecheckedQuickReceiptAiStatus] =
     useState<VoiceSaleStatusResponseDto | null>(null)
+  const [quickReceiptStatusChecked, setQuickReceiptStatusChecked] = useState(false)
 
   useEffect(() => {
     if (!canCreateInvoices) return
     let active = true
+    setQuickReceiptStatusChecked(false)
     void getVoiceQuickReceiptStatus(user?.branch_id)
       .then((res) => {
         if (active) setPrecheckedQuickReceiptAiStatus(res)
       })
       .catch(() => {
-        // Pengecekan ulang dilakukan saat modal dibuka
+        if (active) setPrecheckedQuickReceiptAiStatus(null)
+      })
+      .finally(() => {
+        if (active) setQuickReceiptStatusChecked(true)
       })
     return () => {
       active = false
     }
   }, [canCreateInvoices, user?.branch_id])
+
+  const canOpenAiSettings = user?.role === 'owner' || canAccess('settings', 'view')
+  const isQuickReceiptMicReady = Boolean(precheckedQuickReceiptAiStatus?.is_connected)
+  const showQuickReceiptMicHint = quickReceiptStatusChecked && !isQuickReceiptMicReady
 
   const triggeredRef = useRef(false)
   const canViewCost = Boolean(bootstrap?.can_view_cost)
@@ -521,18 +530,50 @@ export function DashboardInvoiceSection({
             </p>
           </div>
           {canCreateInvoices && (
-            <CircularRedMicButton
-              onClick={() => {
-                setQuickPayOpen(false)
-                setWizardOpen(false)
-                setVoiceQuickReceiptOpen(true)
-              }}
-              testId="dashboard-quick-receipt-mic-btn"
-              ariaLabel="Buat Kuitansi Cepat Pakai Suara AI (MIC)"
-              title="Buat kuitansi cepat pakai suara AI"
-            />
+            <div className="flex flex-col items-end gap-1">
+              <CircularRedMicButton
+                disabled={!isQuickReceiptMicReady}
+                onClick={() => {
+                  if (!isQuickReceiptMicReady) return
+                  setQuickPayOpen(false)
+                  setWizardOpen(false)
+                  setVoiceQuickReceiptOpen(true)
+                }}
+                testId="dashboard-quick-receipt-mic-btn"
+                ariaLabel={
+                  isQuickReceiptMicReady
+                    ? 'Buat Kuitansi Cepat Pakai Suara AI (MIC)'
+                    : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
+                }
+                title={
+                  isQuickReceiptMicReady
+                    ? 'Buat kuitansi cepat pakai suara AI'
+                    : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
+                }
+              />
+            </div>
           )}
         </div>
+
+        {canCreateInvoices && showQuickReceiptMicHint && (
+          <p
+            data-testid="dashboard-quick-receipt-mic-api-hint"
+            className="w-full text-right text-[11px] font-semibold leading-snug text-[#5B7A8C]"
+          >
+            Isi kunci API dulu{' '}
+            {canOpenAiSettings ? (
+              <Link
+                to="/app/settings/integrations/ai"
+                className="font-bold text-[#0A6EBD] underline"
+              >
+                di pengaturan
+              </Link>
+            ) : (
+              <span>di pengaturan</span>
+            )}{' '}
+            agar mic ini bisa dipakai.
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           {canCreateInvoices && (

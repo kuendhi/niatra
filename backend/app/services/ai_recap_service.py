@@ -132,7 +132,7 @@ def resolve_tenant_ai_credentials(
         return False, None, None, None, "Tenant farm tidak ditemukan."
 
     if tenant.ai_api_enabled:
-        decrypted = decrypt_secret(tenant.ai_api_key)
+        decrypted = (decrypt_secret(tenant.ai_api_key) or "").strip()
         if not decrypted and tenant.ai_api_key and not tenant.ai_api_key.startswith("gAAAAA"):
             decrypted = tenant.ai_api_key.strip()
         if decrypted:
@@ -144,7 +144,7 @@ def resolve_tenant_ai_credentials(
             tenant.ai_provider,
             tenant.ai_model,
             None,
-            "API AI diaktifkan tetapi API Key belum diisi. Simpan API Key di Pengaturan Vendor.",
+            "Isi kunci API dulu di pengaturan agar fitur suara dan AI bisa dipakai.",
         )
 
     provider_row = db.execute(
@@ -158,7 +158,7 @@ def resolve_tenant_ai_credentials(
         .limit(1)
     ).scalar_one_or_none()
     if provider_row is not None and provider_row.api_key_enc:
-        decrypted = decrypt_secret(provider_row.api_key_enc)
+        decrypted = (decrypt_secret(provider_row.api_key_enc) or "").strip()
         if decrypted:
             provider = provider_row.provider_code.strip().lower()
             model = (
@@ -171,7 +171,7 @@ def resolve_tenant_ai_credentials(
         tenant.ai_provider,
         tenant.ai_model,
         None,
-        "API AI belum terkoneksi. Silakan aktifkan & hubungkan API Key AI di Pengaturan Vendor.",
+        "Isi kunci API dulu di pengaturan agar fitur suara dan AI bisa dipakai.",
     )
 
 

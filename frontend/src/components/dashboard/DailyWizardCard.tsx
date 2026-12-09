@@ -98,38 +98,61 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
     useState<VoiceSaleStatusResponseDto | null>(null)
   const [precheckedExpenseAiStatus, setPrecheckedExpenseAiStatus] =
     useState<VoiceSaleStatusResponseDto | null>(null)
+  const [saleStatusChecked, setSaleStatusChecked] = useState(false)
+  const [incomeStatusChecked, setIncomeStatusChecked] = useState(false)
+  const [expenseStatusChecked, setExpenseStatusChecked] = useState(false)
 
   useEffect(() => {
     let active = true
     if (canSale) {
+      setSaleStatusChecked(false)
       void getVoiceSaleStatus(user?.branch_id)
         .then((res) => {
           if (active) setPrecheckedAiStatus(res)
         })
         .catch(() => {
-          // Pengecekan ulang tetap dijalankan saat modal suara dibuka
+          if (active) setPrecheckedAiStatus(null)
+        })
+        .finally(() => {
+          if (active) setSaleStatusChecked(true)
         })
     }
     if (canFinance) {
+      setIncomeStatusChecked(false)
+      setExpenseStatusChecked(false)
       void getVoiceIncomeStatus(user?.branch_id)
         .then((res) => {
           if (active) setPrecheckedIncomeAiStatus(res)
         })
         .catch(() => {
-          // Pengecekan ulang tetap dijalankan saat modal suara pemasukan dibuka
+          if (active) setPrecheckedIncomeAiStatus(null)
+        })
+        .finally(() => {
+          if (active) setIncomeStatusChecked(true)
         })
       void getVoiceExpenseStatus(user?.branch_id)
         .then((res) => {
           if (active) setPrecheckedExpenseAiStatus(res)
         })
         .catch(() => {
-          // Pengecekan ulang tetap dijalankan saat modal suara pengeluaran dibuka
+          if (active) setPrecheckedExpenseAiStatus(null)
+        })
+        .finally(() => {
+          if (active) setExpenseStatusChecked(true)
         })
     }
     return () => {
       active = false
     }
   }, [canFinance, canSale, user?.branch_id])
+
+  const canOpenAiSettings = user?.role === 'owner' || canAccess('settings', 'view')
+  const isSaleMicReady = Boolean(precheckedAiStatus?.is_connected)
+  const isIncomeMicReady = Boolean(precheckedIncomeAiStatus?.is_connected)
+  const isExpenseMicReady = Boolean(precheckedExpenseAiStatus?.is_connected)
+  const showSaleMicHint = saleStatusChecked && !isSaleMicReady
+  const showIncomeMicHint = incomeStatusChecked && !isIncomeMicReady
+  const showExpenseMicHint = expenseStatusChecked && !isExpenseMicReady
 
   const [hidden, setHidden] = useState<boolean>(() => {
     try {
@@ -225,12 +248,42 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
                 </div>
               </Link>
               <CircularRedMicButton
-                onClick={() => setVoiceModalOpen(true)}
+                disabled={!isSaleMicReady}
+                onClick={() => {
+                  if (isSaleMicReady) setVoiceModalOpen(true)
+                }}
                 testId="wizard-btn-voice-sale"
-                ariaLabel="Catat Penjualan Pakai Suara AI (MIC)"
-                title="Catat penjualan pakai suara AI"
+                ariaLabel={
+                  isSaleMicReady
+                    ? 'Catat Penjualan Pakai Suara AI (MIC)'
+                    : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
+                }
+                title={
+                  isSaleMicReady
+                    ? 'Catat penjualan pakai suara AI'
+                    : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
+                }
               />
             </div>
+            {showSaleMicHint && (
+              <p
+                data-testid="wizard-sale-mic-api-hint"
+                className="mt-1.5 text-right text-[11px] font-semibold leading-snug text-[#5B7A8C]"
+              >
+                Isi kunci API dulu{' '}
+                {canOpenAiSettings ? (
+                  <Link
+                    to="/app/settings/integrations/ai"
+                    className="font-bold text-[#0A6EBD] underline"
+                  >
+                    di pengaturan
+                  </Link>
+                ) : (
+                  <span>di pengaturan</span>
+                )}{' '}
+                agar mic ini bisa dipakai.
+              </p>
+            )}
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
               <Link
                 to="/app/wizard/sale"
@@ -269,12 +322,42 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
                 </div>
               </Link>
               <CircularRedMicButton
-                onClick={() => setVoiceIncomeModalOpen(true)}
+                disabled={!isIncomeMicReady}
+                onClick={() => {
+                  if (isIncomeMicReady) setVoiceIncomeModalOpen(true)
+                }}
                 testId="wizard-btn-voice-income"
-                ariaLabel="Catat Pemasukan Pakai Suara AI (MIC)"
-                title="Catat pemasukan pakai suara AI"
+                ariaLabel={
+                  isIncomeMicReady
+                    ? 'Catat Pemasukan Pakai Suara AI (MIC)'
+                    : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
+                }
+                title={
+                  isIncomeMicReady
+                    ? 'Catat pemasukan pakai suara AI'
+                    : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
+                }
               />
             </div>
+            {showIncomeMicHint && (
+              <p
+                data-testid="wizard-income-mic-api-hint"
+                className="mt-1.5 text-right text-[11px] font-semibold leading-snug text-[#5B7A8C]"
+              >
+                Isi kunci API dulu{' '}
+                {canOpenAiSettings ? (
+                  <Link
+                    to="/app/settings/integrations/ai"
+                    className="font-bold text-[#0A6EBD] underline"
+                  >
+                    di pengaturan
+                  </Link>
+                ) : (
+                  <span>di pengaturan</span>
+                )}{' '}
+                agar mic ini bisa dipakai.
+              </p>
+            )}
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
               <Link
                 to="/app/wizard/income"
@@ -313,12 +396,42 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
                 </div>
               </Link>
               <CircularRedMicButton
-                onClick={() => setVoiceExpenseModalOpen(true)}
+                disabled={!isExpenseMicReady}
+                onClick={() => {
+                  if (isExpenseMicReady) setVoiceExpenseModalOpen(true)
+                }}
                 testId="wizard-btn-voice-expense"
-                ariaLabel="Catat Pengeluaran Pakai Suara AI (MIC)"
-                title="Catat pengeluaran pakai suara AI"
+                ariaLabel={
+                  isExpenseMicReady
+                    ? 'Catat Pengeluaran Pakai Suara AI (MIC)'
+                    : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
+                }
+                title={
+                  isExpenseMicReady
+                    ? 'Catat pengeluaran pakai suara AI'
+                    : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
+                }
               />
             </div>
+            {showExpenseMicHint && (
+              <p
+                data-testid="wizard-expense-mic-api-hint"
+                className="mt-1.5 text-right text-[11px] font-semibold leading-snug text-[#5B7A8C]"
+              >
+                Isi kunci API dulu{' '}
+                {canOpenAiSettings ? (
+                  <Link
+                    to="/app/settings/integrations/ai"
+                    className="font-bold text-[#0A6EBD] underline"
+                  >
+                    di pengaturan
+                  </Link>
+                ) : (
+                  <span>di pengaturan</span>
+                )}{' '}
+                agar mic ini bisa dipakai.
+              </p>
+            )}
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
               <Link
                 to="/app/wizard/expense"

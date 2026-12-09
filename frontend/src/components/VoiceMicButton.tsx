@@ -204,6 +204,8 @@ export function VoiceMicButton({
   const cleanupAndroidRef = useRef<(() => void) | null>(null)
   const webRecognitionRef = useRef<BrowserSpeechRecognitionInstance | null>(null)
   const startSessionRef = useRef<() => void>(() => undefined)
+  const mountedRef = useRef(true)
+  const stopEpochRef = useRef(0)
 
   useEffect(() => {
     latestValueRef.current = value
@@ -454,8 +456,12 @@ export function VoiceMicButton({
   }, [startEngineSession])
 
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
+      stopEpochRef.current += 1
       userStoppedRef.current = true
+      isListeningRef.current = false
       teardownActiveEngines()
     }
   }, [teardownActiveEngines])
@@ -466,8 +472,12 @@ export function VoiceMicButton({
       setErrorMessage('Dikte suara belum didukung di browser ini. Gunakan Chrome atau aplikasi Android.')
       return
     }
+    const startEpoch = stopEpochRef.current
     setErrorMessage(null)
     const micState = await requestDevicePermission('microphone')
+    if (!mountedRef.current || stopEpochRef.current !== startEpoch) {
+      return
+    }
     if (micState === 'denied') {
       setErrorMessage(MIC_DENIED_SHORT_MESSAGE)
       return
@@ -491,6 +501,7 @@ export function VoiceMicButton({
   }
 
   const discardAndStopListening = useCallback(() => {
+    stopEpochRef.current += 1
     userStoppedRef.current = true
     pendingInterimRef.current = ''
     lastCommittedRef.current = { norm: '', atMs: 0 }

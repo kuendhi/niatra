@@ -3,6 +3,7 @@ interface CircularRedMicButtonProps {
   testId: string
   ariaLabel: string
   title: string
+  disabled?: boolean
 }
 
 export function CircularRedMicButton({
@@ -10,20 +11,31 @@ export function CircularRedMicButton({
   testId,
   ariaLabel,
   title,
+  disabled = false,
 }: CircularRedMicButtonProps) {
   return (
     <button
       type="button"
-      onClick={onClick}
+      disabled={disabled}
+      aria-disabled={disabled}
+      onClick={() => {
+        if (!disabled) onClick()
+      }}
       data-testid={testId}
       aria-label={ariaLabel}
       title={title}
-      className="anim-bounce-btn group relative flex h-[54px] w-[54px] shrink-0 flex-col items-center justify-center rounded-full border-2 border-[#FCA5A5]/80 bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] text-white shadow-[0_6px_14px_rgba(220,38,38,0.34),inset_0_2px_3px_rgba(255,255,255,0.45),inset_0_-2px_4px_rgba(127,29,29,0.45)] ring-4 ring-[#FEE2E2]/80 transition-transform active:scale-95 hover:brightness-105"
+      className={
+        disabled
+          ? 'group relative flex h-[54px] w-[54px] shrink-0 cursor-not-allowed flex-col items-center justify-center rounded-full border-2 border-[#CBD5E1] bg-gradient-to-b from-[#CBD5E1] via-[#94A3B8] to-[#64748B] text-[#F8FAFC] opacity-90 shadow-[0_3px_8px_rgba(15,23,42,0.12)] ring-4 ring-[#F1F5F9]'
+          : 'anim-bounce-btn group relative flex h-[54px] w-[54px] shrink-0 flex-col items-center justify-center rounded-full border-2 border-[#FCA5A5]/80 bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] text-white shadow-[0_6px_14px_rgba(220,38,38,0.34),inset_0_2px_3px_rgba(255,255,255,0.45),inset_0_-2px_4px_rgba(127,29,29,0.45)] ring-4 ring-[#FEE2E2]/80 transition-transform active:scale-95 hover:brightness-105'
+      }
     >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-2 top-1 h-2 rounded-full bg-gradient-to-b from-white/50 to-transparent"
-      />
+      {!disabled && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-2 top-1 h-2 rounded-full bg-gradient-to-b from-white/50 to-transparent"
+        />
+      )}
       <svg
         aria-hidden="true"
         viewBox="0 0 24 24"

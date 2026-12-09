@@ -259,6 +259,8 @@ export function VoiceSaleAgentModal({
           { role: 'assistant', text: res.assistant_message },
         ])
         if (res.status === 'saved' && res.sale) {
+          suppressNextAutoSendRef.current = true
+          setMicStopSignal((prev) => prev + 1)
           setSavedResult(res)
           void refreshCustomerSuggestionsCache()
           onSaleSaved?.(res.sale)
@@ -553,7 +555,8 @@ export function VoiceSaleAgentModal({
               </Link>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleCancelBackToDashboard}
+                data-testid="voice-sale-done-close-btn"
                 className="min-h-[46px] rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#E6F4FB]"
               >
                 Selesai &amp; Tutup

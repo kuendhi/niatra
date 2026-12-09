@@ -248,6 +248,8 @@ export function VoiceIncomeAgentModal({
           { role: 'assistant', text: res.assistant_message },
         ])
         if (res.status === 'saved' && res.income) {
+          suppressNextAutoSendRef.current = true
+          setMicStopSignal((prev) => prev + 1)
           setSavedResult(res)
           void refreshCustomerSuggestionsCache()
           onIncomeSaved?.(res.income)
@@ -512,7 +514,8 @@ export function VoiceIncomeAgentModal({
               </Link>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleCancelBackToDashboard}
+                data-testid="voice-income-done-close-btn"
                 className="min-h-[46px] rounded-[12px] border border-[var(--border)] bg-white px-3 text-[12.5px] font-bold text-[#063A5E] hover:bg-[#E6F4FB]"
               >
                 Selesai &amp; Tutup
