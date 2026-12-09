@@ -1117,11 +1117,12 @@ def get_finance_analytics_report(
     page_size: int = Query(default=MAX_ANALYTICS_PAGE_SIZE, ge=1, le=MAX_ANALYTICS_PAGE_SIZE),
     q: Optional[str] = Query(default=None, max_length=100),
     days: Optional[str] = Query(default=None, max_length=16),
+    transaction_filter: str = Query(default="all", max_length=20),
     branch_public_id: Optional[str] = Query(default=None, max_length=36),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> FinanceAnalyticsReportResponse:
-    """Laporan analitik item (terlaris, paling menguntungkan, paginasi 20) & pelanggan loyal/bermasalah."""
+    """Laporan analitik item (terlaris, paling menguntungkan, paginasi 20), pelanggan, & pemisah wadah analisa vs retur."""
     tenant_id = require_user_tenant_id(current_user)
     scoped_branch_id: Optional[str] = None
     if branch_public_id and branch_public_id.strip():
@@ -1142,6 +1143,7 @@ def get_finance_analytics_report(
         page_size=page_size,
         q=q,
         days=days,
+        transaction_filter=transaction_filter,
         branch_public_id=scoped_branch_id,
     )
 

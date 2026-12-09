@@ -44,6 +44,7 @@ from app.schemas.pos_schema import (
     PosBootstrapResponse,
     PosBootstrapShippingRate,
     PosBootstrapWarehouseItem,
+    PosReturnCreate,
     PosSaleCreate,
     PosSaleDeleteResponse,
     PosSaleItemResponse,
@@ -57,6 +58,7 @@ from app.services.accounting_service import (
     ZERO_MONEY,
     create_balanced_journal,
     format_compact_items_summary,
+    post_pos_return_journal,
     post_pos_sale_journal,
     reverse_entries_by_reference,
     to_decimal,
@@ -296,6 +298,8 @@ def _to_sale_response(
                 attachment_url=item.attachment_url,
                 source_module=getattr(item, "source_module", None),
                 source_ref_id=getattr(item, "source_ref_id", None),
+                item_bucket=getattr(item, "item_bucket", "analytic") or "analytic",  # type: ignore[arg-type]
+                return_reason=getattr(item, "return_reason", None),
             )
         )
 
@@ -359,6 +363,9 @@ def _to_sale_response(
         payment_status=sale.payment_status,  # type: ignore[arg-type]
         notes=sale.notes,
         attachment_url=sale.attachment_url,
+        transaction_kind=getattr(sale, "transaction_kind", "sale") or "sale",  # type: ignore[arg-type]
+        return_reference_sale_id=getattr(sale, "return_reference_sale_id", None),
+        return_reason=getattr(sale, "return_reason", None),
         whatsapp_receipt_text=wa_text,
         can_view_cost=can_view_cost,
         items_summary=items_summary,
@@ -752,6 +759,8 @@ def create_pos_sale(
             attachment_url=item_in.attachment_url,
             source_module=item_source_module,
             source_ref_id=item_source_ref_id,
+            item_bucket=item_in.item_bucket,
+            return_reason=item_in.return_reason.strip() if item_in.return_reason else None,
         )
         setattr(sale_item_row, "_use_existing_stock", use_existing_stock)
         setattr(
@@ -1016,6 +1025,8 @@ def create_pos_sale(
         payment_status=payment_status,
         notes=payload.notes.strip() if payload.notes else None,
         attachment_url=sale_attachment,
+        transaction_kind=payload.transaction_kind,
+        return_reason=payload.return_reason.strip() if payload.return_reason else None,
         created_by=current_user.id,
     )
     db.add(sale)
@@ -1118,11 +1129,273 @@ def create_pos_sale(
     )
 
 
+@router.post("/pos/returns", response_model=PosSaleResponse, status_code=status.HTTP_201_CREATED)
+def create_pos_return(
+    payload: PosReturnCreate,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_permission("pos", "create_edit")),
+    db: Session = Depends(get_db),
+) -> PosSaleResponse:
+    """Catat transaksi Barang Retur terpisah dari penjualan biasa (non-retur), kembalikan stok, & buat jurnal retur SAK."""
+    tenant_id = require_user_tenant_id(current_user)
+    tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant tidak ditemukan.")
+
+    can_view_cost = get_user_can_view_cost(db, current_user, "pos")
+    template_body = get_receipt_template_body(db, tenant_id)
+    client_req_id = payload.client_request_id.strip() if payload.client_request_id else str(uuid.uuid4())
+
+    if payload.client_request_id:
+        existing_ret = db.execute(
+            select(SalesTransaction)
+            .options(selectinload(SalesTransaction.items))
+            .where(
+                SalesTransaction.tenant_id == tenant_id,
+                SalesTransaction.client_request_id == client_req_id,
+            )
+        ).scalar_one_or_none()
+        if existing_ret is not None:
+            response.status_code = status.HTTP_200_OK
+            return _to_sale_response(
+                existing_ret,
+                farm_name=tenant.name,
+                template_body=template_body,
+                can_view_cost=can_view_cost,
+                tenant=tenant,
+            )
+
+    ref_sale: Optional[SalesTransaction] = None
+    if payload.reference_sale_public_id and payload.reference_sale_public_id.strip():
+        ref_sale = db.execute(
+            select(SalesTransaction).where(
+                SalesTransaction.tenant_id == tenant_id,
+                SalesTransaction.public_id == payload.reference_sale_public_id.strip(),
+            )
+        ).scalar_one_or_none()
+        if ref_sale is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Transaksi penjualan asal untuk retur tidak ditemukan pada usaha Anda.",
+            )
+
+    branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_public_id)
+    default_wh = get_or_create_default_warehouse(db, tenant_id, branch.public_id)
+    pay_account = resolve_payment_account(
+        db,
+        tenant_id,
+        payment_account_public_id=payload.payment_account_public_id,
+    )
+
+    ret_dt = ensure_utc(payload.return_date) or utcnow()
+    prefix = f"RTR-{ret_dt.date().strftime('%Y%m%d')}-"
+    last_ret = db.execute(
+        select(SalesTransaction.invoice_number)
+        .where(
+            SalesTransaction.tenant_id == tenant_id,
+            SalesTransaction.invoice_number.like(f"{prefix}%"),
+        )
+        .order_by(SalesTransaction.invoice_number.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    seq = 1
+    if last_ret and last_ret.startswith(prefix) and last_ret[len(prefix) :].isdigit():
+        seq = int(last_ret[len(prefix) :]) + 1
+    return_number = f"{prefix}{seq:04d}"
+
+    resolved_customer, resolved_customer_name = resolve_or_create_tenant_customer(
+        db,
+        tenant_id=tenant_id,
+        branch_id=branch.public_id,
+        customer_id=payload.customer_public_id,
+        customer_name=payload.customer_name,
+        user_id=current_user.id,
+        ip_address=client_ip(request),
+    )
+
+    prepared_items: List[SalesItem] = []
+    subtotal_ret = ZERO_MONEY
+    total_hpp = ZERO_MONEY
+    stock_restore_ops: List[Dict[str, object]] = []
+
+    for idx, item_in in enumerate(payload.items, start=1):
+        explicit_wh = _resolve_warehouse_for_tenant(
+            db,
+            tenant_id,
+            warehouse_public_id=item_in.warehouse_public_id,
+            warehouse_id=item_in.warehouse_id,
+        )
+        target_wh_id = explicit_wh.id if explicit_wh is not None else default_wh.id
+        koi_id: Optional[int] = None
+        if item_in.source_mode == "catalog" and (item_in.koi_item_public_id or item_in.koi_item_id):
+            koi_stmt = select(KoiItem).where(
+                KoiItem.tenant_id == tenant_id,
+                KoiItem.deleted_at.is_(None),
+            )
+            if item_in.koi_item_public_id:
+                koi_stmt = koi_stmt.where(KoiItem.public_id == item_in.koi_item_public_id)
+            else:
+                koi_stmt = koi_stmt.where(KoiItem.id == item_in.koi_item_id)
+            koi = db.execute(koi_stmt).scalar_one_or_none()
+            if koi is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Item katalog retur baris ke-{idx} tidak ditemukan.",
+                )
+            koi_id = koi.id
+            if payload.restore_stock:
+                koi.stock_qty += item_in.qty
+                if koi.stock_qty > 0 and koi.status == "sold":
+                    koi.status = "available"
+
+        unit_price = to_decimal(item_in.unit_price)
+        unit_hpp = to_decimal(item_in.unit_hpp)
+        sub_price = (unit_price * item_in.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        sub_hpp = (unit_hpp * item_in.qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        subtotal_ret += sub_price
+        total_hpp += sub_hpp
+
+        item_reason = (
+            item_in.return_reason.strip()
+            if item_in.return_reason and item_in.return_reason.strip()
+            else (payload.return_reason.strip() if payload.return_reason else None)
+        )
+        prepared_items.append(
+            SalesItem(
+                tenant_id=tenant_id,
+                source_mode=item_in.source_mode,
+                koi_item_id=koi_id,
+                warehouse_id=target_wh_id,
+                item_name=item_in.item_name.strip(),
+                qty=item_in.qty,
+                unit_hpp=unit_hpp,
+                unit_price=unit_price,
+                subtotal_hpp=sub_hpp,
+                subtotal_price=sub_price,
+                item_bucket="return",
+                return_reason=item_reason,
+            )
+        )
+        if payload.restore_stock:
+            stock_restore_ops.append(
+                {
+                    "warehouse_id": target_wh_id,
+                    "koi_item_id": koi_id,
+                    "item_name": item_in.item_name.strip(),
+                    "qty": item_in.qty,
+                    "unit_hpp": unit_hpp,
+                    "subtotal_hpp": sub_hpp,
+                }
+            )
+
+    subtotal_ret = subtotal_ret.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_hpp = total_hpp.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    ret_sale = SalesTransaction(
+        tenant_id=tenant_id,
+        branch_id=branch.public_id,
+        client_request_id=client_req_id,
+        invoice_number=return_number,
+        sale_date=ret_dt,
+        customer_id=resolved_customer.id if resolved_customer is not None else (ref_sale.customer_id if ref_sale else None),
+        customer_name=resolved_customer_name,
+        customer_whatsapp=(
+            payload.customer_whatsapp.strip()
+            if payload.customer_whatsapp and payload.customer_whatsapp.strip()
+            else (resolved_customer.whatsapp if resolved_customer is not None else None)
+        ),
+        subtotal_sales=subtotal_ret,
+        discount_amount=ZERO_MONEY,
+        dpp_amount=subtotal_ret,
+        is_pkp_applied=False,
+        tax_percent=ZERO_MONEY,
+        tax_amount=ZERO_MONEY,
+        grand_total=subtotal_ret,
+        total_hpp=total_hpp,
+        payment_method=payload.payment_method,
+        payment_account_id=pay_account.id if pay_account is not None else None,
+        paid_amount=subtotal_ret,
+        remaining_debt=ZERO_MONEY,
+        payment_status="paid",
+        notes=payload.notes.strip() if payload.notes else None,
+        transaction_kind="return",
+        return_reference_sale_id=ref_sale.id if ref_sale is not None else None,
+        return_reason=payload.return_reason.strip() if payload.return_reason else None,
+        created_by=current_user.id,
+    )
+    db.add(ret_sale)
+    db.flush()
+
+    for line_item in prepared_items:
+        line_item.sale_id = ret_sale.id
+        db.add(line_item)
+    db.flush()
+
+    for op in stock_restore_ops:
+        db.add(
+            InventoryMovement(
+                tenant_id=tenant_id,
+                branch_id=branch.public_id,
+                warehouse_id=int(op["warehouse_id"]),  # type: ignore[arg-type]
+                koi_item_id=op["koi_item_id"],  # type: ignore[arg-type]
+                item_name=str(op["item_name"]),
+                movement_type="stock_in",
+                qty=int(op["qty"]),  # type: ignore[arg-type]
+                unit_cost=op["unit_hpp"],  # type: ignore[arg-type]
+                total_cost=op["subtotal_hpp"],  # type: ignore[arg-type]
+                reference_type="pos_return",
+                reference_id=ret_sale.public_id,
+                source_module="pos_return",
+                source_ref_id=ret_sale.public_id,
+                is_listed_online=False,
+                notes=f"Stok kembali dari retur {ret_sale.invoice_number}",
+            )
+        )
+
+    post_pos_return_journal(db, ret_sale=ret_sale, items=prepared_items, created_by=current_user.id)
+    log_audit(
+        db,
+        user_id=current_user.id,
+        tenant_id=tenant_id,
+        action="POS_RETURN_CREATE",
+        entity_type="sales_transaction",
+        entity_public_id=ret_sale.public_id,
+        after_data={
+            "invoice_number": ret_sale.invoice_number,
+            "customer_name": ret_sale.customer_name,
+            "grand_total": ret_sale.grand_total,
+            "transaction_kind": "return",
+            "return_reason": ret_sale.return_reason,
+        },
+        ip_address=client_ip(request),
+    )
+    db.commit()
+
+    saved_ret = db.execute(
+        select(SalesTransaction)
+        .options(selectinload(SalesTransaction.items))
+        .where(SalesTransaction.id == ret_sale.id)
+    ).scalar_one()
+    response.status_code = status.HTTP_201_CREATED
+    return _to_sale_response(
+        saved_ret,
+        farm_name=tenant.name,
+        template_body=template_body,
+        can_view_cost=can_view_cost,
+        customer_public_id=resolved_customer.public_id if resolved_customer is not None else None,
+        tenant=tenant,
+        branch=branch,
+        customer=resolved_customer,
+    )
+
+
 @router.get("/pos/sales", response_model=PosSaleListResponse)
 def list_pos_sales(
     start_date: Optional[date] = Query(default=None),
     end_date: Optional[date] = Query(default=None),
     payment_status: Optional[str] = Query(default=None),
+    transaction_kind: Optional[str] = Query(default="all", max_length=20),
     search: Optional[str] = Query(default=None, max_length=100),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -1152,6 +1425,17 @@ def list_pos_sales(
     if payment_status in ("paid", "partial", "unpaid"):
         stmt = stmt.where(SalesTransaction.payment_status == payment_status)
         count_stmt = count_stmt.where(SalesTransaction.payment_status == payment_status)
+    clean_tx_kind = (transaction_kind or "all").strip().lower()
+    if clean_tx_kind in ("sale", "non_return"):
+        non_ret_cond = or_(
+            SalesTransaction.transaction_kind.is_(None),
+            SalesTransaction.transaction_kind != "return",
+        )
+        stmt = stmt.where(non_ret_cond)
+        count_stmt = count_stmt.where(non_ret_cond)
+    elif clean_tx_kind == "return":
+        stmt = stmt.where(SalesTransaction.transaction_kind == "return")
+        count_stmt = count_stmt.where(SalesTransaction.transaction_kind == "return")
     if search and search.strip():
         kw = f"%{search.strip()}%"
         item_match_ids = select(SalesItem.sale_id).where(

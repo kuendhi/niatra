@@ -1161,17 +1161,80 @@ export interface AnalyticsChartSeriesDto {
   worst_customers: AnalyticsChartPointDto[]
 }
 
+export type AnalyticsTransactionFilter = 'all' | 'non_return' | 'return'
+
+export interface AnalyticsReturnItemRowDto {
+  item_key: string
+  item_name: string
+  source_type: string
+  sku?: string | null
+  return_qty: number
+  return_amount: string
+  return_orders_count: number
+  return_reasons: string[]
+  last_return_date?: string | null
+}
+
+export interface AnalyticsReturnCustomerRowDto {
+  customer_public_id?: string | null
+  customer_name: string
+  whatsapp?: string | null
+  return_orders_count: number
+  return_items_qty: number
+  total_return_amount: string
+  return_reasons: string[]
+}
+
+export interface AnalyticsItemsBucketDto {
+  bucket_code: 'analytic'
+  bucket_label: string
+  transaction_kind: 'non_return'
+  total_unique_items: number
+  total_qty: number
+  total_amount: string
+  unique_customers_count: number
+  items: AnalyticsItemRowDto[]
+  customers: AnalyticsCustomerRowDto[]
+}
+
+export interface ReturnItemsBucketDto {
+  bucket_code: 'return'
+  bucket_label: string
+  transaction_kind: 'return'
+  total_unique_items: number
+  total_qty: number
+  total_amount: string
+  unique_customers_count: number
+  items: AnalyticsReturnItemRowDto[]
+  customers: AnalyticsReturnCustomerRowDto[]
+}
+
+export interface AnalyticsReturnBucketSummaryDto {
+  transaction_filter: AnalyticsTransactionFilter
+  non_return_transactions_count: number
+  return_transactions_count: number
+  analytic_items_count: number
+  return_items_count: number
+  analytic_revenue_total: string
+  return_amount_total: string
+  net_after_return_total: string
+}
+
 export interface FinanceAnalyticsReportDto {
   period_label: string
   days_filter: string
   search_query?: string | null
   can_view_cost: boolean
+  transaction_filter?: AnalyticsTransactionFilter
   top_selling_items: AnalyticsItemRowDto[]
   most_profitable_items: AnalyticsItemRowDto[]
   all_items_paginated: PaginatedAnalyticsItemsDto
   top_loyal_profitable_customers: AnalyticsCustomerRowDto[]
   worst_financial_customers: AnalyticsCustomerRowDto[]
   chart_series: AnalyticsChartSeriesDto
+  bucket_summary?: AnalyticsReturnBucketSummaryDto
+  analytic_items_bucket?: AnalyticsItemsBucketDto
+  return_items_bucket?: ReturnItemsBucketDto
   is_cached_offline?: boolean
   cached_at?: number | null
 }
@@ -1181,9 +1244,10 @@ export async function getFinanceAnalyticsReport(params?: {
   page_size?: number
   q?: string
   days?: string
+  transaction_filter?: AnalyticsTransactionFilter
   branch_public_id?: string
 }): Promise<FinanceAnalyticsReportDto> {
-  const key = `analytics:${params?.days || 'all'}:${params?.page || 1}:${(params?.q || '').trim().toLowerCase()}:${params?.branch_public_id || 'all'}`
+  const key = `analytics:${params?.days || 'all'}:${params?.transaction_filter || 'all'}:${params?.page || 1}:${(params?.q || '').trim().toLowerCase()}:${params?.branch_public_id || 'all'}`
   const readFallback = (): FinanceAnalyticsReportDto | null => {
     const exact = readTenantLocalCache<FinanceAnalyticsReportDto>(null, 'cash_summary', key)
     const cached = exact?.data

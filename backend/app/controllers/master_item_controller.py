@@ -162,6 +162,14 @@ def _sync_missing_master_items_from_operations(db: Session, tenant_id: str) -> i
             SalesItem.tenant_id == tenant_id,
             SalesTransaction.tenant_id == tenant_id,
             SalesItem.source_mode == "direct",
+            or_(
+                SalesTransaction.transaction_kind.is_(None),
+                SalesTransaction.transaction_kind != "return",
+            ),
+            or_(
+                SalesItem.item_bucket.is_(None),
+                SalesItem.item_bucket != "return",
+            ),
         )
         .order_by(SalesItem.id.desc())
     ).all()

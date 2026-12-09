@@ -845,6 +845,86 @@ def post_pos_sale_journal(
     )
 
 
+def post_pos_return_journal(
+    db: Session,
+    *,
+    ret_sale: SalesTransaction,
+    items: Optional[Sequence[SalesItem]] = None,
+    created_by: Optional[int] = None,
+) -> JournalEntry:
+    """Buat jurnal SAK seimbang untuk transaksi retur penjualan POS (`transaction_kind='return'`)."""
+    ret_items = list(items) if items is not None else list(ret_sale.items)
+    if not ret_items:
+        raise ValueError("Transaksi retur wajib memiliki minimal 1 item.")
+
+    dpp_amount = to_decimal(ret_sale.dpp_amount)
+    grand_total = to_decimal(ret_sale.grand_total)
+    total_hpp = to_decimal(ret_sale.total_hpp)
+
+    if grand_total <= ZERO_MONEY:
+        raise ValueError("Nominal retur wajib lebih besar dari Rp 0.")
+
+    journal_lines: List[Dict[str, Any]] = []
+    if dpp_amount > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "4101",
+                "debit": dpp_amount,
+                "credit": ZERO_MONEY,
+                "memo": f"Retur penjualan {ret_sale.invoice_number}",
+            }
+        )
+    if ret_sale.payment_method == "tempo":
+        refund_credit_code = "1103"
+    else:
+        refund_credit_code = _resolve_cash_or_bank_code(
+            ret_sale.payment_method,
+            payment_account_id=ret_sale.payment_account_id,
+        )
+    journal_lines.append(
+        {
+            "account_code": refund_credit_code,
+            "debit": ZERO_MONEY,
+            "credit": grand_total,
+            "memo": f"Pengembalian / pengurangan piutang retur {ret_sale.invoice_number}",
+        }
+    )
+
+    if total_hpp > ZERO_MONEY:
+        journal_lines.append(
+            {
+                "account_code": "1104",
+                "debit": total_hpp,
+                "credit": ZERO_MONEY,
+                "memo": f"Masuk kembali persediaan retur {ret_sale.invoice_number}",
+            }
+        )
+        journal_lines.append(
+            {
+                "account_code": "5101",
+                "debit": ZERO_MONEY,
+                "credit": total_hpp,
+                "memo": f"Pemulihan HPP retur {ret_sale.invoice_number}",
+            }
+        )
+
+    entry_dt = ret_sale.sale_date.date() if isinstance(ret_sale.sale_date, datetime) else ret_sale.sale_date
+    items_summary = format_compact_items_summary([it.item_name for it in ret_items], max_len=56)
+    base_desc = f"Retur Penjualan {ret_sale.invoice_number} - {ret_sale.customer_name}"
+    desc = (f"{base_desc} | {items_summary}" if items_summary else base_desc)[:255]
+    return create_balanced_journal(
+        db,
+        tenant_id=ret_sale.tenant_id,
+        branch_id=ret_sale.branch_id,
+        entry_date=entry_dt,
+        reference_type="pos_return",
+        reference_id=ret_sale.public_id,
+        description=desc,
+        lines=journal_lines,
+        created_by=created_by if created_by is not None else ret_sale.created_by,
+    )
+
+
 def post_receivable_payment_journal(
     db: Session,
     *,
@@ -2243,6 +2323,8 @@ def reconcile_tenant_sak_journals(
             .all()
         )
         for sale in pos_sales:
+            if getattr(sale, "transaction_kind", "sale") == "return":
+                continue
             if sale.public_id in existing_pos_jrn_pubs or not sale.items:
                 continue
             has_mov = (

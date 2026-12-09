@@ -1227,6 +1227,50 @@ def _ensure_phase103_addon_order_verification_columns() -> None:
                 conn.execute(text(s))
 
 
+def _ensure_phase108_sales_return_bucket_columns() -> None:
+    """Tambahkan pemisah retur vs bukan retur pada sales_transactions & sales_items (TASK_108)."""
+    inspector = inspect(engine)
+    stmts: List[str] = []
+    if inspector.has_table("sales_transactions"):
+        st_cols = {col["name"] for col in inspector.get_columns("sales_transactions")}
+        st_idxs = {idx["name"] for idx in inspector.get_indexes("sales_transactions")}
+        if "transaction_kind" not in st_cols:
+            stmts.append(
+                "ALTER TABLE sales_transactions ADD COLUMN transaction_kind VARCHAR(20) NOT NULL DEFAULT 'sale'"
+            )
+        if "return_reference_sale_id" not in st_cols:
+            stmts.append(
+                "ALTER TABLE sales_transactions ADD COLUMN return_reference_sale_id INT NULL"
+            )
+        if "return_reason" not in st_cols:
+            stmts.append(
+                "ALTER TABLE sales_transactions ADD COLUMN return_reason VARCHAR(255) NULL"
+            )
+        if "ix_sales_transactions_transaction_kind" not in st_idxs:
+            stmts.append(
+                "CREATE INDEX ix_sales_transactions_transaction_kind ON sales_transactions (transaction_kind)"
+            )
+    if inspector.has_table("sales_items"):
+        si_cols = {col["name"] for col in inspector.get_columns("sales_items")}
+        si_idxs = {idx["name"] for idx in inspector.get_indexes("sales_items")}
+        if "item_bucket" not in si_cols:
+            stmts.append(
+                "ALTER TABLE sales_items ADD COLUMN item_bucket VARCHAR(20) NOT NULL DEFAULT 'analytic'"
+            )
+        if "return_reason" not in si_cols:
+            stmts.append(
+                "ALTER TABLE sales_items ADD COLUMN return_reason VARCHAR(255) NULL"
+            )
+        if "ix_sales_items_item_bucket" not in si_idxs:
+            stmts.append(
+                "CREATE INDEX ix_sales_items_item_bucket ON sales_items (item_bucket)"
+            )
+    if stmts:
+        with engine.begin() as conn:
+            for s in stmts:
+                conn.execute(text(s))
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1265,6 +1309,7 @@ def run_migrations() -> None:
     _ensure_phase82a_tiered_pricing()
     _ensure_phase100c_proposal_pdf_template_column()
     _ensure_phase103_addon_order_verification_columns()
+    _ensure_phase108_sales_return_bucket_columns()
     _ensure_all_tenants_coa()
 
 

@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.core_operations import (
@@ -119,11 +119,15 @@ def build_owner_dashboard_summary(
     daily_income: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
     daily_expense: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
 
-    # 1. Transaksi POS 7 hari terakhir (WIB)
+    # 1. Transaksi POS 7 hari terakhir (WIB, kecualikan retur agar tidak menggandakan omzet)
     sales_stmt = select(SalesTransaction).where(
         SalesTransaction.tenant_id == tenant_id,
         SalesTransaction.sale_date >= dt_lower_utc,
         SalesTransaction.sale_date < dt_upper_utc,
+        or_(
+            SalesTransaction.transaction_kind.is_(None),
+            SalesTransaction.transaction_kind != "return",
+        ),
     )
     if branch_public_id:
         sales_stmt = sales_stmt.where(SalesTransaction.branch_id == branch_public_id)
@@ -299,11 +303,17 @@ def build_owner_dashboard_summary(
     today_gross_profit = _quantize_money(today_gross_revenue_total - today_cogs_total)
     today_gross_status = _classify_profit_status(today_gross_profit)
 
-    # Gross Profit / Rugi Kotor Sepanjang Masa (Seluruh histori transaksi milik tenant_id aktif)
+    # Gross Profit / Rugi Kotor Sepanjang Masa (Seluruh histori transaksi non-retur milik tenant_id aktif)
     all_sales_stmt = select(
         func.coalesce(func.sum(SalesTransaction.dpp_amount), 0),
         func.coalesce(func.sum(SalesTransaction.total_hpp), 0),
-    ).where(SalesTransaction.tenant_id == tenant_id)
+    ).where(
+        SalesTransaction.tenant_id == tenant_id,
+        or_(
+            SalesTransaction.transaction_kind.is_(None),
+            SalesTransaction.transaction_kind != "return",
+        ),
+    )
     if branch_public_id:
         all_sales_stmt = all_sales_stmt.where(SalesTransaction.branch_id == branch_public_id)
     all_sales_dpp_raw, all_sales_hpp_raw = db.execute(all_sales_stmt).one()
@@ -355,9 +365,13 @@ def build_owner_dashboard_summary(
     all_time_gross_profit = _quantize_money(all_time_revenue_total - all_time_cogs_total)
     all_time_gross_status = _classify_profit_status(all_time_gross_profit)
 
-    # 7. Total Piutang Pelanggan Aktif & Status Jatuh Tempo
+    # 7. Total Piutang Pelanggan Aktif & Status Jatuh Tempo (non-retur)
     debt_stmt = select(SalesTransaction).where(
         SalesTransaction.tenant_id == tenant_id,
+        or_(
+            SalesTransaction.transaction_kind.is_(None),
+            SalesTransaction.transaction_kind != "return",
+        ),
         SalesTransaction.remaining_debt > ZERO_MONEY,
     )
     if branch_public_id:

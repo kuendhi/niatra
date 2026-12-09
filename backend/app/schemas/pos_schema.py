@@ -12,6 +12,8 @@ from app.services.media_service import sanitize_internal_attachment_url
 from app.services.payment_method_service import normalize_payment_method
 
 SaleSourceMode = Literal["direct", "catalog"]
+SaleTransactionKind = Literal["sale", "return"]
+SaleItemBucket = Literal["analytic", "return"]
 SalePaymentMethod = Literal["cash", "transfer", "qris", "payment_gateway", "tempo"]
 SaleDpChannel = Literal["cash", "transfer", "qris", "payment_gateway"]
 _SALE_METHODS_TUPLE = ("cash", "transfer", "qris", "payment_gateway", "tempo")
@@ -47,6 +49,8 @@ class PosSaleItemCreate(BaseModel):
     source_ref_id: Optional[str] = Field(default=None, max_length=64)
     use_existing_stock: bool = False
     is_listed_online: Optional[bool] = None
+    item_bucket: SaleItemBucket = "analytic"
+    return_reason: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("unit_hpp", "unit_price", mode="before")
     @classmethod
@@ -95,6 +99,8 @@ class PosSaleCreate(BaseModel):
     due_date: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
     attachment_url: Optional[str] = Field(default=None, max_length=255)
+    transaction_kind: SaleTransactionKind = "sale"
+    return_reason: Optional[str] = Field(default=None, max_length=255)
     items: List[PosSaleItemCreate] = Field(..., min_length=1, max_length=200)
 
     @field_validator("shipping_fee", "packing_fee", "discount_amount", "paid_amount", mode="before")
@@ -216,6 +222,49 @@ class PosSaleUpdate(BaseModel):
         return self
 
 
+class PosReturnItemCreate(BaseModel):
+    source_mode: SaleSourceMode = "direct"
+    koi_item_public_id: Optional[str] = Field(default=None, max_length=36)
+    koi_item_id: Optional[int] = Field(default=None, ge=1)
+    warehouse_public_id: Optional[str] = Field(default=None, max_length=36)
+    warehouse_id: Optional[int] = Field(default=None, ge=1)
+    item_name: str = Field(..., min_length=1, max_length=150)
+    qty: int = Field(..., ge=1, le=100000)
+    unit_hpp: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    unit_price: Decimal = Field(..., gt=Decimal("0.00"))
+    return_reason: Optional[str] = Field(default=None, max_length=255)
+
+    @field_validator("unit_hpp", "unit_price", mode="before")
+    @classmethod
+    def check_return_item_no_float(cls, value: object) -> object:
+        return _reject_float_money(value)
+
+
+class PosReturnCreate(BaseModel):
+    client_request_id: Optional[str] = Field(default=None, min_length=8, max_length=36)
+    branch_public_id: Optional[str] = Field(default=None, max_length=36)
+    return_date: Optional[datetime] = None
+    reference_sale_public_id: Optional[str] = Field(default=None, max_length=36)
+    customer_public_id: Optional[str] = Field(default=None, max_length=36)
+    customer_name: str = Field(default="Pelanggan Umum", min_length=1, max_length=120)
+    customer_whatsapp: Optional[str] = Field(default=None, max_length=30)
+    payment_method: SalePaymentMethod = "cash"
+    payment_account_public_id: Optional[str] = Field(default=None, max_length=36)
+    return_reason: Optional[str] = Field(default=None, max_length=255)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    restore_stock: bool = True
+    items: List[PosReturnItemCreate] = Field(..., min_length=1, max_length=200)
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def norm_return_payment_method(cls, value: object) -> str:
+        return normalize_payment_method(
+            str(value) if value is not None else None,
+            allowed=_SALE_METHODS_TUPLE,
+            default="cash",
+        )
+
+
 class PosSaleDeleteResponse(BaseModel):
     public_id: str
     invoice_number: str
@@ -240,6 +289,8 @@ class PosSaleItemResponse(BaseModel):
     attachment_url: Optional[str] = None
     source_module: Optional[str] = None
     source_ref_id: Optional[str] = None
+    item_bucket: SaleItemBucket = "analytic"
+    return_reason: Optional[str] = None
 
 
 class PosVendorInfo(BaseModel):
@@ -295,6 +346,9 @@ class PosSaleResponse(BaseModel):
     payment_status: SalePaymentStatus
     notes: Optional[str]
     attachment_url: Optional[str] = None
+    transaction_kind: SaleTransactionKind = "sale"
+    return_reference_sale_id: Optional[int] = None
+    return_reason: Optional[str] = None
     whatsapp_receipt_text: str
     can_view_cost: bool
     items_summary: Optional[str] = None

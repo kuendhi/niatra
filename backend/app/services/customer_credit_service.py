@@ -146,6 +146,8 @@ def compute_credit_from_sales(
     max_overdue_days = 0
 
     for row in sales_rows:
+        if getattr(row, "transaction_kind", "sale") == "return":
+            continue
         grand = _q2(row.grand_total)
         paid = _q2(row.paid_amount)
         debt = max(_q2(row.remaining_debt), ZERO_MONEY)
@@ -289,11 +291,15 @@ def evaluate_customers_credit_bulk(
                 if overdue > int(bucket["max_overdue"]):  # type: ignore[arg-type]
                     bucket["max_overdue"] = overdue
 
-    # 1. POS & Wizard Sales (`sales_transactions`)
+    # 1. POS & Wizard Sales (`sales_transactions` non-retur)
     sale_rows = (
         db.execute(
             select(SalesTransaction).where(
                 SalesTransaction.tenant_id == tenant_id,
+                or_(
+                    SalesTransaction.transaction_kind.is_(None),
+                    SalesTransaction.transaction_kind != "return",
+                ),
                 or_(
                     SalesTransaction.customer_id.in_(target_ids),
                     SalesTransaction.customer_id.is_(None),

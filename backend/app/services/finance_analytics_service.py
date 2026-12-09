@@ -15,8 +15,13 @@ from app.schemas.analytics_schema import (
     AnalyticsChartSeries,
     AnalyticsCustomerRow,
     AnalyticsItemRow,
+    AnalyticsItemsBucketContainer,
+    AnalyticsReturnBucketSummary,
+    AnalyticsReturnCustomerRow,
+    AnalyticsReturnItemRow,
     FinanceAnalyticsReportResponse,
     PaginatedAnalyticsItems,
+    ReturnItemsBucketContainer,
 )
 from app.services.accounting_service import MONEY_QUANT, ZERO_MONEY, to_decimal
 from app.services.customer_credit_service import compute_credit_from_sales
@@ -56,6 +61,15 @@ def _short_label(raw: str, limit: int = 18) -> str:
     return f"{clean[:limit - 1]}…"
 
 
+def _normalize_transaction_filter(raw: Optional[str]) -> str:
+    clean = (raw or "all").strip().lower()
+    if clean in ("non_return", "sale", "bukan_retur", "analytic"):
+        return "non_return"
+    if clean in ("return", "retur"):
+        return "return"
+    return "all"
+
+
 def build_finance_analytics_report(
     db: Session,
     tenant_id: str,
@@ -65,13 +79,15 @@ def build_finance_analytics_report(
     page_size: int = MAX_ANALYTICS_PAGE_SIZE,
     q: Optional[str] = None,
     days: Optional[str] = None,
+    transaction_filter: Optional[str] = None,
     branch_public_id: Optional[str] = None,
     reference_date: Optional[date] = None,
     unbounded: bool = False,
 ) -> FinanceAnalyticsReportResponse:
-    """Bangun laporan analitik item & pelanggan presisi Decimal terisolasi tenant_id."""
+    """Bangun laporan analitik item & pelanggan presisi Decimal terisolasi tenant_id dengan wadah Analisa vs Retur."""
     today_wib = reference_date or datetime.now(WIB_TZ).date()
     days_key, period_label, cutoff_date = _parse_days_filter(days, today_wib)
+    tx_filter_key = _normalize_transaction_filter(transaction_filter)
     safe_page = 1 if unbounded else max(1, int(page))
     safe_page_size = min(max(1, int(page_size)), MAX_ANALYTICS_PAGE_SIZE)
     q_clean = q.strip() if q and q.strip() else None
@@ -123,19 +139,123 @@ def build_finance_analytics_report(
         sales_stmt = sales_stmt.where(SalesTransaction.branch_id == branch_public_id)
     all_sales = db.execute(sales_stmt).scalars().all()
 
-    filtered_sales: List[SalesTransaction] = []
+    filtered_non_return_sales: List[SalesTransaction] = []
+    filtered_return_sales: List[SalesTransaction] = []
+    all_non_return_sales: List[SalesTransaction] = []
     for sale in all_sales:
+        is_return_tx = getattr(sale, "transaction_kind", "sale") == "return"
+        if not is_return_tx:
+            all_non_return_sales.append(sale)
         if cutoff_date is not None and dt_cutoff_utc is not None:
             utc_dt = ensure_utc(sale.sale_date)
             if utc_dt is not None:
                 sale_wib_day = utc_dt.astimezone(WIB_TZ).date()
                 if sale_wib_day < cutoff_date or sale_wib_day > today_wib:
                     continue
-        filtered_sales.append(sale)
+        if is_return_tx:
+            filtered_return_sales.append(sale)
+        else:
+            filtered_non_return_sales.append(sale)
 
-    # Agregasi Item Penjualan dalam periode terfilter
-    for sale in filtered_sales:
+    filtered_sales = filtered_non_return_sales
+
+    # Agregasi terpisah: Barang Analisa (Penjualan Biasa / Bukan Retur) vs Barang Retur
+    return_item_agg: Dict[str, Dict[str, Any]] = {}
+    return_cust_agg: Dict[str, Dict[str, Any]] = {}
+
+    def _accumulate_return_item(
+        sale_row: SalesTransaction,
+        si: SalesItem,
+        *,
+        is_direct_only_bucket: bool = False,
+    ) -> None:
+        qty_val = int(si.qty or 0)
+        rev_val = to_decimal(si.subtotal_price)
+        if si.koi_item_id is not None and si.koi_item_id in koi_by_id:
+            rkey = f"koi:{si.koi_item_id}"
+            koi_ref = koi_by_id[si.koi_item_id]
+            disp_name = si.item_name or koi_ref.name
+            src_type = "catalog"
+            sku_val = koi_ref.sku
+        else:
+            norm_nm = " ".join((si.item_name or "Item Retur").strip().lower().split())
+            rkey = f"direct:{norm_nm}"
+            disp_name = (si.item_name or "Item Retur").strip()
+            src_type = "direct"
+            sku_val = None
+        if rkey not in return_item_agg:
+            return_item_agg[rkey] = {
+                "item_key": rkey,
+                "item_name": disp_name,
+                "source_type": src_type,
+                "sku": sku_val,
+                "return_qty": 0,
+                "return_amount": ZERO_MONEY,
+                "sale_ids": set(),
+                "reasons": [],
+                "last_return_date": None,
+            }
+        rb = return_item_agg[rkey]
+        rb["return_qty"] += qty_val
+        rb["return_amount"] += rev_val
+        rb["sale_ids"].add(sale_row.id)
+        reason_txt = (
+            getattr(si, "return_reason", None)
+            or getattr(sale_row, "return_reason", None)
+            or sale_row.notes
+            or ""
+        ).strip()
+        if reason_txt and reason_txt not in rb["reasons"]:
+            rb["reasons"].append(reason_txt[:120])
+        sale_utc = ensure_utc(sale_row.sale_date)
+        if sale_utc is not None:
+            ret_d = sale_utc.astimezone(WIB_TZ).date()
+            if rb["last_return_date"] is None or ret_d > rb["last_return_date"]:
+                rb["last_return_date"] = ret_d
+
+    def _accumulate_return_customer(sale_row: SalesTransaction, items_qty: int, amt: Decimal, reasons: List[str]) -> None:
+        if sale_row.customer_id is not None:
+            rckey = f"cid:{sale_row.customer_id}"
+            cust_ref = db.execute(
+                select(Customer).where(Customer.tenant_id == tenant_id, Customer.id == sale_row.customer_id)
+            ).scalar_one_or_none()
+            pub_id = cust_ref.public_id if cust_ref is not None else None
+            cname = cust_ref.name if cust_ref is not None else (sale_row.customer_name or "Pelanggan Umum")
+            cwa = cust_ref.whatsapp if cust_ref is not None else sale_row.customer_whatsapp
+        else:
+            norm_cn = normalize_customer_name(sale_row.customer_name) or f"ret:{sale_row.public_id}"
+            rckey = f"guest:{norm_cn}"
+            pub_id = None
+            cname = sale_row.customer_name or "Pelanggan Umum"
+            cwa = sale_row.customer_whatsapp
+        if rckey not in return_cust_agg:
+            return_cust_agg[rckey] = {
+                "customer_public_id": pub_id,
+                "customer_name": cname,
+                "whatsapp": cwa,
+                "sale_ids": set(),
+                "return_items_qty": 0,
+                "total_return_amount": ZERO_MONEY,
+                "reasons": [],
+            }
+        rc = return_cust_agg[rckey]
+        rc["sale_ids"].add(sale_row.id)
+        rc["return_items_qty"] += items_qty
+        rc["total_return_amount"] += amt
+        for rs in reasons:
+            if rs and rs not in rc["reasons"]:
+                rc["reasons"].append(rs[:120])
+
+    # Agregasi Item Penjualan Biasa (Bukan Retur -> Wadah Barang Analisa) & pisahkan item retur baris
+    for sale in filtered_non_return_sales:
         for si in sale.items:
+            if getattr(si, "item_bucket", "analytic") == "return":
+                _accumulate_return_item(sale, si, is_direct_only_bucket=True)
+                qty_val_r = int(si.qty or 0)
+                rev_val_r = to_decimal(si.subtotal_price)
+                r_txt = (getattr(si, "return_reason", None) or getattr(sale, "return_reason", None) or "").strip()
+                _accumulate_return_customer(sale, qty_val_r, rev_val_r, [r_txt] if r_txt else [])
+                continue
             qty_val = int(si.qty or 0)
             rev_val = to_decimal(si.subtotal_price)
             sub_hpp = to_decimal(si.subtotal_hpp)
@@ -175,6 +295,26 @@ def build_finance_analytics_report(
                 bucket["has_known_hpp"] = True
             elif qty_val > 0:
                 bucket["all_sold_have_hpp"] = False
+
+    # Agregasi penuh transaksi Retur -> Wadah Barang Retur
+    for ret_sale in filtered_return_sales:
+        ret_qty_sum = 0
+        ret_amt_sum = ZERO_MONEY
+        ret_reasons_tx: List[str] = []
+        base_reason = (getattr(ret_sale, "return_reason", None) or ret_sale.notes or "").strip()
+        if base_reason:
+            ret_reasons_tx.append(base_reason)
+        for si in ret_sale.items:
+            _accumulate_return_item(ret_sale, si)
+            ret_qty_sum += int(si.qty or 0)
+            ret_amt_sum += to_decimal(si.subtotal_price)
+            ir = (getattr(si, "return_reason", None) or "").strip()
+            if ir and ir not in ret_reasons_tx:
+                ret_reasons_tx.append(ir)
+        effective_ret_amt = (
+            ret_amt_sum if ret_amt_sum > ZERO_MONEY else to_decimal(ret_sale.grand_total)
+        )
+        _accumulate_return_customer(ret_sale, ret_qty_sum, effective_ret_amt, ret_reasons_tx)
 
     # Bentuk daftar Item Analytics
     all_item_models: List[Tuple[AnalyticsItemRow, Decimal]] = []
@@ -318,11 +458,11 @@ def build_finance_analytics_report(
             period_sales_by_cust[ckey] = []
         return ckey
 
-    for sale in all_sales:
+    for sale in all_non_return_sales:
         ckey = _cust_key_for_sale(sale)
         all_sales_by_cust[ckey].append(sale)
 
-    for sale in filtered_sales:
+    for sale in filtered_non_return_sales:
         ckey = _cust_key_for_sale(sale)
         period_sales_by_cust[ckey].append(sale)
 
@@ -486,11 +626,100 @@ def build_finance_analytics_report(
         ],
     )
 
+    # 5. Bangun Wadah Terpisah: Barang Analisa (Bukan Retur) vs Barang Retur
+    analytic_bucket_items = [m for m in sorted_all_items if m.total_qty > 0]
+    analytic_bucket_customers = list(top_loyal_rows)
+    analytic_bucket_qty = sum(it.total_qty for it in analytic_bucket_items)
+    analytic_bucket_amount = _qmoney(sum((it.total_revenue for it in analytic_bucket_items), ZERO_MONEY))
+
+    return_item_rows: List[AnalyticsReturnItemRow] = []
+    for rbucket in return_item_agg.values():
+        if q_lower:
+            name_ok = q_lower in str(rbucket["item_name"]).lower()
+            sku_ok = bool(rbucket["sku"] and q_lower in str(rbucket["sku"]).lower())
+            if not (name_ok or sku_ok):
+                continue
+        return_item_rows.append(
+            AnalyticsReturnItemRow(
+                item_key=str(rbucket["item_key"]),
+                item_name=str(rbucket["item_name"]),
+                source_type=str(rbucket["source_type"]),
+                sku=rbucket["sku"],
+                return_qty=int(rbucket["return_qty"]),
+                return_amount=_qmoney(rbucket["return_amount"]),
+                return_orders_count=len(rbucket["sale_ids"]),
+                return_reasons=list(rbucket["reasons"]),
+                last_return_date=rbucket["last_return_date"],
+            )
+        )
+    return_item_rows.sort(key=lambda r: (-r.return_qty, -r.return_amount, r.item_name.lower()))
+
+    return_cust_rows: List[AnalyticsReturnCustomerRow] = []
+    for rcb in return_cust_agg.values():
+        if q_lower:
+            cname_ok = q_lower in str(rcb["customer_name"]).lower()
+            cwa_ok = bool(rcb["whatsapp"] and q_lower in str(rcb["whatsapp"]).lower())
+            if not (cname_ok or cwa_ok):
+                continue
+        return_cust_rows.append(
+            AnalyticsReturnCustomerRow(
+                customer_public_id=rcb["customer_public_id"],
+                customer_name=str(rcb["customer_name"]),
+                whatsapp=rcb["whatsapp"],
+                return_orders_count=len(rcb["sale_ids"]),
+                return_items_qty=int(rcb["return_items_qty"]),
+                total_return_amount=_qmoney(rcb["total_return_amount"]),
+                return_reasons=list(rcb["reasons"]),
+            )
+        )
+    return_cust_rows.sort(
+        key=lambda r: (-r.total_return_amount, -r.return_items_qty, r.customer_name.lower())
+    )
+
+    return_bucket_qty = sum(it.return_qty for it in return_item_rows)
+    return_bucket_amount = _qmoney(sum((it.return_amount for it in return_item_rows), ZERO_MONEY))
+
+    analytic_items_bucket = AnalyticsItemsBucketContainer(
+        bucket_code="analytic",
+        bucket_label="Barang Analisa (Penjualan Biasa)",
+        transaction_kind="non_return",
+        total_unique_items=len(analytic_bucket_items),
+        total_qty=analytic_bucket_qty,
+        total_amount=analytic_bucket_amount,
+        unique_customers_count=len(
+            {c.customer_public_id or c.customer_name.lower() for c in analytic_bucket_customers}
+        ),
+        items=analytic_bucket_items,
+        customers=analytic_bucket_customers,
+    )
+    return_items_bucket = ReturnItemsBucketContainer(
+        bucket_code="return",
+        bucket_label="Barang Retur",
+        transaction_kind="return",
+        total_unique_items=len(return_item_rows),
+        total_qty=return_bucket_qty,
+        total_amount=return_bucket_amount,
+        unique_customers_count=len(return_cust_rows),
+        items=return_item_rows,
+        customers=return_cust_rows,
+    )
+    bucket_summary = AnalyticsReturnBucketSummary(
+        transaction_filter=tx_filter_key,  # type: ignore[arg-type]
+        non_return_transactions_count=len(filtered_non_return_sales),
+        return_transactions_count=len(filtered_return_sales),
+        analytic_items_count=len(analytic_bucket_items),
+        return_items_count=len(return_item_rows),
+        analytic_revenue_total=analytic_bucket_amount,
+        return_amount_total=return_bucket_amount,
+        net_after_return_total=_qmoney(analytic_bucket_amount - return_bucket_amount),
+    )
+
     return FinanceAnalyticsReportResponse(
         period_label=period_label,
         days_filter=days_key,
         search_query=q_clean,
         can_view_cost=can_view_cost,
+        transaction_filter=tx_filter_key,  # type: ignore[arg-type]
         top_selling_items=top_selling_rows,
         most_profitable_items=most_profitable_rows,
         all_items_paginated=PaginatedAnalyticsItems(
@@ -503,4 +732,7 @@ def build_finance_analytics_report(
         top_loyal_profitable_customers=top_loyal_rows,
         worst_financial_customers=worst_financial_rows,
         chart_series=chart_series,
+        bucket_summary=bucket_summary,
+        analytic_items_bucket=analytic_items_bucket,
+        return_items_bucket=return_items_bucket,
     )

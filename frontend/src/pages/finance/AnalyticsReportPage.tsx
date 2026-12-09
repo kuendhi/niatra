@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { CardLoadingSkeleton } from '../../components/CardLoadingSkeleton'
+import { AnalyticAndReturnBucketsPanel } from '../../components/finance/AnalyticAndReturnBucketsPanel'
 import {
   AllItemsSummaryChartCard,
   HorizontalBarChartCard,
@@ -10,6 +11,7 @@ import {
 import {
   exportFinancialReportPdf,
   getFinanceAnalyticsReport,
+  type AnalyticsTransactionFilter,
   type FinanceAnalyticsReportDto,
 } from '../../services/financeService'
 import { useAccess } from '../../utils/access'
@@ -26,6 +28,7 @@ export function AnalyticsReportPage() {
   const [searchInput, setSearchInput] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
   const [daysFilter, setDaysFilter] = useState('all')
+  const [transactionFilter, setTransactionFilter] = useState<AnalyticsTransactionFilter>('all')
   const [report, setReport] = useState<FinanceAnalyticsReportDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [exportingPdf, setExportingPdf] = useState(false)
@@ -44,6 +47,7 @@ export function AnalyticsReportPage() {
         page_size: 20,
         q: appliedSearch || undefined,
         days: daysFilter,
+        transaction_filter: transactionFilter,
       })
       setReport(res)
     } catch (err) {
@@ -53,7 +57,7 @@ export function AnalyticsReportPage() {
     } finally {
       setLoading(false)
     }
-  }, [appliedSearch, canViewFinance, daysFilter, page])
+  }, [appliedSearch, canViewFinance, daysFilter, page, transactionFilter])
 
   useEffect(() => {
     void loadAnalytics()
@@ -256,6 +260,22 @@ export function AnalyticsReportPage() {
             </div>
           ) : (
             <>
+              {report.bucket_summary &&
+                report.analytic_items_bucket &&
+                report.return_items_bucket && (
+                  <AnalyticAndReturnBucketsPanel
+                    transactionFilter={transactionFilter}
+                    onChangeTransactionFilter={(nextFilter) => {
+                      setPage(1)
+                      setTransactionFilter(nextFilter)
+                    }}
+                    summary={report.bucket_summary}
+                    analyticBucket={report.analytic_items_bucket}
+                    returnBucket={report.return_items_bucket}
+                    canViewCost={report.can_view_cost}
+                  />
+                )}
+
               {/* Bagian 1 & 2: Item Terlaris & Item Paling Menguntungkan */}
               <div className="anim-stagger-group grid grid-cols-1 gap-[10px] lg:grid-cols-2 lg:gap-4">
                 <section

@@ -167,6 +167,13 @@ class SalesTransaction(TenantMixin, Base):
     )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    transaction_kind: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="sale", index=True
+    )
+    return_reference_sale_id: Mapped[Optional[int]] = mapped_column(
+        Integer, nullable=True, index=True
+    )
+    return_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -219,6 +226,10 @@ class SalesItem(Base):
     attachment_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     source_module: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
     source_ref_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    item_bucket: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="analytic", index=True
+    )
+    return_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     sale: Mapped["SalesTransaction"] = relationship("SalesTransaction", back_populates="items")
 

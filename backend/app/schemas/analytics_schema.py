@@ -1,8 +1,8 @@
 from datetime import date
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AnalyticsItemRow(BaseModel):
@@ -69,14 +69,75 @@ class AnalyticsChartSeries(BaseModel):
     worst_customers: List[AnalyticsChartPoint]
 
 
+class AnalyticsReturnItemRow(BaseModel):
+    item_key: str
+    item_name: str
+    source_type: str
+    sku: Optional[str] = None
+    return_qty: int
+    return_amount: Decimal
+    return_orders_count: int
+    return_reasons: List[str] = Field(default_factory=list)
+    last_return_date: Optional[date] = None
+
+
+class AnalyticsReturnCustomerRow(BaseModel):
+    customer_public_id: Optional[str] = None
+    customer_name: str
+    whatsapp: Optional[str] = None
+    return_orders_count: int
+    return_items_qty: int
+    total_return_amount: Decimal
+    return_reasons: List[str] = Field(default_factory=list)
+
+
+class AnalyticsItemsBucketContainer(BaseModel):
+    bucket_code: Literal["analytic"] = "analytic"
+    bucket_label: str = "Barang Analisa (Penjualan Biasa)"
+    transaction_kind: Literal["non_return"] = "non_return"
+    total_unique_items: int
+    total_qty: int
+    total_amount: Decimal
+    unique_customers_count: int
+    items: List[AnalyticsItemRow] = Field(default_factory=list)
+    customers: List[AnalyticsCustomerRow] = Field(default_factory=list)
+
+
+class ReturnItemsBucketContainer(BaseModel):
+    bucket_code: Literal["return"] = "return"
+    bucket_label: str = "Barang Retur"
+    transaction_kind: Literal["return"] = "return"
+    total_unique_items: int
+    total_qty: int
+    total_amount: Decimal
+    unique_customers_count: int
+    items: List[AnalyticsReturnItemRow] = Field(default_factory=list)
+    customers: List[AnalyticsReturnCustomerRow] = Field(default_factory=list)
+
+
+class AnalyticsReturnBucketSummary(BaseModel):
+    transaction_filter: Literal["all", "non_return", "return"] = "all"
+    non_return_transactions_count: int
+    return_transactions_count: int
+    analytic_items_count: int
+    return_items_count: int
+    analytic_revenue_total: Decimal
+    return_amount_total: Decimal
+    net_after_return_total: Decimal
+
+
 class FinanceAnalyticsReportResponse(BaseModel):
     period_label: str
     days_filter: str
     search_query: Optional[str] = None
     can_view_cost: bool
+    transaction_filter: Literal["all", "non_return", "return"] = "all"
     top_selling_items: List[AnalyticsItemRow]
     most_profitable_items: List[AnalyticsItemRow]
     all_items_paginated: PaginatedAnalyticsItems
     top_loyal_profitable_customers: List[AnalyticsCustomerRow]
     worst_financial_customers: List[AnalyticsCustomerRow]
     chart_series: AnalyticsChartSeries
+    bucket_summary: AnalyticsReturnBucketSummary
+    analytic_items_bucket: AnalyticsItemsBucketContainer
+    return_items_bucket: ReturnItemsBucketContainer

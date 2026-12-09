@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { RupiahInput } from '../../components/RupiahInput'
+import { SmartCustomerNameInput } from '../../components/SmartCustomerNameInput'
 import { SmartItemNameInput, type StockChoiceResult } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { WizardShell } from '../../components/wizard/WizardShell'
@@ -433,14 +434,14 @@ export function IncomeWizardPage() {
 
           <div>
             <label htmlFor="wiz-inc-payer" className="pond-meta font-bold text-[#0B2A3F]">
-              Dari Siapa (Opsional)
+              Dari Siapa / Pelanggan (Opsional)
             </label>
-            <input
+            <SmartCustomerNameInput
               id="wiz-inc-payer"
-              type="text"
+              testId="wiz-inc-payer-input"
               value={payerName}
-              onChange={(e) => setPayerName(e.target.value)}
-              placeholder="Contoh: Pak Budi / Pemilik"
+              onChange={(nextName) => setPayerName(nextName)}
+              placeholder="Pilih pembeli dari analisa atau ketik nama"
               className="pond-input mt-0.5 min-h-[44px] w-full px-3"
             />
           </div>

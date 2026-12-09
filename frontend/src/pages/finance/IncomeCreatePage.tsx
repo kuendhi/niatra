@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { AccessGuardNotice } from '../../components/AccessGuardNotice'
 import { AppShell } from '../../components/AppShell'
 import { RupiahInput } from '../../components/RupiahInput'
+import { SmartCustomerNameInput } from '../../components/SmartCustomerNameInput'
 import { SmartItemNameInput, type StockChoiceResult } from '../../components/SmartItemNameInput'
 import { TransactionImagePicker } from '../../components/TransactionImagePicker'
 import { VoiceMicButton } from '../../components/VoiceMicButton'
@@ -327,15 +328,15 @@ export function IncomeCreatePage() {
 
             <div>
               <label htmlFor="inc-payer" className="pond-meta font-bold text-[var(--blue-navy-text)]">
-                Sumber / Dari Siapa (Opsional)
+                Sumber / Pelanggan (Opsional)
               </label>
-              <input
+              <SmartCustomerNameInput
                 id="inc-payer"
-                type="text"
+                testId="inc-payer-input"
                 value={payerName}
-                onChange={(e) => setPayerName(e.target.value)}
-                placeholder="Contoh: Pak Budi Surabaya / Owner Farm"
-                className="pond-input mt-0.5 w-full px-3"
+                onChange={(nextName) => setPayerName(nextName)}
+                placeholder="Pilih pembeli dari analisa atau ketik nama"
+                className="pond-input mt-0.5 min-h-[44px] w-full px-3"
               />
             </div>
 
