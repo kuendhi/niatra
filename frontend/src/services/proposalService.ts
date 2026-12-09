@@ -4,12 +4,43 @@ import type { SignerInfoDto } from '../types/niatra'
 
 export type ProposalStatus = 'draft' | 'sent' | 'accepted' | 'archived'
 export type ProposalItemType = 'goods' | 'service'
+export type ProposalPdfTemplate =
+  | 'brosur_ilustrasi'
+  | 'kedinasan'
+  | 'masyarakat_umum'
+  | 'informal'
 
 export const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
   draft: 'Draf',
   sent: 'Dikirim',
   accepted: 'Disetujui',
   archived: 'Arsip',
+}
+
+export const PROPOSAL_PDF_TEMPLATE_META: Record<
+  ProposalPdfTemplate,
+  { label: string; badge: string; desc: string }
+> = {
+  brosur_ilustrasi: {
+    label: 'Brosur Ilustrasi Modern',
+    badge: 'BROSUR & ILUSTRASI',
+    desc: 'Tata letak brosur visual dengan banyak gambar ilustrasi manfaat, alur & komposisi paket.',
+  },
+  kedinasan: {
+    label: 'Kedinasan / Formal',
+    badge: 'SURAT PENAWARAN RESMI',
+    desc: 'Gaya bahasa baku & struktur resmi (Perihal, Lampiran, Kepada Yth.) untuk instansi/perusahaan.',
+  },
+  masyarakat_umum: {
+    label: 'Masyarakat Umum',
+    badge: 'PENAWARAN UNTUK ANDA',
+    desc: 'Bahasa ramah, jelas & lugas untuk pembeli harian maupun masyarakat umum.',
+  },
+  informal: {
+    label: 'Informal / Santai',
+    badge: 'PENAWARAN RINGKAS',
+    desc: 'Gaya bahasa akrab, ringan & langsung ke intinya untuk relasi atau kenalan.',
+  },
 }
 
 export interface ProposalItemInputPayload {
@@ -30,6 +61,7 @@ export interface ProposalSavePayload {
   proposal_date?: string | null
   valid_until?: string | null
   status: ProposalStatus
+  pdf_template?: ProposalPdfTemplate
   why_text?: string | null
   how_text?: string | null
   what_text?: string | null
@@ -92,6 +124,7 @@ export interface ProposalResponseDto {
   proposal_date: string
   valid_until?: string | null
   status: ProposalStatus
+  pdf_template?: ProposalPdfTemplate
   why_text?: string | null
   how_text?: string | null
   what_text?: string | null

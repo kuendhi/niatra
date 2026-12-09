@@ -10,6 +10,12 @@ from app.schemas.pos_schema import _reject_float_money
 MONEY_QUANT = Decimal("0.01")
 ProposalStatus = Literal["draft", "sent", "accepted", "archived"]
 ProposalItemType = Literal["goods", "service"]
+ProposalPdfTemplate = Literal[
+    "brosur_ilustrasi",
+    "kedinasan",
+    "masyarakat_umum",
+    "informal",
+]
 
 
 def _quantize_money(value: object) -> Decimal:
@@ -54,6 +60,7 @@ class ProposalSavePayload(BaseModel):
     proposal_date: Optional[date] = None
     valid_until: Optional[date] = None
     status: ProposalStatus = "draft"
+    pdf_template: ProposalPdfTemplate = "brosur_ilustrasi"
     why_text: Optional[str] = Field(default=None, max_length=4000)
     how_text: Optional[str] = Field(default=None, max_length=4000)
     what_text: Optional[str] = Field(default=None, max_length=4000)
@@ -122,6 +129,7 @@ class ProposalResponse(BaseModel):
     proposal_date: date
     valid_until: Optional[date] = None
     status: ProposalStatus
+    pdf_template: ProposalPdfTemplate = "brosur_ilustrasi"
     why_text: Optional[str] = None
     how_text: Optional[str] = None
     what_text: Optional[str] = None

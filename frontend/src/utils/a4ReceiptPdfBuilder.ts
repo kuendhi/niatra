@@ -14,6 +14,7 @@ import type {
 } from '../services/invoiceService'
 import {
   PROPOSAL_STATUS_LABELS,
+  type ProposalPdfTemplate,
   type ProposalResponseDto,
   type ProposalStatus,
 } from '../services/proposalService'
@@ -1691,6 +1692,183 @@ export interface ProposalPdfVendorMeta {
   vendorPhone?: string | null
   logoUrl?: string | null
   branchName?: string | null
+  pdfTemplate?: ProposalPdfTemplate | null
+}
+
+function resolveProposalPdfTemplate(raw?: string | null): ProposalPdfTemplate {
+  if (
+    raw === 'brosur_ilustrasi' ||
+    raw === 'kedinasan' ||
+    raw === 'masyarakat_umum' ||
+    raw === 'informal'
+  ) {
+    return raw
+  }
+  return 'brosur_ilustrasi'
+}
+
+interface ProposalTemplateConfig {
+  kopBadge: string
+  heroEyebrow: string
+  heroLeadText: string
+  kpiLabel: string
+  illustrationHeader: string
+  whyTitle: string
+  howTitle: string
+  whatTitle: string
+  reasonsTitle: string
+  itemsSectionTitle: string
+  totalLabel: string
+  defaultClosingNote: string
+  showMultiGraphicShowcase: boolean
+  formalStyle: boolean
+}
+
+function getProposalTemplateConfig(
+  tpl: ProposalPdfTemplate,
+  recipientShort: string,
+  proposalTitle: string,
+): ProposalTemplateConfig {
+  if (tpl === 'kedinasan') {
+    return {
+      kopBadge: 'SURAT PENAWARAN RESMI',
+      heroEyebrow: 'PERIHAL & KEPADA YTH.',
+      heroLeadText:
+        'Dengan hormat, bersama surat ini kami sampaikan penawaran resmi pengadaan barang dan/atau jasa sesuai rincian terlampir.',
+      kpiLabel: 'NILAI PENAWARAN RESMI',
+      illustrationHeader: 'SKEMA PELAKSANAAN & PROPORSI ANGGARAN',
+      whyTitle: 'I. LATAR BELAKANG & URGENSI (KENAPA)',
+      howTitle: 'II. METODOLOGI & PELAKSANAAN (BAGAIMANA)',
+      whatTitle: 'III. RUANG LINGKUP PAKET BARANG & JASA (APA)',
+      reasonsTitle: 'IV. PERTIMBANGAN KELAYAKAN & MANFAAT KERJA SAMA',
+      itemsSectionTitle: 'LAMPIRAN RINCIAN ANGGARAN BARANG & JASA',
+      totalLabel: 'TOTAL NILAI ANGGARAN PENAWARAN',
+      defaultClosingNote:
+        'Demikian penawaran resmi ini kami sampaikan. Atas perhatian dan kerja sama Bapak/Ibu, kami ucapkan terima kasih.',
+      showMultiGraphicShowcase: false,
+      formalStyle: true,
+    }
+  }
+  if (tpl === 'masyarakat_umum') {
+    return {
+      kopBadge: 'PENAWARAN UNTUK ANDA',
+      heroEyebrow: 'PENAWARAN KHUSUS UNTUK:',
+      heroLeadText: `Halo ${recipientShort}, berikut ringkasan penawaran "${proposalTitle}" yang jelas, praktis, dan transparan.`,
+      kpiLabel: 'PERKIRAAN TOTAL BIAYA',
+      illustrationHeader: 'GAMBARAN SINGKAT & ILUSTRASI PAKET',
+      whyTitle: 'KENAPA PAKET INI PENTING UNTUK ANDA',
+      howTitle: 'CARA PENGERJAAN & LAYANANNYA (BAGAIMANA)',
+      whatTitle: 'APA SAJA YANG ANDA DAPATKAN',
+      reasonsTitle: 'KENAPA PENAWARAN INI LAYAK DITERIMA',
+      itemsSectionTitle: 'DAFTAR BARANG & JASA YANG DIDAPAT',
+      totalLabel: 'TOTAL YANG PERLU DIBAYAR',
+      defaultClosingNote:
+        'Terima kasih atas kepercayaannya. Silakan hubungi kami lewat WhatsApp jika ingin bertanya atau menyesuaikan paket.',
+      showMultiGraphicShowcase: true,
+      formalStyle: false,
+    }
+  }
+  if (tpl === 'informal') {
+    return {
+      kopBadge: 'PENAWARAN PRAKTIS & SANTAI',
+      heroEyebrow: 'BUAT REKAN / MITRA:',
+      heroLeadText: `Hai ${recipientShort}, ini rangkuman cepat paket "${proposalTitle}" — simpel, transparan, dan langsung siap jalan.`,
+      kpiLabel: 'TOTAL PAKET HEMAT',
+      illustrationHeader: 'ILUSTRASI SINGKAT PAKET & KEUNTUNGAN',
+      whyTitle: 'KENAPA PAS BANGET BUAT KAMU',
+      howTitle: 'CARA KERJANYA SIMPEL (BAGAIMANA)',
+      whatTitle: 'ISI PAKETNYA APA SAJA',
+      reasonsTitle: 'ALASAN UTAMA KENAPA LAYAK DIAMBIL',
+      itemsSectionTitle: 'RINCIAN ITEM & JASA',
+      totalLabel: 'TOTAL HARGA PAKET',
+      defaultClosingNote:
+        'Makasih banyak ya sudah meluangkan waktu! Kabari saja lewat WhatsApp kalau sudah cocok dan siap jalan.',
+      showMultiGraphicShowcase: false,
+      formalStyle: false,
+    }
+  }
+  return {
+    kopBadge: 'BROSUR PENAWARAN MODERN',
+    heroEyebrow: 'PENAWARAN UNGGULAN KEPADA:',
+    heroLeadText:
+      'Solusi paket barang dan layanan terpadu dengan visualisasi manfaat, langkah kerja, dan rincian investasi transparan.',
+    kpiLabel: 'TOTAL NILAI PENAWARAN',
+    illustrationHeader: 'ILUSTRASI VISUAL PAKET, MANFAAT & ALUR SOLUSI',
+    whyTitle: 'KENAPA (Latar Belakang & Urgensi Penawaran)',
+    howTitle: 'BAGAIMANA (Langkah Kerja & Pelaksanaan)',
+    whatTitle: 'APA (Ruang Lingkup Paket Barang & Jasa)',
+    reasonsTitle: 'ALASAN RASIONAL & KEUNTUNGAN MENERIMA TAWARAN INI',
+    itemsSectionTitle: 'RINCIAN ANGGARAN & PAKET ITEM',
+    totalLabel: 'TOTAL INVESTASI / PENAWARAN',
+    defaultClosingNote: 'Terima kasih atas perhatian dan kepercayaan Bapak/Ibu.',
+    showMultiGraphicShowcase: true,
+    formalStyle: false,
+  }
+}
+
+function drawProposalShowcaseIllustrations(
+  pdf: MinimalVectorPdfBuilder,
+  x: number,
+  y: number,
+  w: number,
+  goodsCount: number,
+  serviceCount: number,
+  goodsPct: number,
+  servicePct: number,
+): number {
+  const cardGap = 10
+  const cardW = (w - cardGap * 2) / 3
+  const cardH = 66
+
+  // Kartu Ilustrasi 1: Paket Barang (Ikon Kotak Produk Vektor)
+  pdf.drawRect(x, y, cardW, cardH, [0.96, 0.99, 1], BORDER_COLOR, 0.7)
+  pdf.drawCircle(x + 22, y + 24, 13, SOFT_BG, POND_BLUE, 0.9)
+  pdf.drawRect(x + 15.5, y + 18.5, 13, 11, POND_BLUE)
+  pdf.drawLine(x + 15.5, y + 22.5, x + 28.5, y + 22.5, WHITE, 0.9)
+  pdf.drawText(x + 41, y + 19, 'PAKET BARANG', { size: 7.8, bold: true, rgb: DEEP_BLUE })
+  pdf.drawText(x + 41, y + 31, `${goodsCount} Item (${goodsPct}%)`, {
+    size: 8.6,
+    bold: true,
+    rgb: POND_BLUE,
+  })
+  pdf.drawText(x + 10, y + 48, 'Stok & spesifikasi terjamin', { size: 7.2, rgb: TEXT_MUTED })
+  pdf.drawText(x + 10, y + 58, 'siap kirim ke lokasi Anda.', { size: 7.2, rgb: TEXT_MUTED })
+
+  // Kartu Ilustrasi 2: Layanan / Jasa (Ikon Checklist Vektor)
+  const c2x = x + cardW + cardGap
+  pdf.drawRect(c2x, y, cardW, cardH, [0.96, 0.99, 1], BORDER_COLOR, 0.7)
+  pdf.drawCircle(c2x + 22, y + 24, 13, SOFT_BG, AQUA_ACCENT, 1)
+  pdf.drawRect(c2x + 16, y + 16.5, 12, 15, WHITE, DEEP_BLUE, 0.8)
+  pdf.drawLine(c2x + 18.5, y + 21, c2x + 25.5, y + 21, POND_BLUE, 1)
+  pdf.drawLine(c2x + 18.5, y + 24.5, c2x + 25.5, y + 24.5, AQUA_ACCENT, 1)
+  pdf.drawLine(c2x + 18.5, y + 28, c2x + 24, y + 28, DEEP_BLUE, 1)
+  pdf.drawText(c2x + 41, y + 19, 'LAYANAN / JASA', { size: 7.8, bold: true, rgb: DEEP_BLUE })
+  pdf.drawText(c2x + 41, y + 31, `${serviceCount} Jasa (${servicePct}%)`, {
+    size: 8.6,
+    bold: true,
+    rgb: POND_BLUE,
+  })
+  pdf.drawText(c2x + 10, y + 48, 'Pengerjaan rapi & pendampingan', { size: 7.2, rgb: TEXT_MUTED })
+  pdf.drawText(c2x + 10, y + 58, 'oleh tenaga berpengalaman.', { size: 7.2, rgb: TEXT_MUTED })
+
+  // Kartu Ilustrasi 3: Grafik Nilai & Manfaat (Bar Chart + Panah Naik Vektor)
+  const c3x = c2x + cardW + cardGap
+  pdf.drawRect(c3x, y, cardW, cardH, [0.96, 0.99, 1], BORDER_COLOR, 0.7)
+  pdf.drawCircle(c3x + 22, y + 24, 13, SOFT_BG, DEEP_BLUE, 0.9)
+  pdf.drawRect(c3x + 14.5, y + 26, 3.5, 5, AQUA_ACCENT)
+  pdf.drawRect(c3x + 20, y + 22.5, 3.5, 8.5, POND_BLUE)
+  pdf.drawRect(c3x + 25.5, y + 18, 3.5, 13, DEEP_BLUE)
+  pdf.drawLine(c3x + 14.5, y + 22, c3x + 27, y + 15.5, POND_BLUE, 0.9)
+  pdf.drawText(c3x + 41, y + 19, 'NILAI TAMBAH', { size: 7.8, bold: true, rgb: DEEP_BLUE })
+  pdf.drawText(c3x + 41, y + 31, 'Efisien & Siap Jalan', {
+    size: 8.2,
+    bold: true,
+    rgb: POND_BLUE,
+  })
+  pdf.drawText(c3x + 10, y + 48, 'Hemat biaya koordinasi &', { size: 7.2, rgb: TEXT_MUTED })
+  pdf.drawText(c3x + 10, y + 58, 'hasil mudah dipantau.', { size: 7.2, rgb: TEXT_MUTED })
+
+  return cardH + 8
 }
 
 function drawProposalNarrativeCard(
@@ -1760,6 +1938,18 @@ export async function buildProposalA4PdfBlob(
   })
   const logoRaster = await loadPdfLogoRaster(resolvedLogoUrl)
 
+  const pdfTemplate = resolveProposalPdfTemplate(
+    meta?.pdfTemplate ?? proposal.pdf_template,
+  )
+  const recipientShort =
+    (proposal.recipient_name || proposal.recipient_company || '').trim() ||
+    'Mitra Usaha'
+  const tplCfg = getProposalTemplateConfig(
+    pdfTemplate,
+    recipientShort,
+    proposal.title || 'Penawaran Usaha',
+  )
+
   const statusText =
     PROPOSAL_STATUS_LABELS[proposal.status as ProposalStatus] ||
     String(proposal.status || 'Draf').toUpperCase()
@@ -1768,7 +1958,7 @@ export async function buildProposalA4PdfBlob(
     : `Tanggal: ${formatTanggalId(proposal.proposal_date)}`
 
   let y = drawKopHeader(pdf, {
-    badge: 'PROPOSAL & PENAWARAN',
+    badge: tplCfg.kopBadge,
     vendorName,
     vendorAddress,
     vendorPhone,
@@ -1779,31 +1969,41 @@ export async function buildProposalA4PdfBlob(
     logoRaster,
   })
 
-  // 1. Hero Box: Judul Proposal, Penerima & Ringkasan Nilai
+  // 1. Hero Box: Judul Proposal, Penerima & Ringkasan Nilai (menyesuaikan template terpilih)
   const heroX = pdf.marginX
   const heroW = pdf.contentW
-  const titleLines = wrapPdfText(proposal.title || 'Proposal Penawaran Kerja Sama', heroW * 0.58, 12.2, true).slice(0, 2)
-  const recipientDisplay = [
-    proposal.recipient_company || null,
-    proposal.recipient_name ? `u.p. ${proposal.recipient_name}` : null,
-  ]
-    .filter(Boolean)
-    .join(' — ') || 'Calon Mitra / Pelanggan'
-  const recipientLines = wrapPdfText(recipientDisplay, heroW * 0.58, 8.8).slice(0, 2)
-  const heroH = Math.max(76, 32 + titleLines.length * 14 + recipientLines.length * 11 + 14)
+  const titleLines = wrapPdfText(
+    proposal.title || 'Proposal Penawaran Kerja Sama',
+    heroW * 0.58,
+    12,
+    true,
+  ).slice(0, 2)
+  const recipientDisplay =
+    [
+      proposal.recipient_company || null,
+      proposal.recipient_name ? `u.p. ${proposal.recipient_name}` : null,
+    ]
+      .filter(Boolean)
+      .join(' — ') || 'Calon Mitra / Pelanggan'
+  const recipientLines = wrapPdfText(recipientDisplay, heroW * 0.58, 8.7).slice(0, 2)
+  const leadLines = wrapPdfText(tplCfg.heroLeadText, heroW * 0.58, 8.1).slice(0, 2)
+  const heroH = Math.max(
+    88,
+    30 + titleLines.length * 14 + recipientLines.length * 11 + leadLines.length * 10.5 + 18,
+  )
 
-  pdf.drawRect(heroX, y, heroW, heroH, SOFT_BG, BORDER_COLOR, 0.8)
-  pdf.drawRect(heroX, y, 4.5, heroH, POND_BLUE)
-  pdf.drawText(heroX + 12, y + 14, 'PENAWARAN RESMI KEPADA:', {
+  pdf.drawRect(heroX, y, heroW, heroH, tplCfg.formalStyle ? WHITE : SOFT_BG, BORDER_COLOR, 0.85)
+  pdf.drawRect(heroX, y, 4.5, heroH, tplCfg.formalStyle ? DEEP_BLUE : POND_BLUE)
+  pdf.drawText(heroX + 12, y + 14, tplCfg.heroEyebrow, {
     size: 7.8,
     bold: true,
-    rgb: POND_BLUE,
+    rgb: tplCfg.formalStyle ? DEEP_BLUE : POND_BLUE,
   })
 
   let heroTextY = y + 28
   for (const tl of titleLines) {
     pdf.drawText(heroX + 12, heroTextY, tl, {
-      size: 12.2,
+      size: 12,
       bold: true,
       rgb: DEEP_BLUE,
     })
@@ -1811,21 +2011,29 @@ export async function buildProposalA4PdfBlob(
   }
   for (const rl of recipientLines) {
     pdf.drawText(heroX + 12, heroTextY, rl, {
-      size: 8.8,
+      size: 8.7,
       bold: true,
       rgb: TEXT_DARK,
     })
     heroTextY += 11
   }
+  for (const ll of leadLines) {
+    pdf.drawText(heroX + 12, heroTextY, ll, {
+      size: 8.1,
+      rgb: TEXT_MUTED,
+    })
+    heroTextY += 10.5
+  }
   const extraMeta = [
+    tplCfg.formalStyle ? 'Lampiran: 1 Berkas Penawaran' : null,
     proposal.recipient_whatsapp ? `WA: ${proposal.recipient_whatsapp}` : null,
     meta?.branchName ? `Outlet: ${meta.branchName}` : null,
   ]
     .filter(Boolean)
     .join('  |  ')
   if (extraMeta) {
-    pdf.drawText(heroX + 12, y + heroH - 9, extraMeta, {
-      size: 8,
+    pdf.drawText(heroX + 12, y + heroH - 8, extraMeta, {
+      size: 7.8,
       rgb: TEXT_MUTED,
     })
   }
@@ -1835,14 +2043,22 @@ export async function buildProposalA4PdfBlob(
   const valueBoxX = heroX + heroW - valueBoxW - 10
   const valueBoxY = y + 10
   const valueBoxH = heroH - 20
-  pdf.drawRect(valueBoxX, valueBoxY, valueBoxW, valueBoxH, WHITE, AQUA_ACCENT, 0.9)
-  pdf.drawText(valueBoxX + valueBoxW - 10, valueBoxY + 15, 'TOTAL NILAI PENAWARAN', {
-    size: 7.6,
+  pdf.drawRect(
+    valueBoxX,
+    valueBoxY,
+    valueBoxW,
+    valueBoxH,
+    tplCfg.formalStyle ? SOFT_BG : WHITE,
+    tplCfg.formalStyle ? DEEP_BLUE : AQUA_ACCENT,
+    0.9,
+  )
+  pdf.drawText(valueBoxX + valueBoxW - 10, valueBoxY + 15, tplCfg.kpiLabel, {
+    size: 7.4,
     bold: true,
     rgb: TEXT_MUTED,
     align: 'right',
   })
-  pdf.drawText(valueBoxX + valueBoxW - 10, valueBoxY + 33, formatRupiah(proposal.total_amount), {
+  pdf.drawText(valueBoxX + valueBoxW - 10, valueBoxY + 34, formatRupiah(proposal.total_amount), {
     size: 12.5,
     bold: true,
     rgb: POND_BLUE,
@@ -1864,7 +2080,7 @@ export async function buildProposalA4PdfBlob(
 
   y += heroH + 12
 
-  // 2. Ilustrasi Visual Paket & Konsep Penawaran (Vector Graphic + Editable Summary)
+  // 2. Ilustrasi Visual Paket & Konsep Penawaran (banyak gambar ilustrasi untuk Brosur & Masyarakat Umum)
   const illusClean = (proposal.illustration_summary || '').trim()
   const illusLines = illusClean
     ? wrapPdfText(illusClean, heroW - 24, 8.6).slice(0, 8)
@@ -1875,8 +2091,9 @@ export async function buildProposalA4PdfBlob(
   const goodsPct = itemSum > 0 ? Math.round((goodsTotal / itemSum) * 100) : 0
   const servicePct = itemSum > 0 ? Math.max(0, 100 - goodsPct) : 0
 
+  const showcaseH = tplCfg.showMultiGraphicShowcase ? 74 : 0
   const diagramH = 92
-  const illusCardH = 26 + diagramH + 10 + illusLines.length * 12 + 12
+  const illusCardH = 26 + showcaseH + diagramH + 10 + illusLines.length * 12 + 12
   if (y + illusCardH > pageLimit) {
     pdf.newPage()
     y = 28
@@ -1884,15 +2101,30 @@ export async function buildProposalA4PdfBlob(
 
   pdf.drawRect(heroX, y, heroW, illusCardH, WHITE, BORDER_COLOR, 0.8)
   pdf.drawRect(heroX, y, heroW, 22, DEEP_BLUE)
-  pdf.drawText(heroX + 10, y + 14.5, 'ILUSTRASI SOLUSI & KOMPOSISI PENAWARAN', {
+  pdf.drawText(heroX + 10, y + 14.5, tplCfg.illustrationHeader, {
     size: 9,
     bold: true,
     rgb: WHITE,
   })
 
+  let contentYInsideCard = y + 28
+  if (tplCfg.showMultiGraphicShowcase) {
+    const usedH = drawProposalShowcaseIllustrations(
+      pdf,
+      heroX + 10,
+      contentYInsideCard,
+      heroW - 20,
+      goodsItems.length,
+      serviceItems.length,
+      goodsPct,
+      servicePct,
+    )
+    contentYInsideCard += usedH
+  }
+
   // Graphic Diagram Canvas inside card
   const diagX = heroX + 10
-  const diagY = y + 28
+  const diagY = contentYInsideCard
   const diagW = heroW - 20
   pdf.drawRect(diagX, diagY, diagW, diagramH, [0.975, 0.992, 1], BORDER_COLOR, 0.6)
 
@@ -1905,20 +2137,24 @@ export async function buildProposalA4PdfBlob(
   }> = [
     {
       num: '1',
-      title: 'KEBUTUHAN JELAS',
-      sub: 'Analisis target & kesiapan operasional',
+      title: tplCfg.formalStyle ? 'IDENTIFIKASI' : 'KEBUTUHAN JELAS',
+      sub: tplCfg.formalStyle
+        ? 'Pemetaan kebutuhan resmi'
+        : 'Analisis target & kesiapan kerja',
       rgb: POND_BLUE,
     },
     {
       num: '2',
-      title: 'PAKET TERPADU',
+      title: tplCfg.formalStyle ? 'IMPLEMENTASI' : 'PAKET TERPADU',
       sub: `${goodsItems.length} Barang & ${serviceItems.length} Layanan`,
       rgb: AQUA_ACCENT,
     },
     {
       num: '3',
-      title: 'HASIL TERUKUR',
-      sub: 'Implementasi rapi & hemat waktu',
+      title: tplCfg.formalStyle ? 'PENYERAHAN HASIL' : 'HASIL TERUKUR',
+      sub: tplCfg.formalStyle
+        ? 'Serah terima tertib & terukur'
+        : 'Implementasi rapi & hemat waktu',
       rgb: DEEP_BLUE,
     },
   ]
@@ -1989,7 +2225,7 @@ export async function buildProposalA4PdfBlob(
     pdf,
     y,
     pageLimit,
-    'KENAPA (Latar Belakang & Urgensi Penawaran)',
+    tplCfg.whyTitle,
     proposal.why_text || '',
     POND_BLUE,
   )
@@ -1997,7 +2233,7 @@ export async function buildProposalA4PdfBlob(
     pdf,
     y,
     pageLimit,
-    'BAGAIMANA (Langkah Kerja & Pelaksanaan)',
+    tplCfg.howTitle,
     proposal.how_text || '',
     AQUA_ACCENT,
   )
@@ -2005,7 +2241,7 @@ export async function buildProposalA4PdfBlob(
     pdf,
     y,
     pageLimit,
-    'APA (Ruang Lingkup Paket Barang & Jasa)',
+    tplCfg.whatTitle,
     proposal.what_text || '',
     DEEP_BLUE,
   )
@@ -2025,7 +2261,7 @@ export async function buildProposalA4PdfBlob(
     }
     pdf.drawRect(heroX, y, heroW, reasonCardH, SOFT_BG, AQUA_ACCENT, 0.9)
     pdf.drawRect(heroX, y, 4, reasonCardH, AQUA_ACCENT)
-    pdf.drawText(heroX + 12, y + 14, 'ALASAN RASIONAL & KEUNTUNGAN MENERIMA TAWARAN INI', {
+    pdf.drawText(heroX + 12, y + 14, tplCfg.reasonsTitle, {
       size: 9.2,
       bold: true,
       rgb: DEEP_BLUE,
@@ -2052,7 +2288,7 @@ export async function buildProposalA4PdfBlob(
       pdf.newPage()
       y = 28
     }
-    pdf.drawText(heroX, y + 8, 'RINCIAN ANGGARAN & PAKET ITEM', {
+    pdf.drawText(heroX, y + 8, tplCfg.itemsSectionTitle, {
       size: 9.5,
       bold: true,
       rgb: DEEP_BLUE,
@@ -2063,7 +2299,7 @@ export async function buildProposalA4PdfBlob(
   // 6. Total Penawaran & Catatan Penutup Universal (Tanpa TTD / Tanpa catatan ikan)
   const cleanClosingNote = sanitizeUniversalFooterNote(
     proposal.closing_notes,
-    'Terima kasih atas perhatian dan kepercayaan Bapak/Ibu.',
+    tplCfg.defaultClosingNote,
   )
   const closingLines = wrapPdfText(cleanClosingNote, heroW - 24, 8.5).slice(0, 3)
   const footerBoxH = 56 + closingLines.length * 11
@@ -2073,7 +2309,7 @@ export async function buildProposalA4PdfBlob(
   }
 
   pdf.drawRect(heroX, y, heroW, 38, SOFT_BG, POND_BLUE, 0.9)
-  pdf.drawText(heroX + 12, y + 15, 'TOTAL INVESTASI / PENAWARAN', {
+  pdf.drawText(heroX + 12, y + 15, tplCfg.totalLabel, {
     size: 8.5,
     bold: true,
     rgb: DEEP_BLUE,

@@ -1190,6 +1190,22 @@ def _ensure_phase82a_tiered_pricing() -> None:
             db.commit()
 
 
+def _ensure_phase100c_proposal_pdf_template_column() -> None:
+    """Tambahkan kolom pdf_template pada tabel proposals secara idempoten (TASK_100C)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("proposals"):
+        return
+    cols = {col["name"] for col in inspector.get_columns("proposals")}
+    if "pdf_template" not in cols:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE proposals ADD COLUMN pdf_template VARCHAR(30) "
+                    "NOT NULL DEFAULT 'brosur_ilustrasi'"
+                )
+            )
+
+
 def run_migrations() -> None:
     """Buat seluruh tabel baru dan sinkronkan kolom tambahan secara idempoten."""
     Base.metadata.create_all(bind=engine)
@@ -1226,6 +1242,7 @@ def run_migrations() -> None:
     _ensure_phase75a_billing_grace_columns()
     _ensure_phase81a_addon_store_columns()
     _ensure_phase82a_tiered_pricing()
+    _ensure_phase100c_proposal_pdf_template_column()
     _ensure_all_tenants_coa()
 
 

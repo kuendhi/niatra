@@ -44,6 +44,9 @@ class Proposal(TenantMixin, Base):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="draft", index=True
     )
+    pdf_template: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="brosur_ilustrasi"
+    )
     why_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     how_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     what_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

@@ -10,6 +10,7 @@ import { FinancePageHeader } from '../../components/finance/FinancePageHeader'
 import type { MasterItemLookupDto } from '../../services/masterItemService'
 import { getPosBootstrap } from '../../services/posService'
 import {
+  PROPOSAL_PDF_TEMPLATE_META,
   PROPOSAL_STATUS_LABELS,
   createProposal,
   deleteProposal,
@@ -19,6 +20,7 @@ import {
   updateProposal,
   type ProposalItemInputPayload,
   type ProposalItemType,
+  type ProposalPdfTemplate,
   type ProposalResponseDto,
   type ProposalSavePayload,
   type ProposalStatus,
@@ -51,6 +53,7 @@ interface ProposalDraftForm {
   proposalDate: string
   validUntil: string
   status: ProposalStatus
+  pdfTemplate: ProposalPdfTemplate
   whyText: string
   howText: string
   whatText: string
@@ -93,6 +96,7 @@ function createInitialForm(defaultBranchId = ''): ProposalDraftForm {
     proposalDate: getTodayIso(),
     validUntil: '',
     status: 'draft',
+    pdfTemplate: 'brosur_ilustrasi',
     whyText: '',
     howText: '',
     whatText: '',
@@ -269,6 +273,7 @@ export function ProposalsPage() {
       proposal_date: form.proposalDate || getTodayIso(),
       valid_until: form.validUntil || null,
       status: form.status,
+      pdf_template: form.pdfTemplate,
       why_text: form.whyText.trim() || null,
       how_text: form.howText.trim() || null,
       what_text: form.whatText.trim() || null,
@@ -463,6 +468,7 @@ export function ProposalsPage() {
         proposalDate: detail.proposal_date || getTodayIso(),
         validUntil: detail.valid_until || '',
         status: detail.status,
+        pdfTemplate: detail.pdf_template || 'brosur_ilustrasi',
         whyText: detail.why_text || '',
         howText: detail.how_text || '',
         whatText: detail.what_text || '',
@@ -591,6 +597,7 @@ export function ProposalsPage() {
       proposal_date: form.proposalDate || getTodayIso(),
       valid_until: form.validUntil || null,
       status: form.status,
+      pdf_template: form.pdfTemplate,
       why_text: form.whyText.trim() || null,
       how_text: form.howText.trim() || null,
       what_text: form.whatText.trim() || null,
@@ -622,6 +629,7 @@ export function ProposalsPage() {
         vendorPhone: vendorMeta?.phone || '-',
         logoUrl: branch?.logo_url || vendorMeta?.logoUrl || null,
         branchName: branch?.name || null,
+        pdfTemplate: targetProposal.pdf_template || form.pdfTemplate,
       })
       const rawSlug = (targetProposal.proposal_no || targetProposal.title || 'proposal')
         .toLowerCase()
@@ -976,6 +984,52 @@ export function ProposalsPage() {
                   </select>
                 </div>
               )}
+
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-[11.5px] font-bold text-[#063A5E]">
+                  Template Tampilan PDF Proposal (Auto-Save)
+                </label>
+                <div
+                  data-testid="proposal-template-picker"
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
+                >
+                  {(
+                    Object.keys(PROPOSAL_PDF_TEMPLATE_META) as ProposalPdfTemplate[]
+                  ).map((tplKey) => {
+                    const tplMeta = PROPOSAL_PDF_TEMPLATE_META[tplKey]
+                    const isSelected = form.pdfTemplate === tplKey
+                    return (
+                      <button
+                        key={tplKey}
+                        type="button"
+                        disabled={!canCreateEdit}
+                        onClick={() => updateFormField('pdfTemplate', tplKey)}
+                        data-testid={`proposal-template-${tplKey}`}
+                        aria-pressed={isSelected}
+                        className={`flex min-h-[64px] flex-col items-start justify-between rounded-[12px] border p-2.5 text-left transition ${
+                          isSelected
+                            ? 'border-[#0A6EBD] bg-[#E6F4FB] shadow-sm ring-1 ring-[#0A6EBD]/40'
+                            : 'border-[#D6EBF7] bg-white hover:bg-[#F5FBFE]'
+                        } disabled:opacity-60`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-1.5">
+                          <span className="text-[12.5px] font-extrabold text-[#063A5E]">
+                            {tplMeta.label}
+                          </span>
+                          {isSelected && (
+                            <span className="rounded-full bg-[#0A6EBD] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                              Aktif
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] leading-snug text-[#5B7A8C]">
+                          {tplMeta.desc}
+                        </p>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             </div>
           </section>
 
@@ -1494,6 +1548,13 @@ export function ProposalsPage() {
                               Narasi Siap
                             </span>
                           )}
+                          <span className="rounded-full border border-[#D6EBF7] bg-[#FAFDFE] px-2 py-0.5 text-[10.5px] font-bold text-[#063A5E]">
+                            {
+                              PROPOSAL_PDF_TEMPLATE_META[
+                                prop.pdf_template || 'brosur_ilustrasi'
+                              ].label
+                            }
+                          </span>
                           <span className="text-[11px] text-[#5B7A8C]">
                             {formatTanggalId(prop.proposal_date)}
                           </span>

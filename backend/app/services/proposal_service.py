@@ -98,6 +98,19 @@ def _next_proposal_no(db: Session, tenant_id: str, prop_date: date) -> str:
     return f"{prefix}{max_seq + 1:04d}"
 
 
+VALID_PROPOSAL_PDF_TEMPLATES = (
+    "brosur_ilustrasi",
+    "kedinasan",
+    "masyarakat_umum",
+    "informal",
+)
+
+
+def _normalize_pdf_template(raw: Optional[str]) -> str:
+    val = str(raw or "").strip().lower()
+    return val if val in VALID_PROPOSAL_PDF_TEMPLATES else "brosur_ilustrasi"
+
+
 def _serialize_proposal(
     prop: Proposal,
     *,
@@ -107,6 +120,7 @@ def _serialize_proposal(
 ) -> ProposalResponse:
     valid_statuses = ("draft", "sent", "accepted", "archived")
     prop_status = prop.status if prop.status in valid_statuses else "draft"
+    prop_template = _normalize_pdf_template(getattr(prop, "pdf_template", None))
     return ProposalResponse(
         public_id=prop.public_id,
         branch_id=prop.branch_id,
@@ -119,6 +133,7 @@ def _serialize_proposal(
         proposal_date=prop.proposal_date,
         valid_until=prop.valid_until,
         status=prop_status,  # type: ignore[arg-type]
+        pdf_template=prop_template,  # type: ignore[arg-type]
         why_text=prop.why_text,
         how_text=prop.how_text,
         what_text=prop.what_text,
@@ -357,6 +372,7 @@ def create_proposal(
         proposal_date=prop_date,
         valid_until=payload.valid_until,
         status=payload.status,
+        pdf_template=_normalize_pdf_template(payload.pdf_template),
         why_text=_clean_opt_text(payload.why_text, 4000),
         how_text=_clean_opt_text(payload.how_text, 4000),
         what_text=_clean_opt_text(payload.what_text, 4000),
@@ -394,6 +410,7 @@ def create_proposal(
         after_data={
             "proposal_no": prop.proposal_no,
             "branch_id": prop.branch_id,
+            "pdf_template": prop.pdf_template,
             "total_amount": str(prop.total_amount),
             "items_count": len(prop.items),
             "master_created_count": sync_summary.master_created_count,
@@ -512,6 +529,7 @@ def update_proposal(
         prop.proposal_date = payload.proposal_date
     prop.valid_until = payload.valid_until
     prop.status = payload.status
+    prop.pdf_template = _normalize_pdf_template(payload.pdf_template)
     prop.why_text = _clean_opt_text(payload.why_text, 4000)
     prop.how_text = _clean_opt_text(payload.how_text, 4000)
     prop.what_text = _clean_opt_text(payload.what_text, 4000)
@@ -550,6 +568,7 @@ def update_proposal(
         after_data={
             "title": prop.title,
             "status": prop.status,
+            "pdf_template": prop.pdf_template,
             "total_amount": str(prop.total_amount),
             "items_count": len(prop.items),
             "master_created_count": sync_summary.master_created_count,
