@@ -24,6 +24,7 @@ from app.controllers.media_controller import router as media_router
 from app.controllers.operations_controller import router as operations_router
 from app.controllers.pond_controller import router as pond_router
 from app.controllers.pos_controller import router as pos_router
+from app.controllers.proposal_controller import router as proposal_router
 from app.controllers.rbac_addons_controller import rbac_router, superadmin_addons_router
 from app.controllers.recurring_controller import router as recurring_router
 from app.controllers.reports_controller import router as reports_router
@@ -78,6 +79,7 @@ app.include_router(pos_router)
 app.include_router(stock_opname_router)
 app.include_router(customer_router)
 app.include_router(invoice_router)
+app.include_router(proposal_router)
 app.include_router(dashboard_router)
 app.include_router(finance_router)
 app.include_router(recurring_router)

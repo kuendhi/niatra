@@ -892,6 +892,13 @@ export function CustomerInvoicesPage() {
                   </>
                 )}
                 <Link
+                  to="/app/proposals"
+                  data-testid="invoice-goto-proposals-link"
+                  className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3.5 text-[12px] font-extrabold text-[#063A5E]"
+                >
+                  Proposal / Penawaran
+                </Link>
+                <Link
                   to="/app/customers"
                   className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3.5 text-[12px]"
                 >

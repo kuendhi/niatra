@@ -28,6 +28,7 @@ from app.models.master_item import MasterItem
 from app.models.payment_account import PaymentAccount
 from app.models.pond_warehouse import PondWarehouse
 from app.models.price_estimate import PriceEstimate, PriceEstimateItem
+from app.models.proposal import Proposal, ProposalItem
 from app.models.refresh_token import RefreshToken
 from app.models.stock_opname import StockOpnameItem, StockOpnameSession
 from app.models.tenant import Tenant
@@ -78,6 +79,8 @@ __all__ = [
     "PondWarehouse",
     "PriceEstimate",
     "PriceEstimateItem",
+    "Proposal",
+    "ProposalItem",
     "ReceivablePayment",
     "RecurringInvoice",
     "RecurringSchedule",

@@ -20,6 +20,7 @@ import { MarketplacePage } from './pages/MarketplacePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PondsPage } from './pages/PondsPage'
 import { PosCashierPage } from './pages/PosCashierPage'
+import { ProposalsPage } from './pages/proposals/ProposalsPage'
 import { PublicSignatureVerifyPage } from './pages/PublicSignatureVerifyPage'
 import { SuperAdminDueMonitoringPage } from './pages/SuperAdminDueMonitoringPage'
 import { SuperAdminModeAddonsPage } from './pages/SuperAdminModeAddonsPage'
@@ -290,6 +291,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
                 <CustomerInvoicesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/proposals"
+            element={
+              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+                <ProposalsPage />
               </ProtectedRoute>
             }
           />

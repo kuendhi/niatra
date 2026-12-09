@@ -959,10 +959,15 @@ function blobToPureBase64(blob: Blob): Promise<string> {
   })
 }
 
+export interface DispatchPdfOptions {
+  preferDirectDownload?: boolean
+}
+
 export async function dispatchPdfToAndroidOrBrowser(
   blob: Blob,
   absoluteUrl: string,
   filename: string,
+  options?: DispatchPdfOptions,
 ): Promise<'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'> {
   if (isRunningInsideNiatraApp()) {
     try {
@@ -1016,10 +1021,12 @@ export async function dispatchPdfToAndroidOrBrowser(
   }
 
   const objectUrl = URL.createObjectURL(blob)
-  const previewTab = window.open(objectUrl, '_blank', 'noopener')
-  if (previewTab) {
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000)
-    return 'browser_preview'
+  if (!options?.preferDirectDownload) {
+    const previewTab = window.open(objectUrl, '_blank', 'noopener')
+    if (previewTab) {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000)
+      return 'browser_preview'
+    }
   }
 
   const anchor = document.createElement('a')
@@ -1036,19 +1043,20 @@ export async function savePdfDocumentWithFeedback(
   blob: Blob,
   filename: string,
   absoluteUrl = '',
+  options?: DispatchPdfOptions,
 ): Promise<{
   mode: 'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'
   filename: string
   message: string
 }> {
-  const mode = await dispatchPdfToAndroidOrBrowser(blob, absoluteUrl, filename)
+  const mode = await dispatchPdfToAndroidOrBrowser(blob, absoluteUrl, filename, options)
   const message =
     mode === 'android_bridge'
-      ? `File PDF "${filename}" disimpan di HP (folder Unduhan / Dokumen) & siap dibuka.`
+      ? `File PDF "${filename}" tersimpan di folder Download/Niatra pada HP Anda.`
       : mode === 'android_url'
-        ? `File PDF "${filename}" dikirim ke Aplikasi Android untuk disimpan.`
+        ? `File PDF "${filename}" dikirim ke Aplikasi Android (Download/Niatra).`
         : mode === 'browser_download'
-          ? `File PDF "${filename}" berhasil diunduh ke folder Unduhan perangkat.`
+          ? `File PDF "${filename}" berhasil disimpan ke folder Unduhan perangkat.`
           : `Pratinjau PDF "${filename}" terbuka — silakan simpan atau cetak.`
   showNiatraToast(message, 'info')
   return { mode, filename, message }
