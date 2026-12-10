@@ -53,6 +53,7 @@ from app.services.integration_tester import (
     validate_whitelisted_url,
 )
 from app.services.security_utils import utcnow
+from app.services.tenant_ai_sync_service import sync_provider_row_to_tenant_ai_fields
 
 router = APIRouter(prefix="/api/v1/settings/integrations", tags=["Integrations"])
 
@@ -324,6 +325,11 @@ def upsert_ai_integration(
         row.is_active = payload.is_active
         row.is_primary = payload.is_primary
         row.priority_order = payload.priority_order
+
+    target_tenant_obj = db.execute(
+        select(Tenant).where(Tenant.public_id == target_tenant)
+    ).scalar_one_or_none()
+    sync_provider_row_to_tenant_ai_fields(db, target_tenant_obj, row)
 
     log_audit(
         db,

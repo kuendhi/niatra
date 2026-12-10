@@ -325,6 +325,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
         { to: '/superadmin/addon-orders', label: 'ACC Add-On', icon: <InvoiceReceiptIcon /> },
         { to: '/superadmin/due-monitoring', label: 'Jatuh Tempo', icon: <ReceivableIcon /> },
         { to: '/superadmin/mode-addons', label: 'Mode & Add-On', icon: <BranchIcon /> },
+        { to: '/superadmin/vendor-ai', label: 'API AI Vendor', icon: <AiSparkIcon /> },
         { to: '/superadmin/packages', label: 'Paket & Katalog', icon: <PackageLayersIcon /> },
         { to: '/app/account', label: 'Akun Saya', icon: <AccountIcon /> },
         { to: '/', label: 'Status', icon: <HomeIcon /> },

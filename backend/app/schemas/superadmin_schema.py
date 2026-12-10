@@ -3,6 +3,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.integrations_schema import AiProviderResponse
+from app.schemas.settings_schema import TenantAiConfigResponse
 from app.services.business_mode_service import BusinessModeCode
 
 
@@ -294,3 +296,39 @@ class BillingPaymentConfirmResponse(BaseModel):
     tenant: SuperAdminTenantResponse
     payment: TenantBillingPaymentResponse
     contract: VendorRentalContractResponse
+
+
+SuperAdminAiProviderCode = Literal[
+    "gemini",
+    "openai",
+    "anthropic",
+    "groq",
+    "deepseek",
+    "openrouter",
+    "custom_compatible",
+]
+
+
+class SuperAdminTenantAiConfigUpdateRequest(BaseModel):
+    provider_code: SuperAdminAiProviderCode = "gemini"
+    model_name: Optional[str] = Field(default=None, max_length=120)
+    api_key: Optional[str] = Field(default=None, max_length=500)
+    base_url: Optional[str] = Field(default=None, max_length=255)
+    is_active: bool = True
+    is_primary: bool = True
+    clear_api_key: bool = False
+
+
+class SuperAdminTenantAiOverviewResponse(BaseModel):
+    tenant_public_id: str
+    tenant_name: str
+    subscription_plan: str
+    business_mode: str = "koi_farm"
+    ai_addon_active: bool
+    ai_order_pending: bool
+    ai_addon_status_label: str
+    raw_ai_api_enabled: bool
+    raw_has_api_key: bool
+    raw_api_key_masked: str = ""
+    ai_config: TenantAiConfigResponse
+    providers: List[AiProviderResponse] = Field(default_factory=list)

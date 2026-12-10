@@ -354,6 +354,7 @@ export function MobileBottomNavModal() {
         { to: '/superadmin/addon-orders', label: 'ACC Add-On', icon: <ReceiptSvg /> },
         { to: '/superadmin/due-monitoring', label: 'Jatuh Tempo', icon: <ReceivableSvg /> },
         { to: '/superadmin/mode-addons', label: 'Mode & Add-On', icon: <BranchSvg /> },
+        { to: '/superadmin/vendor-ai', label: 'API AI', icon: <SparkSvg /> },
         { to: '/superadmin/packages', label: 'Paket', icon: <SettingsSvg /> },
       ]
     }
@@ -430,6 +431,7 @@ export function MobileBottomNavModal() {
         { to: '/superadmin/addon-orders', label: 'ACC Add-On', icon: <ReceiptSvg /> },
         { to: '/superadmin/due-monitoring', label: 'Jatuh Tempo', icon: <ReceivableSvg /> },
         { to: '/superadmin/mode-addons', label: 'Mode & Add-On', icon: <BranchSvg /> },
+        { to: '/superadmin/vendor-ai', label: 'API AI Vendor', icon: <SparkSvg /> },
         { to: '/superadmin/packages', label: 'Paket & Katalog', icon: <SettingsSvg /> },
         { to: '/app/account', label: 'Akun Saya', icon: <UsersSvg /> },
         { to: '/', label: 'Status', icon: <HomeSvg /> },

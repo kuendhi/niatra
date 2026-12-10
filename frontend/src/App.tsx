@@ -27,6 +27,7 @@ import { SuperAdminDueMonitoringPage } from './pages/SuperAdminDueMonitoringPage
 import { SuperAdminModeAddonsPage } from './pages/SuperAdminModeAddonsPage'
 import { SuperAdminPackagesPage } from './pages/SuperAdminPackagesPage'
 import { SuperAdminPage } from './pages/SuperAdminPage'
+import { SuperAdminVendorAiPage } from './pages/SuperAdminVendorAiPage'
 import { SyncQueuePage } from './pages/SyncQueuePage'
 import { SettingsAddonsPage } from './pages/settings/SettingsAddonsPage'
 import { SettingsBackupPage } from './pages/settings/SettingsBackupPage'
@@ -124,6 +125,14 @@ export function App() {
             element={
               <ProtectedRoute allowedRoles={['superadmin']}>
                 <SuperAdminAddonOrdersPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/superadmin/vendor-ai"
+            element={
+              <ProtectedRoute allowedRoles={['superadmin']}>
+                <SuperAdminVendorAiPage />
               </ProtectedRoute>
             }
           />

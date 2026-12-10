@@ -517,6 +517,16 @@ export function SuperAdminModeAddonsPage() {
             >
               Katalog Paket &amp; Harga
             </Link>
+            <Link
+              to={
+                activeTenant
+                  ? `/superadmin/vendor-ai?tenant_id=${encodeURIComponent(activeTenant.public_id)}`
+                  : '/superadmin/vendor-ai'
+              }
+              className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#2EC5E6] bg-[#EFF8FD] px-3.5 text-[12.5px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+            >
+              Kelola API AI Vendor
+            </Link>
           </div>
         </section>
 

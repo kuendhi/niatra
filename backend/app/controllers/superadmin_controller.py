@@ -1,7 +1,7 @@
 from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.models.tenant_entitlement import (
 )
 from app.models.user import User
 from app.controllers.rbac_addons_controller import _serialize_addons_summary
+from app.schemas.integrations_schema import AiProviderCode, IntegrationTestResponse
 from app.schemas.rbac_addons_schema import (
     AddonCatalogItemResponse,
     AddonPurchaseActionResponse,
@@ -50,6 +51,8 @@ from app.schemas.superadmin_schema import (
     RentalQuoteResponse,
     ResetOwnerPasswordRequest,
     SuperAdminBranchItemResponse,
+    SuperAdminTenantAiConfigUpdateRequest,
+    SuperAdminTenantAiOverviewResponse,
     SuperAdminTenantResponse,
     TenantBillingPaymentResponse,
     UpdateBranchBusinessModeRequest,
@@ -102,6 +105,11 @@ from app.services.rental_package_service import (
     upsert_rental_pricing_rule,
 )
 from app.services.security_utils import ensure_utc, hash_password, is_valid_pin_6, slugify_name, utcnow
+from app.services.tenant_ai_sync_service import (
+    apply_superadmin_tenant_ai_update,
+    build_superadmin_tenant_ai_overview,
+    run_superadmin_tenant_ai_test,
+)
 
 router = APIRouter(prefix="/api/superadmin", tags=["SuperAdmin"])
 
@@ -1474,3 +1482,134 @@ def superadmin_reject_addon_order_endpoint(
     )
     db.commit()
     return AddonPurchaseOrderResponse(**order_data)
+
+
+@router.get(
+    "/tenants/{public_id}/ai-config",
+    response_model=SuperAdminTenantAiOverviewResponse,
+)
+def superadmin_get_tenant_ai_config(
+    public_id: str,
+    _: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SuperAdminTenantAiOverviewResponse:
+    """Ambil status paket/add-on AI beserta seluruh konfigurasi API AI milik vendor target."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vendor / outlet tidak ditemukan.",
+        )
+    return SuperAdminTenantAiOverviewResponse(
+        **build_superadmin_tenant_ai_overview(db, tenant)
+    )
+
+
+@router.put(
+    "/tenants/{public_id}/ai-config",
+    response_model=SuperAdminTenantAiOverviewResponse,
+)
+def superadmin_update_tenant_ai_config(
+    public_id: str,
+    payload: SuperAdminTenantAiConfigUpdateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SuperAdminTenantAiOverviewResponse:
+    """Input/perbarui API AI vendor oleh Super Admin dan sinkronkan ke pengaturan AI vendor."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vendor / outlet tidak ditemukan.",
+        )
+
+    try:
+        before_data, after_data, _ = apply_superadmin_tenant_ai_update(
+            db,
+            tenant,
+            provider_code=payload.provider_code,
+            model_name=payload.model_name,
+            raw_api_key=payload.api_key,
+            base_url=payload.base_url,
+            is_active=payload.is_active,
+            is_primary=payload.is_primary,
+            clear_api_key=payload.clear_api_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=tenant.public_id,
+        action="SUPERADMIN_TENANT_AI_CONFIG_UPDATE",
+        entity_type="tenant",
+        entity_public_id=tenant.public_id,
+        before_data=before_data,
+        after_data=after_data,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(tenant)
+    return SuperAdminTenantAiOverviewResponse(
+        **build_superadmin_tenant_ai_overview(db, tenant)
+    )
+
+
+@router.post(
+    "/tenants/{public_id}/ai-config/test",
+    response_model=IntegrationTestResponse,
+)
+def superadmin_test_tenant_ai_config(
+    public_id: str,
+    request: Request,
+    provider_code: Optional[AiProviderCode] = Query(default=None),
+    admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> IntegrationTestResponse:
+    """Uji koneksi API AI yang tersimpan untuk vendor target dari panel Super Admin."""
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == public_id)
+    ).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vendor / outlet tidak ditemukan.",
+        )
+
+    try:
+        result = run_superadmin_tenant_ai_test(
+            db,
+            tenant,
+            provider_code=provider_code,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    log_audit(
+        db,
+        user_id=admin.id,
+        tenant_id=tenant.public_id,
+        action="SUPERADMIN_TENANT_AI_CONFIG_TEST",
+        entity_type="tenant_ai_provider",
+        entity_public_id=tenant.public_id,
+        after_data={
+            "provider_code": result.provider_code,
+            "status": result.status,
+            "latency_ms": result.latency_ms,
+        },
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return result

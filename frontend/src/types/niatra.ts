@@ -921,3 +921,45 @@ export interface PackingFeeItem {
 }
 
 export type ExportDatasetType = 'koi' | 'branches_ponds' | 'shipping_packing' | 'transactions'
+
+export type SuperAdminAiProviderCode =
+  | 'gemini'
+  | 'openai'
+  | 'anthropic'
+  | 'groq'
+  | 'deepseek'
+  | 'openrouter'
+  | 'custom_compatible'
+
+export interface SuperAdminTenantAiConfigUpdatePayload {
+  provider_code: SuperAdminAiProviderCode
+  model_name?: string | null
+  api_key?: string | null
+  base_url?: string | null
+  is_active: boolean
+  is_primary: boolean
+  clear_api_key?: boolean
+}
+
+export interface SuperAdminTenantAiOverview {
+  tenant_public_id: string
+  tenant_name: string
+  subscription_plan: string
+  business_mode: string
+  ai_addon_active: boolean
+  ai_order_pending: boolean
+  ai_addon_status_label: string
+  raw_ai_api_enabled: boolean
+  raw_has_api_key: boolean
+  raw_api_key_masked: string
+  ai_config: {
+    ai_api_enabled: boolean
+    ai_provider: string | null
+    ai_model: string | null
+    has_api_key: boolean
+    api_key_masked: string
+    is_connected: boolean
+    connection_label: string
+  }
+  providers: AiProviderItem[]
+}

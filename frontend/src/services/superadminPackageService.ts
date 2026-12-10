@@ -4,6 +4,7 @@ import type {
   AddonPurchaseActionResponse,
   AddonPurchaseOrder,
   BillingDueMonitoringResponse,
+  IntegrationTestResult,
   PackagesCatalogResponse,
   RentalDurationCode,
   RentalPricingCatalogResponse,
@@ -13,6 +14,8 @@ import type {
   SubscriptionPlanItem,
   SuperAdminAddonOrderListResponse,
   SuperAdminTenant,
+  SuperAdminTenantAiConfigUpdatePayload,
+  SuperAdminTenantAiOverview,
   TenantBillingPayment,
   VendorRentalContract,
 } from '../types/niatra'
@@ -322,6 +325,40 @@ export function rejectSuperAdminAddonOrder(
     {
       method: 'POST',
       body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function fetchSuperAdminTenantAiConfig(
+  tenantPublicId: string,
+): Promise<SuperAdminTenantAiOverview> {
+  return apiRequest<SuperAdminTenantAiOverview>(
+    `/superadmin/tenants/${encodeURIComponent(tenantPublicId)}/ai-config`,
+  )
+}
+
+export function updateSuperAdminTenantAiConfig(
+  tenantPublicId: string,
+  payload: SuperAdminTenantAiConfigUpdatePayload,
+): Promise<SuperAdminTenantAiOverview> {
+  return apiRequest<SuperAdminTenantAiOverview>(
+    `/superadmin/tenants/${encodeURIComponent(tenantPublicId)}/ai-config`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function testSuperAdminTenantAiConfig(
+  tenantPublicId: string,
+  providerCode?: string,
+): Promise<IntegrationTestResult> {
+  const qs = providerCode ? `?provider_code=${encodeURIComponent(providerCode)}` : ''
+  return apiRequest<IntegrationTestResult>(
+    `/superadmin/tenants/${encodeURIComponent(tenantPublicId)}/ai-config/test${qs}`,
+    {
+      method: 'POST',
     },
   )
 }

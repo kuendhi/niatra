@@ -49,6 +49,11 @@ from app.services.signature_verification_service import (
     issue_signature_qr_token_for_document,
 )
 from app.services.ai_recap_service import resolve_tenant_ai_credentials
+from app.services.tenant_ai_sync_service import (
+    ALLOWED_VENDOR_AI_PROVIDERS,
+    build_tenant_ai_config_response,
+    sync_tenant_ai_fields_to_provider_row,
+)
 from app.services.audit_service import log_audit
 from app.services.business_mode_service import normalize_business_mode
 from app.services.entitlement_service import (
@@ -1322,48 +1327,11 @@ def generate_document_signature_qr_token(
 
 # --- 6. Pengaturan API AI Vendor (Rekap Harian) ---
 
-ALLOWED_VENDOR_AI_PROVIDERS = {
-    "gemini",
-    "openai",
-    "anthropic",
-    "groq",
-    "deepseek",
-    "openrouter",
-    "custom_compatible",
-}
-
 
 def _to_tenant_ai_config_response(
     db: Session, tenant: Tenant
 ) -> TenantAiConfigResponse:
-    has_key = bool(tenant.ai_api_key)
-    masked = mask_encrypted_secret(tenant.ai_api_key) if has_key else ""
-    is_conn, resolved_provider, resolved_model, _, conn_msg = resolve_tenant_ai_credentials(
-        db, tenant.public_id
-    )
-    effective_provider = tenant.ai_provider or resolved_provider
-    effective_raw_model = tenant.ai_model or resolved_model
-    normalized_model = (
-        normalize_ai_model_name(effective_provider, effective_raw_model)
-        if effective_provider and effective_raw_model
-        else effective_raw_model
-    )
-    addon_ok, _ = is_addon_enabled(db, tenant.public_id, "ai_assistant")
-    effective_connected = bool(is_conn and addon_ok)
-    conn_label = (
-        "Terkoneksi"
-        if effective_connected
-        else ("Perlu Add-On Asisten AI" if not addon_ok else conn_msg)
-    )
-    return TenantAiConfigResponse(
-        ai_api_enabled=bool(tenant.ai_api_enabled and addon_ok),
-        ai_provider=effective_provider,
-        ai_model=normalized_model,
-        has_api_key=has_key or is_conn,
-        api_key_masked=masked or ("••••••••" if is_conn else ""),
-        is_connected=effective_connected,
-        connection_label=conn_label,
-    )
+    return build_tenant_ai_config_response(db, tenant)
 
 
 @router.get("/ai-config", response_model=TenantAiConfigResponse)
@@ -1427,6 +1395,19 @@ def update_tenant_ai_config(
     tenant.ai_api_enabled = bool(payload.ai_api_enabled)
     tenant.ai_provider = provider_val if provider_val is not None else tenant.ai_provider
     tenant.ai_model = model_val
+
+    sync_provider_code = (tenant.ai_provider or "").strip().lower()
+    if sync_provider_code:
+        sync_tenant_ai_fields_to_provider_row(
+            db,
+            tenant,
+            provider_code=sync_provider_code,
+            model_name=model_val,
+            encrypted_api_key=tenant.ai_api_key,
+            is_active=bool(tenant.ai_api_enabled),
+            set_primary=True,
+            clear_api_key=bool(payload.clear_api_key),
+        )
 
     log_audit(
         db,

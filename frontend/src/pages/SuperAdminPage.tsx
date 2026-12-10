@@ -348,6 +348,13 @@ export function SuperAdminPage() {
             >
               Kelola Paket &amp; Fitur
             </Link>
+            <Link
+              to="/superadmin/vendor-ai"
+              data-testid="superadmin-vendor-ai-link"
+              className="anim-bounce-btn flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/40 bg-white/15 px-3.5 py-2 text-[12px] font-extrabold text-white hover:bg-white/25 lg:text-[13px]"
+            >
+              API AI Vendor
+            </Link>
             <button
               type="button"
               onClick={() => setShowCreateModal(true)}
@@ -618,25 +625,32 @@ export function SuperAdminPage() {
                       </div>
                     </div>
 
-                    <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
                       <button
                         type="button"
                         onClick={() => void handleExtend30Days(tenant)}
-                        className="pond-btn-primary min-h-[38px] px-2 py-1.5 text-[11px] lg:text-[12.5px]"
+                        className="pond-btn-primary min-h-[44px] px-2 py-1.5 text-[11px] lg:text-[12.5px]"
                       >
                         +30 Hari
                       </button>
                       <button
                         type="button"
                         onClick={() => void openAddonManager(tenant)}
-                        className="min-h-[38px] rounded-[12px] border border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] px-2 py-1.5 text-[11px] font-bold text-[var(--blue-pond)] hover:brightness-95 lg:text-[12.5px]"
+                        className="min-h-[44px] rounded-[12px] border border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] px-2 py-1.5 text-[11px] font-bold text-[var(--blue-pond)] hover:brightness-95 lg:text-[12.5px]"
                       >
                         Paket &amp; Add-On
                       </button>
+                      <Link
+                        to={`/superadmin/vendor-ai?tenant_id=${encodeURIComponent(tenant.public_id)}`}
+                        data-testid={`superadmin-vendor-ai-btn-${tenant.public_id}`}
+                        className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-[#2EC5E6]/70 bg-[#E6F4FB] px-2 py-1.5 text-[11px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB] lg:text-[12.5px]"
+                      >
+                        API AI
+                      </Link>
                       <button
                         type="button"
                         onClick={() => void handleToggleSuspend(tenant)}
-                        className={`min-h-[38px] rounded-[12px] px-2 py-1.5 text-[11px] font-bold lg:text-[12.5px] ${
+                        className={`min-h-[44px] rounded-[12px] px-2 py-1.5 text-[11px] font-bold lg:text-[12.5px] ${
                           tenant.subscription_status === 'AKTIF' && tenant.is_active
                             ? 'bg-[var(--danger-bg)] text-[var(--danger)] hover:brightness-95'
                             : 'bg-[var(--aqua-soft)] text-[var(--blue-pond)] hover:brightness-95'
@@ -652,7 +666,7 @@ export function SuperAdminPage() {
                           setResetTarget(tenant)
                           setNewOwnerPassword('')
                         }}
-                        className="pond-btn-secondary min-h-[38px] px-2 py-1.5 text-[11px] lg:text-[12.5px]"
+                        className="pond-btn-secondary col-span-2 min-h-[44px] px-2 py-1.5 text-[11px] sm:col-span-1 lg:text-[12.5px]"
                       >
                         Reset PIN
                       </button>
