@@ -2,3 +2,6 @@ User-agent: *
 Disallow: /app/
 Disallow: /superadmin/
 Disallow: /api/
+Disallow: /niatra/app/
+Disallow: /niatra/superadmin/
+Disallow: /niatra/api/

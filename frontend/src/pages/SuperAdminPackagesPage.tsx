@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { AccessGuardNotice } from '../components/AccessGuardNotice'
 import { AppShell } from '../components/AppShell'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { RupiahInput } from '../components/RupiahInput'
@@ -95,7 +96,13 @@ export function SuperAdminPackagesPage() {
   const [addonSortInput, setAddonSortInput] = useState('130')
   const [addonIsActiveInput, setAddonIsActiveInput] = useState(true)
 
+  const isSuperAdmin = user?.role === 'superadmin'
+
   const loadCatalog = useCallback(async () => {
+    if (!isSuperAdmin) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
       const res = await fetchSuperAdminPackagesCatalog()
@@ -109,11 +116,23 @@ export function SuperAdminPackagesPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [isSuperAdmin])
 
   useEffect(() => {
     void loadCatalog()
   }, [loadCatalog])
+
+  if (!isSuperAdmin) {
+    return (
+      <AppShell title="Kelola Paket & Add-On" subtitle="Akses Terbatas">
+        <AccessGuardNotice
+          badgeText="Khusus Super Admin"
+          title="Halaman Paket Tidak Tersedia untuk Akun Usaha"
+          message="Pengaturan paket & katalog add-on hanya dapat dibuka oleh akun Super Admin Niatra."
+        />
+      </AppShell>
+    )
+  }
 
   const groupedCatalog = useMemo(() => {
     const ready = catalogAddons.filter((item) => item.availability_status === 'tersedia')

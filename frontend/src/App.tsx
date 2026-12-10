@@ -418,7 +418,15 @@ export function App() {
           <Route
             path="/app/koi"
             element={
-              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+              <ProtectedRoute
+                allowedRoles={['owner', 'branch_admin', 'staff']}
+                requiredAddon="pond_management"
+                addonGuardShellTitle="Katalog Koi"
+                addonGuardTitle="Menu Koi Tidak Aktif di Paket Basic"
+                addonGuardMessage="Halaman Katalog Koi termasuk dalam Add-On Manajemen Kolam & Budidaya (atau Paket Tani & Budidaya). Untuk Paket Basic, silakan kelola barang di Master Barang & Gudang."
+                addonFallbackTo="/app/master-items"
+                addonFallbackLabel="Buka Master Barang & Gudang"
+              >
                 <KoiCatalogPage />
               </ProtectedRoute>
             }
@@ -562,7 +570,15 @@ export function App() {
           <Route
             path="/app/ponds"
             element={
-              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+              <ProtectedRoute
+                allowedRoles={['owner', 'branch_admin', 'staff']}
+                requiredAddon="pond_management"
+                addonGuardShellTitle="Kolam & Gudang"
+                addonGuardTitle="Add-On Manajemen Kolam Belum Aktif"
+                addonGuardMessage="Modul Manajemen Kolam & Budidaya merupakan Add-On berbayar (atau Paket Tani & Budidaya). Pengelolaan gudang POS tetap tersedia di Master Barang & Pengaturan."
+                addonFallbackTo="/app/settings/branches"
+                addonFallbackLabel="Buka Gudang & Cabang"
+              >
                 <PondsPage />
               </ProtectedRoute>
             }

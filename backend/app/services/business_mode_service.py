@@ -164,6 +164,7 @@ def sync_addons_with_business_mode(
     Riwayat baris `TenantAddon`, `expires_at`, dan `max_branches` tetap dijaga (tidak pernah dihapus).
     """
     from app.services.entitlement_service import ensure_tenant_addons
+    from app.services.package_catalog_service import get_plan_included_runtime_addons
     from app.services.security_utils import ensure_utc, utcnow
 
     mode = normalize_business_mode(getattr(tenant, "business_mode", None))
@@ -178,6 +179,11 @@ def sync_addons_with_business_mode(
         )
 
     recommended = set(get_recommended_addons_for_business_mode(mode))
+    plan_included_addons = (
+        get_plan_included_runtime_addons(db, getattr(tenant, "subscription_plan", None))
+        if enable_recommended
+        else set()
+    )
     now = utcnow()
     enabled_addons: List[str] = []
     disabled_addons: List[str] = []
@@ -198,7 +204,9 @@ def sync_addons_with_business_mode(
 
         if enable_recommended and code in recommended:
             exp = ensure_utc(row.expires_at)
-            if exp is None or exp > now:
+            has_paid_expiry = exp is not None and exp > now
+            included_in_plan = code in plan_included_addons
+            if (included_in_plan or has_paid_expiry) and (exp is None or exp > now):
                 if not row.is_enabled:
                     row.is_enabled = True
                     enabled_addons.append(code)

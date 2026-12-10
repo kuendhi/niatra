@@ -901,6 +901,22 @@ def _resolve_runtime_addons_for_plan(db: Session, plan: SubscriptionPlan) -> Set
     return set(PLAN_RUNTIME_ADDONS.get(plan.plan_code, {"core_erp"}))
 
 
+def get_plan_included_runtime_addons(db: Session, plan_code: Optional[str]) -> Set[str]:
+    """Kembalikan daftar kode add-on runtime bawaan untuk kode paket langganan tertentu."""
+    canonical = normalize_plan_code(plan_code, db=db)
+    try:
+        plan = db.scalar(
+            select(SubscriptionPlan)
+            .where(SubscriptionPlan.plan_code == canonical)
+            .options(selectinload(SubscriptionPlan.features))
+        )
+    except Exception:
+        plan = None
+    if plan is not None:
+        return _resolve_runtime_addons_for_plan(db, plan)
+    return set(PLAN_RUNTIME_ADDONS.get(canonical, {"core_erp"}))
+
+
 def apply_package_to_tenant(
     db: Session,
     *,

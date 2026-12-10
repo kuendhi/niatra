@@ -48,6 +48,14 @@ BLOCKED_RECON_PATH_FRAGMENTS: Tuple[str, ...] = (
 )
 
 
+def _is_api_or_admin_path(req_path: str) -> Tuple[bool, bool]:
+    """Deteksi jalur API maupun rute superadmin (termasuk prefix subpath /niatra)."""
+    clean = (req_path or "").lower()
+    is_api = clean.startswith("/api") or clean.startswith("/niatra/api")
+    is_admin = clean.startswith("/superadmin") or clean.startswith("/niatra/superadmin")
+    return is_api, is_admin
+
+
 class AntiBotReconMiddleware(BaseHTTPMiddleware):
     """Tolak scanner/scraper otomatis agresif & probing jalur sensitif tanpa mengganggu pengguna sah."""
 
@@ -59,7 +67,8 @@ class AntiBotReconMiddleware(BaseHTTPMiddleware):
                 content={"detail": "Akses ditolak oleh pelindung keamanan Niatra."},
             )
 
-        if req_path.startswith("/api"):
+        is_api, is_admin = _is_api_or_admin_path(req_path)
+        if is_api or is_admin:
             ua = (request.headers.get("User-Agent") or "").strip().lower()
             if ua and any(sig in ua for sig in BLOCKED_RECON_UA_SIGNATURES):
                 return JSONResponse(
@@ -92,7 +101,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "cross-origin" if is_public_upload else "same-origin"
         )
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
-        if (request.url.path or "").startswith("/api"):
+        is_api, is_admin = _is_api_or_admin_path(request.url.path or "")
+        if is_api or is_admin:
             response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
         return response
 

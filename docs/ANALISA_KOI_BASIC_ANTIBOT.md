@@ -20,3 +20,15 @@
   - Mengikat menu & halaman `/app/koi` pada `hasAddon('pond_management')` (`AppShell.tsx`, `MobileBottomNavModal.tsx`, `DashboardPage.tsx`, `KoiCatalogPage.tsx`) dengan pesan `AccessGuardNotice` ramah petani dan tautan ke `/app/settings/addons`.
   - Mengunci seluruh endpoint `/api/v1/koi*` (`koi_controller.py`) dengan `Depends(require_addon("pond_management"))` + isolasi `tenant_id` (sambil mempertahankan `/api/v1/tenant/marketplace-settings` tetap berfungsi untuk paket yang memakai marketplace).
   - Menambahkan `AntiBotReconMiddleware` + header `X-Robots-Tag: noindex, nofollow, noarchive` (`security.py`) dan `frontend/public/robots.txt` agar scanner/scraper berbahaya dan probing jalur sensitif langsung ditolak `403`, sementara browser sah, aplikasi Android `NiatraAndroidHybrid`, *health check*, dan `TestClient` tetap berjalan normal tanpa gangguan.
+
+## 3. Temuan Audit Lanjutan & Pengetatan (`TASK_114`)
+- **Status `/superadmin/packages` (`/niatra/superadmin/packages`):**
+  - *Route* `App.tsx` sudah dibungkus `ProtectedRoute allowedRoles={['superadmin']}` (mengalihkan non-superadmin ke `/app` & tamu ke `/login`), dan backend `/api/superadmin/packages*` + `/api/superadmin/addons-catalog*` terkunci `Depends(require_roles("superadmin"))`.
+  - Diperkuat lagi dengan guard tingkat komponen di `SuperAdminPackagesPage.tsx` (`user?.role === 'superadmin'`) sebelum `loadCatalog()` berjalan.
+- **Temuan Celah Baru `/app/koi` Pada Paket `BASIC`:**
+  1. Saat Super Admin membuat vendor Paket `BASIC` (atau mengganti mode usaha ke `koi_farm`/`nila_farm`), `superadmin_controller.py` memanggil `sync_addons_with_business_mode(..., enable_recommended=True)` yang langsung menyalakan `pond_management` gratis meskipun paket langganannya hanya `BASIC`.
+  2. `ProtectedRoute` pada `/app/koi` & `/app/ponds` belum menahan add-on sebelum komponen halaman dimuat (`PondsPage.tsx` juga memanggil `/api/ponds-warehouses` sebelum guard notice).
+  3. `AntiBotReconMiddleware`, `X-Robots-Tag`, dan `robots.txt` belum mencakup varian subpath `/niatra/api` & `/superadmin`.
+- **Perbaikan `TASK_114`:**
+  - `business_mode_service.py` + `package_catalog_service.py` (`get_plan_included_runtime_addons`): rekomendasi add-on mode usaha kini hanya aktif otomatis bila tercakup di paket langganan (`TANI_BUDIDAYA`) atau memiliki masa aktif berbayar (`expires_at > now`).
+  - `ProtectedRoute.tsx` + `App.tsx` (`requiredAddon="pond_management"`), `PondsPage.tsx`, `SuperAdminPackagesPage.tsx`, `security.py`, dan `robots.txt` dirapikan & diuji lewat `verify_task_114.py`.

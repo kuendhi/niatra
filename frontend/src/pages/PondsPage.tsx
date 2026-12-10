@@ -42,6 +42,10 @@ export function PondsPage() {
   const [status, setStatus] = useState<PondWarehouseStatus>('AKTIF')
 
   const loadData = useCallback(async () => {
+    if (!pondAddonActive || !canViewPonds) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
       const params = new URLSearchParams()
@@ -64,7 +68,7 @@ export function PondsPage() {
     } finally {
       setLoading(false)
     }
-  }, [filterBranchId, filterType])
+  }, [canViewPonds, filterBranchId, filterType, pondAddonActive])
 
   useEffect(() => {
     void loadData()
