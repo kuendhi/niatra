@@ -148,14 +148,15 @@ def _serialize_addons_summary(db: Session, tenant: Tenant) -> TenantAddonsSummar
         code = str(spec["addon_code"])
         row = row_map.get(code)
         relevant = is_addon_allowed_for_business_mode(mode, code)
-        countdown = evaluate_addon_countdown(row)
+        effectively_active = (code in active_codes) and relevant
+        countdown = evaluate_addon_countdown(row if effectively_active or bool(spec["is_core"]) else None)
         items.append(
             TenantAddonItemResponse(
                 addon_code=code,
                 name=str(spec["name"]),
                 description=str(spec["description"]),
                 is_core=bool(spec["is_core"]),
-                is_enabled=(bool(row.is_enabled) if row else bool(spec["is_core"])) and relevant,
+                is_enabled=(bool(spec["is_core"]) or effectively_active),
                 max_branches=int(row.max_branches) if row else 1,
                 started_at=countdown["started_at"],
                 expires_at=ensure_utc(row.expires_at) if row else None,
@@ -163,7 +164,7 @@ def _serialize_addons_summary(db: Session, tenant: Tenant) -> TenantAddonsSummar
                 total_duration_days=countdown["total_duration_days"],
                 countdown_status=str(countdown["countdown_status"]),
                 is_expired=bool(countdown["is_expired"]),
-                is_effectively_active=(code in active_codes) and relevant,
+                is_effectively_active=effectively_active,
                 is_relevant_for_mode=relevant,
                 updated_at=ensure_utc(row.updated_at) if row else None,
             )

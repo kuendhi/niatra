@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ApiError, apiRequest } from '../../../services/api'
+import { useAuth } from '../../../stores/authStore'
 import type { AiProviderItem, IntegrationTestResult } from '../../../types/niatra'
+import { useAccess } from '../../../utils/access'
 import { CardLoadingSkeleton } from '../../CardLoadingSkeleton'
 import { SecretInput, TestMessageBox, TestStatusBadge } from './IntegrationShared'
 
@@ -40,6 +43,9 @@ function normalizeDisplayModel(providerCode: string, rawModel: string): string {
 }
 
 export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
+  const { user } = useAuth()
+  const { hasAddon } = useAccess()
+  const aiAddonActive = hasAddon('ai_assistant')
   const [items, setItems] = useState<AiProviderItem[]>([])
   const [drafts, setDrafts] = useState<Record<string, AiDraft>>({})
   const [loading, setLoading] = useState(true)
@@ -172,7 +178,31 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-[8px] lg:grid-cols-2 lg:gap-4">
+    <div className="space-y-3">
+      {!aiAddonActive && (
+        <div
+          data-testid="ai-integrations-addon-locked-banner"
+          className="flex flex-col gap-2 rounded-[14px] border border-[#2EC5E6]/60 bg-[#EFF8FD] p-3 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="min-w-0">
+            <p className="text-[13px] font-extrabold">
+              Asisten AI Petani &amp; Catat Suara Belum Aktif di Paket Basic
+            </p>
+            <p className="text-[11.5px] font-medium text-[#5B7A8C]">
+              Fitur ini perlu add-on aktif dulu sebelum dipakai. Anda tetap bisa menyimpan kunci API di bawah.
+            </p>
+          </div>
+          {user?.role === 'owner' && (
+            <Link
+              to="/app/settings/addons"
+              className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center px-3.5 text-[12px] font-extrabold"
+            >
+              Aktifkan Add-On AI
+            </Link>
+          )}
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-[8px] lg:grid-cols-2 lg:gap-4">
       {items.map((item) => {
         const draft = drafts[item.provider_code]
         if (!draft) return null
@@ -332,6 +362,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
           </article>
         )
       })}
+      </div>
     </div>
   )
 }

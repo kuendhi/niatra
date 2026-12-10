@@ -68,7 +68,11 @@ from app.services.accounting_service import (
     ensure_tenant_coa,
     reconcile_sak_journals_task46a,
 )
-from app.services.entitlement_service import ensure_default_roles, ensure_tenant_addons
+from app.services.entitlement_service import (
+    cleanup_legacy_basic_ai_flags,
+    ensure_default_roles,
+    ensure_tenant_addons,
+)
 from app.services.package_catalog_service import (
     ADDON_CATALOG_SEED,
     DEFAULT_PACKAGES_SEED,
@@ -1320,73 +1324,8 @@ def _ensure_phase116_disable_ai_for_basic_plan() -> None:
     if not inspector.has_table("tenants") or not inspector.has_table("tenant_addons"):
         return
     with SessionLocal() as db:
-        changed = False
-        if inspector.has_table("subscription_plans") and inspector.has_table(
-            "subscription_plan_features"
-        ):
-            basic_plan = db.execute(
-                select(SubscriptionPlan).where(SubscriptionPlan.plan_code == "BASIC")
-            ).scalar_one_or_none()
-            if basic_plan is not None:
-                bad_feats = (
-                    db.execute(
-                        select(SubscriptionPlanFeature).where(
-                            SubscriptionPlanFeature.plan_id == basic_plan.id,
-                            SubscriptionPlanFeature.addon_code == "ai_assistant",
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
-                for feat in bad_feats:
-                    db.delete(feat)
-                    changed = True
-
-        paid_ai_tenants = set()
-        if inspector.has_table("addon_purchase_orders"):
-            paid_rows = (
-                db.execute(
-                    select(AddonPurchaseOrder.tenant_id).where(
-                        AddonPurchaseOrder.addon_code == "ai_assistant",
-                        AddonPurchaseOrder.payment_status.in_(("paid", "active")),
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            paid_ai_tenants = set(paid_rows)
-
-        basic_tenants = (
-            db.execute(
-                select(Tenant).where(
-                    Tenant.subscription_plan.in_(
-                        ("BASIC", "basic", "STARTER", "starter", "PAKET_BASIC", "CORE")
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        basic_ids = [t.public_id for t in basic_tenants]
-        if basic_ids:
-            ai_rows = (
-                db.execute(
-                    select(TenantAddon).where(
-                        TenantAddon.tenant_id.in_(basic_ids),
-                        TenantAddon.addon_code == "ai_assistant",
-                        TenantAddon.is_enabled.is_(True),
-                        TenantAddon.expires_at.is_(None),
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            for row in ai_rows:
-                if row.tenant_id not in paid_ai_tenants:
-                    row.is_enabled = False
-                    changed = True
-
-        if changed:
+        res = cleanup_legacy_basic_ai_flags(db, dry_run=False)
+        if res["removed_basic_plan_features"] > 0 or res["locked_tenants_count"] > 0:
             db.commit()
 
 

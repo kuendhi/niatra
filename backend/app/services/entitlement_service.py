@@ -1,11 +1,21 @@
-from typing import Dict, List, Optional, Tuple
+import re
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.tenant import Tenant
-from app.models.tenant_entitlement import TenantAddon, TenantRole, TenantRolePermission
+from app.models.tenant_entitlement import (
+    AddonPurchaseOrder,
+    SubscriptionPlan,
+    SubscriptionPlanFeature,
+    TenantAddon,
+    TenantRole,
+    TenantRolePermission,
+)
 from app.models.user import User
+from app.services.audit_service import log_audit
 from app.services.business_mode_service import (
     is_addon_allowed_for_business_mode,
     normalize_business_mode,
@@ -68,6 +78,89 @@ MODULE_DEFINITIONS: List[Dict[str, Optional[str]]] = [
 
 ALL_MODULE_CODES: List[str] = [str(m["module_code"]) for m in MODULE_DEFINITIONS]
 VALID_ADDON_CODES: List[str] = [str(a["addon_code"]) for a in ADDON_CATALOG]
+_BASIC_PLAN_ALIASES: Set[str] = {"BASIC", "STARTER", "PAKET_BASIC", "CORE", ""}
+
+
+def is_basic_subscription_plan(raw_plan: Optional[str]) -> bool:
+    """True apabila kode paket tergolong Paket BASIC."""
+    cleaned = re.sub(r"[^A-Z0-9_]+", "_", str(raw_plan or "BASIC").strip().upper()).strip("_")
+    return cleaned in _BASIC_PLAN_ALIASES
+
+
+def _get_valid_paid_addon_order_codes(
+    db: Session, tenant_id: str, *, now: Optional[datetime] = None
+) -> Set[str]:
+    """Kembalikan kode add-on yang memiliki transaksi pembelian/ACC aktif & belum kedaluwarsa."""
+    ref_now = ensure_utc(now) or utcnow()
+    orders = (
+        db.execute(
+            select(AddonPurchaseOrder).where(
+                AddonPurchaseOrder.tenant_id == tenant_id,
+                AddonPurchaseOrder.payment_status.in_(("paid", "active")),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    valid_codes: Set[str] = set()
+    for ord_row in orders:
+        period_end = ensure_utc(ord_row.period_end_at)
+        if period_end is not None and period_end <= ref_now:
+            continue
+        if ord_row.addon_code:
+            valid_codes.add(str(ord_row.addon_code))
+        if ord_row.runtime_addon_code:
+            valid_codes.add(str(ord_row.runtime_addon_code))
+    return valid_codes
+
+
+def is_addon_row_legitimately_active(
+    db: Session,
+    tenant: Tenant,
+    addon_code: str,
+    row: Optional[TenantAddon],
+    *,
+    mode: Optional[str] = None,
+    paid_order_codes: Optional[Set[str]] = None,
+    now: Optional[datetime] = None,
+) -> Tuple[bool, str]:
+    """Evaluasi ketat status aktif add-on termasuk penguncian flag lama ai_assistant di Paket BASIC."""
+    if addon_code == "core_erp":
+        return True, "Paket Utama aktif."
+
+    resolved_mode = normalize_business_mode(
+        mode if mode is not None else getattr(tenant, "business_mode", None)
+    )
+    if not is_addon_allowed_for_business_mode(resolved_mode, addon_code):
+        return (
+            False,
+            f"Add-On '{addon_code}' dinonaktifkan otomatis karena tidak sesuai dengan mode usaha vendor.",
+        )
+
+    if row is None or not bool(row.is_enabled):
+        return False, "Fitur ini perlu add-on aktif dulu sebelum dipakai."
+
+    ref_now = ensure_utc(now) or utcnow()
+    exp = ensure_utc(row.expires_at)
+    if exp is not None and exp <= ref_now:
+        return False, f"Masa aktif Add-On '{addon_code}' telah berakhir."
+
+    if addon_code == "ai_assistant" and is_basic_subscription_plan(
+        getattr(tenant, "subscription_plan", None)
+    ):
+        paid_codes = (
+            paid_order_codes
+            if paid_order_codes is not None
+            else _get_valid_paid_addon_order_codes(db, tenant.public_id, now=ref_now)
+        )
+        has_valid_expiry = exp is not None and exp > ref_now
+        if not (has_valid_expiry or addon_code in paid_codes):
+            return (
+                False,
+                "Asisten AI Petani & Catat Suara tidak aktif di Paket Basic. Fitur ini perlu add-on aktif dulu sebelum dipakai.",
+            )
+
+    return True, "Aktif."
 
 
 def _full_perm_dict(allow: bool = True) -> Dict[str, bool]:
@@ -169,18 +262,15 @@ def ensure_tenant_addons(db: Session, tenant: Tenant) -> List[TenantAddon]:
 
 
 def is_addon_enabled(db: Session, tenant_id: str, addon_code: str) -> Tuple[bool, str]:
-    """Cek apakah add-on aktif, belum kedaluwarsa, dan diizinkan oleh mode usaha tenant."""
+    """Cek apakah add-on aktif, belum kedaluwarsa, sah dibeli (untuk BASIC), & sesuai mode usaha."""
     if addon_code == "core_erp":
         return True, "Paket Utama aktif."
 
-    tenant_mode = db.execute(
-        select(Tenant.business_mode).where(Tenant.public_id == tenant_id)
+    tenant = db.execute(
+        select(Tenant).where(Tenant.public_id == tenant_id)
     ).scalar_one_or_none()
-    if not is_addon_allowed_for_business_mode(normalize_business_mode(tenant_mode), addon_code):
-        return (
-            False,
-            f"Add-On '{addon_code}' dinonaktifkan otomatis karena tidak sesuai dengan mode usaha vendor.",
-        )
+    if tenant is None:
+        return False, "Akun usaha tidak ditemukan."
 
     row = db.execute(
         select(TenantAddon).where(
@@ -188,15 +278,7 @@ def is_addon_enabled(db: Session, tenant_id: str, addon_code: str) -> Tuple[bool
             TenantAddon.addon_code == addon_code,
         )
     ).scalar_one_or_none()
-
-    if row is None or not row.is_enabled:
-        return False, f"Fitur ini membutuhkan Add-On '{addon_code}' yang aktif."
-
-    exp = ensure_utc(row.expires_at)
-    if exp is not None and exp <= utcnow():
-        return False, f"Masa aktif Add-On '{addon_code}' telah berakhir."
-
-    return True, "Aktif."
+    return is_addon_row_legitimately_active(db, tenant, addon_code, row)
 
 
 def get_active_addons_summary(
@@ -205,21 +287,26 @@ def get_active_addons_summary(
     *,
     branch_business_mode: Optional[str] = None,
 ) -> Tuple[List[str], int, List[TenantAddon]]:
-    """Kembalikan daftar kode add-on aktif serta batas maksimum cabang efektif."""
+    """Kembalikan daftar kode add-on aktif sah serta batas maksimum cabang efektif."""
     addons = ensure_tenant_addons(db, tenant)
     mode = resolve_effective_business_mode(
         getattr(tenant, "business_mode", None), branch_business_mode
     )
     now = utcnow()
+    paid_codes = _get_valid_paid_addon_order_codes(db, tenant.public_id, now=now)
     active_codes: List[str] = []
     effective_max_branches = 1
 
     for row in addons:
-        exp = ensure_utc(row.expires_at)
-        allowed_by_mode = is_addon_allowed_for_business_mode(mode, row.addon_code)
-        valid = allowed_by_mode and row.is_enabled and (exp is None or exp > now)
-        if row.addon_code == "core_erp":
-            valid = True
+        valid, _ = is_addon_row_legitimately_active(
+            db,
+            tenant,
+            row.addon_code,
+            row,
+            mode=mode,
+            paid_order_codes=paid_codes,
+            now=now,
+        )
         if valid:
             active_codes.append(row.addon_code)
             if row.addon_code == "multi_branch":
@@ -229,6 +316,130 @@ def get_active_addons_summary(
         effective_max_branches = max(effective_max_branches, int(tenant.max_branches or 1))
 
     return active_codes, effective_max_branches, addons
+
+
+def cleanup_legacy_basic_ai_flags(
+    db: Session,
+    *,
+    actor_user_id: Optional[int] = None,
+    ip_address: Optional[str] = None,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Matikan idempoten flag lama ai_assistant & ai_api_enabled pada tenant Paket BASIC tanpa order sah."""
+    now = utcnow()
+    removed_plan_features = 0
+    locked_tenant_ids: List[str] = []
+
+    basic_plan = db.execute(
+        select(SubscriptionPlan).where(SubscriptionPlan.plan_code == "BASIC")
+    ).scalar_one_or_none()
+    if basic_plan is not None:
+        bad_feats = (
+            db.execute(
+                select(SubscriptionPlanFeature).where(
+                    SubscriptionPlanFeature.plan_id == basic_plan.id,
+                    SubscriptionPlanFeature.addon_code == "ai_assistant",
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for feat in bad_feats:
+            removed_plan_features += 1
+            if not dry_run:
+                db.delete(feat)
+
+    fallback_admin_uid = actor_user_id
+    if fallback_admin_uid is None:
+        fallback_admin_uid = db.execute(
+            select(User.id).where(User.role == "superadmin", User.is_active.is_(True)).limit(1)
+        ).scalar_one_or_none()
+
+    tenants = db.execute(select(Tenant)).scalars().all()
+    for tenant in tenants:
+        if not is_basic_subscription_plan(getattr(tenant, "subscription_plan", None)):
+            continue
+
+        paid_codes = _get_valid_paid_addon_order_codes(db, tenant.public_id, now=now)
+        ai_row = db.execute(
+            select(TenantAddon).where(
+                TenantAddon.tenant_id == tenant.public_id,
+                TenantAddon.addon_code == "ai_assistant",
+            )
+        ).scalar_one_or_none()
+
+        ai_exp = ensure_utc(ai_row.expires_at) if ai_row is not None else None
+        has_valid_purchase = ("ai_assistant" in paid_codes) or (
+            ai_row is not None
+            and bool(ai_row.is_enabled)
+            and ai_exp is not None
+            and ai_exp > now
+        )
+        if has_valid_purchase:
+            continue
+
+        row_dirty = bool(
+            ai_row is not None
+            and (bool(ai_row.is_enabled) or ai_row.expires_at is not None or ai_row.started_at is not None)
+        )
+        tenant_flag_dirty = bool(getattr(tenant, "ai_api_enabled", False))
+        if not (row_dirty or tenant_flag_dirty):
+            continue
+
+        before_data = {
+            "subscription_plan": tenant.subscription_plan,
+            "tenant_ai_api_enabled": tenant_flag_dirty,
+            "addon_is_enabled": bool(ai_row.is_enabled) if ai_row is not None else False,
+            "addon_expires_at": ai_exp,
+        }
+        after_data = {
+            "subscription_plan": tenant.subscription_plan,
+            "tenant_ai_api_enabled": False,
+            "addon_is_enabled": False,
+            "addon_expires_at": None,
+        }
+        locked_tenant_ids.append(tenant.public_id)
+
+        if not dry_run:
+            if ai_row is not None:
+                ai_row.is_enabled = False
+                ai_row.started_at = None
+                ai_row.expires_at = None
+            if tenant_flag_dirty:
+                tenant.ai_api_enabled = False
+
+            audit_uid = fallback_admin_uid
+            if audit_uid is None:
+                audit_uid = db.execute(
+                    select(User.id)
+                    .where(User.tenant_id == tenant.public_id)
+                    .order_by(User.id.asc())
+                    .limit(1)
+                ).scalar_one_or_none()
+            if audit_uid is not None:
+                log_audit(
+                    db,
+                    user_id=int(audit_uid),
+                    tenant_id=tenant.public_id,
+                    action="BASIC_LEGACY_AI_FLAG_LOCK",
+                    entity_type="tenant_addon",
+                    entity_public_id=(
+                        f"{tenant.public_id}:ai_assistant" if ai_row is not None else tenant.public_id
+                    ),
+                    before_data=before_data,
+                    after_data=after_data,
+                    ip_address=ip_address,
+                )
+
+    if not dry_run and (removed_plan_features > 0 or locked_tenant_ids):
+        db.flush()
+
+    return {
+        "dry_run": dry_run,
+        "removed_basic_plan_features": removed_plan_features,
+        "locked_tenants_count": len(locked_tenant_ids),
+        "locked_tenant_ids": locked_tenant_ids,
+    }
 
 
 def create_role_with_preset(

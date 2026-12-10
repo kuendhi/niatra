@@ -31,7 +31,7 @@ from app.services.business_mode_service import (
     normalize_business_mode,
     resolve_effective_business_mode,
 )
-from app.services.entitlement_service import ensure_tenant_addons
+from app.services.entitlement_service import ensure_tenant_addons, get_active_addons_summary
 from app.services.package_catalog_service import ensure_default_packages_and_addons
 from app.services.rental_package_service import (
     RENTAL_DURATION_CATALOG,
@@ -363,12 +363,14 @@ def get_outlet_addon_store_catalog(
         db.flush()
     _ensure_addon_order_verification_columns(db)
     ensure_default_rental_rules(db)
-    addon_rows = ensure_tenant_addons(db, tenant)
-    row_by_code: Dict[str, TenantAddon] = {r.addon_code: r for r in addon_rows}
-
     branch, effective_mode = resolve_tenant_outlet_and_mode(
         db, tenant=tenant, branch_public_id=branch_public_id
     )
+    active_addon_codes, _, addon_rows = get_active_addons_summary(
+        db, tenant, branch_business_mode=getattr(branch, "business_mode", None)
+    )
+    row_by_code: Dict[str, TenantAddon] = {r.addon_code: r for r in addon_rows}
+    active_addon_set = set(active_addon_codes)
     ref_now = ensure_utc(now) or utcnow()
 
     catalog_rows = list(
@@ -391,17 +393,12 @@ def get_outlet_addon_store_catalog(
             continue
 
         runtime_row = row_by_code.get(target_code)
-        countdown = evaluate_addon_countdown(runtime_row, now=ref_now)
         is_effectively_active = bool(
-            relevant
-            and (
-                cat.is_core
-                or (
-                    runtime_row is not None
-                    and runtime_row.is_enabled
-                    and not countdown["is_expired"]
-                )
-            )
+            relevant and (cat.is_core or (target_code in active_addon_set))
+        )
+        countdown = evaluate_addon_countdown(
+            runtime_row if (is_effectively_active or cat.is_core) else None,
+            now=ref_now,
         )
         purchasable = bool(
             relevant and (not cat.is_core) and (cat.availability_status == "tersedia")
@@ -469,7 +466,7 @@ def get_outlet_addon_store_catalog(
                 "max_discount_amount": _q2(max_discount),
                 "summary": cat.summary,
                 "description": cat.description,
-                "is_enabled": bool(runtime_row.is_enabled) if runtime_row is not None else bool(cat.is_core),
+                "is_enabled": bool(cat.is_core or target_code in active_addon_set),
                 "is_effectively_active": is_effectively_active,
                 "started_at": countdown["started_at"],
                 "expires_at": countdown["expires_at"],

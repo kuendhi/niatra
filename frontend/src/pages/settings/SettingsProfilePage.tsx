@@ -28,7 +28,8 @@ const MARKETPLACE_PUBLIC_URL = 'https://nuhago.id/niatra/marketplace'
 
 export function SettingsProfilePage() {
   const { user, refreshUser } = useAuth()
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon } = useAccess()
+  const aiAddonActive = hasAddon('ai_assistant')
   const canViewSettings = canAccess('settings', 'view')
   const isOwner = user?.role === 'owner'
 
@@ -777,13 +778,28 @@ export function SettingsProfilePage() {
                     API Key disimpan aman &amp; terisolasi khusus farm Anda (maksimal 3x rekap/hari).
                   </p>
                 </div>
-                <Link
-                  to="/app/ai-recaps"
-                  className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[36px] items-center px-3 text-[11.5px] font-bold text-[#0A6EBD]"
-                >
-                  Buka Log Rekap AI &rarr;
-                </Link>
+                {aiAddonActive ? (
+                  <Link
+                    to="/app/ai-recaps"
+                    className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[36px] items-center px-3 text-[11.5px] font-bold text-[#0A6EBD]"
+                  >
+                    Buka Log Rekap AI &rarr;
+                  </Link>
+                ) : isOwner ? (
+                  <Link
+                    to="/app/settings/addons"
+                    className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] items-center px-3 text-[11.5px] font-bold"
+                  >
+                    Aktifkan Add-On AI
+                  </Link>
+                ) : null}
               </div>
+
+              {!aiAddonActive && (
+                <div className="rounded-[12px] border border-[#2EC5E6]/60 bg-[#EFF8FD] px-3 py-2 text-[11.5px] font-semibold text-[#063A5E]">
+                  Fitur ini perlu add-on aktif dulu sebelum dipakai. Anda tetap bisa menyimpan kunci API, lalu aktifkan Add-On Asisten AI Petani &amp; Catat Suara di menu Belanja Add-On.
+                </div>
+              )}
 
               {aiFeedback && (
                 <div
