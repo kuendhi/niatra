@@ -264,7 +264,12 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
     ...(canViewFinance
       ? [
           { to: '/app/finance/practical', label: 'Laporan Praktis', icon: <PracticalReportIcon /> },
-          { to: '/app/ai-recaps', label: 'Rekap AI', icon: <AiSparkIcon /> },
+          {
+            to: '/app/ai-recaps',
+            label: 'Rekap AI',
+            icon: <AiSparkIcon />,
+            addonCode: 'ai_assistant',
+          },
           {
             to: '/app/finance/analytics-report',
             label: 'Analitik Item & Pelanggan',

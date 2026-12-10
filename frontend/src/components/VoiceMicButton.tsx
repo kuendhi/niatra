@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useAccess } from '../utils/access'
 import {
   hasAndroidNativeSpeechBridge,
   requestDevicePermission,
@@ -182,6 +183,10 @@ export function VoiceMicButton({
   stopSignal = 0,
   restartSignal = 0,
 }: VoiceMicButtonProps) {
+  const { hasAddon } = useAccess()
+  const aiAddonActive = hasAddon('ai_assistant')
+  const isAddonLocked = !aiAddonActive
+  const effectiveDisabled = disabled || isAddonLocked
   const [isListening, setIsListening] = useState(false)
   const [interimText, setInterimText] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -467,7 +472,7 @@ export function VoiceMicButton({
   }, [teardownActiveEngines])
 
   const startListening = useCallback(async () => {
-    if (disabled || isListeningRef.current) return
+    if (effectiveDisabled || isListeningRef.current) return
     if (!isSupported) {
       setErrorMessage('Dikte suara belum didukung di browser ini. Gunakan Chrome atau aplikasi Android.')
       return
@@ -489,10 +494,10 @@ export function VoiceMicButton({
     userStoppedRef.current = false
     setIsListening(true)
     startSessionRef.current()
-  }, [disabled, isSupported])
+  }, [effectiveDisabled, isSupported])
 
   const handleToggle = async () => {
-    if (disabled) return
+    if (effectiveDisabled) return
     if (isListening) {
       stopListening(true)
       return
@@ -513,14 +518,14 @@ export function VoiceMicButton({
   }, [teardownActiveEngines])
 
   useEffect(() => {
-    if (disabled) return
+    if (effectiveDisabled) return
     if (autoStartSignal > 0 && autoStartSignal !== lastAutoStartSignalRef.current) {
       lastAutoStartSignalRef.current = autoStartSignal
       if (!isListeningRef.current) {
         void startListening()
       }
     }
-  }, [autoStartSignal, disabled, startListening])
+  }, [autoStartSignal, effectiveDisabled, startListening])
 
   useEffect(() => {
     if (stopSignal > 0 && stopSignal !== lastStopSignalRef.current) {
@@ -530,13 +535,13 @@ export function VoiceMicButton({
   }, [discardAndStopListening, stopSignal])
 
   useEffect(() => {
-    if (disabled) return
+    if (effectiveDisabled) return
     if (restartSignal > 0 && restartSignal !== lastRestartSignalRef.current) {
       lastRestartSignalRef.current = restartSignal
       discardAndStopListening()
       void startListening()
     }
-  }, [disabled, discardAndStopListening, restartSignal, startListening])
+  }, [discardAndStopListening, effectiveDisabled, restartSignal, startListening])
 
   return (
     <div className={`inline-flex flex-col gap-1.5 ${className}`}>
@@ -544,14 +549,16 @@ export function VoiceMicButton({
         type="button"
         data-testid={dataTestId}
         onClick={() => void handleToggle()}
-        disabled={disabled}
+        disabled={effectiveDisabled}
         aria-pressed={isListening}
         title={
-          !isSupported
-            ? 'Dikte suara butuh Chrome atau Aplikasi Android Niatra'
-            : isListening
-              ? 'Tekan untuk menghentikan mikrofon'
-              : 'Bicara untuk mengisi catatan otomatis'
+          isAddonLocked
+            ? 'Catat Suara membutuhkan Add-On Asisten AI Petani & Catat Suara (tidak termasuk Paket Basic).'
+            : !isSupported
+              ? 'Dikte suara butuh Chrome atau Aplikasi Android Niatra'
+              : isListening
+                ? 'Tekan untuk menghentikan mikrofon'
+                : 'Bicara untuk mengisi catatan otomatis'
         }
         className={`anim-bounce-btn inline-flex items-center justify-center gap-2 rounded-xl border font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
           hero
@@ -586,7 +593,17 @@ export function VoiceMicButton({
             <line x1="12" x2="12" y1="19" y2="22" />
           </svg>
         )}
-        <span>{isListening ? activeLabel : compact ? 'Suara' : label}</span>
+        <span>
+          {isListening
+            ? activeLabel
+            : isAddonLocked
+              ? compact
+                ? 'Suara (Add-On)'
+                : `${label} (Add-On)`
+              : compact
+                ? 'Suara'
+                : label}
+        </span>
       </button>
 
       {isListening ? (

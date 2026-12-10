@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.middlewares.auth_guard import require_permission
+from app.middlewares.auth_guard import require_addon, require_permission
 from app.models.ai_recap import AiDailyRecap
 from app.models.user import User
 from app.schemas.ai_recap_schema import (
@@ -43,6 +43,7 @@ def _wib_today() -> date:
 @router.get("/status", response_model=AiRecapStatusResponse)
 def get_ai_recap_status(
     recap_date: Optional[date] = Query(default=None),
+    _: User = Depends(require_addon("ai_assistant")),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> AiRecapStatusResponse:
@@ -90,6 +91,7 @@ def get_ai_recap_status(
 def create_ai_recap(
     request: Request,
     payload: Optional[AiRecapGenerateRequest] = None,
+    _: User = Depends(require_addon("ai_assistant")),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> AiRecapItemResponse:
@@ -116,6 +118,7 @@ def list_ai_recaps(
     recap_date: Optional[date] = Query(default=None),
     recap_type: Optional[AiRecapType] = Query(default=None),
     limit: int = Query(default=30, ge=1, le=90),
+    _: User = Depends(require_addon("ai_assistant")),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> AiRecapListResponse:
@@ -147,6 +150,7 @@ def list_ai_recaps(
 @router.get("/{public_id}", response_model=AiRecapItemResponse)
 def get_ai_recap_detail(
     public_id: str,
+    _: User = Depends(require_addon("ai_assistant")),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> AiRecapItemResponse:

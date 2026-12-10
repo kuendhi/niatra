@@ -668,8 +668,33 @@ export function DashboardPage() {
               loading={loadingStats && !summary}
             />
 
-            {/* Rekapitulasi Kegiatan Hari Ini (AI — Maks 3x/Hari) */}
-            <AiRecapDashboardCard />
+            {/* Rekapitulasi Kegiatan Hari Ini (AI — Add-On Mandiri, Non-Basic) */}
+            {hasAddon('ai_assistant') ? (
+              <AiRecapDashboardCard />
+            ) : user?.role === 'owner' ? (
+              <section
+                data-testid="dashboard-ai-recap-locked"
+                className="pond-card anim-panel-enter flex flex-col gap-2 border border-[#D6EBF7] bg-[#EFF8FD] p-3 lg:flex-row lg:items-center lg:justify-between lg:p-4"
+              >
+                <div className="min-w-0">
+                  <span className="inline-flex rounded-full bg-[#063A5E] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                    ADD-ON MANDIRI
+                  </span>
+                  <h2 className="mt-1 text-[14px] font-extrabold text-[#063A5E]">
+                    Asisten AI Petani &amp; Catat Suara
+                  </h2>
+                  <p className="pond-meta text-[#5B7A8C]">
+                    Tidak aktif otomatis di Paket Basic. Aktifkan Add-On ini secara mandiri untuk Rekap AI &amp; Catat Suara.
+                  </p>
+                </div>
+                <Link
+                  to="/app/settings/addons"
+                  className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center px-4 text-[12.5px] font-extrabold"
+                >
+                  Beli Add-On AI &amp; Suara
+                </Link>
+              </section>
+            ) : null}
 
             {/* Grafik Chart 7 Hari Terakhir & Komposisi Cash vs Piutang Hari Ini */}
             {loadingStats && !summary ? (

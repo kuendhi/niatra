@@ -60,8 +60,9 @@ function ChevronIcon({ open }: { open: boolean }) {
 }
 
 export function AiRecapLogPage() {
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon } = useAccess()
   const { isOnline } = useSyncStatus()
+  const aiAddonActive = hasAddon('ai_assistant')
   const canViewFinance = canAccess('finance_sak', 'view')
 
   const [groupFilter, setGroupFilter] = useState<LogGroupFilter>('all')
@@ -81,7 +82,7 @@ export function AiRecapLogPage() {
   const todayIso = useMemo(() => getLocalTodayIso(), [])
 
   const loadData = useCallback(async () => {
-    if (!canViewFinance) {
+    if (!aiAddonActive || !canViewFinance) {
       setLoading(false)
       return
     }
@@ -103,14 +104,14 @@ export function AiRecapLogPage() {
     } finally {
       setLoading(false)
     }
-  }, [canViewFinance, filterDate, groupFilter])
+  }, [aiAddonActive, canViewFinance, filterDate, groupFilter])
 
   useEffect(() => {
     void loadData()
   }, [loadData])
 
   useEffect(() => {
-    if (!canViewFinance) return
+    if (!aiAddonActive || !canViewFinance) return
     const handleReload = () => void loadData()
     const handleNetwork = (ev: Event) => {
       const detail = (ev as CustomEvent<{ online?: boolean }>).detail
@@ -122,7 +123,7 @@ export function AiRecapLogPage() {
       window.removeEventListener('online', handleReload)
       window.removeEventListener('niatra-network-change', handleNetwork)
     }
-  }, [canViewFinance, loadData])
+  }, [aiAddonActive, canViewFinance, loadData])
 
   const groupedDays = useMemo(() => {
     const map = new Map<string, AiRecapItemDto[]>()
@@ -201,7 +202,21 @@ export function AiRecapLogPage() {
 
   return (
     <AppShell title="Log Rekapitulasi AI" subtitle="Ringkas per Hari & Cetak A4">
-      {!canViewFinance ? (
+      {!aiAddonActive ? (
+        <div className="flex flex-col gap-3">
+          <AccessGuardNotice
+            badgeText="Add-On Diperlukan"
+            title="Asisten AI Tidak Aktif di Paket Basic"
+            message="Fitur Asisten AI Petani & Catat Suara tidak termasuk di Paket Basic. Aktifkan Add-On Asisten AI Petani & Catat Suara untuk memakai fitur ini."
+          />
+          <Link
+            to="/app/settings/addons"
+            className="pond-btn-primary inline-flex min-h-[44px] w-full items-center justify-center px-4 text-[13px] font-bold sm:w-auto"
+          >
+            Aktifkan Add-On AI &amp; Suara
+          </Link>
+        </div>
+      ) : !canViewFinance ? (
         <AccessGuardNotice
           badgeText="Akses Terbatas"
           title="Log Rekapitulasi AI Khusus Keuangan"

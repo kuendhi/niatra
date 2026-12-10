@@ -381,12 +381,14 @@ export function MobileBottomNavModal() {
         shortLabel: 'Keuangan',
         icon: <FinanceSvg />,
       })
-      items.push({
-        to: '/app/ai-recaps',
-        label: 'Rekap AI',
-        shortLabel: 'Rekap AI',
-        icon: <SparkSvg />,
-      })
+      if (hasAddon('ai_assistant')) {
+        items.push({
+          to: '/app/ai-recaps',
+          label: 'Rekap AI',
+          shortLabel: 'Rekap AI',
+          icon: <SparkSvg />,
+        })
+      }
       items.push({
         to: '/app/finance/analytics-report',
         label: 'Analitik Item & Pelanggan',
@@ -468,7 +470,9 @@ export function MobileBottomNavModal() {
     if (canViewFinance) {
       items.push({ to: '/app/finance/practical', label: 'Laporan Praktis', icon: <PracticalReportSvg /> })
       items.push({ to: '/app/finance/cash-flow', label: 'Arus Kas', icon: <WalletSvg /> })
-      items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
+      if (hasAddon('ai_assistant')) {
+        items.push({ to: '/app/ai-recaps', label: 'Rekap AI', icon: <SparkSvg /> })
+      }
       items.push({
         to: '/app/finance/analytics-report',
         label: 'Analitik Usaha',

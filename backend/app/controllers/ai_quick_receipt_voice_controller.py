@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.controllers.invoice_controller import _require_invoice_permission
 from app.core.database import get_db
+from app.middlewares.auth_guard import require_addon
 from app.middlewares.security import limiter
 from app.models.user import User
 from app.schemas.ai_quick_receipt_voice_schema import (
@@ -26,6 +27,7 @@ router = APIRouter(
 @router.get("/status", response_model=VoiceQuickReceiptStatusResponse)
 def read_voice_quick_receipt_status(
     branch_public_id: Optional[str] = Query(default=None, max_length=36),
+    _: User = Depends(require_addon("ai_assistant")),
     current_user: User = Depends(_require_invoice_permission("create_edit")),
     db: Session = Depends(get_db),
 ) -> VoiceQuickReceiptStatusResponse:
@@ -42,6 +44,7 @@ def read_voice_quick_receipt_status(
 def submit_voice_quick_receipt_turn(
     payload: VoiceQuickReceiptAgentRequest,
     request: Request,
+    _: User = Depends(require_addon("ai_assistant")),
     current_user: User = Depends(_require_invoice_permission("create_edit")),
     db: Session = Depends(get_db),
 ) -> VoiceQuickReceiptAgentResponse:

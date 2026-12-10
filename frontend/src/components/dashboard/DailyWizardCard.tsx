@@ -85,7 +85,8 @@ interface DailyWizardCardProps {
 
 export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
   const { user } = useAuth()
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon } = useAccess()
+  const aiAddonActive = hasAddon('ai_assistant')
   const canSale = canAccess('pos', 'create_edit')
   const canFinance = canAccess('finance_sak', 'create_edit')
   const [voiceModalOpen, setVoiceModalOpen] = useState(false)
@@ -103,6 +104,15 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
   const [expenseStatusChecked, setExpenseStatusChecked] = useState(false)
 
   useEffect(() => {
+    if (!aiAddonActive) {
+      setPrecheckedAiStatus(null)
+      setPrecheckedIncomeAiStatus(null)
+      setPrecheckedExpenseAiStatus(null)
+      setSaleStatusChecked(true)
+      setIncomeStatusChecked(true)
+      setExpenseStatusChecked(true)
+      return
+    }
     let active = true
     if (canSale) {
       setSaleStatusChecked(false)
@@ -144,12 +154,12 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
     return () => {
       active = false
     }
-  }, [canFinance, canSale, user?.branch_id])
+  }, [aiAddonActive, canFinance, canSale, user?.branch_id])
 
   const canOpenAiSettings = user?.role === 'owner' || canAccess('settings', 'view')
-  const isSaleMicReady = Boolean(precheckedAiStatus?.is_connected)
-  const isIncomeMicReady = Boolean(precheckedIncomeAiStatus?.is_connected)
-  const isExpenseMicReady = Boolean(precheckedExpenseAiStatus?.is_connected)
+  const isSaleMicReady = aiAddonActive && Boolean(precheckedAiStatus?.is_connected)
+  const isIncomeMicReady = aiAddonActive && Boolean(precheckedIncomeAiStatus?.is_connected)
+  const isExpenseMicReady = aiAddonActive && Boolean(precheckedExpenseAiStatus?.is_connected)
   const showSaleMicHint = saleStatusChecked && !isSaleMicReady
   const showIncomeMicHint = incomeStatusChecked && !isIncomeMicReady
   const showExpenseMicHint = expenseStatusChecked && !isExpenseMicReady
@@ -250,18 +260,22 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
               <CircularRedMicButton
                 disabled={!isSaleMicReady}
                 onClick={() => {
-                  if (isSaleMicReady) setVoiceModalOpen(true)
+                  if (aiAddonActive && isSaleMicReady) setVoiceModalOpen(true)
                 }}
                 testId="wizard-btn-voice-sale"
                 ariaLabel={
                   isSaleMicReady
                     ? 'Catat Penjualan Pakai Suara AI (MIC)'
-                    : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
+                    : !aiAddonActive
+                      ? 'Catat Suara nonaktif di Paket Basic — perlu Add-On AI & Suara'
+                      : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
                 }
                 title={
                   isSaleMicReady
                     ? 'Catat penjualan pakai suara AI'
-                    : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
+                    : !aiAddonActive
+                      ? 'Fitur Catat Suara butuh Add-On AI & Suara (tidak termasuk Paket Basic).'
+                      : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
                 }
               />
             </div>
@@ -270,18 +284,34 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
                 data-testid="wizard-sale-mic-api-hint"
                 className="mt-1.5 text-right text-[11px] font-semibold leading-snug text-[#5B7A8C]"
               >
-                Isi kunci API dulu{' '}
-                {canOpenAiSettings ? (
-                  <Link
-                    to="/app/settings/integrations/ai"
-                    className="font-bold text-[#0A6EBD] underline"
-                  >
-                    di pengaturan
-                  </Link>
+                {!aiAddonActive ? (
+                  <>
+                    Catat Suara butuh Add-On AI &amp; Suara{' '}
+                    {user?.role === 'owner' ? (
+                      <Link to="/app/settings/addons" className="font-bold text-[#0A6EBD] underline">
+                        (Aktifkan)
+                      </Link>
+                    ) : (
+                      <span>(hubungi pemilik)</span>
+                    )}
+                    .
+                  </>
                 ) : (
-                  <span>di pengaturan</span>
-                )}{' '}
-                agar mic ini bisa dipakai.
+                  <>
+                    Isi kunci API dulu{' '}
+                    {canOpenAiSettings ? (
+                      <Link
+                        to="/app/settings/integrations/ai"
+                        className="font-bold text-[#0A6EBD] underline"
+                      >
+                        di pengaturan
+                      </Link>
+                    ) : (
+                      <span>di pengaturan</span>
+                    )}{' '}
+                    agar mic ini bisa dipakai.
+                  </>
+                )}
               </p>
             )}
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
@@ -324,18 +354,22 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
               <CircularRedMicButton
                 disabled={!isIncomeMicReady}
                 onClick={() => {
-                  if (isIncomeMicReady) setVoiceIncomeModalOpen(true)
+                  if (aiAddonActive && isIncomeMicReady) setVoiceIncomeModalOpen(true)
                 }}
                 testId="wizard-btn-voice-income"
                 ariaLabel={
                   isIncomeMicReady
                     ? 'Catat Pemasukan Pakai Suara AI (MIC)'
-                    : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
+                    : !aiAddonActive
+                      ? 'Catat Suara nonaktif di Paket Basic — perlu Add-On AI & Suara'
+                      : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
                 }
                 title={
                   isIncomeMicReady
                     ? 'Catat pemasukan pakai suara AI'
-                    : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
+                    : !aiAddonActive
+                      ? 'Fitur Catat Suara butuh Add-On AI & Suara (tidak termasuk Paket Basic).'
+                      : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
                 }
               />
             </div>
@@ -344,18 +378,34 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
                 data-testid="wizard-income-mic-api-hint"
                 className="mt-1.5 text-right text-[11px] font-semibold leading-snug text-[#5B7A8C]"
               >
-                Isi kunci API dulu{' '}
-                {canOpenAiSettings ? (
-                  <Link
-                    to="/app/settings/integrations/ai"
-                    className="font-bold text-[#0A6EBD] underline"
-                  >
-                    di pengaturan
-                  </Link>
+                {!aiAddonActive ? (
+                  <>
+                    Catat Suara butuh Add-On AI &amp; Suara{' '}
+                    {user?.role === 'owner' ? (
+                      <Link to="/app/settings/addons" className="font-bold text-[#0A6EBD] underline">
+                        (Aktifkan)
+                      </Link>
+                    ) : (
+                      <span>(hubungi pemilik)</span>
+                    )}
+                    .
+                  </>
                 ) : (
-                  <span>di pengaturan</span>
-                )}{' '}
-                agar mic ini bisa dipakai.
+                  <>
+                    Isi kunci API dulu{' '}
+                    {canOpenAiSettings ? (
+                      <Link
+                        to="/app/settings/integrations/ai"
+                        className="font-bold text-[#0A6EBD] underline"
+                      >
+                        di pengaturan
+                      </Link>
+                    ) : (
+                      <span>di pengaturan</span>
+                    )}{' '}
+                    agar mic ini bisa dipakai.
+                  </>
+                )}
               </p>
             )}
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">
@@ -398,18 +448,22 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
               <CircularRedMicButton
                 disabled={!isExpenseMicReady}
                 onClick={() => {
-                  if (isExpenseMicReady) setVoiceExpenseModalOpen(true)
+                  if (aiAddonActive && isExpenseMicReady) setVoiceExpenseModalOpen(true)
                 }}
                 testId="wizard-btn-voice-expense"
                 ariaLabel={
                   isExpenseMicReady
                     ? 'Catat Pengeluaran Pakai Suara AI (MIC)'
-                    : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
+                    : !aiAddonActive
+                      ? 'Catat Suara nonaktif di Paket Basic — perlu Add-On AI & Suara'
+                      : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
                 }
                 title={
                   isExpenseMicReady
                     ? 'Catat pengeluaran pakai suara AI'
-                    : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
+                    : !aiAddonActive
+                      ? 'Fitur Catat Suara butuh Add-On AI & Suara (tidak termasuk Paket Basic).'
+                      : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
                 }
               />
             </div>
@@ -418,18 +472,34 @@ export function DailyWizardCard({ onSaleRecorded }: DailyWizardCardProps = {}) {
                 data-testid="wizard-expense-mic-api-hint"
                 className="mt-1.5 text-right text-[11px] font-semibold leading-snug text-[#5B7A8C]"
               >
-                Isi kunci API dulu{' '}
-                {canOpenAiSettings ? (
-                  <Link
-                    to="/app/settings/integrations/ai"
-                    className="font-bold text-[#0A6EBD] underline"
-                  >
-                    di pengaturan
-                  </Link>
+                {!aiAddonActive ? (
+                  <>
+                    Catat Suara butuh Add-On AI &amp; Suara{' '}
+                    {user?.role === 'owner' ? (
+                      <Link to="/app/settings/addons" className="font-bold text-[#0A6EBD] underline">
+                        (Aktifkan)
+                      </Link>
+                    ) : (
+                      <span>(hubungi pemilik)</span>
+                    )}
+                    .
+                  </>
                 ) : (
-                  <span>di pengaturan</span>
-                )}{' '}
-                agar mic ini bisa dipakai.
+                  <>
+                    Isi kunci API dulu{' '}
+                    {canOpenAiSettings ? (
+                      <Link
+                        to="/app/settings/integrations/ai"
+                        className="font-bold text-[#0A6EBD] underline"
+                      >
+                        di pengaturan
+                      </Link>
+                    ) : (
+                      <span>di pengaturan</span>
+                    )}{' '}
+                    agar mic ini bisa dipakai.
+                  </>
+                )}
               </p>
             )}
             <div className="mt-1.5 flex items-center justify-between border-t border-[#EAF4FA] pt-1.5">

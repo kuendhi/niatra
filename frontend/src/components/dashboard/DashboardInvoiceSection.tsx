@@ -195,7 +195,8 @@ export function DashboardInvoiceSection({
 }: DashboardInvoiceSectionProps) {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon } = useAccess()
+  const aiAddonActive = hasAddon('ai_assistant')
   const canViewInvoices = canAccess('pos', 'view') || canAccess('finance_sak', 'view')
   const canCreateInvoices =
     canAccess('pos', 'create_edit') || canAccess('finance_sak', 'create_edit')
@@ -245,6 +246,11 @@ export function DashboardInvoiceSection({
 
   useEffect(() => {
     if (!canCreateInvoices) return
+    if (!aiAddonActive) {
+      setPrecheckedQuickReceiptAiStatus(null)
+      setQuickReceiptStatusChecked(true)
+      return
+    }
     let active = true
     setQuickReceiptStatusChecked(false)
     void getVoiceQuickReceiptStatus(user?.branch_id)
@@ -260,10 +266,11 @@ export function DashboardInvoiceSection({
     return () => {
       active = false
     }
-  }, [canCreateInvoices, user?.branch_id])
+  }, [aiAddonActive, canCreateInvoices, user?.branch_id])
 
   const canOpenAiSettings = user?.role === 'owner' || canAccess('settings', 'view')
-  const isQuickReceiptMicReady = Boolean(precheckedQuickReceiptAiStatus?.is_connected)
+  const isQuickReceiptMicReady =
+    aiAddonActive && Boolean(precheckedQuickReceiptAiStatus?.is_connected)
   const showQuickReceiptMicHint = quickReceiptStatusChecked && !isQuickReceiptMicReady
 
   const triggeredRef = useRef(false)
@@ -534,7 +541,7 @@ export function DashboardInvoiceSection({
               <CircularRedMicButton
                 disabled={!isQuickReceiptMicReady}
                 onClick={() => {
-                  if (!isQuickReceiptMicReady) return
+                  if (!aiAddonActive || !isQuickReceiptMicReady) return
                   setQuickPayOpen(false)
                   setWizardOpen(false)
                   setVoiceQuickReceiptOpen(true)
@@ -543,12 +550,16 @@ export function DashboardInvoiceSection({
                 ariaLabel={
                   isQuickReceiptMicReady
                     ? 'Buat Kuitansi Cepat Pakai Suara AI (MIC)'
-                    : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
+                    : !aiAddonActive
+                      ? 'Catat Suara nonaktif di Paket Basic — perlu Add-On AI & Suara'
+                      : 'Mic suara nonaktif — isi kunci API dulu di pengaturan'
                 }
                 title={
                   isQuickReceiptMicReady
                     ? 'Buat kuitansi cepat pakai suara AI'
-                    : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
+                    : !aiAddonActive
+                      ? 'Fitur Catat Suara butuh Add-On AI & Suara (tidak termasuk Paket Basic).'
+                      : 'Isi kunci API dulu di pengaturan agar mic ini bisa dipakai.'
                 }
               />
             </div>
@@ -560,18 +571,34 @@ export function DashboardInvoiceSection({
             data-testid="dashboard-quick-receipt-mic-api-hint"
             className="w-full text-right text-[11px] font-semibold leading-snug text-[#5B7A8C]"
           >
-            Isi kunci API dulu{' '}
-            {canOpenAiSettings ? (
-              <Link
-                to="/app/settings/integrations/ai"
-                className="font-bold text-[#0A6EBD] underline"
-              >
-                di pengaturan
-              </Link>
+            {!aiAddonActive ? (
+              <>
+                Catat Suara butuh Add-On AI &amp; Suara{' '}
+                {user?.role === 'owner' ? (
+                  <Link to="/app/settings/addons" className="font-bold text-[#0A6EBD] underline">
+                    (Aktifkan)
+                  </Link>
+                ) : (
+                  <span>(hubungi pemilik)</span>
+                )}
+                .
+              </>
             ) : (
-              <span>di pengaturan</span>
-            )}{' '}
-            agar mic ini bisa dipakai.
+              <>
+                Isi kunci API dulu{' '}
+                {canOpenAiSettings ? (
+                  <Link
+                    to="/app/settings/integrations/ai"
+                    className="font-bold text-[#0A6EBD] underline"
+                  >
+                    di pengaturan
+                  </Link>
+                ) : (
+                  <span>di pengaturan</span>
+                )}{' '}
+                agar mic ini bisa dipakai.
+              </>
+            )}
           </p>
         )}
 

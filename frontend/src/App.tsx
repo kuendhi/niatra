@@ -282,7 +282,15 @@ export function App() {
           <Route
             path="/app/ai-recaps"
             element={
-              <ProtectedRoute allowedRoles={['owner', 'branch_admin', 'staff']}>
+              <ProtectedRoute
+                allowedRoles={['owner', 'branch_admin', 'staff']}
+                requiredAddon="ai_assistant"
+                addonGuardShellTitle="Rekapitulasi AI"
+                addonGuardTitle="Asisten AI Tidak Aktif di Paket Basic"
+                addonGuardMessage="Fitur Asisten AI Petani & Catat Suara tidak termasuk di Paket Basic. Aktifkan Add-On Asisten AI Petani & Catat Suara untuk memakai fitur ini."
+                addonFallbackTo="/app"
+                addonFallbackLabel="Kembali ke Beranda"
+              >
                 <AiRecapLogPage />
               </ProtectedRoute>
             }

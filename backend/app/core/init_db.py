@@ -1310,7 +1310,84 @@ def run_migrations() -> None:
     _ensure_phase100c_proposal_pdf_template_column()
     _ensure_phase103_addon_order_verification_columns()
     _ensure_phase108_sales_return_bucket_columns()
+    _ensure_phase116_disable_ai_for_basic_plan()
     _ensure_all_tenants_coa()
+
+
+def _ensure_phase116_disable_ai_for_basic_plan() -> None:
+    """Pastikan paket & akun BASIC tanpa pembelian add-on mandiri tidak menyalakan ai_assistant."""
+    inspector = inspect(engine)
+    if not inspector.has_table("tenants") or not inspector.has_table("tenant_addons"):
+        return
+    with SessionLocal() as db:
+        changed = False
+        if inspector.has_table("subscription_plans") and inspector.has_table(
+            "subscription_plan_features"
+        ):
+            basic_plan = db.execute(
+                select(SubscriptionPlan).where(SubscriptionPlan.plan_code == "BASIC")
+            ).scalar_one_or_none()
+            if basic_plan is not None:
+                bad_feats = (
+                    db.execute(
+                        select(SubscriptionPlanFeature).where(
+                            SubscriptionPlanFeature.plan_id == basic_plan.id,
+                            SubscriptionPlanFeature.addon_code == "ai_assistant",
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for feat in bad_feats:
+                    db.delete(feat)
+                    changed = True
+
+        paid_ai_tenants = set()
+        if inspector.has_table("addon_purchase_orders"):
+            paid_rows = (
+                db.execute(
+                    select(AddonPurchaseOrder.tenant_id).where(
+                        AddonPurchaseOrder.addon_code == "ai_assistant",
+                        AddonPurchaseOrder.payment_status.in_(("paid", "active")),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            paid_ai_tenants = set(paid_rows)
+
+        basic_tenants = (
+            db.execute(
+                select(Tenant).where(
+                    Tenant.subscription_plan.in_(
+                        ("BASIC", "basic", "STARTER", "starter", "PAKET_BASIC", "CORE")
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        basic_ids = [t.public_id for t in basic_tenants]
+        if basic_ids:
+            ai_rows = (
+                db.execute(
+                    select(TenantAddon).where(
+                        TenantAddon.tenant_id.in_(basic_ids),
+                        TenantAddon.addon_code == "ai_assistant",
+                        TenantAddon.is_enabled.is_(True),
+                        TenantAddon.expires_at.is_(None),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for row in ai_rows:
+                if row.tenant_id not in paid_ai_tenants:
+                    row.is_enabled = False
+                    changed = True
+
+        if changed:
+            db.commit()
 
 
 def _migrate_universal_receipt_footer_defaults(db: Session) -> None:
