@@ -535,6 +535,7 @@ export interface AddonDurationOption {
   label: string
   duration_days: number
   unit_monthly_price: string | number
+  effective_monthly_price?: string | number
   list_price: string | number
   discount_amount: string | number
   final_price: string | number
@@ -552,6 +553,9 @@ export interface AddonStoreItem {
   is_relevant_for_mode: boolean
   purchasable: boolean
   monthly_price: string | number
+  lowest_monthly_price?: string | number
+  lowest_monthly_duration_label?: string
+  max_discount_amount?: string | number
   summary: string
   description: string
   is_enabled: boolean

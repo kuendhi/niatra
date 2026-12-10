@@ -18,8 +18,10 @@ interface NavItem {
   label: string
   icon: ReactNode
   moduleCode?: string
-  addonCode?: string
+    addonCode?: string
   businessModuleKey?: BusinessModeModuleKey
+  highlighted?: boolean
+  badgeText?: string
 }
 
 interface AppShellProps {
@@ -297,6 +299,17 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
       businessModuleKey: 'ponds',
     },
     { to: '/app/settings', label: 'Pengaturan', icon: <SettingsIcon />, moduleCode: 'settings' },
+    ...(isOwner
+      ? [
+          {
+            to: '/app/settings/addons',
+            label: 'Belanja Add-On',
+            icon: <PackageLayersIcon />,
+            highlighted: true,
+            badgeText: 'Hemat',
+          },
+        ]
+      : []),
     { to: '/app/account', label: 'Akun Saya', icon: <AccountIcon /> },
   ]
 
@@ -547,7 +560,8 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                     !location.pathname.startsWith('/app/finance/analytics-report') &&
                     !location.pathname.startsWith('/app/finance/practical'))
                 : item.to === '/app/settings'
-                  ? location.pathname.startsWith('/app/settings')
+                  ? location.pathname.startsWith('/app/settings') &&
+                    !location.pathname.startsWith('/app/settings/addons')
                   : item.to === '/app'
                     ? location.pathname === '/app' || location.pathname === '/app/dashboard'
                     : item.to === '/app/customers'
@@ -566,11 +580,18 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                 className={`anim-bounce-btn flex min-h-[44px] min-w-[60px] flex-1 shrink-0 flex-col items-center justify-center gap-0.5 px-1 text-[9.5px] leading-none lg:min-w-0 lg:flex-none lg:flex-row lg:justify-start lg:gap-2.5 lg:rounded-[12px] lg:px-3.5 lg:py-2 lg:text-[13.5px] ${
                   isActive
                     ? 'border-t-[3px] border-[var(--blue-pond)] bg-[var(--aqua-soft)] font-bold text-[var(--blue-pond)] lg:border-t-0 lg:border-l-4'
-                    : 'border-t-[3px] border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)] lg:border-t-0 lg:border-l-4 lg:border-l-transparent'
+                    : item.highlighted
+                      ? 'niatra-addon-cta border-t-[3px] border-[#2EC5E6] font-extrabold text-[#063A5E] ring-1 ring-[#2EC5E6]/50 hover:text-[#0A6EBD] lg:border lg:border-[#2EC5E6]/70 lg:border-l-4 lg:border-l-[#0A6EBD]'
+                      : 'border-t-[3px] border-transparent font-medium text-[var(--text-muted)] hover:bg-[var(--blue-water-bg-2)] hover:text-[var(--blue-navy-text)] lg:border-t-0 lg:border-l-4 lg:border-l-transparent'
                 }`}
               >
                 {item.icon}
                 <span className="truncate">{item.label}</span>
+                {item.badgeText && (
+                  <span className="ml-auto hidden rounded-full bg-[#0A6EBD] px-2 py-0.5 text-[10px] font-extrabold text-white lg:inline-block">
+                    {item.badgeText}
+                  </span>
+                )}
               </Link>
             )
           })}

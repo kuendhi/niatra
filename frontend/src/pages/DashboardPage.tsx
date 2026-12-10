@@ -238,6 +238,19 @@ export function DashboardPage() {
                   </Link>
                 </>
               )}
+
+              {user?.role === 'owner' && (
+                <Link
+                  to="/app/settings/addons"
+                  data-testid="dashboard-addon-marketplace-cta"
+                  className="niatra-addon-cta anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[#2EC5E6] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:brightness-95"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[#0A6EBD]" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 7h12l-1 13H7L6 7Zm3 0a3 3 0 0 1 6 0" />
+                  </svg>
+                  <span>Belanja Add-On</span>
+                </Link>
+              )}
             </div>
           </div>
         </section>

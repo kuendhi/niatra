@@ -195,26 +195,46 @@ def _find_addon_pricing_rule(
     tenant_id: str,
     addon_code: str,
     duration_code: str,
+    duration_days: Optional[int] = None,
 ) -> Optional[RentalPricingRule]:
-    rows = (
-        db.execute(
-            select(RentalPricingRule).where(
-                RentalPricingRule.scope_type == "addon",
-                RentalPricingRule.scope_target == addon_code,
-                RentalPricingRule.duration_code == duration_code,
-                RentalPricingRule.is_active.is_(True),
-                (RentalPricingRule.tenant_id == tenant_id) | (RentalPricingRule.tenant_id.is_(None)),
-            )
-        )
-        .scalars()
-        .all()
+    stmt = select(RentalPricingRule).where(
+        RentalPricingRule.scope_type == "addon",
+        RentalPricingRule.scope_target == addon_code,
+        RentalPricingRule.duration_code == duration_code,
+        RentalPricingRule.is_active.is_(True),
+        (RentalPricingRule.tenant_id == tenant_id) | (RentalPricingRule.tenant_id.is_(None)),
     )
+    if duration_code == "custom" and duration_days is not None:
+        stmt = stmt.where(RentalPricingRule.duration_days == int(duration_days))
+    rows = db.execute(stmt.order_by(RentalPricingRule.id.desc())).scalars().all()
     if not rows:
         return None
     for row in rows:
         if row.tenant_id == tenant_id:
             return row
     return rows[0]
+
+
+def compute_effective_monthly_price(
+    final_price: Decimal,
+    duration_code: str,
+    duration_days: int,
+) -> Decimal:
+    """Hitung harga efektif per bulan presisi Decimal(18,2) dengan ROUND_HALF_UP."""
+    safe_final = _q2(final_price)
+    if safe_final <= ZERO_MONEY:
+        return ZERO_MONEY
+    months_divisor_map: Dict[str, Decimal] = {
+        "1_month": Decimal("1"),
+        "3_months": Decimal("3"),
+        "6_months": Decimal("6"),
+        "1_year": Decimal("12"),
+    }
+    divisor = months_divisor_map.get(duration_code)
+    if divisor is not None:
+        return _q2(safe_final / divisor)
+    safe_days = max(1, int(duration_days or 30))
+    return _q2((safe_final * Decimal("30")) / Decimal(safe_days))
 
 
 def compute_addon_price_for_duration(
@@ -245,6 +265,7 @@ def compute_addon_price_for_duration(
         tenant_id=tenant.public_id,
         addon_code=addon_item.addon_code,
         duration_code=norm_dur,
+        duration_days=norm_days,
     )
     if rule is not None and (norm_dur != "custom" or int(rule.duration_days) == norm_days):
         final_price = _q2(rule.price_amount)
@@ -258,18 +279,26 @@ def compute_addon_price_for_duration(
     discount_amount = (
         _q2(list_price - final_price) if list_price > final_price else ZERO_MONEY
     )
+    effective_monthly_price = compute_effective_monthly_price(
+        final_price, norm_dur, norm_days
+    )
 
     label_map = {d["duration_code"]: str(d["label"]) for d in RENTAL_DURATION_CATALOG}
-    label = (
-        f"{norm_days} Hari"
-        if norm_dur == "custom"
-        else label_map.get(norm_dur, f"{norm_days} Hari")
-    )
+    if norm_dur == "custom":
+        custom_rule_title = (rule.rule_name or "").strip() if rule is not None else ""
+        label = (
+            custom_rule_title
+            if custom_rule_title and len(custom_rule_title) <= 36
+            else f"Paket {norm_days} Hari"
+        )
+    else:
+        label = label_map.get(norm_dur, f"{norm_days} Hari")
     return {
         "duration_code": norm_dur,
         "label": label,
         "duration_days": norm_days,
         "unit_monthly_price": monthly_base,
+        "effective_monthly_price": effective_monthly_price,
         "list_price": list_price,
         "discount_amount": discount_amount,
         "final_price": final_price,
@@ -378,16 +407,51 @@ def get_outlet_addon_store_catalog(
             relevant and (not cat.is_core) and (cat.availability_status == "tersedia")
         )
 
+        custom_addon_rules = (
+            db.execute(
+                select(RentalPricingRule)
+                .where(
+                    RentalPricingRule.scope_type == "addon",
+                    RentalPricingRule.scope_target == cat.addon_code,
+                    RentalPricingRule.duration_code == "custom",
+                    RentalPricingRule.is_active.is_(True),
+                    (RentalPricingRule.tenant_id == tenant.public_id)
+                    | (RentalPricingRule.tenant_id.is_(None)),
+                )
+                .order_by(RentalPricingRule.duration_days.asc(), RentalPricingRule.id.desc())
+            )
+            .scalars()
+            .all()
+        )
+        duration_pairs: List[Tuple[str, int]] = [
+            (str(dur["duration_code"]), int(dur["days"]))
+            for dur in STANDARD_ADDON_DURATIONS
+        ]
+        seen_pairs = set(duration_pairs)
+        for c_rule in custom_addon_rules:
+            pair = (str(c_rule.duration_code), max(1, int(c_rule.duration_days or 30)))
+            if pair not in seen_pairs:
+                seen_pairs.add(pair)
+                duration_pairs.append(pair)
+
         duration_options = [
             compute_addon_price_for_duration(
                 db,
                 tenant=tenant,
                 addon_item=cat,
-                duration_code=str(dur["duration_code"]),
-                duration_days=int(dur["days"]),
+                duration_code=dur_code,
+                duration_days=dur_days,
             )
-            for dur in STANDARD_ADDON_DURATIONS
+            for dur_code, dur_days in duration_pairs
         ]
+        cheapest_opt = min(
+            duration_options,
+            key=lambda opt: Decimal(str(opt["effective_monthly_price"])),
+        )
+        max_discount = max(
+            (Decimal(str(opt["discount_amount"])) for opt in duration_options),
+            default=ZERO_MONEY,
+        )
 
         items.append(
             {
@@ -400,6 +464,9 @@ def get_outlet_addon_store_catalog(
                 "is_relevant_for_mode": relevant,
                 "purchasable": purchasable,
                 "monthly_price": _q2(cat.monthly_price),
+                "lowest_monthly_price": _q2(cheapest_opt["effective_monthly_price"]),
+                "lowest_monthly_duration_label": str(cheapest_opt["label"]),
+                "max_discount_amount": _q2(max_discount),
                 "summary": cat.summary,
                 "description": cat.description,
                 "is_enabled": bool(runtime_row.is_enabled) if runtime_row is not None else bool(cat.is_core),

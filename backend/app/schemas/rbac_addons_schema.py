@@ -271,6 +271,7 @@ class AddonDurationOptionResponse(BaseModel):
     label: str
     duration_days: int
     unit_monthly_price: Decimal
+    effective_monthly_price: Decimal = Decimal("0.00")
     list_price: Decimal
     discount_amount: Decimal
     final_price: Decimal
@@ -288,6 +289,9 @@ class AddonStoreItemResponse(BaseModel):
     is_relevant_for_mode: bool
     purchasable: bool
     monthly_price: Decimal
+    lowest_monthly_price: Decimal = Decimal("0.00")
+    lowest_monthly_duration_label: str = ""
+    max_discount_amount: Decimal = Decimal("0.00")
     summary: str
     description: str
     is_enabled: bool

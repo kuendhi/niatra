@@ -13,6 +13,7 @@ interface MobileMenuItem {
   label: string
   shortLabel?: string
   icon: ReactNode
+  highlighted?: boolean
 }
 
 function IconSvg({ children }: { children: ReactNode }) {
@@ -509,6 +510,14 @@ export function MobileBottomNavModal() {
     if (canViewSettings) {
       items.push({ to: '/app/settings', label: 'Pengaturan', icon: <SettingsSvg /> })
     }
+    if (user?.role === 'owner') {
+      items.push({
+        to: '/app/settings/addons',
+        label: 'Belanja Add-On',
+        icon: <StoreSvg />,
+        highlighted: true,
+      })
+    }
 
     if (isHybrid || pendingCount > 0) {
       items.push({ to: '/app/sync-queue', label: 'Sinkron HP', icon: <CloudSvg /> })
@@ -528,6 +537,7 @@ export function MobileBottomNavModal() {
     isSuperAdmin,
     modeLabels,
     pendingCount,
+    user?.role,
   ])
 
   return (
@@ -578,11 +588,19 @@ export function MobileBottomNavModal() {
                 to={item.to}
                 tabIndex={menuOpen ? 0 : -1}
                 onClick={() => setMenuOpen(false)}
-                className="anim-bounce-card flex min-h-[68px] flex-col items-center justify-start rounded-[12px] py-1.5 hover:bg-[#EFF8FD]"
+                className={`anim-bounce-card flex min-h-[68px] flex-col items-center justify-start rounded-[12px] py-1.5 ${
+                  item.highlighted
+                    ? 'niatra-addon-cta border border-[#2EC5E6]/80 ring-1 ring-[#0A6EBD]/20'
+                    : 'hover:bg-[#EFF8FD]'
+                }`}
               >
                 <span
                   className={`mx-auto flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-xl transition ${
-                    active ? 'bg-[#0A6EBD] text-white' : 'bg-[#E6F4FB] text-[#0A6EBD]'
+                    active
+                      ? 'bg-[#0A6EBD] text-white'
+                      : item.highlighted
+                        ? 'bg-[#0A6EBD] text-white shadow-xs'
+                        : 'bg-[#E6F4FB] text-[#0A6EBD]'
                   }`}
                 >
                   {item.icon}
