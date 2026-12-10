@@ -30,7 +30,11 @@ from app.schemas.master_item_schema import (
 )
 from app.services.audit_service import log_audit
 from app.services.barcode_service import detect_barcode_format, normalize_barcode_code
-from app.services.entitlement_service import get_effective_permissions
+from app.services.entitlement_service import (
+    get_effective_permissions,
+    is_tenant_marketplace_public_effective,
+    require_active_addon_for_action_or_raise,
+)
 from app.services.master_item_import_service import (
     MONEY_QUANT,
     import_master_items_from_xlsx,
@@ -50,10 +54,7 @@ MAX_EXCEL_UPLOAD_BYTES = 15 * 1024 * 1024
 
 
 def _is_tenant_marketplace_public(db: Session, tenant_id: str) -> bool:
-    flag = db.execute(
-        select(Tenant.is_public_marketplace).where(Tenant.public_id == tenant_id)
-    ).scalar_one_or_none()
-    return bool(flag)
+    return is_tenant_marketplace_public_effective(db, tenant_id)
 
 
 def _sync_movements_marketplace_flag(
@@ -923,6 +924,15 @@ def update_master_item_marketplace(
         if payload is not None and payload.is_listed_online is not None
         else not before_state
     )
+    if next_state:
+        require_active_addon_for_action_or_raise(
+            db,
+            current_user,
+            tenant_id,
+            "public_marketplace",
+            addon_label="Etalase Toko Online (Marketplace)",
+            action_desc="Menampilkan barang gudang ke toko online/marketplace",
+        )
     item.is_listed_online = next_state
     _sync_movements_marketplace_flag(
         db,

@@ -100,9 +100,11 @@ type BarcodeEditTarget =
 
 export function InventoryPage() {
   const { user } = useAuth()
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon } = useAccess()
   const canViewInv = canAccess('inventory', 'view')
   const canEditInv = canAccess('inventory', 'create_edit')
+  const isOwner = user?.role === 'owner'
+  const marketplaceAddonActive = hasAddon('public_marketplace')
 
   const [viewMode, setViewMode] = useState<'cards' | 'movements'>('cards')
 
@@ -399,6 +401,12 @@ export function InventoryPage() {
 
   async function handleToggleCardMarketplace(card: InventoryStockCardItemDto) {
     if (!canEditInv || togglingId) return
+    if (!marketplaceAddonActive) {
+      setErrorMsg(
+        'Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.',
+      )
+      return
+    }
     const nextListed = !card.is_listed_online
     setTogglingId(card.public_id)
     setErrorMsg('')
@@ -439,6 +447,12 @@ export function InventoryPage() {
 
   async function handleToggleMovementMarketplace(mov: InventoryMovementDto) {
     if (!canEditInv || togglingId) return
+    if (!marketplaceAddonActive) {
+      setErrorMsg(
+        'Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.',
+      )
+      return
+    }
     const nextListed = !(mov.is_listed_online ?? true)
     setTogglingId(mov.public_id)
     setErrorMsg('')
@@ -745,7 +759,30 @@ export function InventoryPage() {
           </div>
 
           {/* Info Status Toko Marketplace */}
-          {!outletMarketplacePublic ? (
+          {!marketplaceAddonActive ? (
+            <div
+              data-testid="inventory-marketplace-addon-locked-banner"
+              className="flex flex-col gap-2 rounded-[14px] border border-[#2EC5E6]/70 bg-[#EFF8FD] px-3.5 py-2.5 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-extrabold">
+                  Add-On Toko Online / Marketplace Belum Aktif
+                </p>
+                <p className="pond-meta mt-0.5 font-medium text-[#355E78]">
+                  Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.
+                </p>
+              </div>
+              {isOwner && (
+                <Link
+                  to="/app/settings/addons"
+                  data-testid="inventory-goto-addon-store-btn"
+                  className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center px-3.5 text-[12px] font-extrabold"
+                >
+                  Buka Toko Add-On
+                </Link>
+              )}
+            </div>
+          ) : !outletMarketplacePublic ? (
             <div
               data-testid="inventory-marketplace-outlet-off-banner"
               className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#F59E0B]/55 bg-[#FEF3C7] px-3 py-2 text-[#0B2A3F]"
@@ -755,7 +792,7 @@ export function InventoryPage() {
               </p>
               <Link
                 to="/app/settings/profile"
-                className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-bold text-white hover:bg-[#063A5E]"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] bg-[#0A6EBD] px-3 text-[11.5px] font-bold text-white hover:bg-[#063A5E]"
               >
                 Atur Toko
               </Link>
@@ -770,7 +807,7 @@ export function InventoryPage() {
               </p>
               <Link
                 to="/app/settings/profile"
-                className="inline-flex min-h-[36px] shrink-0 items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-2.5 text-[11.5px] font-bold text-[#0A6EBD]"
+                className="inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border border-[#0A6EBD]/30 bg-white px-2.5 text-[11.5px] font-bold text-[#0A6EBD]"
               >
                 Profil Toko
               </Link>
@@ -1090,32 +1127,38 @@ export function InventoryPage() {
                         {canEditInv && (
                           <button
                             type="button"
-                            disabled={togglingId === card.public_id}
+                            disabled={togglingId === card.public_id || !marketplaceAddonActive}
                             data-testid={`inv-marketplace-toggle-${card.public_id}`}
                             onClick={() => void handleToggleCardMarketplace(card)}
-                            aria-pressed={card.is_listed_online}
+                            aria-pressed={marketplaceAddonActive && card.is_listed_online}
                             title={
-                              card.is_listed_online
-                                ? outletMarketplacePublic
-                                  ? 'Tampil di Marketplace'
-                                  : 'Siap Tampil (Toko Marketplace sedang privat)'
-                                : 'Disembunyikan dari Marketplace'
+                              !marketplaceAddonActive
+                                ? 'Butuh Add-On Toko Online / Marketplace'
+                                : card.is_listed_online
+                                  ? outletMarketplacePublic
+                                    ? 'Tampil di Marketplace'
+                                    : 'Siap Tampil (Toko Marketplace sedang privat)'
+                                  : 'Disembunyikan dari Marketplace'
                             }
-                            className={`inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border px-2 text-[11.5px] font-bold transition disabled:opacity-55 ${
-                              card.is_listed_online
-                                ? outletMarketplacePublic
-                                  ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E] hover:bg-[#BAE6FD]'
-                                  : 'border-[#F59E0B]/60 bg-[#FEF3C7] text-[#92400E] hover:bg-[#FDE68A]'
-                                : 'border-[#D6EBF7] bg-white text-[#5B7A8C] hover:bg-[#EFF8FD]'
+                            className={`inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border px-2 text-[11.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                              !marketplaceAddonActive
+                                ? 'border-[#D6EBF7] bg-[#F1F6FA] text-[#5B7A8C]'
+                                : card.is_listed_online
+                                  ? outletMarketplacePublic
+                                    ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E] hover:bg-[#BAE6FD]'
+                                    : 'border-[#F59E0B]/60 bg-[#FEF3C7] text-[#92400E] hover:bg-[#FDE68A]'
+                                  : 'border-[#D6EBF7] bg-white text-[#5B7A8C] hover:bg-[#EFF8FD]'
                             }`}
                           >
                             {togglingId === card.public_id
                               ? '...'
-                              : card.is_listed_online
-                                ? outletMarketplacePublic
-                                  ? 'Tampil'
-                                  : 'Tampil*'
-                                : 'Tampil: Off'}
+                              : !marketplaceAddonActive
+                                ? 'Butuh Add-On'
+                                : card.is_listed_online
+                                  ? outletMarketplacePublic
+                                    ? 'Tampil'
+                                    : 'Tampil*'
+                                  : 'Tampil: Off'}
                           </button>
                         )}
 
@@ -1286,25 +1329,29 @@ export function InventoryPage() {
                       {canEditInv && (
                         <button
                           type="button"
-                          disabled={togglingId === mov.public_id}
+                          disabled={togglingId === mov.public_id || !marketplaceAddonActive}
                           data-testid={`inv-marketplace-toggle-${mov.public_id}`}
                           onClick={() => void handleToggleMovementMarketplace(mov)}
-                          aria-pressed={mov.is_listed_online ?? true}
-                          className={`inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border px-2 text-[11.5px] font-bold transition disabled:opacity-55 ${
-                            (mov.is_listed_online ?? true)
-                              ? outletMarketplacePublic
-                                ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E]'
-                                : 'border-[#F59E0B]/60 bg-[#FEF3C7] text-[#92400E]'
-                              : 'border-[#D6EBF7] bg-white text-[#5B7A8C]'
+                          aria-pressed={marketplaceAddonActive && (mov.is_listed_online ?? true)}
+                          className={`inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[10px] border px-2 text-[11.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                            !marketplaceAddonActive
+                              ? 'border-[#D6EBF7] bg-[#F1F6FA] text-[#5B7A8C]'
+                              : (mov.is_listed_online ?? true)
+                                ? outletMarketplacePublic
+                                  ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E]'
+                                  : 'border-[#F59E0B]/60 bg-[#FEF3C7] text-[#92400E]'
+                                : 'border-[#D6EBF7] bg-white text-[#5B7A8C]'
                           }`}
                         >
                           {togglingId === mov.public_id
                             ? '...'
-                            : (mov.is_listed_online ?? true)
-                              ? outletMarketplacePublic
-                                ? 'Tampil'
-                                : 'Tampil*'
-                              : 'Tampil: Off'}
+                            : !marketplaceAddonActive
+                              ? 'Butuh Add-On'
+                              : (mov.is_listed_online ?? true)
+                                ? outletMarketplacePublic
+                                  ? 'Tampil'
+                                  : 'Tampil*'
+                                : 'Tampil: Off'}
                         </button>
                       )}
                       {canEditInv && (
@@ -1716,14 +1763,23 @@ export function InventoryPage() {
                 />
               </div>
 
-              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 py-2 text-[12.5px] font-bold text-[#063A5E]">
+              <label
+                className={`flex min-h-[44px] items-center gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 py-2 text-[12.5px] font-bold text-[#063A5E] ${
+                  marketplaceAddonActive ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+                }`}
+              >
                 <input
                   type="checkbox"
-                  checked={stockListedOnline}
+                  disabled={!marketplaceAddonActive}
+                  checked={marketplaceAddonActive && stockListedOnline}
                   onChange={(e) => setStockListedOnline(e.target.checked)}
                   className="h-5 w-5 accent-[#0A6EBD]"
                 />
-                <span>Tampilkan barang ini di Marketplace (jika toko aktif)</span>
+                <span>
+                  {marketplaceAddonActive
+                    ? 'Tampilkan barang ini di Marketplace (jika toko aktif)'
+                    : 'Tampilkan di Marketplace (perlu Add-On Toko Online aktif)'}
+                </span>
               </label>
 
               <button

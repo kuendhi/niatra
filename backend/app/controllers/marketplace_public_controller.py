@@ -19,10 +19,20 @@ from app.schemas.marketplace_schema import (
     PublicMediaItem,
     PublicStoreInfo,
 )
+from app.services.entitlement_service import is_addon_enabled
 from app.services.master_item_import_service import normalize_item_name
 from app.services.security_utils import ensure_utc, utcnow
 
 router = APIRouter(prefix="/api/public/marketplace", tags=["PublicMarketplace"])
+
+
+def _tenant_marketplace_addon_active(
+    db: Session, cache: Dict[str, bool], tenant_id: str
+) -> bool:
+    if tenant_id not in cache:
+        enabled, _ = is_addon_enabled(db, tenant_id, "public_marketplace")
+        cache[tenant_id] = bool(enabled)
+    return cache[tenant_id]
 
 
 def _store_info(tenant: Tenant) -> PublicStoreInfo:
@@ -277,8 +287,11 @@ def list_public_marketplace_items(
         for tid, pub_id, s_name, s_price in sale_price_rows:
             pos_price_map[(tid, pub_id, normalize_item_name(s_name)[1])] = Decimal(str(s_price))
 
+    addon_cache: Dict[str, bool] = {}
     combined: List[Tuple[datetime, PublicMarketplaceKoiItem]] = []
     for koi, tenant in koi_rows:
+        if not _tenant_marketplace_addon_active(db, addon_cache, tenant.public_id):
+            continue
         pub = _to_public_item(koi, tenant)
         if _matches_public_filters(
             pub,
@@ -294,6 +307,8 @@ def list_public_marketplace_items(
     for master, tenant in all_master_rows:
         if not bool(getattr(master, "is_listed_online", True)):
             continue
+        if not _tenant_marketplace_addon_active(db, addon_cache, tenant.public_id):
+            continue
         pub = _master_to_public_item(master, tenant)
         if _matches_public_filters(
             pub,
@@ -308,6 +323,8 @@ def list_public_marketplace_items(
 
     seen_mov_keys: Set[Tuple[str, str]] = set()
     for mov, tenant in mov_rows:
+        if not _tenant_marketplace_addon_active(db, addon_cache, tenant.public_id):
+            continue
         norm_n = normalize_item_name(mov.item_name)[1]
         key = (mov.tenant_id, norm_n)
         if not norm_n or key in master_known_keys or key in seen_mov_keys:
@@ -350,6 +367,7 @@ def get_public_marketplace_item_detail(
     request: Request,
     db: Session = Depends(get_db),
 ) -> PublicMarketplaceKoiItem:
+    addon_cache: Dict[str, bool] = {}
     koi_stmt = (
         select(KoiItem, Tenant)
         .join(Tenant, Tenant.public_id == KoiItem.tenant_id)
@@ -359,7 +377,8 @@ def get_public_marketplace_item_detail(
     koi_row = db.execute(koi_stmt).first()
     if koi_row is not None:
         koi, tenant = koi_row
-        return _to_public_item(koi, tenant)
+        if _tenant_marketplace_addon_active(db, addon_cache, tenant.public_id):
+            return _to_public_item(koi, tenant)
 
     master_stmt = (
         select(MasterItem, Tenant)
@@ -374,7 +393,8 @@ def get_public_marketplace_item_detail(
     master_row = db.execute(master_stmt).first()
     if master_row is not None:
         master, tenant = master_row
-        return _master_to_public_item(master, tenant)
+        if _tenant_marketplace_addon_active(db, addon_cache, tenant.public_id):
+            return _master_to_public_item(master, tenant)
 
     mov_stmt = (
         select(InventoryMovement, Tenant)
@@ -390,6 +410,11 @@ def get_public_marketplace_item_detail(
     mov_row = db.execute(mov_stmt).first()
     if mov_row is not None:
         mov, tenant = mov_row
+        if not _tenant_marketplace_addon_active(db, addon_cache, tenant.public_id):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Item tidak tersedia di marketplace.",
+            )
         norm_n = normalize_item_name(mov.item_name)[1]
         if norm_n:
             hidden_master = db.execute(

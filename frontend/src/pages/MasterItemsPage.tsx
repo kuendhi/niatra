@@ -30,10 +30,12 @@ const MASTER_PAGE_SIZE = 20
 
 export function MasterItemsPage() {
   const { user } = useAuth()
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon } = useAccess()
   const canViewInv = canAccess('inventory', 'view')
   const canEditInv = canAccess('inventory', 'create_edit')
   const canDeleteInv = canAccess('inventory', 'delete')
+  const isOwner = user?.role === 'owner'
+  const marketplaceAddonActive = hasAddon('public_marketplace')
 
   const [items, setItems] = useState<MasterItemDto[]>([])
   const [outletMarketplacePublic, setOutletMarketplacePublic] = useState<boolean>(
@@ -207,6 +209,12 @@ export function MasterItemsPage() {
 
   async function handleToggleMasterMarketplace(item: MasterItemDto) {
     if (!canEditInv || togglingMktId) return
+    if (!marketplaceAddonActive) {
+      setErrorMsg(
+        'Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.',
+      )
+      return
+    }
     const nextListed = !(item.is_listed_online ?? true)
     setTogglingMktId(item.public_id)
     setErrorMsg('')
@@ -691,14 +699,23 @@ export function MasterItemsPage() {
                   />
                 </div>
               </div>
-              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 py-2 text-[12.5px] font-bold text-[#063A5E]">
+              <label
+                className={`flex min-h-[44px] items-center gap-2 rounded-[12px] border border-[#D6EBF7] bg-[#EFF8FD] px-3 py-2 text-[12.5px] font-bold text-[#063A5E] ${
+                  marketplaceAddonActive ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+                }`}
+              >
                 <input
                   type="checkbox"
-                  checked={newListedOnline}
+                  disabled={!marketplaceAddonActive}
+                  checked={marketplaceAddonActive && newListedOnline}
                   onChange={(e) => setNewListedOnline(e.target.checked)}
                   className="h-5 w-5 accent-[#0A6EBD]"
                 />
-                <span>Tampilkan di Marketplace (bila toko aktif)</span>
+                <span>
+                  {marketplaceAddonActive
+                    ? 'Tampilkan di Marketplace (bila toko aktif)'
+                    : 'Tampilkan di Marketplace (perlu Add-On Toko Online aktif)'}
+                </span>
               </label>
               <button
                 type="submit"
@@ -711,7 +728,26 @@ export function MasterItemsPage() {
           )}
 
           {/* Info Status Toko Marketplace */}
-          {!outletMarketplacePublic && (
+          {!marketplaceAddonActive ? (
+            <div
+              data-testid="master-marketplace-addon-locked-banner"
+              className="flex flex-col gap-2 rounded-[14px] border border-[#2EC5E6]/70 bg-[#EFF8FD] px-3.5 py-2.5 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="pond-meta font-semibold text-[#355E78]">
+                <strong className="text-[#063A5E]">Add-On Toko Online / Marketplace Belum Aktif:</strong>{' '}
+                fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.
+              </p>
+              {isOwner && (
+                <Link
+                  to="/app/settings/addons"
+                  data-testid="master-goto-addon-store-btn"
+                  className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] px-3.5 text-[12px] font-extrabold"
+                >
+                  Buka Toko Add-On
+                </Link>
+              )}
+            </div>
+          ) : !outletMarketplacePublic && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#F59E0B]/55 bg-[#FEF3C7] px-3 py-2 text-[#0B2A3F]">
               <p className="pond-meta font-bold text-[#92400E]">
                 Status Toko Marketplace sedang Mati: seluruh barang otomatis disembunyikan sampai toko diaktifkan.
@@ -936,25 +972,29 @@ export function MasterItemsPage() {
                         {canEditInv && (
                           <button
                             type="button"
-                            disabled={togglingMktId === item.public_id}
+                            disabled={togglingMktId === item.public_id || !marketplaceAddonActive}
                             data-testid={`master-marketplace-toggle-${item.public_id}`}
                             onClick={() => void handleToggleMasterMarketplace(item)}
-                            aria-pressed={item.is_listed_online ?? true}
-                            className={`inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border px-2.5 text-[11px] font-bold transition disabled:opacity-55 ${
-                              (item.is_listed_online ?? true)
-                                ? outletMarketplacePublic
-                                  ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E] hover:bg-[#BAE6FD]'
-                                  : 'border-[#F59E0B]/55 bg-[#FEF3C7] text-[#92400E]'
-                                : 'border-[#D6EBF7] bg-white text-[#5B7A8C]'
+                            aria-pressed={marketplaceAddonActive && (item.is_listed_online ?? true)}
+                            className={`inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] border px-2.5 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                              !marketplaceAddonActive
+                                ? 'border-[#D6EBF7] bg-[#F1F6FA] text-[#5B7A8C]'
+                                : (item.is_listed_online ?? true)
+                                  ? outletMarketplacePublic
+                                    ? 'border-[#0A6EBD]/40 bg-[#D9F0FB] text-[#063A5E] hover:bg-[#BAE6FD]'
+                                    : 'border-[#F59E0B]/55 bg-[#FEF3C7] text-[#92400E]'
+                                  : 'border-[#D6EBF7] bg-white text-[#5B7A8C]'
                             }`}
                           >
                             {togglingMktId === item.public_id
                               ? '...'
-                              : (item.is_listed_online ?? true)
-                                ? outletMarketplacePublic
-                                  ? 'Tampil'
-                                  : 'Tampil*'
-                                : 'Tampil: Off'}
+                              : !marketplaceAddonActive
+                                ? 'Butuh Add-On'
+                                : (item.is_listed_online ?? true)
+                                  ? outletMarketplacePublic
+                                    ? 'Tampil'
+                                    : 'Tampil*'
+                                  : 'Tampil: Off'}
                           </button>
                         )}
 

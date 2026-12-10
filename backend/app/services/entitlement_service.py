@@ -146,7 +146,7 @@ def is_addon_row_legitimately_active(
     if exp is not None and exp <= ref_now:
         return False, f"Masa aktif Add-On '{addon_code}' telah berakhir."
 
-    if addon_code == "ai_assistant" and is_basic_subscription_plan(
+    if addon_code in ("ai_assistant", "public_marketplace") and is_basic_subscription_plan(
         getattr(tenant, "subscription_plan", None)
     ):
         paid_codes = (
@@ -156,6 +156,11 @@ def is_addon_row_legitimately_active(
         )
         has_valid_expiry = exp is not None and exp > ref_now
         if not (has_valid_expiry or addon_code in paid_codes):
+            if addon_code == "public_marketplace":
+                return (
+                    False,
+                    "Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.",
+                )
             return (
                 False,
                 "Asisten AI Petani & Catat Suara tidak aktif di Paket Basic. Fitur ini perlu add-on aktif dulu sebelum dipakai.",
@@ -225,10 +230,7 @@ def ensure_tenant_addons(db: Session, tenant: Tenant) -> List[TenantAddon]:
             elif code == "multi_branch":
                 enabled = int(tenant.max_branches or 1) > 1
                 max_b = max(1, int(tenant.max_branches or 1))
-            elif code == "public_marketplace":
-                enabled = bool(tenant.is_public_marketplace)
-                max_b = 1
-            elif code == "proposal":
+            elif code in ("proposal", "public_marketplace"):
                 plan_raw = str(getattr(tenant, "subscription_plan", "") or "").strip().upper()
                 if plan_raw in ("PRO", "PRO_FARM", "ENTERPRISE", "TANI_BUDIDAYA", "FARM", "FARM_BUDIDAYA", "PAKET_TANI_BUDIDAYA"):
                     enabled = True
@@ -308,15 +310,27 @@ def get_pending_addon_order_status(
     return str(pending_row) if pending_row else None
 
 
-def require_active_addon_for_api_config(
+def is_tenant_marketplace_public_effective(db: Session, tenant_id: str) -> bool:
+    """True hanya jika saklar toko Lapis 1 ON dan add-on public_marketplace aktif sah."""
+    flag = db.execute(
+        select(Tenant.is_public_marketplace).where(Tenant.public_id == tenant_id)
+    ).scalar_one_or_none()
+    if not bool(flag):
+        return False
+    enabled, _ = is_addon_enabled(db, tenant_id, "public_marketplace")
+    return bool(enabled)
+
+
+def require_active_addon_for_action_or_raise(
     db: Session,
     current_user: User,
     target_tenant_id: str,
     addon_code: str,
     *,
-    addon_label: str = "Asisten AI",
+    addon_label: str,
+    action_desc: str = "Fitur ini",
 ) -> None:
-    """Blokir input/uji/simpan API add-on bila tenant belum memesan & mengaktifkan add-on terkait."""
+    """Blokir aksi/pengaturan add-on bila tenant belum memesan & mengaktifkan add-on terkait."""
     if getattr(current_user, "role", None) == "superadmin":
         return
 
@@ -327,15 +341,34 @@ def require_active_addon_for_api_config(
     pending_status = get_pending_addon_order_status(db, target_tenant_id, addon_code)
     if pending_status in ("waiting_verification", "paid", "pending"):
         detail = (
-            f"Input API belum bisa dilakukan karena pesanan add-on {addon_label} masih menunggu "
-            "verifikasi & persetujuan (ACC) Super Admin. Silakan cek statusnya di menu Add-On."
+            f"{action_desc} belum bisa dilakukan karena pesanan add-on {addon_label} masih menunggu "
+            "verifikasi & persetujuan (ACC) Super Admin. Silakan cek statusnya di Toko Add-On."
         )
     else:
         detail = (
-            f"Input API belum bisa dilakukan karena add-on {addon_label} belum dipesan atau aktif "
-            "untuk usaha Anda. Silakan pesan dan aktifkan add-on terlebih dahulu di menu Add-On."
+            f"{action_desc} belum bisa dilakukan karena add-on {addon_label} belum dipesan atau aktif "
+            "untuk usaha Anda. Silakan buka Toko Add-On untuk menyewa atau membelinya."
         )
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
+def require_active_addon_for_api_config(
+    db: Session,
+    current_user: User,
+    target_tenant_id: str,
+    addon_code: str,
+    *,
+    addon_label: str = "Asisten AI",
+) -> None:
+    """Blokir input/uji/simpan API add-on bila tenant belum memesan & mengaktifkan add-on terkait."""
+    require_active_addon_for_action_or_raise(
+        db,
+        current_user,
+        target_tenant_id,
+        addon_code,
+        addon_label=addon_label,
+        action_desc="Input API",
+    )
 
 
 def get_active_addons_summary(

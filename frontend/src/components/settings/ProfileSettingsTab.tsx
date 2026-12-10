@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, apiRequest } from '../../services/api'
 import type { ProfileSettings, TenantAddonsSummary } from '../../types/niatra'
+import { useAccess } from '../../utils/access'
 import { resolveMediaUrl } from '../../utils/media'
 import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
 import { GpsAddressCaptureButton } from '../GpsAddressCaptureButton'
@@ -23,6 +24,8 @@ export function ProfileSettingsTab({
   onFeedback,
   onRefreshUser,
 }: ProfileSettingsTabProps) {
+  const { hasAddon } = useAccess()
+  const marketplaceAddonActive = hasAddon('public_marketplace')
   const [name, setName] = useState('')
   const [storeCity, setStoreCity] = useState('')
   const [storeWhatsapp, setStoreWhatsapp] = useState('')
@@ -157,8 +160,8 @@ export function ProfileSettingsTab({
           bank_name: bankName.trim() || null,
           bank_account_number: bankAccountNumber.trim() || null,
           bank_account_holder: bankAccountHolder.trim() || null,
-          is_public_marketplace: isPublicMarketplace,
-          store_slug: storeSlug.trim() || null,
+          is_public_marketplace: marketplaceAddonActive ? isPublicMarketplace : false,
+          store_slug: marketplaceAddonActive ? storeSlug.trim() || null : undefined,
         }),
       })
       onProfileUpdated(updated)
@@ -412,29 +415,48 @@ export function ProfileSettingsTab({
               Tampilkan Farm di Marketplace Publik
             </h2>
             <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-              Jika mati (OFF), seluruh ikan Anda aman tersimpan privat untuk kasir internal saja.
+              Jika mati (OFF), seluruh item Anda aman tersimpan privat untuk kasir internal saja.
             </p>
           </div>
           <button
             type="button"
             role="switch"
-            aria-checked={isPublicMarketplace}
+            aria-checked={marketplaceAddonActive && isPublicMarketplace}
             aria-label="Saklar Lapis 1 Marketplace"
-            disabled={!isOwner}
-            onClick={() => setIsPublicMarketplace((prev) => !prev)}
-            className={`relative mt-1 inline-flex h-[32px] w-[58px] shrink-0 items-center rounded-full border p-0.5 transition disabled:opacity-60 ${
-              isPublicMarketplace
+            disabled={!isOwner || !marketplaceAddonActive}
+            onClick={() => {
+              if (!marketplaceAddonActive) return
+              setIsPublicMarketplace((prev) => !prev)
+            }}
+            className={`relative mt-1 inline-flex h-[32px] w-[58px] shrink-0 items-center rounded-full border p-0.5 transition disabled:cursor-not-allowed disabled:opacity-55 ${
+              marketplaceAddonActive && isPublicMarketplace
                 ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)]'
                 : 'border-[var(--border)] bg-[var(--blue-water-bg)]'
             }`}
           >
             <span
               className={`inline-block h-[24px] w-[24px] rounded-full bg-white shadow transition-transform ${
-                isPublicMarketplace ? 'translate-x-[26px]' : 'translate-x-0'
+                marketplaceAddonActive && isPublicMarketplace ? 'translate-x-[26px]' : 'translate-x-0'
               }`}
             />
           </button>
         </div>
+
+        {!marketplaceAddonActive && (
+          <div className="mt-3 flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/70 bg-[#EFF8FD] px-3.5 py-2.5 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[12px] font-semibold text-[#355E78]">
+              Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.
+            </p>
+            {isOwner && (
+              <Link
+                to="/app/settings/addons"
+                className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center px-3.5 text-[12px] font-extrabold"
+              >
+                Buka Toko Add-On
+              </Link>
+            )}
+          </div>
+        )}
 
         <div className="mt-3 grid grid-cols-1 gap-2.5 lg:grid-cols-2 lg:gap-3">
           <div>
@@ -444,11 +466,13 @@ export function ProfileSettingsTab({
             <input
               type="text"
               maxLength={100}
-              disabled={!isOwner}
+              disabled={!isOwner || !marketplaceAddonActive}
               value={storeSlug}
               onChange={(e) => setStoreSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-              placeholder="farm-koi-blitar"
-              className="pond-input w-full px-3 text-[13.5px] font-medium disabled:opacity-65"
+              placeholder={
+                marketplaceAddonActive ? 'farm-koi-blitar' : 'Terkunci — butuh Add-On Toko Online'
+              }
+              className="pond-input w-full px-3 text-[13.5px] font-medium disabled:cursor-not-allowed disabled:bg-[#F1F6FA]"
             />
           </div>
 

@@ -27,6 +27,7 @@ export function KoiCatalogPage() {
   const { canAccess, hasAddon } = useAccess()
   const isOwner = user?.role === 'owner'
   const pondAddonActive = hasAddon('pond_management')
+  const marketplaceAddonActive = hasAddon('public_marketplace')
   const canViewInventory = canAccess('inventory', 'view')
   const canEdit = canAccess('inventory', 'create_edit')
   const canViewCost = canAccess('inventory', 'view_cost')
@@ -181,6 +182,13 @@ export function KoiCatalogPage() {
 
   async function handleToggleLayer1() {
     if (!isOwner || submitting) return
+    if (!marketplaceAddonActive) {
+      setFeedback({
+        type: 'err',
+        text: 'Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.',
+      })
+      return
+    }
     setFeedback(null)
     setSubmitting(true)
     try {
@@ -235,6 +243,13 @@ export function KoiCatalogPage() {
   }
 
   async function handleToggleLayer2(item: KoiPrivateItem) {
+    if (!marketplaceAddonActive) {
+      setFeedback({
+        type: 'err',
+        text: 'Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.',
+      })
+      return
+    }
     setFeedback(null)
     try {
       await apiRequest<KoiPrivateItem>(`/v1/koi/${item.public_id}/toggle-online`, {
@@ -466,31 +481,47 @@ export function KoiCatalogPage() {
               </p>
             </div>
             <div className="grid w-full grid-cols-2 gap-[6px] sm:w-auto sm:flex">
-              {isOwner && (
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => void handleToggleLayer1()}
-                  className={`anim-bounce-btn min-h-[42px] rounded-[12px] px-3 py-1.5 text-[12px] font-bold lg:text-[13px] ${
-                    mktSettings.is_public_marketplace
-                      ? 'bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
-                      : 'pond-btn-primary'
-                  }`}
+              {isOwner && !marketplaceAddonActive ? (
+                <Link
+                  to="/app/settings/addons"
+                  className="pond-btn-primary anim-bounce-btn col-span-2 inline-flex min-h-[44px] items-center justify-center rounded-[12px] px-3.5 text-[12px] font-extrabold lg:text-[13px]"
                 >
-                  {mktSettings.is_public_marketplace ? 'Matikan Toko' : 'Aktifkan Toko'}
-                </button>
-              )}
-              {isOwner && (
-                <button
-                  type="button"
-                  onClick={() => setShowStoreModal(true)}
-                  className="pond-btn-secondary min-h-[42px] px-3 py-1.5 text-[12px] lg:text-[13px]"
-                >
-                  Atur Slug &amp; WA
-                </button>
+                  Buka Toko Add-On
+                </Link>
+              ) : (
+                <>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void handleToggleLayer1()}
+                      className={`anim-bounce-btn min-h-[44px] rounded-[12px] px-3 py-1.5 text-[12px] font-bold lg:text-[13px] ${
+                        mktSettings.is_public_marketplace
+                          ? 'bg-[var(--aqua-soft)] text-[var(--blue-deep)]'
+                          : 'pond-btn-primary'
+                      }`}
+                    >
+                      {mktSettings.is_public_marketplace ? 'Matikan Toko' : 'Aktifkan Toko'}
+                    </button>
+                  )}
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => setShowStoreModal(true)}
+                      className="pond-btn-secondary min-h-[44px] px-3 py-1.5 text-[12px] lg:text-[13px]"
+                    >
+                      Atur Slug &amp; WA
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
+          {!marketplaceAddonActive && (
+            <p className="mt-2 rounded-[10px] border border-[#2EC5E6]/60 bg-[#EFF8FD] px-3 py-2 text-[11.5px] font-semibold text-[#063A5E]">
+              Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.
+            </p>
+          )}
         </section>
 
         {/* Sticky Search + Filter + Tombol Tambah */}
@@ -660,14 +691,21 @@ export function KoiCatalogPage() {
                         <div className="mt-1.5 flex flex-col gap-1">
                           <button
                             type="button"
+                            disabled={!marketplaceAddonActive}
                             onClick={() => void handleToggleLayer2(item)}
-                            className={`min-h-[34px] w-full rounded-[10px] px-2 py-1 text-[10.5px] font-bold transition lg:text-[12px] ${
-                              item.is_listed_online
-                                ? 'border border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
-                                : 'border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--text-muted)]'
+                            className={`min-h-[44px] w-full rounded-[10px] px-2 py-1 text-[10.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-55 lg:text-[12px] ${
+                              !marketplaceAddonActive
+                                ? 'border border-[#D6EBF7] bg-[#F1F6FA] text-[#5B7A8C]'
+                                : item.is_listed_online
+                                  ? 'border border-[var(--blue-pond)]/35 bg-[var(--aqua-soft)] text-[var(--blue-pond)]'
+                                  : 'border border-[var(--border)] bg-[var(--blue-water-bg-2)] text-[var(--text-muted)]'
                             }`}
                           >
-                            {item.is_listed_online ? 'Online ON (Lapis 2)' : 'Online OFF'}
+                            {!marketplaceAddonActive
+                              ? 'Butuh Add-On'
+                              : item.is_listed_online
+                                ? 'Online ON (Lapis 2)'
+                                : 'Online OFF'}
                           </button>
 
                           <div className="grid grid-cols-2 gap-1">

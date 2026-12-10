@@ -31,6 +31,7 @@ export function SettingsProfilePage() {
   const { user, refreshUser } = useAuth()
   const { canAccess, hasAddon } = useAccess()
   const aiAddonActive = hasAddon('ai_assistant')
+  const marketplaceAddonActive = hasAddon('public_marketplace')
   const canViewSettings = canAccess('settings', 'view')
   const isOwner = user?.role === 'owner'
 
@@ -67,6 +68,7 @@ export function SettingsProfilePage() {
   const [aiApiKey, setAiApiKey] = useState('')
   const [savingAi, setSavingAi] = useState(false)
   const [aiOrderPending, setAiOrderPending] = useState(false)
+  const [marketplaceOrderPending, setMarketplaceOrderPending] = useState(false)
   const [aiFeedback, setAiFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [aiKeyPasteNote, setAiKeyPasteNote] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const aiKeyInputRef = useRef<HTMLInputElement | null>(null)
@@ -106,14 +108,23 @@ export function SettingsProfilePage() {
           setAiProvider(aiRes.ai_provider || 'gemini')
           setAiModel(aiRes.ai_model || '')
         }
-        const pending = Boolean(
+        const pendingAi = Boolean(
           storeRes?.recent_orders?.some(
             (ord) =>
               (ord.runtime_addon_code === 'ai_assistant' || ord.addon_code === 'ai_assistant') &&
               ['pending', 'waiting_verification', 'paid'].includes(ord.payment_status),
           ),
         )
-        setAiOrderPending(pending)
+        setAiOrderPending(pendingAi)
+        const pendingMkt = Boolean(
+          storeRes?.recent_orders?.some(
+            (ord) =>
+              (ord.runtime_addon_code === 'public_marketplace' ||
+                ord.addon_code === 'public_marketplace') &&
+              ['pending', 'waiting_verification', 'paid'].includes(ord.payment_status),
+          ),
+        )
+        setMarketplaceOrderPending(pendingMkt)
       })
       .catch((err) => {
         if (!active) return
@@ -214,9 +225,9 @@ export function SettingsProfilePage() {
           bank_name: bankName.trim() || null,
           bank_account_number: bankAccountNumber.trim() || null,
           bank_account_holder: bankAccountHolder.trim() || null,
-          is_public_marketplace: isPublicMarketplace,
+          is_public_marketplace: marketplaceAddonActive ? isPublicMarketplace : false,
           biometric_login_enabled: biometricLoginEnabled,
-          store_slug: storeSlug.trim() || null,
+          store_slug: marketplaceAddonActive ? storeSlug.trim() || null : undefined,
         }),
       })
       setLogoUrl(updated.logo_url)
@@ -553,36 +564,71 @@ export function SettingsProfilePage() {
               <section className="pond-card border-[var(--blue-pond)]/25 p-3 lg:p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
-                      Privasi Lapis 1
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2 py-0.5 font-bold text-[var(--blue-pond)]">
+                        Privasi Lapis 1
+                      </span>
+                      {!marketplaceAddonActive && (
+                        <span className="pond-chip pond-meta border border-[#2EC5E6]/70 bg-[#EFF8FD] px-2 py-0.5 font-extrabold text-[#063A5E]">
+                          {marketplaceOrderPending ? 'Menunggu ACC' : 'Perlu Add-On'}
+                        </span>
+                      )}
+                    </div>
                     <h2 className="pond-h2 mt-1 text-[var(--blue-navy-text)]">
                       Tampilkan Farm di Marketplace Publik
                     </h2>
                     <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
-                      Jika mati (OFF), seluruh ikan Anda aman tersimpan privat untuk kasir internal saja.
+                      Jika mati (OFF), seluruh item Anda aman tersimpan privat untuk kasir internal saja.
                     </p>
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={isPublicMarketplace}
+                    aria-checked={marketplaceAddonActive && isPublicMarketplace}
                     aria-label="Saklar Lapis 1 Marketplace"
-                    disabled={!isOwner}
-                    onClick={() => setIsPublicMarketplace((prev) => !prev)}
-                    className={`relative mt-1 inline-flex h-[32px] w-[58px] shrink-0 items-center rounded-full border p-0.5 transition disabled:opacity-60 ${
-                      isPublicMarketplace
+                    data-testid="settings-profile-marketplace-switch"
+                    disabled={!isOwner || !marketplaceAddonActive}
+                    onClick={() => {
+                      if (!marketplaceAddonActive) return
+                      setIsPublicMarketplace((prev) => !prev)
+                    }}
+                    className={`relative mt-1 inline-flex h-[32px] w-[58px] shrink-0 items-center rounded-full border p-0.5 transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                      marketplaceAddonActive && isPublicMarketplace
                         ? 'border-[var(--blue-pond)] bg-[var(--blue-pond)]'
                         : 'border-[var(--border)] bg-[var(--blue-water-bg)]'
                     }`}
                   >
                     <span
                       className={`inline-block h-[24px] w-[24px] rounded-full bg-white shadow transition-transform ${
-                        isPublicMarketplace ? 'translate-x-[26px]' : 'translate-x-0'
+                        marketplaceAddonActive && isPublicMarketplace
+                          ? 'translate-x-[26px]'
+                          : 'translate-x-0'
                       }`}
                     />
                   </button>
                 </div>
+
+                {!marketplaceAddonActive && (
+                  <div
+                    data-testid="settings-profile-marketplace-locked-banner"
+                    className="mt-3 flex flex-col gap-2 rounded-[12px] border border-[#2EC5E6]/70 bg-[#EFF8FD] px-3.5 py-2.5 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <p className="text-[12px] font-semibold leading-relaxed text-[#355E78]">
+                      {marketplaceOrderPending
+                        ? 'Pesanan Add-On Toko Online (Marketplace) masih menunggu verifikasi & ACC Super Admin. Pengaturan marketplace akan terbuka otomatis setelah aktif.'
+                        : 'Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.'}
+                    </p>
+                    {isOwner && (
+                      <Link
+                        to="/app/settings/addons"
+                        data-testid="settings-profile-marketplace-goto-addons-btn"
+                        className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center px-3.5 text-[12px] font-extrabold"
+                      >
+                        {marketplaceOrderPending ? 'Cek Status Add-On' : 'Buka Toko Add-On'}
+                      </Link>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-3 grid grid-cols-1 gap-2.5 lg:grid-cols-2 lg:gap-3">
                   <div>
@@ -592,13 +638,17 @@ export function SettingsProfilePage() {
                     <input
                       type="text"
                       maxLength={100}
-                      disabled={!isOwner}
+                      disabled={!isOwner || !marketplaceAddonActive}
                       value={storeSlug}
                       onChange={(e) =>
                         setStoreSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))
                       }
-                      placeholder="farm-koi-blitar"
-                      className="pond-input w-full px-3 text-[13.5px] font-medium disabled:opacity-65"
+                      placeholder={
+                        marketplaceAddonActive
+                          ? 'farm-koi-blitar'
+                          : 'Terkunci — butuh Add-On Toko Online'
+                      }
+                      className="pond-input w-full px-3 text-[13.5px] font-medium disabled:cursor-not-allowed disabled:bg-[#F1F6FA] disabled:text-[#64748B]"
                     />
                   </div>
 

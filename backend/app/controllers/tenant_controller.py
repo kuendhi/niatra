@@ -10,6 +10,10 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.tenant_schema import TenantSettingsResponse, UpdateTenantSettingsRequest
 from app.services.audit_service import log_audit
+from app.services.entitlement_service import (
+    is_tenant_marketplace_public_effective,
+    require_active_addon_for_action_or_raise,
+)
 from app.services.security_utils import ensure_utc
 
 router = APIRouter(prefix="/api/tenant", tags=["Tenant"])
@@ -22,7 +26,14 @@ def _client_ip(request: Request) -> Optional[str]:
     return request.client.host[:45] if request.client else None
 
 
-def _to_settings_response(tenant: Tenant) -> TenantSettingsResponse:
+def _to_settings_response(
+    tenant: Tenant, db: Optional[Session] = None
+) -> TenantSettingsResponse:
+    effective_mkt = (
+        is_tenant_marketplace_public_effective(db, tenant.public_id)
+        if db is not None
+        else bool(tenant.is_public_marketplace)
+    )
     return TenantSettingsResponse(
         public_id=tenant.public_id,
         name=tenant.name,
@@ -35,7 +46,7 @@ def _to_settings_response(tenant: Tenant) -> TenantSettingsResponse:
         subscription_expires_at=ensure_utc(tenant.subscription_expires_at),
         days_remaining=compute_days_remaining(tenant.subscription_expires_at),
         max_branches=tenant.max_branches,
-        is_public_marketplace=tenant.is_public_marketplace,
+        is_public_marketplace=effective_mkt,
     )
 
 
@@ -49,7 +60,7 @@ def get_tenant_settings(
     ).scalar_one_or_none()
     if tenant is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
-    return _to_settings_response(tenant)
+    return _to_settings_response(tenant, db=db)
 
 
 @router.patch("/settings", response_model=TenantSettingsResponse)
@@ -86,6 +97,15 @@ def update_tenant_settings(
     if payload.address is not None:
         tenant.address = payload.address.strip() or None
     if payload.is_public_marketplace is not None:
+        if payload.is_public_marketplace:
+            require_active_addon_for_action_or_raise(
+                db,
+                current_user,
+                tenant.public_id,
+                "public_marketplace",
+                addon_label="Etalase Toko Online (Marketplace)",
+                action_desc="Fitur toko online/marketplace",
+            )
         tenant.is_public_marketplace = payload.is_public_marketplace
 
     after_data = {
@@ -108,4 +128,4 @@ def update_tenant_settings(
     )
     db.commit()
     db.refresh(tenant)
-    return _to_settings_response(tenant)
+    return _to_settings_response(tenant, db=db)

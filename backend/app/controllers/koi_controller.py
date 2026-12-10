@@ -23,6 +23,10 @@ from app.schemas.koi_schema import (
     MarketplaceSettingsUpdateRequest,
 )
 from app.services.audit_service import log_audit
+from app.services.entitlement_service import (
+    is_tenant_marketplace_public_effective,
+    require_active_addon_for_action_or_raise,
+)
 from app.services.media_service import (
     delete_koi_media_file,
     validate_and_save_koi_webp,
@@ -522,6 +526,16 @@ def toggle_koi_online(
         else not koi.is_listed_online
     )
 
+    if next_state and current_user.tenant_id:
+        require_active_addon_for_action_or_raise(
+            db,
+            current_user,
+            current_user.tenant_id,
+            "public_marketplace",
+            addon_label="Etalase Toko Online (Marketplace)",
+            action_desc="Menampilkan koi ke toko online/marketplace",
+        )
+
     if next_state and len(koi.media) < 1:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -558,7 +572,7 @@ def get_marketplace_settings(
     if tenant is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
     return MarketplaceSettingsResponse(
-        is_public_marketplace=tenant.is_public_marketplace,
+        is_public_marketplace=is_tenant_marketplace_public_effective(db, tenant.public_id),
         store_slug=tenant.store_slug or tenant.slug,
         store_city=tenant.store_city or tenant.city,
         store_whatsapp=tenant.store_whatsapp or tenant.phone_wa,
@@ -586,6 +600,15 @@ def update_marketplace_settings(
     }
 
     if payload.is_public_marketplace is not None:
+        if payload.is_public_marketplace:
+            require_active_addon_for_action_or_raise(
+                db,
+                current_user,
+                tenant.public_id,
+                "public_marketplace",
+                addon_label="Etalase Toko Online (Marketplace)",
+                action_desc="Fitur toko online/marketplace",
+            )
         tenant.is_public_marketplace = payload.is_public_marketplace
 
     if payload.store_slug is not None:
@@ -633,7 +656,7 @@ def update_marketplace_settings(
     db.commit()
     db.refresh(tenant)
     return MarketplaceSettingsResponse(
-        is_public_marketplace=tenant.is_public_marketplace,
+        is_public_marketplace=is_tenant_marketplace_public_effective(db, tenant.public_id),
         store_slug=tenant.store_slug,
         store_city=tenant.store_city,
         store_whatsapp=tenant.store_whatsapp,

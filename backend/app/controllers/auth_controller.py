@@ -252,7 +252,9 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
                 billing_notice=billing_info["notice"],
                 max_branches=effective_max_branches,
                 business_mode=effective_mode,
-                is_public_marketplace=tenant.is_public_marketplace,
+                is_public_marketplace=bool(
+                    tenant.is_public_marketplace and ("public_marketplace" in active_addons)
+                ),
                 biometric_login_enabled=bool(getattr(tenant, "biometric_login_enabled", False)),
                 logo_url=f"/{tenant.logo_path.lstrip('/')}" if tenant.logo_path else None,
                 qris_image_url=f"/{qris_path.lstrip('/')}" if qris_path else None,

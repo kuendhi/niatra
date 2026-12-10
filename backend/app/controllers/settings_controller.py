@@ -54,6 +54,8 @@ from app.services.business_mode_service import normalize_business_mode
 from app.services.entitlement_service import (
     get_effective_permissions,
     is_addon_enabled,
+    is_tenant_marketplace_public_effective,
+    require_active_addon_for_action_or_raise,
     require_active_addon_for_api_config,
 )
 from app.services.integration_tester import (
@@ -151,6 +153,11 @@ def _to_profile_response(
         raw_owner_sig = (getattr(tenant, "owner_signature_path", None) or "").strip()
         owner_sig_url = f"/{raw_owner_sig.lstrip('/')}" if raw_owner_sig else None
         owner_signer_name = tenant.name
+    effective_marketplace = (
+        is_tenant_marketplace_public_effective(db, tenant.public_id)
+        if db is not None
+        else bool(tenant.is_public_marketplace)
+    )
     return ProfileSettingsResponse(
         public_id=tenant.public_id,
         name=tenant.name,
@@ -164,7 +171,7 @@ def _to_profile_response(
         or (primary_bank.account_number if primary_bank else None),
         bank_account_holder=tenant.bank_account_holder
         or (primary_bank.account_holder if primary_bank else None),
-        is_public_marketplace=tenant.is_public_marketplace,
+        is_public_marketplace=effective_marketplace,
         biometric_login_enabled=bool(getattr(tenant, "biometric_login_enabled", False)),
         store_slug=tenant.store_slug or tenant.slug,
         store_city=tenant.store_city or tenant.city,
@@ -346,6 +353,15 @@ def update_profile_settings(
     if payload.bank_account_holder is not None:
         tenant.bank_account_holder = payload.bank_account_holder.strip() or None
     if payload.is_public_marketplace is not None:
+        if payload.is_public_marketplace:
+            require_active_addon_for_action_or_raise(
+                db,
+                current_user,
+                tenant.public_id,
+                "public_marketplace",
+                addon_label="Etalase Toko Online (Marketplace)",
+                action_desc="Fitur toko online/marketplace",
+            )
         tenant.is_public_marketplace = payload.is_public_marketplace
     if payload.biometric_login_enabled is not None:
         tenant.biometric_login_enabled = payload.biometric_login_enabled

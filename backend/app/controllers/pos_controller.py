@@ -78,7 +78,11 @@ from app.services.barcode_service import (
 from app.services.master_item_import_service import normalize_item_name
 from app.services.auto_item_registry_service import ensure_transaction_item_registered
 from app.services.customer_service import resolve_or_create_tenant_customer
-from app.services.entitlement_service import get_effective_permissions
+from app.services.entitlement_service import (
+    get_effective_permissions,
+    is_tenant_marketplace_public_effective,
+    require_active_addon_for_action_or_raise,
+)
 from app.services.inventory_pdf_service import generate_grouped_stock_cards_a4_pdf
 from app.services.inventory_service import (
     compute_tenant_stock_cards,
@@ -2137,10 +2141,7 @@ def delete_pos_sale(
 
 
 def _is_tenant_marketplace_public(db: Session, tenant_id: str) -> bool:
-    tenant_flag = db.execute(
-        select(Tenant.is_public_marketplace).where(Tenant.public_id == tenant_id)
-    ).scalar_one_or_none()
-    return bool(tenant_flag)
+    return is_tenant_marketplace_public_effective(db, tenant_id)
 
 
 def _sync_item_marketplace_visibility(
@@ -2640,6 +2641,15 @@ def update_inventory_movement_marketplace(
         if payload is not None and payload.is_listed_online is not None
         else not before_state
     )
+    if next_state:
+        require_active_addon_for_action_or_raise(
+            db,
+            current_user,
+            tenant_id,
+            "public_marketplace",
+            addon_label="Etalase Toko Online (Marketplace)",
+            action_desc="Menampilkan barang gudang ke toko online/marketplace",
+        )
     mov.is_listed_online = next_state
     _sync_item_marketplace_visibility(
         db,
