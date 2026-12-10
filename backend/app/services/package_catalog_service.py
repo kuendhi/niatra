@@ -26,7 +26,7 @@ from app.services.business_mode_service import (
     normalize_business_mode,
     sync_addons_with_business_mode,
 )
-from app.services.entitlement_service import ensure_tenant_addons
+from app.services.entitlement_service import ensure_tenant_addons, normalize_addon_code
 
 
 ADDON_CATALOG_SEED: List[Dict[str, Any]] = [
@@ -895,7 +895,7 @@ def _resolve_runtime_addons_for_plan(db: Session, plan: SubscriptionPlan) -> Set
                 cat_item.availability_status == "tersedia"
                 and cat_item.runtime_addon_code
             ):
-                enabled_codes.add(cat_item.runtime_addon_code)
+                enabled_codes.add(normalize_addon_code(cat_item.runtime_addon_code))
         return enabled_codes
 
     return set(PLAN_RUNTIME_ADDONS.get(plan.plan_code, {"core_erp"}))

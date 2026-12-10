@@ -2,7 +2,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, apiRequest } from '../../services/api'
 import type { ProfileSettings, TenantAddonsSummary } from '../../types/niatra'
-import { useAccess } from '../../utils/access'
+import { MARKETPLACE_ADDON_CODE, useAccess } from '../../utils/access'
 import { resolveMediaUrl } from '../../utils/media'
 import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
 import { GpsAddressCaptureButton } from '../GpsAddressCaptureButton'
@@ -25,7 +25,7 @@ export function ProfileSettingsTab({
   onRefreshUser,
 }: ProfileSettingsTabProps) {
   const { hasAddon } = useAccess()
-  const marketplaceAddonActive = hasAddon('public_marketplace')
+  const marketplaceAddonActive = hasAddon(MARKETPLACE_ADDON_CODE)
   const [name, setName] = useState('')
   const [storeCity, setStoreCity] = useState('')
   const [storeWhatsapp, setStoreWhatsapp] = useState('')

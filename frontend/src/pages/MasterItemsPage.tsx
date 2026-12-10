@@ -17,7 +17,7 @@ import {
   type MasterItemLocationSummaryDto,
 } from '../services/masterItemService'
 import { useAuth } from '../stores/authStore'
-import { useAccess } from '../utils/access'
+import { MARKETPLACE_ADDON_CODE, useAccess } from '../utils/access'
 import {
   detectBarcodeFormatClient,
   formatBarcodeLabel,
@@ -35,7 +35,7 @@ export function MasterItemsPage() {
   const canEditInv = canAccess('inventory', 'create_edit')
   const canDeleteInv = canAccess('inventory', 'delete')
   const isOwner = user?.role === 'owner'
-  const marketplaceAddonActive = hasAddon('public_marketplace')
+  const marketplaceAddonActive = hasAddon(MARKETPLACE_ADDON_CODE)
 
   const [items, setItems] = useState<MasterItemDto[]>([])
   const [outletMarketplacePublic, setOutletMarketplacePublic] = useState<boolean>(

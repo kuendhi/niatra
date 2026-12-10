@@ -31,7 +31,12 @@ from app.services.business_mode_service import (
     normalize_business_mode,
     resolve_effective_business_mode,
 )
-from app.services.entitlement_service import ensure_tenant_addons, get_active_addons_summary
+from app.services.entitlement_service import (
+    ensure_tenant_addons,
+    get_active_addons_summary,
+    get_addon_code_variants,
+    normalize_addon_code,
+)
 from app.services.package_catalog_service import ensure_default_packages_and_addons
 from app.services.rental_package_service import (
     RENTAL_DURATION_CATALOG,
@@ -385,8 +390,8 @@ def get_outlet_addon_store_catalog(
 
     items: List[Dict[str, Any]] = []
     for cat in catalog_rows:
-        target_code = str(cat.runtime_addon_code or cat.addon_code)
-        relevant = is_addon_allowed_for_business_mode(effective_mode, cat.addon_code) and (
+        target_code = normalize_addon_code(str(cat.runtime_addon_code or cat.addon_code))
+        relevant = is_addon_allowed_for_business_mode(effective_mode, normalize_addon_code(cat.addon_code)) and (
             is_addon_allowed_for_business_mode(effective_mode, target_code)
         )
         if not include_irrelevant and not relevant:
@@ -531,7 +536,9 @@ def _activate_addon_from_order(
     """Aktifkan / perpanjang TenantAddon mulai hari pembayaran tanpa memotong sisa hari aktif."""
     rows = ensure_tenant_addons(db, tenant)
     row_by_code = {r.addon_code: r for r in rows}
-    runtime_code = str(order.runtime_addon_code or order.addon_code)
+    raw_runtime = str(order.runtime_addon_code or order.addon_code)
+    norm_runtime = normalize_addon_code(raw_runtime)
+    runtime_code = norm_runtime if norm_runtime in row_by_code else raw_runtime
     addon_row = row_by_code.get(runtime_code)
     if addon_row is None:
         raise ValueError(f"Add-On runtime '{runtime_code}' belum terdaftar untuk aktivasi mandiri.")
@@ -642,13 +649,26 @@ def purchase_outlet_addon(
         db, tenant=tenant, branch_public_id=branch_public_id
     )
 
-    clean_code = (addon_code or "").strip().lower()
-    cat_item = db.execute(
-        select(AddonCatalogItem).where(
-            AddonCatalogItem.addon_code == clean_code,
-            AddonCatalogItem.is_active.is_(True),
+    raw_code = (addon_code or "").strip().lower()
+    canon_code = normalize_addon_code(raw_code)
+    lookup_codes = get_addon_code_variants(canon_code or raw_code)
+    matched_items = (
+        db.execute(
+            select(AddonCatalogItem).where(
+                AddonCatalogItem.addon_code.in_(lookup_codes),
+                AddonCatalogItem.is_active.is_(True),
+            )
         )
-    ).scalar_one_or_none()
+        .scalars()
+        .all()
+    )
+    cat_item = next(
+        (m for m in matched_items if m.addon_code == raw_code),
+        next(
+            (m for m in matched_items if m.addon_code == canon_code),
+            matched_items[0] if matched_items else None,
+        ),
+    )
     if cat_item is None:
         raise LookupError(f"Add-On '{addon_code}' tidak ditemukan di katalog.")
     if cat_item.is_core:
@@ -656,9 +676,9 @@ def purchase_outlet_addon(
     if cat_item.availability_status != "tersedia":
         raise ValueError("Add-On ini masih berstatus Rencana dan belum tersedia untuk dibeli.")
 
-    runtime_code = str(cat_item.runtime_addon_code or cat_item.addon_code)
+    runtime_code = normalize_addon_code(str(cat_item.runtime_addon_code or cat_item.addon_code))
     if not (
-        is_addon_allowed_for_business_mode(effective_mode, cat_item.addon_code)
+        is_addon_allowed_for_business_mode(effective_mode, normalize_addon_code(cat_item.addon_code))
         and is_addon_allowed_for_business_mode(effective_mode, runtime_code)
     ):
         raise ValueError(

@@ -12,7 +12,7 @@ import { getOutletAddonStore } from '../services/addonStoreService'
 import { ApiError, apiRequest } from '../services/api'
 import { buildOfflineSessionSnapshot, useAuth } from '../stores/authStore'
 import type { AddonPurchaseOrder } from '../types/niatra'
-import { useAccess } from '../utils/access'
+import { MARKETPLACE_ADDON_CODE, matchesAddonCode, useAccess } from '../utils/access'
 import {
   canUseAndroidBiometric,
   getAndroidBiometricDeviceId,
@@ -727,7 +727,7 @@ export function AccountProfilePage() {
               {[
                 { code: 'ai_assistant', label: 'Asisten AI & Catat Suara', settingTo: '/app/settings/integrations/ai' },
                 { code: 'proposal', label: 'Proposal / Penawaran', settingTo: '/app/proposals' },
-                { code: 'public_marketplace', label: 'Etalase Toko Online', settingTo: '/app/settings/profile' },
+                { code: MARKETPLACE_ADDON_CODE, label: 'Etalase Toko Online', settingTo: '/app/settings/profile' },
                 { code: 'multi_branch', label: 'Multi-Cabang Usaha', settingTo: '/app/settings/branches' },
                 { code: 'pond_management', label: 'Manajemen Kolam & Koi', settingTo: '/app/settings/branches' },
               ].map((item) => {
@@ -736,7 +736,7 @@ export function AccountProfilePage() {
                   !active &&
                   pendingAddonOrders.some(
                     (ord) =>
-                      (ord.runtime_addon_code === item.code || ord.addon_code === item.code) &&
+                      matchesAddonCode(ord.runtime_addon_code || ord.addon_code, item.code) &&
                       ['pending', 'waiting_verification', 'paid'].includes(ord.payment_status),
                   )
                 return (

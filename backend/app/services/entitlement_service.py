@@ -81,6 +81,61 @@ ALL_MODULE_CODES: List[str] = [str(m["module_code"]) for m in MODULE_DEFINITIONS
 VALID_ADDON_CODES: List[str] = [str(a["addon_code"]) for a in ADDON_CATALOG]
 _BASIC_PLAN_ALIASES: Set[str] = {"BASIC", "STARTER", "PAKET_BASIC", "CORE", ""}
 
+ADDON_CODE_ALIASES: Dict[str, str] = {
+    "core_erp": "core_erp",
+    "core": "core_erp",
+    "finance_sak_reports": "core_erp",
+    "team_rbac": "core_erp",
+    "multi_branch": "multi_branch",
+    "multi_cabang": "multi_branch",
+    "pond_management": "pond_management",
+    "ponds": "pond_management",
+    "pond_cultivation": "pond_management",
+    "fish_keeping": "pond_management",
+    "fish_cultivation": "pond_management",
+    "manajemen_kolam": "pond_management",
+    "public_marketplace": "public_marketplace",
+    "marketplace": "public_marketplace",
+    "marketplace_publik": "public_marketplace",
+    "marketplace_public": "public_marketplace",
+    "toko_online": "public_marketplace",
+    "toko_online_publik": "public_marketplace",
+    "etalase_online": "public_marketplace",
+    "etalase_toko_online": "public_marketplace",
+    "online_store": "public_marketplace",
+    "storefront": "public_marketplace",
+    "public_store": "public_marketplace",
+    "ai_assistant": "ai_assistant",
+    "ai_asisten": "ai_assistant",
+    "asisten_ai": "ai_assistant",
+    "catat_suara": "ai_assistant",
+    "proposal": "proposal",
+    "proposal_penawaran": "proposal",
+}
+
+
+def normalize_addon_code(raw_code: Optional[str]) -> str:
+    """Normalisasi kunci add-on / alias (termasuk marketplace/toko online) ke kunci kanonik katalog."""
+    cleaned = re.sub(r"[^a-z0-9]+", "_", str(raw_code or "").strip().lower()).strip("_")
+    if not cleaned:
+        return ""
+    return ADDON_CODE_ALIASES.get(cleaned, cleaned)
+
+
+def get_addon_code_variants(raw_code: Optional[str]) -> List[str]:
+    """Kembalikan kunci kanonik beserta seluruh alias yang memetakan ke kunci add-on tersebut."""
+    cleaned = re.sub(r"[^a-z0-9]+", "_", str(raw_code or "").strip().lower()).strip("_")
+    canon = normalize_addon_code(raw_code)
+    variants: List[str] = []
+    for candidate in (canon, cleaned):
+        if candidate and candidate not in variants:
+            variants.append(candidate)
+    if canon:
+        for alias, target in ADDON_CODE_ALIASES.items():
+            if target == canon and alias not in variants:
+                variants.append(alias)
+    return variants
+
 
 def is_basic_subscription_plan(raw_plan: Optional[str]) -> bool:
     """True apabila kode paket tergolong Paket BASIC."""
@@ -109,9 +164,13 @@ def _get_valid_paid_addon_order_codes(
         if period_end is not None and period_end <= ref_now:
             continue
         if ord_row.addon_code:
-            valid_codes.add(str(ord_row.addon_code))
+            canon_code = normalize_addon_code(ord_row.addon_code)
+            if canon_code:
+                valid_codes.add(canon_code)
         if ord_row.runtime_addon_code:
-            valid_codes.add(str(ord_row.runtime_addon_code))
+            canon_runtime = normalize_addon_code(ord_row.runtime_addon_code)
+            if canon_runtime:
+                valid_codes.add(canon_runtime)
     return valid_codes
 
 
@@ -125,28 +184,34 @@ def is_addon_row_legitimately_active(
     paid_order_codes: Optional[Set[str]] = None,
     now: Optional[datetime] = None,
 ) -> Tuple[bool, str]:
-    """Evaluasi ketat status aktif add-on termasuk penguncian flag lama ai_assistant di Paket BASIC."""
-    if addon_code == "core_erp":
+    """Evaluasi ketat status aktif add-on termasuk penguncian flag lama ai_assistant & public_marketplace di Paket BASIC."""
+    canon_code = normalize_addon_code(addon_code)
+    if canon_code == "core_erp":
         return True, "Paket Utama aktif."
 
     resolved_mode = normalize_business_mode(
         mode if mode is not None else getattr(tenant, "business_mode", None)
     )
-    if not is_addon_allowed_for_business_mode(resolved_mode, addon_code):
+    if not is_addon_allowed_for_business_mode(resolved_mode, canon_code):
         return (
             False,
-            f"Add-On '{addon_code}' dinonaktifkan otomatis karena tidak sesuai dengan mode usaha vendor.",
+            f"Add-On '{canon_code}' dinonaktifkan otomatis karena tidak sesuai dengan mode usaha vendor.",
         )
 
     if row is None or not bool(row.is_enabled):
+        if canon_code == "public_marketplace":
+            return (
+                False,
+                "Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.",
+            )
         return False, "Fitur ini perlu add-on aktif dulu sebelum dipakai."
 
     ref_now = ensure_utc(now) or utcnow()
     exp = ensure_utc(row.expires_at)
     if exp is not None and exp <= ref_now:
-        return False, f"Masa aktif Add-On '{addon_code}' telah berakhir."
+        return False, f"Masa aktif Add-On '{canon_code}' telah berakhir."
 
-    if addon_code in ("ai_assistant", "public_marketplace") and is_basic_subscription_plan(
+    if canon_code in ("ai_assistant", "public_marketplace") and is_basic_subscription_plan(
         getattr(tenant, "subscription_plan", None)
     ):
         paid_codes = (
@@ -155,8 +220,8 @@ def is_addon_row_legitimately_active(
             else _get_valid_paid_addon_order_codes(db, tenant.public_id, now=ref_now)
         )
         has_valid_expiry = exp is not None and exp > ref_now
-        if not (has_valid_expiry or addon_code in paid_codes):
-            if addon_code == "public_marketplace":
+        if not (has_valid_expiry or canon_code in paid_codes):
+            if canon_code == "public_marketplace":
                 return (
                     False,
                     "Fitur toko online/marketplace ini perlu add-on aktif dulu. Silakan buka Toko Add-On untuk menyewa atau membelinya.",
@@ -266,7 +331,8 @@ def ensure_tenant_addons(db: Session, tenant: Tenant) -> List[TenantAddon]:
 
 def is_addon_enabled(db: Session, tenant_id: str, addon_code: str) -> Tuple[bool, str]:
     """Cek apakah add-on aktif, belum kedaluwarsa, sah dibeli (untuk BASIC), & sesuai mode usaha."""
-    if addon_code == "core_erp":
+    canon_code = normalize_addon_code(addon_code)
+    if canon_code == "core_erp":
         return True, "Paket Utama aktif."
 
     tenant = db.execute(
@@ -275,13 +341,33 @@ def is_addon_enabled(db: Session, tenant_id: str, addon_code: str) -> Tuple[bool
     if tenant is None:
         return False, "Akun usaha tidak ditemukan."
 
-    row = db.execute(
-        select(TenantAddon).where(
-            TenantAddon.tenant_id == tenant_id,
-            TenantAddon.addon_code == addon_code,
+    variants = get_addon_code_variants(canon_code or addon_code)
+    matching_rows = (
+        db.execute(
+            select(TenantAddon).where(
+                TenantAddon.tenant_id == tenant_id,
+                TenantAddon.addon_code.in_(variants),
+            )
         )
-    ).scalar_one_or_none()
-    return is_addon_row_legitimately_active(db, tenant, addon_code, row)
+        .scalars()
+        .all()
+    )
+    if not matching_rows:
+        return is_addon_row_legitimately_active(db, tenant, canon_code or addon_code, None)
+
+    ordered_rows = sorted(
+        matching_rows,
+        key=lambda r: (0 if r.addon_code == canon_code else 1, 0 if r.is_enabled else 1, r.id),
+    )
+    last_msg = "Fitur ini perlu add-on aktif dulu sebelum dipakai."
+    for candidate_row in ordered_rows:
+        ok, msg = is_addon_row_legitimately_active(
+            db, tenant, canon_code or candidate_row.addon_code, candidate_row
+        )
+        if ok:
+            return True, msg
+        last_msg = msg
+    return False, last_msg
 
 
 def get_pending_addon_order_status(
@@ -290,13 +376,14 @@ def get_pending_addon_order_status(
     """Kembalikan status pesanan add-on yang belum disetujui bila tenant sudah membuat order."""
     if not tenant_id or not addon_code:
         return None
+    variants = get_addon_code_variants(addon_code)
     pending_row = (
         db.execute(
             select(AddonPurchaseOrder.payment_status)
             .where(
                 AddonPurchaseOrder.tenant_id == tenant_id,
-                (AddonPurchaseOrder.runtime_addon_code == addon_code)
-                | (AddonPurchaseOrder.addon_code == addon_code),
+                (AddonPurchaseOrder.runtime_addon_code.in_(variants))
+                | (AddonPurchaseOrder.addon_code.in_(variants)),
                 AddonPurchaseOrder.payment_status.in_(
                     ("pending", "waiting_verification", "paid")
                 ),
@@ -377,8 +464,15 @@ def get_active_addons_summary(
     *,
     branch_business_mode: Optional[str] = None,
 ) -> Tuple[List[str], int, List[TenantAddon]]:
-    """Kembalikan daftar kode add-on aktif sah serta batas maksimum cabang efektif."""
+    """Kembalikan daftar kode add-on aktif sah (ternormalisasi kanonik) serta batas maksimum cabang efektif."""
     addons = ensure_tenant_addons(db, tenant)
+    all_rows = list(
+        db.execute(
+            select(TenantAddon).where(TenantAddon.tenant_id == tenant.public_id)
+        )
+        .scalars()
+        .all()
+    )
     mode = resolve_effective_business_mode(
         getattr(tenant, "business_mode", None), branch_business_mode
     )
@@ -387,19 +481,25 @@ def get_active_addons_summary(
     active_codes: List[str] = []
     effective_max_branches = 1
 
-    for row in addons:
+    seen_rows: Set[int] = set()
+    for row in list(addons) + all_rows:
+        if row.id in seen_rows:
+            continue
+        seen_rows.add(row.id)
+        canon_code = normalize_addon_code(row.addon_code)
         valid, _ = is_addon_row_legitimately_active(
             db,
             tenant,
-            row.addon_code,
+            canon_code,
             row,
             mode=mode,
             paid_order_codes=paid_codes,
             now=now,
         )
         if valid:
-            active_codes.append(row.addon_code)
-            if row.addon_code == "multi_branch":
+            if canon_code not in active_codes:
+                active_codes.append(canon_code)
+            if canon_code == "multi_branch":
                 effective_max_branches = max(effective_max_branches, int(row.max_branches or 1))
 
     if "multi_branch" in active_codes:

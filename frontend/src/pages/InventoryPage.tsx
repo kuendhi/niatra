@@ -34,7 +34,7 @@ import {
   type PosBootstrapDto,
 } from '../services/posService'
 import { useAuth } from '../stores/authStore'
-import { useAccess } from '../utils/access'
+import { MARKETPLACE_ADDON_CODE, useAccess } from '../utils/access'
 import {
   BARCODE_FORMAT_OPTIONS,
   detectBarcodeFormatClient,
@@ -104,7 +104,7 @@ export function InventoryPage() {
   const canViewInv = canAccess('inventory', 'view')
   const canEditInv = canAccess('inventory', 'create_edit')
   const isOwner = user?.role === 'owner'
-  const marketplaceAddonActive = hasAddon('public_marketplace')
+  const marketplaceAddonActive = hasAddon(MARKETPLACE_ADDON_CODE)
 
   const [viewMode, setViewMode] = useState<'cards' | 'movements'>('cards')
 

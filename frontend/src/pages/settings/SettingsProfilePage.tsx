@@ -17,7 +17,7 @@ import {
 } from '../../services/aiRecapService'
 import { useAuth } from '../../stores/authStore'
 import type { ActivePaymentGatewaySummary, ProfileSettings } from '../../types/niatra'
-import { useAccess } from '../../utils/access'
+import { MARKETPLACE_ADDON_CODE, matchesAddonCode, useAccess } from '../../utils/access'
 import { readClipboardTextForPaste } from '../../utils/androidBridge'
 import { resolveMediaUrl } from '../../utils/media'
 import { uploadQrisImageWithMitigation } from '../../utils/qrisUpload'
@@ -31,7 +31,7 @@ export function SettingsProfilePage() {
   const { user, refreshUser } = useAuth()
   const { canAccess, hasAddon } = useAccess()
   const aiAddonActive = hasAddon('ai_assistant')
-  const marketplaceAddonActive = hasAddon('public_marketplace')
+  const marketplaceAddonActive = hasAddon(MARKETPLACE_ADDON_CODE)
   const canViewSettings = canAccess('settings', 'view')
   const isOwner = user?.role === 'owner'
 
@@ -111,7 +111,7 @@ export function SettingsProfilePage() {
         const pendingAi = Boolean(
           storeRes?.recent_orders?.some(
             (ord) =>
-              (ord.runtime_addon_code === 'ai_assistant' || ord.addon_code === 'ai_assistant') &&
+              matchesAddonCode(ord.runtime_addon_code || ord.addon_code, 'ai_assistant') &&
               ['pending', 'waiting_verification', 'paid'].includes(ord.payment_status),
           ),
         )
@@ -119,8 +119,7 @@ export function SettingsProfilePage() {
         const pendingMkt = Boolean(
           storeRes?.recent_orders?.some(
             (ord) =>
-              (ord.runtime_addon_code === 'public_marketplace' ||
-                ord.addon_code === 'public_marketplace') &&
+              matchesAddonCode(ord.runtime_addon_code || ord.addon_code, MARKETPLACE_ADDON_CODE) &&
               ['pending', 'waiting_verification', 'paid'].includes(ord.payment_status),
           ),
         )

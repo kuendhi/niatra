@@ -5,15 +5,72 @@ import { isModuleVisibleForBusinessMode } from './businessModeConfig'
 
 export type PermissionAction = 'view' | 'create_edit' | 'delete' | 'view_cost'
 
+export const MARKETPLACE_ADDON_CODE = 'public_marketplace'
+
+const ADDON_CODE_ALIASES: Record<string, string> = {
+  core_erp: 'core_erp',
+  core: 'core_erp',
+  finance_sak_reports: 'core_erp',
+  team_rbac: 'core_erp',
+  multi_branch: 'multi_branch',
+  multi_cabang: 'multi_branch',
+  pond_management: 'pond_management',
+  ponds: 'pond_management',
+  pond_cultivation: 'pond_management',
+  fish_keeping: 'pond_management',
+  fish_cultivation: 'pond_management',
+  manajemen_kolam: 'pond_management',
+  public_marketplace: 'public_marketplace',
+  marketplace: 'public_marketplace',
+  marketplace_publik: 'public_marketplace',
+  marketplace_public: 'public_marketplace',
+  toko_online: 'public_marketplace',
+  toko_online_publik: 'public_marketplace',
+  etalase_online: 'public_marketplace',
+  etalase_toko_online: 'public_marketplace',
+  online_store: 'public_marketplace',
+  storefront: 'public_marketplace',
+  public_store: 'public_marketplace',
+  ai_assistant: 'ai_assistant',
+  ai_asisten: 'ai_assistant',
+  asisten_ai: 'ai_assistant',
+  catat_suara: 'ai_assistant',
+  proposal: 'proposal',
+  proposal_penawaran: 'proposal',
+}
+
+export function normalizeAddonCode(rawCode?: string | null): string {
+  const cleaned = (rawCode || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  if (!cleaned) return ''
+  return ADDON_CODE_ALIASES[cleaned] || cleaned
+}
+
+export function matchesAddonCode(
+  candidate?: string | null,
+  expected?: string | null,
+): boolean {
+  const left = normalizeAddonCode(candidate)
+  const right = normalizeAddonCode(expected)
+  return Boolean(left && right && left === right)
+}
+
 export function checkHasAddon(user: UserProfile | null, addonCode: string): boolean {
   if (!user) return false
   if (user.role === 'superadmin') return true
-  if (addonCode === 'core_erp') return true
-  if (!isModuleVisibleForBusinessMode(user.tenant?.business_mode, addonCode)) {
+  const canonical = normalizeAddonCode(addonCode)
+  if (!canonical) return false
+  if (canonical === 'core_erp') return true
+  if (!isModuleVisibleForBusinessMode(user.tenant?.business_mode, canonical as never)) {
     return false
   }
-  const list = user.active_addons ?? ['core_erp']
-  return list.includes(addonCode)
+  const normalizedList = (user.active_addons ?? ['core_erp']).map((item) =>
+    normalizeAddonCode(item),
+  )
+  return normalizedList.includes(canonical)
 }
 
 export function checkCanAccess(
@@ -43,10 +100,14 @@ export function useAccess() {
     [user],
   )
 
+  const activeAddons = (user?.active_addons ?? ['core_erp']).map((item) =>
+    normalizeAddonCode(item) || item,
+  )
+
   return {
     hasAddon,
     canAccess,
-    activeAddons: user?.active_addons ?? ['core_erp'],
+    activeAddons,
     maxBranches: user?.effective_max_branches ?? user?.tenant?.max_branches ?? 1,
   }
 }

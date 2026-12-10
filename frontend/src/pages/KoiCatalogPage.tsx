@@ -15,7 +15,7 @@ import type {
   MarketplaceSettings,
   PondWarehouseItem,
 } from '../types/niatra'
-import { useAccess } from '../utils/access'
+import { MARKETPLACE_ADDON_CODE, useAccess } from '../utils/access'
 import { formatRupiah } from '../utils/formatters'
 import { resolveMediaUrl } from '../utils/media'
 import { getStaggerStyle } from '../utils/staggerAnimation'
@@ -27,7 +27,7 @@ export function KoiCatalogPage() {
   const { canAccess, hasAddon } = useAccess()
   const isOwner = user?.role === 'owner'
   const pondAddonActive = hasAddon('pond_management')
-  const marketplaceAddonActive = hasAddon('public_marketplace')
+  const marketplaceAddonActive = hasAddon(MARKETPLACE_ADDON_CODE)
   const canViewInventory = canAccess('inventory', 'view')
   const canEdit = canAccess('inventory', 'create_edit')
   const canViewCost = canAccess('inventory', 'view_cost')
