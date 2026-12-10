@@ -147,7 +147,7 @@ export function DashboardPage() {
       <div className="flex flex-col gap-[8px] lg:gap-4">
         {/* Hero Owner & Pintas Utama Langsung ke Arus Kas */}
         <section className="pond-hero anim-panel-enter rounded-[16px] p-3 shadow-[var(--shadow-card)] lg:rounded-[20px] lg:p-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3.5 lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:items-center lg:gap-5">
             <div className="min-w-0">
               <p className="pond-meta font-bold uppercase tracking-wider text-[var(--aqua-soft)]">
                 Ringkasan Harian {modeCfg.shortBadge} &bull; {formatTodayIndo(summary?.today_date)}
@@ -155,30 +155,55 @@ export function DashboardPage() {
               <h1 className="pond-h1 mt-0.5 truncate text-white">
                 {tenant?.name || modeLabels.entitySingular}
               </h1>
-              <p className="pond-meta mt-0.5 text-[var(--aqua-soft)]">
-                {user?.full_name} ({user?.custom_role_name || user?.role})
-                {tenant ? ` • Masa Sewa ${tenant.days_remaining} hari` : ''}
+              <p className="pond-meta mt-0.5 truncate text-[var(--aqua-soft)]">
+                {user?.full_name} &bull; {user?.custom_role_name || user?.role}
               </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <ActivePackageChip
-                  variant="hero"
-                  showAddonCount
-                  dataTestId="active-package-chip-dashboard"
-                />
-              </div>
+              {tenant && (
+                <div className="mt-2.5 flex flex-wrap items-stretch gap-2">
+                  <ActivePackageChip
+                    variant="hero"
+                    showAddonCount
+                    dataTestId="active-package-chip-dashboard"
+                  />
+                  <div
+                    data-testid="dashboard-lease-chip"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-[12px] border border-white/25 bg-white/10 px-3 py-1.5 text-left text-white"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      className="h-4 w-4 shrink-0 text-[#D9F0FB]"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                    >
+                      <circle cx="12" cy="12" r="9" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 2" />
+                    </svg>
+                    <span className="flex flex-col leading-none">
+                      <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#D9F0FB] leading-none">
+                        Masa Sewa
+                      </span>
+                      <span className="mt-0.5 text-[12.5px] font-extrabold leading-tight text-white tabular-nums">
+                        {tenant.days_remaining} hari
+                      </span>
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="flex flex-wrap gap-1.5 sm:justify-end">
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:gap-2">
               {canViewFinance && (
                 <Link
                   to="/app/finance"
                   data-testid="dashboard-cashflow-shortcut"
-                  className="anim-bounce-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-white px-4 text-[13px] font-extrabold text-[#063A5E] shadow-sm hover:bg-[#D9F0FB] sm:flex-none"
+                  className="anim-bounce-btn col-span-2 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] bg-white px-4 text-[13px] font-extrabold text-[#063A5E] shadow-sm hover:bg-[#D9F0FB] sm:col-span-3"
                 >
                   <svg
                     aria-hidden="true"
                     viewBox="0 0 24 24"
-                    className="h-4 w-4 text-[#0A6EBD]"
+                    className="h-4 w-4 shrink-0 text-[#0A6EBD]"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2.3"
@@ -196,13 +221,13 @@ export function DashboardPage() {
               {canViewPos && (
                 <Link
                   to="/app/pos"
-                  className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/45 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                  className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-2.5 text-[12px] font-bold text-white hover:bg-white/25"
                 >
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1">
                     <rect x="3" y="4" width="18" height="14" rx="2" />
                     <path strokeLinecap="round" strokeLinejoin="round" d="M7 9h4m-4 4h10" />
                   </svg>
-                  <span>{modeLabels.posMenu}</span>
+                  <span className="truncate">{modeLabels.posMenu}</span>
                 </Link>
               )}
 
@@ -210,15 +235,23 @@ export function DashboardPage() {
                 <>
                   <Link
                     to="/app/finance/incomes/new"
-                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-2.5 text-[12px] font-bold text-white hover:bg-white/25"
                   >
-                    + Pemasukan
+                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <circle cx="12" cy="12" r="9" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v8m-4-4h8" />
+                    </svg>
+                    <span className="truncate">Pemasukan</span>
                   </Link>
                   <Link
                     to="/app/finance/expenses/new"
-                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-2.5 text-[12px] font-bold text-white hover:bg-white/25"
                   >
-                    + Pengeluaran
+                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <circle cx="12" cy="12" r="9" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h8" />
+                    </svg>
+                    <span className="truncate">Pengeluaran</span>
                   </Link>
                 </>
               )}
@@ -227,22 +260,22 @@ export function DashboardPage() {
                 <>
                   <Link
                     to="/app/invoices?new=1"
-                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-2.5 text-[12px] font-bold text-white hover:bg-white/25"
                   >
                     <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6" />
                     </svg>
-                    <span>Buat Kuitansi</span>
+                    <span className="truncate">Buat Kuitansi</span>
                   </Link>
                   <Link
                     to="/app/customers/receivables"
-                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-3 text-[12px] font-bold text-white hover:bg-white/25"
+                    className="anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-white/40 bg-white/15 px-2.5 text-[12px] font-bold text-white hover:bg-white/25"
                   >
                     <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1">
                       <circle cx="12" cy="12" r="9" />
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 2" />
                     </svg>
-                    <span>Piutang</span>
+                    <span className="truncate">Piutang</span>
                   </Link>
                 </>
               )}
@@ -251,12 +284,12 @@ export function DashboardPage() {
                 <Link
                   to="/app/settings/addons"
                   data-testid="dashboard-addon-marketplace-cta"
-                  className="niatra-addon-cta anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[#2EC5E6] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:brightness-95"
+                  className="niatra-addon-cta anim-bounce-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border border-[#2EC5E6] px-2.5 text-[12px] font-extrabold text-[#063A5E] hover:brightness-95"
                 >
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[#0A6EBD]" fill="none" stroke="currentColor" strokeWidth="2.2">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 7h12l-1 13H7L6 7Zm3 0a3 3 0 0 1 6 0" />
                   </svg>
-                  <span>Belanja Add-On</span>
+                  <span className="truncate">Belanja Add-On</span>
                 </Link>
               )}
             </div>

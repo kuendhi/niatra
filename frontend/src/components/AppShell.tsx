@@ -208,12 +208,12 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   const showSyncBadge = isHybrid || pendingCount > 0 || !isOnline || isOfflineSession || sessionNeedsReauth || syncing
   const syncBadgeClass =
     sessionNeedsReauth || authRequiredCount > 0 || conflictCount > 0
-      ? 'bg-[#F59E0B] text-[#0B2A3F]'
+      ? 'border border-[#F59E0B] bg-[#F59E0B] text-[#0B2A3F]'
       : !isOnline || isOfflineSession
-        ? 'bg-[#063A5E] text-white'
+        ? 'border border-[#063A5E] bg-[#063A5E] text-white'
         : pendingCount > 0
-          ? 'bg-[#0A6EBD] text-white'
-          : 'bg-[#D9F0FB] text-[#063A5E] border border-[#2EC5E6]/60'
+          ? 'border border-[#0A6EBD] bg-[#0A6EBD] text-white'
+          : 'border border-[#2EC5E6]/65 bg-[#E6F4FB] text-[#063A5E]'
 
   const isSuperAdmin = user?.role === 'superadmin'
   const businessMode = user?.tenant?.business_mode
@@ -392,39 +392,39 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
   return (
     <div className="min-h-dvh bg-[var(--blue-water-bg)] text-[var(--blue-navy-text)]">
       {/* Header Sticky HP (< 1024px) */}
-      <header className="no-print sticky top-0 z-30 flex min-h-[48px] items-center justify-between gap-1.5 border-b border-[var(--border)] bg-[var(--white)] px-[8px] py-0.5 lg:hidden">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <header className="no-print sticky top-0 z-30 flex min-h-[54px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--white)] px-[8px] py-1 lg:hidden">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <img
             src={effectiveLogoSrc}
             alt={logoSrc ? `Logo ${modeLabels.entitySingular}` : 'Logo Niatra'}
-            className="h-[30px] w-[30px] shrink-0 rounded-[8px] border border-[var(--border)] bg-white object-contain p-0.5"
+            className="h-[34px] w-[34px] shrink-0 rounded-[10px] border border-[var(--border)] bg-white object-contain p-0.5"
           />
-          <div className="flex min-w-0 items-baseline gap-1.5">
-            <p className="truncate text-[14px] font-extrabold leading-none text-[var(--blue-navy-text)]">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13.5px] font-extrabold leading-tight text-[var(--blue-navy-text)] sm:text-[14.5px]">
               {title}
             </p>
             {subtitle && (
-              <p className="hidden truncate text-[10.5px] font-medium text-[var(--text-muted)] sm:block">
+              <p className="hidden truncate text-[10.5px] font-medium leading-tight text-[var(--text-muted)] sm:block">
                 {subtitle}
               </p>
             )}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           {showSyncBadge && (
             <Link
               to="/app/sync-queue"
               aria-label={`Antrean Sinkronisasi (${pendingCount})`}
-              className={`anim-bounce-btn inline-flex h-[28px] shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold ${syncBadgeClass}`}
+              className={`anim-bounce-btn inline-flex h-[44px] min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-[12px] px-2 text-[10.5px] font-extrabold leading-none sm:px-2.5 sm:text-[11px] ${syncBadgeClass}`}
             >
               {syncing ? (
                 <NiatraLogoLoader size="xs" showLabel={false} label="Menyinkronkan data..." />
               ) : (
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 0 1-.88-7.9A5.5 5.5 0 0 1 17 9h.5a3.5 3.5 0 0 1 0 7H7Z" />
                 </svg>
               )}
-              <span className="tabular-nums">
+              <span className="tabular-nums leading-none">
                 {pendingCount > 0
                   ? pendingCount
                   : sessionNeedsReauth
@@ -443,28 +443,28 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             to="/app/account"
             data-testid="header-account-avatar-mobile"
             aria-label="Profil Akun Saya"
-            className="anim-bounce-btn inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-1.5 sm:pl-0.5 sm:pr-2 hover:bg-[var(--aqua-soft)]"
+            className="anim-bounce-btn inline-flex h-[44px] w-[44px] min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] hover:bg-[var(--aqua-soft)] sm:w-auto sm:px-2"
           >
             {avatarSrc && !avatarBroken ? (
               <img
                 src={avatarSrc}
                 alt={user?.full_name || 'Akun'}
                 onError={() => setAvatarBroken(true)}
-                className="h-[26px] w-[26px] shrink-0 rounded-full object-cover"
+                className="h-[28px] w-[28px] shrink-0 rounded-full object-cover"
               />
             ) : (
-              <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[#0A6EBD] text-[10px] font-extrabold text-white">
+              <span className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full bg-[#0A6EBD] text-[10.5px] font-extrabold text-white">
                 {getAccountInitials(user?.full_name)}
               </span>
             )}
-            <span className="hidden max-w-[68px] truncate text-[10.5px] font-bold text-[var(--blue-deep)] sm:inline">
+            <span className="hidden max-w-[68px] truncate text-[11px] font-extrabold text-[var(--blue-deep)] sm:inline">
               Akun
             </span>
           </Link>
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+            className="anim-bounce-btn inline-flex h-[44px] min-h-[44px] shrink-0 items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-extrabold leading-none text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
           >
             Keluar
           </button>
@@ -502,7 +502,7 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
             <Link
               to="/app/account"
               data-testid="header-account-avatar-desktop"
-              className="anim-bounce-btn flex items-center gap-2 rounded-[10px] bg-white/12 px-2.5 py-1.5 hover:bg-white/20"
+              className="anim-bounce-btn flex min-h-[44px] items-center gap-2 rounded-[12px] bg-white/12 px-2.5 py-1.5 hover:bg-white/20"
             >
               {avatarSrc && !avatarBroken ? (
                 <img

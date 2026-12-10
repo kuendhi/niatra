@@ -571,9 +571,9 @@ export function MobileBottomNavModal() {
       >
         <div className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-[#D2E8F5]" />
 
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-0.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 id={titleId} className="text-[13px] font-bold text-[#063A5E]">
+        <div className="mb-2 flex items-center justify-between gap-1.5 px-0.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 id={titleId} className="shrink-0 text-[13.5px] font-extrabold text-[#063A5E]">
               Semua Menu
             </h2>
             <ActivePackageChip
@@ -586,7 +586,7 @@ export function MobileBottomNavModal() {
           <button
             type="button"
             onClick={() => setMenuOpen(false)}
-            className="anim-bounce-btn inline-flex min-h-[44px] items-center rounded-[10px] bg-[#E6F4FB] px-3.5 text-[12px] font-bold text-[#0A6EBD]"
+            className="anim-bounce-btn inline-flex h-[44px] min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#E6F4FB] px-3 text-[12px] font-extrabold text-[#0A6EBD]"
           >
             Tutup
           </button>
