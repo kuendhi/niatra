@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ActivePackageChip } from '../components/ActivePackageChip'
 import { AppShell } from '../components/AppShell'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
 import { AiRecapDashboardCard } from '../components/dashboard/AiRecapDashboardCard'
@@ -158,6 +159,13 @@ export function DashboardPage() {
                 {user?.full_name} ({user?.custom_role_name || user?.role})
                 {tenant ? ` • Masa Sewa ${tenant.days_remaining} hari` : ''}
               </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <ActivePackageChip
+                  variant="hero"
+                  showAddonCount
+                  dataTestId="active-package-chip-dashboard"
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-1.5 sm:justify-end">

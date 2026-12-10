@@ -66,6 +66,7 @@ class TenantSummary(BaseModel):
     name: str
     slug: str
     subscription_plan: str
+    subscription_plan_name: Optional[str] = None
     subscription_status: Literal["AKTIF", "EXPIRED", "SUSPENDED"]
     subscription_expires_at: datetime
     days_remaining: int

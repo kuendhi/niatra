@@ -25,6 +25,7 @@ from app.models.branch import Branch
 from app.models.payment_account import PaymentAccount
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
+from app.models.tenant_entitlement import SubscriptionPlan
 from app.models.tenant_setting import TenantSetting
 from app.models.user import User
 from app.schemas.auth_schema import (
@@ -48,6 +49,7 @@ from app.services.business_mode_service import (
 )
 from app.services.entitlement_service import get_active_addons_summary, get_effective_permissions
 from app.services.integration_tester import get_active_payment_gateway_summaries
+from app.services.package_catalog_service import normalize_plan_code
 from app.services.pos_finance_helpers import resolve_tenant_signer
 from app.services.security_utils import (
     create_access_token,
@@ -236,11 +238,22 @@ def _build_user_profile(db: Session, user: User) -> UserProfileResponse:
             resolved_bank_holder = tenant.bank_account_holder or (primary_bank.account_holder if primary_bank else None)
             qris_path = setting_row.qris_image_path if setting_row is not None else None
             billing_info = evaluate_tenant_billing_status(tenant)
+            resolved_plan_code = normalize_plan_code(tenant.subscription_plan, db=db)
+            plan_name_val: Optional[str] = None
+            try:
+                plan_name_val = db.execute(
+                    select(SubscriptionPlan.name).where(
+                        SubscriptionPlan.plan_code == resolved_plan_code
+                    )
+                ).scalar_one_or_none()
+            except Exception:
+                plan_name_val = None
             tenant_summary = TenantSummary(
                 public_id=tenant.public_id,
                 name=tenant.name,
                 slug=tenant.slug,
-                subscription_plan=tenant.subscription_plan,
+                subscription_plan=resolved_plan_code,
+                subscription_plan_name=plan_name_val,
                 subscription_status=tenant.subscription_status,
                 subscription_expires_at=ensure_utc(tenant.subscription_expires_at),
                 days_remaining=int(billing_info["days_remaining"]),

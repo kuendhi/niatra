@@ -7,6 +7,7 @@ import {
   getBusinessModeConfig,
   isModuleVisibleForBusinessMode,
 } from '../utils/businessModeConfig'
+import { ActivePackageChip } from './ActivePackageChip'
 
 interface MobileMenuItem {
   to: string
@@ -570,10 +571,18 @@ export function MobileBottomNavModal() {
       >
         <div className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-[#D2E8F5]" />
 
-        <div className="mb-2 flex items-center justify-between px-0.5">
-          <h2 id={titleId} className="text-[13px] font-bold text-[#063A5E]">
-            Semua Menu
-          </h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 id={titleId} className="text-[13px] font-bold text-[#063A5E]">
+              Semua Menu
+            </h2>
+            <ActivePackageChip
+              variant="drawer"
+              showAddonCount
+              onNavigate={() => setMenuOpen(false)}
+              dataTestId="active-package-chip-drawer"
+            />
+          </div>
           <button
             type="button"
             onClick={() => setMenuOpen(false)}

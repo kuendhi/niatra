@@ -12,6 +12,7 @@ export interface TenantSummary {
   name: string
   slug: string
   subscription_plan: string
+  subscription_plan_name?: string | null
   subscription_status: SubscriptionStatus
   subscription_expires_at: string
   days_remaining: number

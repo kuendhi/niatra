@@ -549,7 +549,7 @@ export function SettingsAddonsPage() {
                     Paket Aktif &bull; Mode: {modeCfg.label}
                   </p>
                   <p className="text-[15.5px] font-extrabold text-[var(--blue-navy-text)]">
-                    {PLAN_LABELS[currentPlanCode] || currentPlanCode}
+                    {PLAN_LABELS[currentPlanCode] || user?.tenant?.subscription_plan_name || currentPlanCode}
                   </p>
                 </div>
                 <span className="rounded-full bg-[var(--blue-pond)] px-3 py-1 text-[11.5px] font-extrabold text-white">

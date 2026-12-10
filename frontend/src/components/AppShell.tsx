@@ -9,6 +9,7 @@ import {
   type BusinessModeModuleKey,
 } from '../utils/businessModeConfig'
 import { resolveMediaUrl, resolveOutletOrVendorLogoUrl } from '../utils/media'
+import { ActivePackageChip } from './ActivePackageChip'
 import { MobileBottomNavModal } from './MobileBottomNavModal'
 import { NIATRA_ICON_LOGO, NiatraBrandMark, NiatraLogoLoader } from './NiatraLogoLoader'
 import { PublicLegalFooter } from './PublicLegalFooter'
@@ -390,8 +391,8 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
 
   return (
     <div className="min-h-dvh bg-[var(--blue-water-bg)] text-[var(--blue-navy-text)]">
-      {/* Header Sticky HP (< 1024px), tinggi 46px 1 baris rapat */}
-      <header className="no-print sticky top-0 z-30 flex h-[46px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--white)] px-[8px] lg:hidden">
+      {/* Header Sticky HP (< 1024px) */}
+      <header className="no-print sticky top-0 z-30 flex min-h-[48px] items-center justify-between gap-1.5 border-b border-[var(--border)] bg-[var(--white)] px-[8px] py-0.5 lg:hidden">
         <div className="flex min-w-0 items-center gap-1.5">
           <img
             src={effectiveLogoSrc}
@@ -434,11 +435,15 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
               </span>
             </Link>
           )}
+          <ActivePackageChip
+            variant="mobile-header"
+            dataTestId="active-package-chip-mobile-header"
+          />
           <Link
             to="/app/account"
             data-testid="header-account-avatar-mobile"
             aria-label="Profil Akun Saya"
-            className="anim-bounce-btn inline-flex h-[32px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--blue-water-bg-2)] pl-0.5 pr-2 hover:bg-[var(--aqua-soft)]"
+            className="anim-bounce-btn inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-1.5 sm:pl-0.5 sm:pr-2 hover:bg-[var(--aqua-soft)]"
           >
             {avatarSrc && !avatarBroken ? (
               <img
@@ -452,14 +457,14 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                 {getAccountInitials(user?.full_name)}
               </span>
             )}
-            <span className="max-w-[68px] truncate text-[10.5px] font-bold text-[var(--blue-deep)]">
+            <span className="hidden max-w-[68px] truncate text-[10.5px] font-bold text-[var(--blue-deep)] sm:inline">
               Akun
             </span>
           </Link>
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="anim-bounce-btn inline-flex h-[32px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
+            className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2.5 text-[11px] font-bold text-[var(--blue-deep)] hover:bg-[var(--aqua-soft)]"
           >
             Keluar
           </button>
@@ -520,6 +525,12 @@ export function AppShell({ title, subtitle, children }: AppShellProps) {
                 </p>
               </div>
             </Link>
+
+            <ActivePackageChip
+              variant="sidebar"
+              showAddonCount
+              dataTestId="active-package-chip-sidebar"
+            />
           </div>
 
           {showSyncBadge && (
