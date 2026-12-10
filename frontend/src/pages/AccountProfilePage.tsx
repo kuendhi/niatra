@@ -8,8 +8,11 @@ import {
   updateAccountProfile,
   uploadAccountAvatar,
 } from '../services/accountService'
+import { getOutletAddonStore } from '../services/addonStoreService'
 import { ApiError, apiRequest } from '../services/api'
 import { buildOfflineSessionSnapshot, useAuth } from '../stores/authStore'
+import type { AddonPurchaseOrder } from '../types/niatra'
+import { useAccess } from '../utils/access'
 import {
   canUseAndroidBiometric,
   getAndroidBiometricDeviceId,
@@ -64,7 +67,10 @@ function syncLastLoginIdentifier(newIdentifier: string): void {
 
 export function AccountProfilePage() {
   const { user, refreshUser } = useAuth()
+  const { hasAddon } = useAccess()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const [pendingAddonOrders, setPendingAddonOrders] = useState<AddonPurchaseOrder[]>([])
 
   const initialEmail = (
     user?.email ||
@@ -133,6 +139,25 @@ export function AccountProfilePage() {
     user?.avatar_url,
     user?.biometric_login_enabled,
   ])
+
+  useEffect(() => {
+    if (!user || user.role !== 'owner' || isDeviceOffline()) {
+      setPendingAddonOrders([])
+      return
+    }
+    let active = true
+    void getOutletAddonStore()
+      .then((res) => {
+        if (!active) return
+        setPendingAddonOrders(res.recent_orders || [])
+      })
+      .catch(() => {
+        if (active) setPendingAddonOrders([])
+      })
+    return () => {
+      active = false
+    }
+  }, [user])
 
   const backTarget = user?.role === 'superadmin' ? '/superadmin' : '/app/dashboard'
   const avatarSrc = resolveMediaUrl(user?.avatar_url)
@@ -664,6 +689,84 @@ export function AccountProfilePage() {
             </button>
           </div>
         </section>
+
+        {user?.role !== 'superadmin' && user?.tenant && (
+          <section
+            data-testid="account-addon-status-card"
+            className="pond-card border-[#0A6EBD]/25 p-3 lg:p-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="pond-chip pond-meta bg-[var(--aqua-soft)] px-2.5 py-0.5 font-bold text-[var(--blue-pond)]">
+                    Paket &amp; Add-On Usaha
+                  </span>
+                  <span className="pond-chip pond-meta bg-[#E6F4FB] px-2.5 py-0.5 font-extrabold text-[#063A5E]">
+                    {user.tenant.subscription_plan || 'BASIC'}
+                  </span>
+                </div>
+                <h2 className="pond-h2 mt-1.5 text-[var(--blue-navy-text)]">
+                  Status Akses Add-On &amp; Kunci API
+                </h2>
+                <p className="pond-meta mt-0.5 text-[var(--text-muted)]">
+                  Input kunci API (seperti Asisten AI) hanya terbuka bila add-on terkait sudah dipesan dan aktif pada usaha Anda.
+                </p>
+              </div>
+              {user.role === 'owner' && (
+                <Link
+                  to="/app/settings/addons"
+                  data-testid="account-goto-addons-btn"
+                  className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center px-3.5 text-[12px] font-extrabold"
+                >
+                  Pesan &amp; Kelola Add-On
+                </Link>
+              )}
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                { code: 'ai_assistant', label: 'Asisten AI & Catat Suara', settingTo: '/app/settings/integrations/ai' },
+                { code: 'proposal', label: 'Proposal / Penawaran', settingTo: '/app/proposals' },
+                { code: 'public_marketplace', label: 'Etalase Toko Online', settingTo: '/app/settings/profile' },
+                { code: 'multi_branch', label: 'Multi-Cabang Usaha', settingTo: '/app/settings/branches' },
+                { code: 'pond_management', label: 'Manajemen Kolam & Koi', settingTo: '/app/settings/branches' },
+              ].map((item) => {
+                const active = hasAddon(item.code)
+                const pending =
+                  !active &&
+                  pendingAddonOrders.some(
+                    (ord) =>
+                      (ord.runtime_addon_code === item.code || ord.addon_code === item.code) &&
+                      ['pending', 'waiting_verification', 'paid'].includes(ord.payment_status),
+                  )
+                return (
+                  <div
+                    key={item.code}
+                    className="flex items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[#EFF8FD] px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[12.5px] font-bold text-[#063A5E]">{item.label}</p>
+                      <p className="text-[11px] font-medium text-[#5B7A8C]">
+                        {active ? 'Siap dipakai' : pending ? 'Menunggu ACC Super Admin' : 'Belum dipesan / belum aktif'}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-extrabold ${
+                        active
+                          ? 'bg-[#0A6EBD] text-white'
+                          : pending
+                            ? 'bg-[#FEF3C7] text-[#B45309]'
+                            : 'border border-[#2EC5E6]/70 bg-white text-[#063A5E]'
+                      }`}
+                    >
+                      {active ? 'Aktif' : pending ? 'Pending ACC' : 'Terkunci'}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )}
 
         <DevicePermissionsCard />
       </div>

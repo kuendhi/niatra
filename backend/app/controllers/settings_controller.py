@@ -51,7 +51,11 @@ from app.services.signature_verification_service import (
 from app.services.ai_recap_service import resolve_tenant_ai_credentials
 from app.services.audit_service import log_audit
 from app.services.business_mode_service import normalize_business_mode
-from app.services.entitlement_service import get_effective_permissions
+from app.services.entitlement_service import (
+    get_effective_permissions,
+    is_addon_enabled,
+    require_active_addon_for_api_config,
+)
 from app.services.integration_tester import (
     get_active_payment_gateway_summaries,
     normalize_ai_model_name,
@@ -1328,14 +1332,21 @@ def _to_tenant_ai_config_response(
         if effective_provider and effective_raw_model
         else effective_raw_model
     )
+    addon_ok, _ = is_addon_enabled(db, tenant.public_id, "ai_assistant")
+    effective_connected = bool(is_conn and addon_ok)
+    conn_label = (
+        "Terkoneksi"
+        if effective_connected
+        else ("Perlu Add-On Asisten AI" if not addon_ok else conn_msg)
+    )
     return TenantAiConfigResponse(
-        ai_api_enabled=bool(tenant.ai_api_enabled),
+        ai_api_enabled=bool(tenant.ai_api_enabled and addon_ok),
         ai_provider=effective_provider,
         ai_model=normalized_model,
         has_api_key=has_key or is_conn,
         api_key_masked=masked or ("••••••••" if is_conn else ""),
-        is_connected=is_conn,
-        connection_label="Terkoneksi" if is_conn else conn_msg,
+        is_connected=effective_connected,
+        connection_label=conn_label,
     )
 
 
@@ -1364,6 +1375,13 @@ def update_tenant_ai_config(
     ).scalar_one_or_none()
     if tenant is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Farm tidak ditemukan.")
+    require_active_addon_for_api_config(
+        db,
+        current_user,
+        tenant.public_id,
+        "ai_assistant",
+        addon_label="Asisten AI",
+    )
 
     provider_val: Optional[str] = None
     if payload.ai_provider and payload.ai_provider.strip():

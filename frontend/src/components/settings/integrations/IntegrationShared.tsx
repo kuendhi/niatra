@@ -17,6 +17,7 @@ interface SecretInputProps {
   showPasteButton?: boolean
   pasteTestId?: string
   inputTestId?: string
+  disabled?: boolean
 }
 
 export function SecretInput({
@@ -30,6 +31,7 @@ export function SecretInput({
   showPasteButton = true,
   pasteTestId,
   inputTestId,
+  disabled = false,
 }: SecretInputProps) {
   const [visible, setVisible] = useState(false)
   const [pasting, setPasting] = useState(false)
@@ -37,7 +39,7 @@ export function SecretInput({
   const inputRef = useRef<HTMLInputElement | null>(null)
 
   async function handlePasteClick() {
-    if (pasting) return
+    if (disabled || pasting) return
     setPasting(true)
     setPasteNote(null)
     try {
@@ -89,22 +91,28 @@ export function SecretInput({
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            data-allow-paste="true"
+            data-allow-paste={!disabled ? 'true' : undefined}
             data-testid={inputTestId}
+            disabled={disabled}
             onChange={(e) => {
               onChange(e.target.value)
               if (pasteNote) setPasteNote(null)
             }}
             placeholder={
-              hasStored ? `${maskedValue || '••••••••'} (kosongkan jika tetap)` : placeholder
+              disabled
+                ? 'Terkunci — pesan & aktifkan Add-On terlebih dahulu'
+                : hasStored
+                  ? `${maskedValue || '••••••••'} (kosongkan jika tetap)`
+                  : placeholder
             }
-            className="pond-input min-h-[44px] w-full select-text pr-16 pl-3 text-[13px] font-medium"
+            className="pond-input min-h-[44px] w-full select-text pr-16 pl-3 text-[13px] font-medium disabled:cursor-not-allowed disabled:bg-[#F1F6FA] disabled:text-[#64748B]"
           />
           <button
             type="button"
+            disabled={disabled}
             onClick={() => setVisible((prev) => !prev)}
             aria-label={visible ? `Sembunyikan ${label}` : `Tampilkan ${label}`}
-            className="z-10 absolute right-1.5 h-[32px] rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]"
+            className="z-10 absolute right-1.5 h-[32px] rounded-[8px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-2 text-[11px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)] disabled:cursor-not-allowed disabled:opacity-45"
           >
             {visible ? 'Tutup' : 'Lihat'}
           </button>
@@ -112,10 +120,10 @@ export function SecretInput({
         {showPasteButton && (
           <button
             type="button"
-            disabled={pasting}
+            disabled={disabled || pasting}
             data-testid={pasteTestId}
             onClick={() => void handlePasteClick()}
-            className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB] disabled:opacity-55"
+            className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <svg
               aria-hidden="true"

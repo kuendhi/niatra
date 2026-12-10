@@ -9,6 +9,7 @@ import {
   SettingsPageHeader,
 } from '../../components/settings/SettingsPageHeader'
 import { ApiError, apiRequest } from '../../services/api'
+import { getOutletAddonStore } from '../../services/addonStoreService'
 import {
   getTenantAiConfig,
   saveTenantAiConfig,
@@ -65,6 +66,7 @@ export function SettingsProfilePage() {
   const [aiModel, setAiModel] = useState('')
   const [aiApiKey, setAiApiKey] = useState('')
   const [savingAi, setSavingAi] = useState(false)
+  const [aiOrderPending, setAiOrderPending] = useState(false)
   const [aiFeedback, setAiFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [aiKeyPasteNote, setAiKeyPasteNote] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const aiKeyInputRef = useRef<HTMLInputElement | null>(null)
@@ -79,8 +81,9 @@ export function SettingsProfilePage() {
     void Promise.all([
       apiRequest<ProfileSettings>('/v1/settings/profile'),
       getTenantAiConfig().catch(() => null),
+      isOwner ? getOutletAddonStore().catch(() => null) : Promise.resolve(null),
     ])
-      .then(([res, aiRes]) => {
+      .then(([res, aiRes, storeRes]) => {
         if (!active) return
         setLogoUrl(res.logo_url)
         setQrisImageUrl(res.qris_image_url ?? null)
@@ -103,6 +106,14 @@ export function SettingsProfilePage() {
           setAiProvider(aiRes.ai_provider || 'gemini')
           setAiModel(aiRes.ai_model || '')
         }
+        const pending = Boolean(
+          storeRes?.recent_orders?.some(
+            (ord) =>
+              (ord.runtime_addon_code === 'ai_assistant' || ord.addon_code === 'ai_assistant') &&
+              ['pending', 'waiting_verification', 'paid'].includes(ord.payment_status),
+          ),
+        )
+        setAiOrderPending(pending)
       })
       .catch((err) => {
         if (!active) return
@@ -117,7 +128,7 @@ export function SettingsProfilePage() {
     return () => {
       active = false
     }
-  }, [canViewSettings])
+  }, [canViewSettings, isOwner])
 
   async function handleLogoChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -766,12 +777,20 @@ export function SettingsProfilePage() {
                     <span
                       data-testid="settings-ai-status-badge"
                       className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold ${
-                        aiConfig?.is_connected
-                          ? 'bg-[#0A6EBD] text-white'
-                          : 'bg-[#FEF3C7] text-[#B45309]'
+                        !aiAddonActive
+                          ? 'bg-[#EFF8FD] text-[#063A5E] border border-[#2EC5E6]/70'
+                          : aiConfig?.is_connected
+                            ? 'bg-[#0A6EBD] text-white'
+                            : 'bg-[#FEF3C7] text-[#B45309]'
                       }`}
                     >
-                      {aiConfig?.is_connected ? 'Terkoneksi' : 'Belum Terkoneksi'}
+                      {!aiAddonActive
+                        ? aiOrderPending
+                          ? 'Menunggu ACC'
+                          : 'Perlu Add-On'
+                        : aiConfig?.is_connected
+                          ? 'Terkoneksi'
+                          : 'Belum Terkoneksi'}
                     </span>
                   </div>
                   <p className="pond-meta mt-0.5 text-[#5B7A8C]">
@@ -781,23 +800,29 @@ export function SettingsProfilePage() {
                 {aiAddonActive ? (
                   <Link
                     to="/app/ai-recaps"
-                    className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[36px] items-center px-3 text-[11.5px] font-bold text-[#0A6EBD]"
+                    className="pond-btn-secondary anim-bounce-btn inline-flex min-h-[44px] items-center px-3 text-[11.5px] font-bold text-[#0A6EBD]"
                   >
                     Buka Log Rekap AI &rarr;
                   </Link>
                 ) : isOwner ? (
                   <Link
                     to="/app/settings/addons"
-                    className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] items-center px-3 text-[11.5px] font-bold"
+                    data-testid="settings-profile-goto-addons-btn"
+                    className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] items-center px-3.5 text-[12px] font-extrabold"
                   >
-                    Aktifkan Add-On AI
+                    {aiOrderPending ? 'Cek Status Add-On' : 'Pesan & Aktifkan Add-On'}
                   </Link>
                 ) : null}
               </div>
 
               {!aiAddonActive && (
-                <div className="rounded-[12px] border border-[#2EC5E6]/60 bg-[#EFF8FD] px-3 py-2 text-[11.5px] font-semibold text-[#063A5E]">
-                  Fitur ini perlu add-on aktif dulu sebelum dipakai. Anda tetap bisa menyimpan kunci API, lalu aktifkan Add-On Asisten AI Petani &amp; Catat Suara di menu Belanja Add-On.
+                <div
+                  data-testid="settings-profile-ai-locked-banner"
+                  className="rounded-[12px] border border-[#2EC5E6]/70 bg-[#EFF8FD] px-3.5 py-2.5 text-[12px] font-semibold leading-relaxed text-[#063A5E]"
+                >
+                  {aiOrderPending
+                    ? 'Pesanan Add-On Asisten AI Anda masih menunggu persetujuan Super Admin. Pengisian dan penyimpanan API Key akan terbuka otomatis setelah add-on aktif.'
+                    : 'Input API belum bisa dilakukan karena add-on Asisten AI belum dipesan atau aktif untuk usaha Anda. Silakan pesan dan aktifkan add-on terlebih dahulu di menu Add-On.'}
                 </div>
               )}
 
@@ -823,10 +848,10 @@ export function SettingsProfilePage() {
                 <input
                   type="checkbox"
                   checked={aiEnabled}
-                  disabled={!isOwner}
+                  disabled={!isOwner || !aiAddonActive}
                   onChange={(e) => setAiEnabled(e.target.checked)}
                   data-testid="settings-ai-enabled-toggle"
-                  className="h-5 w-5 accent-[#0A6EBD]"
+                  className="h-5 w-5 accent-[#0A6EBD] disabled:cursor-not-allowed disabled:opacity-50"
                 />
               </div>
 
@@ -837,10 +862,10 @@ export function SettingsProfilePage() {
                   </label>
                   <select
                     value={aiProvider}
-                    disabled={!isOwner}
+                    disabled={!isOwner || !aiAddonActive}
                     onChange={(e) => setAiProvider(e.target.value)}
                     data-testid="settings-ai-provider-select"
-                    className="pond-input w-full"
+                    className="pond-input w-full disabled:cursor-not-allowed disabled:bg-[#F1F6FA] disabled:text-[#64748B]"
                   >
                     <option value="gemini">Google Gemini</option>
                     <option value="openai">OpenAI (ChatGPT)</option>
@@ -859,12 +884,16 @@ export function SettingsProfilePage() {
                   <input
                     type="text"
                     maxLength={80}
-                    disabled={!isOwner}
+                    disabled={!isOwner || !aiAddonActive}
                     value={aiModel}
                     onChange={(e) => setAiModel(e.target.value)}
-                    placeholder="Contoh: gemini-3.5-flash-lite / gpt-4o-mini"
+                    placeholder={
+                      aiAddonActive
+                        ? 'Contoh: gemini-3.5-flash-lite / gpt-4o-mini'
+                        : 'Terkunci sebelum add-on AI aktif'
+                    }
                     data-testid="settings-ai-model-input"
-                    className="pond-input w-full"
+                    className="pond-input w-full disabled:cursor-not-allowed disabled:bg-[#F1F6FA] disabled:text-[#64748B]"
                   />
                 </div>
 
@@ -885,26 +914,30 @@ export function SettingsProfilePage() {
                       autoCorrect="off"
                       autoCapitalize="none"
                       spellCheck={false}
-                      data-allow-paste="true"
-                      disabled={!isOwner}
+                      data-allow-paste={isOwner && aiAddonActive ? 'true' : undefined}
+                      disabled={!isOwner || !aiAddonActive}
                       value={aiApiKey}
                       onChange={(e) => {
                         setAiApiKey(e.target.value)
                         if (aiKeyPasteNote) setAiKeyPasteNote(null)
                       }}
                       placeholder={
-                        aiConfig?.has_api_key
-                          ? 'Biarkan kosong bila tidak ingin mengganti API Key tersimpan'
-                          : 'Tempel API Key dari penyedia AI Anda'
+                        !aiAddonActive
+                          ? 'Terkunci — pesan & aktifkan Add-On Asisten AI dahulu'
+                          : aiConfig?.has_api_key
+                            ? 'Biarkan kosong bila tidak ingin mengganti API Key tersimpan'
+                            : 'Tempel API Key dari penyedia AI Anda'
                       }
                       data-testid="settings-ai-key-input"
-                      className="pond-input min-h-[44px] min-w-0 flex-1 select-text px-3"
+                      className="pond-input min-h-[44px] min-w-0 flex-1 select-text px-3 disabled:cursor-not-allowed disabled:bg-[#F1F6FA] disabled:text-[#64748B]"
                     />
                     {isOwner && (
                       <button
                         type="button"
+                        disabled={!aiAddonActive}
                         data-testid="settings-ai-key-paste-btn"
                         onClick={async () => {
+                          if (!aiAddonActive) return
                           setAiKeyPasteNote(null)
                           const res = await readClipboardTextForPaste()
                           if (res.ok && res.text) {
@@ -924,7 +957,7 @@ export function SettingsProfilePage() {
                                 : 'HP menolak tempel otomatis. Tekan ulang tombol Tempel atau ketuk tahan kotak kunci di atas untuk menempel tanpa mengetik satu per satu.',
                           })
                         }}
-                        className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB]"
+                        className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] border border-[#0A6EBD] bg-[#EFF8FD] px-3.5 text-[12px] font-extrabold text-[#063A5E] hover:bg-[#D9F0FB] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Tempel
                       </button>
@@ -947,9 +980,18 @@ export function SettingsProfilePage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={savingAi}
+                    disabled={savingAi || !aiAddonActive}
                     data-testid="settings-ai-save-btn"
                     onClick={async () => {
+                      if (!aiAddonActive) {
+                        setAiFeedback({
+                          type: 'err',
+                          text: aiOrderPending
+                            ? 'Pesanan Add-On Asisten AI Anda masih menunggu persetujuan Super Admin.'
+                            : 'Input API belum bisa dilakukan karena add-on Asisten AI belum dipesan atau aktif.',
+                        })
+                        return
+                      }
                       if (savingAi) return
                       setSavingAi(true)
                       setAiFeedback(null)
@@ -980,13 +1022,17 @@ export function SettingsProfilePage() {
                         setSavingAi(false)
                       }
                     }}
-                    className="pond-btn-primary min-h-[40px] px-4 text-[12.5px] font-extrabold disabled:opacity-60"
+                    className="pond-btn-primary min-h-[44px] px-4 text-[12.5px] font-extrabold disabled:cursor-not-allowed disabled:opacity-55"
                   >
-                    {savingAi ? 'Menyimpan...' : 'Simpan Pengaturan AI'}
+                    {savingAi
+                      ? 'Menyimpan...'
+                      : aiAddonActive
+                        ? 'Simpan Pengaturan AI'
+                        : 'Simpan Terkunci (Butuh Add-On)'}
                   </button>
                   <Link
                     to="/app/settings/integrations/ai"
-                    className="pond-btn-secondary inline-flex min-h-[40px] items-center px-3 text-[12px]"
+                    className="pond-btn-secondary inline-flex min-h-[44px] items-center px-3 text-[12px]"
                   >
                     Multi-LLM Lanjutan
                   </Link>

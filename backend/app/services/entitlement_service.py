@@ -2,6 +2,7 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -279,6 +280,62 @@ def is_addon_enabled(db: Session, tenant_id: str, addon_code: str) -> Tuple[bool
         )
     ).scalar_one_or_none()
     return is_addon_row_legitimately_active(db, tenant, addon_code, row)
+
+
+def get_pending_addon_order_status(
+    db: Session, tenant_id: str, addon_code: str
+) -> Optional[str]:
+    """Kembalikan status pesanan add-on yang belum disetujui bila tenant sudah membuat order."""
+    if not tenant_id or not addon_code:
+        return None
+    pending_row = (
+        db.execute(
+            select(AddonPurchaseOrder.payment_status)
+            .where(
+                AddonPurchaseOrder.tenant_id == tenant_id,
+                (AddonPurchaseOrder.runtime_addon_code == addon_code)
+                | (AddonPurchaseOrder.addon_code == addon_code),
+                AddonPurchaseOrder.payment_status.in_(
+                    ("pending", "waiting_verification", "paid")
+                ),
+            )
+            .order_by(AddonPurchaseOrder.id.desc())
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
+    return str(pending_row) if pending_row else None
+
+
+def require_active_addon_for_api_config(
+    db: Session,
+    current_user: User,
+    target_tenant_id: str,
+    addon_code: str,
+    *,
+    addon_label: str = "Asisten AI",
+) -> None:
+    """Blokir input/uji/simpan API add-on bila tenant belum memesan & mengaktifkan add-on terkait."""
+    if getattr(current_user, "role", None) == "superadmin":
+        return
+
+    enabled, _ = is_addon_enabled(db, target_tenant_id, addon_code)
+    if enabled:
+        return
+
+    pending_status = get_pending_addon_order_status(db, target_tenant_id, addon_code)
+    if pending_status in ("waiting_verification", "paid", "pending"):
+        detail = (
+            f"Input API belum bisa dilakukan karena pesanan add-on {addon_label} masih menunggu "
+            "verifikasi & persetujuan (ACC) Super Admin. Silakan cek statusnya di menu Add-On."
+        )
+    else:
+        detail = (
+            f"Input API belum bisa dilakukan karena add-on {addon_label} belum dipesan atau aktif "
+            "untuk usaha Anda. Silakan pesan dan aktifkan add-on terlebih dahulu di menu Add-On."
+        )
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
 
 def get_active_addons_summary(

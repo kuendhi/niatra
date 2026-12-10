@@ -45,8 +45,10 @@ function SettingCardIcon({ d }: { d: string }): ReactNode {
 
 export function SettingsHubPage() {
   const { user } = useAuth()
-  const { canAccess } = useAccess()
+  const { canAccess, hasAddon, activeAddons } = useAccess()
   const [searchParams] = useSearchParams()
+  const aiAddonActive = hasAddon('ai_assistant')
+  const activeExtraAddonsCount = activeAddons.filter((c) => c !== 'core_erp').length
 
   const legacyTab = (searchParams.get('tab') || '').toLowerCase()
   if (legacyTab && LEGACY_TAB_REDIRECTS[legacyTab]) {
@@ -140,9 +142,9 @@ export function SettingsHubPage() {
     },
     {
       to: '/app/settings/addons',
-      badge: 'Paket',
+      badge: activeExtraAddonsCount > 0 ? `${activeExtraAddonsCount} Add-On Aktif` : 'Paket Dasar',
       title: 'Paket & Add-On',
-      desc: 'Paket utama, kuota cabang, & fitur tambahan',
+      desc: 'Paket utama, kuota cabang, & pesan add-on berbayar',
       iconPath: 'M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3Z',
       ownerOnly: true,
     },
@@ -176,9 +178,11 @@ export function SettingsHubPage() {
   const integrationCards: SettingMenuCard[] = [
     {
       to: '/app/settings/integrations/ai',
-      badge: 'AI',
+      badge: aiAddonActive ? 'AI Aktif' : 'Perlu Add-On',
       title: 'Asisten AI',
-      desc: 'Hubungkan Gemini, OpenAI, atau layanan AI pilihan',
+      desc: aiAddonActive
+        ? 'Hubungkan Gemini, OpenAI, atau layanan AI pilihan'
+        : 'Perlu pesan & aktifkan Add-On Asisten AI sebelum isi API Key',
       iconPath: 'm12 3 1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z',
     },
     {

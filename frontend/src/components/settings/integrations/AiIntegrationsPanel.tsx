@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { getOutletAddonStore } from '../../../services/addonStoreService'
 import { ApiError, apiRequest } from '../../../services/api'
 import { useAuth } from '../../../stores/authStore'
 import type { AiProviderItem, IntegrationTestResult } from '../../../types/niatra'
@@ -49,6 +50,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
   const [items, setItems] = useState<AiProviderItem[]>([])
   const [drafts, setDrafts] = useState<Record<string, AiDraft>>({})
   const [loading, setLoading] = useState(true)
+  const [aiOrderPending, setAiOrderPending] = useState(false)
   const [savingCode, setSavingCode] = useState<string | null>(null)
   const [testingCode, setTestingCode] = useState<string | null>(null)
   const [latencies, setLatencies] = useState<Record<string, number>>({})
@@ -70,9 +72,20 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
   const loadAi = useCallback(async () => {
     setLoading(true)
     try {
-      const rows = await apiRequest<AiProviderItem[]>('/v1/settings/integrations/ai')
+      const [rows, storeRes] = await Promise.all([
+        apiRequest<AiProviderItem[]>('/v1/settings/integrations/ai'),
+        getOutletAddonStore().catch(() => null),
+      ])
       setItems(rows)
       syncDrafts(rows)
+      const pending = Boolean(
+        storeRes?.recent_orders?.some(
+          (ord) =>
+            (ord.runtime_addon_code === 'ai_assistant' || ord.addon_code === 'ai_assistant') &&
+            ['pending', 'waiting_verification', 'paid'].includes(ord.payment_status),
+        ),
+      )
+      setAiOrderPending(pending)
     } catch (err) {
       onFeedback(
         'err',
@@ -104,6 +117,15 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
   }
 
   async function handleSave(item: AiProviderItem, overridePrimary?: boolean) {
+    if (!aiAddonActive) {
+      onFeedback(
+        'err',
+        aiOrderPending
+          ? 'Pesanan add-on Asisten AI masih menunggu persetujuan Super Admin.'
+          : 'Input API belum bisa dilakukan karena add-on Asisten AI belum dipesan atau aktif. Silakan pesan dan aktifkan add-on terlebih dahulu di menu Add-On.',
+      )
+      return
+    }
     const draft = drafts[item.provider_code]
     if (!draft || savingCode) return
     setSavingCode(item.provider_code)
@@ -135,6 +157,10 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
   }
 
   async function handleTest(item: AiProviderItem) {
+    if (!aiAddonActive) {
+      onFeedback('err', 'Tes koneksi AI hanya tersedia setelah add-on Asisten AI aktif.')
+      return
+    }
     if (testingCode) return
     setTestingCode(item.provider_code)
     try {
@@ -182,14 +208,18 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
       {!aiAddonActive && (
         <div
           data-testid="ai-integrations-addon-locked-banner"
-          className="flex flex-col gap-2 rounded-[14px] border border-[#2EC5E6]/60 bg-[#EFF8FD] p-3 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-2.5 rounded-[14px] border border-[#2EC5E6]/70 bg-[#EFF8FD] p-3.5 text-[#063A5E] sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="min-w-0">
             <p className="text-[13px] font-extrabold">
-              Asisten AI Petani &amp; Catat Suara Belum Aktif di Paket Basic
+              {aiOrderPending
+                ? 'Pesanan Add-On Asisten AI Menunggu ACC Super Admin'
+                : 'Add-On Asisten AI Belum Dipesan atau Belum Aktif'}
             </p>
-            <p className="text-[11.5px] font-medium text-[#5B7A8C]">
-              Fitur ini perlu add-on aktif dulu sebelum dipakai. Anda tetap bisa menyimpan kunci API di bawah.
+            <p className="mt-0.5 text-[11.5px] font-medium text-[#355E78]">
+              {aiOrderPending
+                ? 'Input kunci API akan terbuka otomatis setelah pesanan add-on Asisten AI disetujui Super Admin.'
+                : 'Input API belum bisa dilakukan karena add-on ini belum dipesan atau aktif untuk usaha Anda. Silakan pesan dan aktifkan add-on terlebih dahulu di menu Add-On.'}
             </p>
           </div>
           {user?.role === 'owner' && (
@@ -197,7 +227,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
               to="/app/settings/addons"
               className="pond-btn-primary anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center px-3.5 text-[12px] font-extrabold"
             >
-              Aktifkan Add-On AI
+              {aiOrderPending ? 'Cek Status Add-On' : 'Pesan & Aktifkan Add-On'}
             </Link>
           )}
         </div>
@@ -247,6 +277,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                   <input
                     type="text"
                     required
+                    disabled={!aiAddonActive}
                     data-testid={`ai-model-input-${item.provider_code}`}
                     placeholder={
                       item.provider_code === 'gemini'
@@ -259,7 +290,7 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                     onChange={(e) =>
                       updateDraft(item.provider_code, { model_name: e.target.value })
                     }
-                    className="pond-input min-h-[44px] w-full px-3 text-[13px] font-medium"
+                    className="pond-input min-h-[44px] w-full px-3 text-[13px] font-medium disabled:cursor-not-allowed disabled:bg-[#F1F6FA] disabled:text-[#64748B]"
                   />
                   {item.provider_code === 'gemini' && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -270,10 +301,11 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                           <button
                             key={preset.value}
                             type="button"
+                            disabled={!aiAddonActive}
                             onClick={() =>
                               updateDraft(item.provider_code, { model_name: preset.value })
                             }
-                            className={`min-h-[34px] rounded-[9px] border px-2.5 text-[11px] font-bold transition ${
+                            className={`min-h-[34px] rounded-[9px] border px-2.5 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                               selected
                                 ? 'border-[#0A6EBD] bg-[#0A6EBD] text-white'
                                 : 'border-[#D6EBF7] bg-[#EFF8FD] text-[#063A5E] hover:bg-[#D9F0FB]'
@@ -294,15 +326,21 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                   hasStored={item.has_api_key}
                   maskedValue={item.api_key_masked}
                   placeholder={`Masukkan API Key ${item.display_name}`}
+                  disabled={!aiAddonActive}
                   showPasteButton
                   pasteTestId={`ai-paste-key-${item.provider_code}`}
                   inputTestId={`ai-key-input-${item.provider_code}`}
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 py-1.5">
+                  <label
+                    className={`flex min-h-[44px] items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--blue-water-bg-2)] px-3 py-1.5 ${
+                      aiAddonActive ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
+                    }`}
+                  >
                     <input
                       type="checkbox"
+                      disabled={!aiAddonActive}
                       checked={draft.is_active}
                       onChange={(e) =>
                         updateDraft(item.provider_code, { is_active: e.target.checked })
@@ -317,9 +355,9 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
                   {!item.is_primary && (
                     <button
                       type="button"
-                      disabled={isSaving}
+                      disabled={isSaving || !aiAddonActive}
                       onClick={() => void handleSave(item, true)}
-                      className="min-h-[44px] rounded-[10px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]/80 disabled:opacity-50"
+                      className="min-h-[44px] rounded-[10px] border border-[var(--blue-pond)]/30 bg-[var(--aqua-soft)] px-3 text-[12px] font-bold text-[var(--blue-pond)] hover:bg-[var(--aqua-soft)]/80 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Jadikan Utama
                     </button>
@@ -337,17 +375,17 @@ export function AiIntegrationsPanel({ onFeedback }: AiIntegrationsPanelProps) {
             <div className="mt-3 grid grid-cols-2 gap-[6px]">
               <button
                 type="button"
-                disabled={isSaving || !draft.model_name.trim()}
+                disabled={isSaving || !draft.model_name.trim() || !aiAddonActive}
                 onClick={() => void handleSave(item)}
-                className="pond-btn-primary min-h-[44px] w-full text-[13px] disabled:opacity-55"
+                className="pond-btn-primary min-h-[44px] w-full text-[13px] disabled:cursor-not-allowed disabled:opacity-55"
               >
-                {isSaving ? 'Menyimpan...' : 'Simpan'}
+                {isSaving ? 'Menyimpan...' : aiAddonActive ? 'Simpan' : 'Terkunci (Add-On)'}
               </button>
               <button
                 type="button"
-                disabled={isTesting || !item.has_api_key}
+                disabled={isTesting || !item.has_api_key || !aiAddonActive}
                 onClick={() => void handleTest(item)}
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-[var(--blue-pond)]/35 bg-white px-2 text-[12.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--blue-water-bg-2)] disabled:opacity-50"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-[var(--blue-pond)]/35 bg-white px-2 text-[12.5px] font-bold text-[var(--blue-pond)] hover:bg-[var(--blue-water-bg-2)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isTesting ? (
                   <>

@@ -38,6 +38,7 @@ from app.schemas.integrations_schema import (
     WhatsappTestRequest,
 )
 from app.services.audit_service import log_audit
+from app.services.entitlement_service import require_active_addon_for_api_config
 from app.services.integration_tester import (
     AI_PROVIDER_PRESETS,
     ALLOWED_AI_HOSTS,
@@ -252,6 +253,13 @@ def upsert_ai_integration(
     db: Session = Depends(get_db),
 ) -> AiProviderResponse:
     target_tenant = _resolve_target_tenant_id(current_user, db, tenant_id)
+    require_active_addon_for_api_config(
+        db,
+        current_user,
+        target_tenant,
+        "ai_assistant",
+        addon_label="Asisten AI",
+    )
     preset = AI_PRESET_MAP[provider_code]
 
     clean_base_url: Optional[str] = None
@@ -348,6 +356,13 @@ def test_ai_integration(
     db: Session = Depends(get_db),
 ) -> IntegrationTestResponse:
     target_tenant = _resolve_target_tenant_id(current_user, db, tenant_id)
+    require_active_addon_for_api_config(
+        db,
+        current_user,
+        target_tenant,
+        "ai_assistant",
+        addon_label="Asisten AI",
+    )
     repo = TenantScopedRepository(db, TenantAiProvider, target_tenant)
     row = db.execute(
         repo.base_query().where(TenantAiProvider.provider_code == provider_code)
