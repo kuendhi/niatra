@@ -362,3 +362,48 @@ export function testSuperAdminTenantAiConfig(
     },
   )
 }
+
+export type SuperAdminActivityPeriod = 'day' | 'month' | 'quarter'
+
+export interface SuperAdminActivityLogItem {
+  id: number
+  tenant_public_id?: string | null
+  tenant_name?: string | null
+  owner_name?: string | null
+  owner_identifier?: string | null
+  actor_name?: string | null
+  actor_role?: string | null
+  is_owner_actor: boolean
+  action: string
+  summary: string
+  entity_type: string
+  entity_public_id?: string | null
+  before_data?: Record<string, unknown> | null
+  after_data?: Record<string, unknown> | null
+  ip_address?: string | null
+  created_at: string
+}
+
+export interface SuperAdminActivityLogResponse {
+  period: SuperAdminActivityPeriod
+  period_start: string
+  tenant_public_id?: string | null
+  total: number
+  page: number
+  page_size: number
+  items: SuperAdminActivityLogItem[]
+}
+
+export function fetchSuperAdminActivityLog(params?: {
+  period?: SuperAdminActivityPeriod
+  tenantPublicId?: string
+  page?: number
+  pageSize?: number
+}): Promise<SuperAdminActivityLogResponse> {
+  const qs = new URLSearchParams()
+  qs.set('period', params?.period || 'month')
+  if (params?.tenantPublicId) qs.set('tenant_public_id', params.tenantPublicId)
+  qs.set('page', String(params?.page || 1))
+  qs.set('page_size', String(params?.pageSize || 50))
+  return apiRequest<SuperAdminActivityLogResponse>(`/superadmin/activity-log?${qs.toString()}`)
+}

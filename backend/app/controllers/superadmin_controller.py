@@ -50,6 +50,7 @@ from app.schemas.superadmin_schema import (
     RentalQuoteRequest,
     RentalQuoteResponse,
     ResetOwnerPasswordRequest,
+    SuperAdminActivityLogResponse,
     SuperAdminBranchItemResponse,
     SuperAdminTenantAiConfigUpdateRequest,
     SuperAdminTenantAiOverviewResponse,
@@ -105,6 +106,7 @@ from app.services.rental_package_service import (
     upsert_rental_pricing_rule,
 )
 from app.services.security_utils import ensure_utc, hash_password, is_valid_pin_6, slugify_name, utcnow
+from app.services.superadmin_activity_service import build_superadmin_activity_log
 from app.services.tenant_ai_sync_service import (
     apply_superadmin_tenant_ai_update,
     build_superadmin_tenant_ai_overview,
@@ -190,6 +192,36 @@ def _to_superadmin_tenant_response(
         branches=[_serialize_superadmin_branch(b, vendor_mode) for b in branch_rows],
         created_at=ensure_utc(tenant.created_at),
     )
+
+
+@router.get("/activity-log", response_model=SuperAdminActivityLogResponse)
+def get_superadmin_activity_log(
+    period: str = Query(default="month", max_length=20),
+    tenant_public_id: Optional[str] = Query(default=None, max_length=36),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    current_user: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+) -> SuperAdminActivityLogResponse:
+    """Log aktivitas per owner akun lintas vendor (terbaru paling atas, khusus superadmin)."""
+    try:
+        return build_superadmin_activity_log(
+            db,
+            period_raw=period,
+            tenant_public_id=tenant_public_id,
+            page=page,
+            page_size=page_size,
+        )
+    except LookupError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vendor/usaha tidak ditemukan.",
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        )
 
 
 @router.get("/tenants", response_model=list[SuperAdminTenantResponse])

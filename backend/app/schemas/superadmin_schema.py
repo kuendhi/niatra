@@ -1,11 +1,40 @@
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.integrations_schema import AiProviderResponse
 from app.schemas.settings_schema import TenantAiConfigResponse
 from app.services.business_mode_service import BusinessModeCode
+
+
+class SuperAdminActivityLogItemResponse(BaseModel):
+    id: int
+    tenant_public_id: Optional[str] = None
+    tenant_name: Optional[str] = None
+    owner_name: Optional[str] = None
+    owner_identifier: Optional[str] = None
+    actor_name: Optional[str] = None
+    actor_role: Optional[str] = None
+    is_owner_actor: bool = False
+    action: str
+    summary: str
+    entity_type: str
+    entity_public_id: Optional[str] = None
+    before_data: Optional[Dict[str, Any]] = None
+    after_data: Optional[Dict[str, Any]] = None
+    ip_address: Optional[str] = None
+    created_at: datetime
+
+
+class SuperAdminActivityLogResponse(BaseModel):
+    period: Literal["day", "month", "quarter"]
+    period_start: datetime
+    tenant_public_id: Optional[str] = None
+    total: int
+    page: int
+    page_size: int
+    items: List[SuperAdminActivityLogItemResponse]
 
 
 class CreateVendorRequest(BaseModel):

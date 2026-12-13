@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { BottomSheetModal } from '../components/BottomSheetModal'
 import { CardLoadingSkeleton } from '../components/CardLoadingSkeleton'
+import { SuperAdminActivityLogPanel } from '../components/SuperAdminActivityLogPanel'
 import { ApiError, apiRequest } from '../services/api'
 import {
   BUSINESS_MODE_OPTIONS,
@@ -677,6 +678,9 @@ export function SuperAdminPage() {
             </div>
           )}
         </section>
+
+        {/* Log Aktivitas Per Owner Akun (terbaru paling atas) */}
+        <SuperAdminActivityLogPanel tenants={tenants} />
       </div>
 
       {/* Bottom-Sheet / Modal Tambah Vendor Baru */}
