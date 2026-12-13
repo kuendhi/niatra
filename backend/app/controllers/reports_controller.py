@@ -1517,15 +1517,47 @@ def export_report_pdf_a4(
     )
 
 
+def _validate_practical_custom_range(
+    period: str,
+    date_from: Optional[date],
+    date_to: Optional[date],
+) -> None:
+    """Validasi rentang tanggal pilihan Laporan Praktis dengan pesan ramah petani (422)."""
+    if (date_from is None) != (date_to is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Dari Tanggal dan Sampai Tanggal wajib diisi dua-duanya.",
+        )
+    if period == "custom" and date_from is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Pilih Dari Tanggal dan Sampai Tanggal terlebih dahulu.",
+        )
+    if date_from is not None and date_to is not None:
+        if date_to < date_from:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Sampai Tanggal lebih awal daripada Dari Tanggal. Periksa kembali rentang tanggalnya.",
+            )
+        if (date_to - date_from).days + 1 > 366:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Rentang tanggal terlalu panjang, maksimal 366 hari. Persempit rentang tanggalnya.",
+            )
+
+
 @router.get("/practical", response_model=PracticalFinanceReportResponse)
 def get_practical_finance_report(
-    period: Literal["today", "month"] = Query(default="today"),
+    period: Literal["today", "month", "custom"] = Query(default="today"),
     branch_public_id: Optional[str] = Query(default=None, max_length=36),
     reference_date: Optional[date] = Query(default=None),
+    date_from: Optional[date] = Query(default=None),
+    date_to: Optional[date] = Query(default=None),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> PracticalFinanceReportResponse:
-    """Laporan Keuangan Praktis Petani/Bos (Hari Ini / Bulan Ini) beserta keterangan sebab & grafik."""
+    """Laporan Keuangan Praktis Petani/Bos (Hari Ini / Bulan Ini / Rentang Pilihan) beserta keterangan sebab & grafik."""
+    _validate_practical_custom_range(period, date_from, date_to)
     tenant_id = require_user_tenant_id(current_user)
     can_view_cost = get_user_can_view_cost(db, current_user, "finance_sak")
 
@@ -1538,24 +1570,29 @@ def get_practical_finance_report(
     return build_practical_finance_report(
         db,
         tenant_id,
-        period=period,
+        period=period if period in ("today", "month") else "today",
         branch_public_id=scoped_branch_id,
         branch_name=scoped_branch.name if scoped_branch is not None else None,
         reference_date=reference_date,
         can_view_cost=can_view_cost,
+        date_from=date_from,
+        date_to=date_to,
     )
 
 
 @router.get("/practical/export-pdf")
 def export_practical_finance_pdf(
     request: Request,
-    period: Literal["today", "month"] = Query(default="today"),
+    period: Literal["today", "month", "custom"] = Query(default="today"),
     branch_public_id: Optional[str] = Query(default=None, max_length=36),
     reference_date: Optional[date] = Query(default=None),
+    date_from: Optional[date] = Query(default=None),
+    date_to: Optional[date] = Query(default=None),
     current_user: User = Depends(require_permission("finance_sak", "view")),
     db: Session = Depends(get_db),
 ) -> Response:
     """Cetak/ekspor PDF A4 Laporan Keuangan Praktis berbasis query penuh database & grafik tren."""
+    _validate_practical_custom_range(period, date_from, date_to)
     tenant_id = require_user_tenant_id(current_user)
     tenant = db.execute(select(Tenant).where(Tenant.public_id == tenant_id)).scalar_one_or_none()
     if tenant is None:
@@ -1576,11 +1613,13 @@ def export_practical_finance_pdf(
     report = build_practical_finance_report(
         db,
         tenant_id,
-        period=period,
+        period=period if period in ("today", "month") else "today",
         branch_public_id=scoped_branch_id,
         branch_name=scoped_branch.name if scoped_branch is not None else None,
         reference_date=reference_date,
         can_view_cost=can_view_cost,
+        date_from=date_from,
+        date_to=date_to,
     )
     signer_info = resolve_tenant_signer(db, tenant_id, staff_user=current_user, tenant=tenant)
     pdf_bytes = generate_practical_finance_a4_pdf(
@@ -1599,6 +1638,8 @@ def export_practical_finance_pdf(
         entity_public_id=period,
         after_data={
             "period": period,
+            "date_from": date_from.isoformat() if date_from else None,
+            "date_to": date_to.isoformat() if date_to else None,
             "branch_public_id": scoped_branch_id,
             "bytes_len": len(pdf_bytes),
         },

@@ -47,8 +47,8 @@ export function PracticalFinanceChart({
   const activePoint =
     parsedSeries[Math.min(selectedIndex, Math.max(0, parsedSeries.length - 1))] ?? null
 
-  // Untuk mode Hari Ini (1 titik), tampilkan grafik perbandingan ringkas 4 batang agar jelas secara visual
-  if (period === 'today' && parsedSeries.length <= 1) {
+  // Untuk mode Hari Ini / Rentang 1 Hari (1 titik), tampilkan grafik perbandingan ringkas 4 batang agar jelas secara visual
+  if ((period === 'today' || period === 'custom') && parsedSeries.length <= 1) {
     const pt = parsedSeries[0]
     const incVal = pt?.incNum ?? 0
     const expVal = pt?.expNum ?? 0

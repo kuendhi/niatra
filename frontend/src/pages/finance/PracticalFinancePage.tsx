@@ -25,6 +25,19 @@ function getWibTodayIso(): string {
   return new Date(now.getTime() + wibOffsetMs).toISOString().slice(0, 10)
 }
 
+function shiftIsoDate(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+function previousMonthRange(isoDate: string): { from: string; to: string } {
+  const ref = new Date(`${isoDate}T00:00:00Z`)
+  const from = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() - 1, 1))
+  const to = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth(), 0))
+  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }
+}
+
 function getToneClasses(tone: PracticalMetricCardDto['tone']): {
   cardBorder: string
   badgeBg: string
@@ -97,6 +110,10 @@ export function PracticalFinancePage() {
   const canViewFinance = canAccess('finance_sak', 'view')
 
   const [period, setPeriod] = useState<PracticalPeriodType>('today')
+  const [customFrom, setCustomFrom] = useState<string>(() => getWibTodayIso())
+  const [customTo, setCustomTo] = useState<string>(() => getWibTodayIso())
+  const [appliedRange, setAppliedRange] = useState<{ from: string; to: string } | null>(null)
+  const [rangeError, setRangeError] = useState('')
   const [branchPublicId, setBranchPublicId] = useState<string>('')
   const [referenceDate, setReferenceDate] = useState<string>(() => getWibTodayIso())
   const [branches, setBranches] = useState<BranchItem[]>([])
@@ -127,9 +144,11 @@ export function PracticalFinancePage() {
     setErrorMsg('')
     try {
       const res = await getPracticalFinanceReport({
-        period,
+        period: appliedRange ? 'custom' : period,
         branch_public_id: branchPublicId || undefined,
         reference_date: referenceDate || undefined,
+        date_from: appliedRange?.from || undefined,
+        date_to: appliedRange?.to || undefined,
       })
       setData(res)
     } catch (err) {
@@ -141,7 +160,7 @@ export function PracticalFinancePage() {
     } finally {
       setLoading(false)
     }
-  }, [branchPublicId, canViewFinance, period, referenceDate])
+  }, [appliedRange, branchPublicId, canViewFinance, period, referenceDate])
 
   useEffect(() => {
     void loadReport()
@@ -153,9 +172,11 @@ export function PracticalFinancePage() {
     setErrorMsg('')
     try {
       const mode = await exportPracticalFinancePdf({
-        period,
+        period: appliedRange ? 'custom' : period,
         branch_public_id: branchPublicId || undefined,
         reference_date: referenceDate || undefined,
+        date_from: appliedRange?.from || undefined,
+        date_to: appliedRange?.to || undefined,
       })
       showNiatraToast(
         mode === 'android_bridge' || mode === 'android_url'
@@ -171,6 +192,35 @@ export function PracticalFinancePage() {
     } finally {
       setExportingPdf(false)
     }
+  }
+
+  function applyCustomRange(from: string, to: string) {
+    if (!from || !to) {
+      setRangeError('Isi Dari Tanggal dan Sampai Tanggal dulu ya.')
+      return
+    }
+    if (to < from) {
+      setRangeError('Sampai Tanggal lebih awal dari Dari Tanggal. Periksa kembali ya.')
+      return
+    }
+    setRangeError('')
+    setAppliedRange({ from, to })
+  }
+
+  function handleResetRange() {
+    const todayIso = getWibTodayIso()
+    setCustomFrom(todayIso)
+    setCustomTo(todayIso)
+    setAppliedRange(null)
+    setRangeError('')
+    setPeriod('today')
+    setReferenceDate(todayIso)
+  }
+
+  function handlePreset(from: string, to: string) {
+    setCustomFrom(from)
+    setCustomTo(to)
+    applyCustomRange(from, to)
   }
 
   function toggleCard(key: string) {
@@ -216,7 +266,9 @@ export function PracticalFinancePage() {
                 <p className="mt-0.5 text-[11.5px] font-medium text-[#D9F0FB] lg:text-[13px]">
                   {data
                     ? `${data.period_label} · ${data.branch_name}`
-                    : `${period === 'today' ? 'Hari Ini' : 'Bulan Ini'} (${formatTanggalId(referenceDate)})`}
+                    : appliedRange
+                      ? `Rentang Pilihan (${formatTanggalId(appliedRange.from)} – ${formatTanggalId(appliedRange.to)})`
+                      : `${period === 'today' ? 'Hari Ini' : 'Bulan Ini'} (${formatTanggalId(referenceDate)})`}
                 </p>
               </div>
 
@@ -252,8 +304,12 @@ export function PracticalFinancePage() {
               <button
                 type="button"
                 data-testid="practical-period-today"
-                aria-pressed={period === 'today'}
-                onClick={() => setPeriod('today')}
+                aria-pressed={!appliedRange && period === 'today'}
+                onClick={() => {
+                  setAppliedRange(null)
+                  setRangeError('')
+                  setPeriod('today')
+                }}
                 className={`anim-bounce-btn min-h-[46px] rounded-[11px] px-4 text-[13px] font-extrabold transition ${
                   period === 'today'
                     ? 'bg-white text-[#0A6EBD] shadow-sm'
@@ -265,8 +321,12 @@ export function PracticalFinancePage() {
               <button
                 type="button"
                 data-testid="practical-period-month"
-                aria-pressed={period === 'month'}
-                onClick={() => setPeriod('month')}
+                aria-pressed={!appliedRange && period === 'month'}
+                onClick={() => {
+                  setAppliedRange(null)
+                  setRangeError('')
+                  setPeriod('month')
+                }}
                 className={`anim-bounce-btn min-h-[46px] rounded-[11px] px-4 text-[13px] font-extrabold transition ${
                   period === 'month'
                     ? 'bg-white text-[#0A6EBD] shadow-sm'
@@ -313,6 +373,95 @@ export function PracticalFinancePage() {
                   {loading ? 'Memuat...' : 'Muat Ulang'}
                 </button>
               </div>
+            </div>
+
+            {/* Filter Rentang Tanggal Pilihan (Dari Tanggal – Sampai Tanggal) */}
+            <div className="mt-2 rounded-[14px] bg-white/15 p-2.5 backdrop-blur-xs">
+              <p className="text-[12px] font-extrabold text-white">Filter Rentang Tanggal</p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <label className="flex flex-col justify-center gap-0.5 rounded-[11px] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#5B7A8C]">
+                  Dari Tanggal
+                  <input
+                    type="date"
+                    data-testid="practical-date-from"
+                    aria-label="Dari Tanggal"
+                    value={customFrom}
+                    max={customTo || undefined}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="min-h-[44px] min-w-0 bg-transparent text-[13px] font-extrabold text-[#0B2A3F] outline-none"
+                  />
+                </label>
+                <label className="flex flex-col justify-center gap-0.5 rounded-[11px] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#5B7A8C]">
+                  Sampai Tanggal
+                  <input
+                    type="date"
+                    data-testid="practical-date-to"
+                    aria-label="Sampai Tanggal"
+                    value={customTo}
+                    min={customFrom || undefined}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="min-h-[44px] min-w-0 bg-transparent text-[13px] font-extrabold text-[#0B2A3F] outline-none"
+                  />
+                </label>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  data-testid="practical-apply-range-btn"
+                  onClick={() => applyCustomRange(customFrom, customTo)}
+                  className="anim-bounce-btn inline-flex min-h-[48px] flex-1 items-center justify-center rounded-[12px] bg-white px-4 text-[13px] font-extrabold text-[#0A6EBD] shadow-sm hover:bg-[#D9F0FB]"
+                >
+                  Terapkan Filter
+                </button>
+                <button
+                  type="button"
+                  data-testid="practical-reset-range-btn"
+                  onClick={handleResetRange}
+                  className="anim-bounce-btn inline-flex min-h-[48px] items-center justify-center rounded-[12px] border border-white/50 bg-white/10 px-4 text-[13px] font-extrabold text-white hover:bg-white/20"
+                >
+                  Reset / Hari Ini
+                </button>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  data-testid="practical-preset-7days-btn"
+                  onClick={() =>
+                    handlePreset(shiftIsoDate(getWibTodayIso(), -6), getWibTodayIso())
+                  }
+                  className="anim-bounce-btn inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[11px] border border-white/40 bg-white/10 px-3 text-[12px] font-bold text-white hover:bg-white/20"
+                >
+                  7 Hari Terakhir
+                </button>
+                <button
+                  type="button"
+                  data-testid="practical-preset-lastmonth-btn"
+                  onClick={() => {
+                    const range = previousMonthRange(getWibTodayIso())
+                    handlePreset(range.from, range.to)
+                  }}
+                  className="anim-bounce-btn inline-flex min-h-[44px] flex-1 items-center justify-center rounded-[11px] border border-white/40 bg-white/10 px-3 text-[12px] font-bold text-white hover:bg-white/20"
+                >
+                  Bulan Lalu
+                </button>
+              </div>
+              {rangeError && (
+                <p
+                  role="alert"
+                  className="mt-2 rounded-[10px] bg-[#FEE2E2] px-2.5 py-2 text-[12px] font-bold text-[#B91C1C]"
+                >
+                  {rangeError}
+                </p>
+              )}
+              {appliedRange && !rangeError && (
+                <p
+                  data-testid="practical-active-range"
+                  className="mt-2 rounded-[10px] bg-white px-2.5 py-2 text-[12px] font-bold text-[#063A5E]"
+                >
+                  Filter aktif: {formatTanggalId(appliedRange.from)} –{' '}
+                  {formatTanggalId(appliedRange.to)} &bull; PDF ikut rentang ini.
+                </p>
+              )}
             </div>
           </section>
 

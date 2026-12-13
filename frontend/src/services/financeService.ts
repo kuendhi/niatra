@@ -1310,7 +1310,7 @@ export async function reconcileSakJournals(options?: {
   })
 }
 
-export type PracticalPeriodType = 'today' | 'month'
+export type PracticalPeriodType = 'today' | 'month' | 'custom'
 
 export interface PracticalMetricDetailItemDto {
   label: string
@@ -1372,11 +1372,16 @@ export async function getPracticalFinanceReport(params?: {
   period?: PracticalPeriodType
   branch_public_id?: string
   reference_date?: string
+  date_from?: string
+  date_to?: string
 }): Promise<PracticalFinanceReportDto> {
-  const period: PracticalPeriodType = params?.period === 'month' ? 'month' : 'today'
+  const period: PracticalPeriodType =
+    params?.period === 'month' ? 'month' : params?.period === 'custom' ? 'custom' : 'today'
   const cleanBranch = params?.branch_public_id?.trim() || ''
   const cleanRef = params?.reference_date?.trim() || ''
-  const cacheKey = `practical:${period}:${cleanBranch || 'all'}:${cleanRef || 'now'}`
+  const cleanFrom = params?.date_from?.trim() || ''
+  const cleanTo = params?.date_to?.trim() || ''
+  const cacheKey = `practical:${period}:${cleanBranch || 'all'}:${cleanRef || 'now'}:${cleanFrom || 'auto'}:${cleanTo || 'auto'}`
 
   const readFallback = (): PracticalFinanceReportDto | null => {
     const exact = readTenantLocalCache<PracticalFinanceReportDto>(null, 'cash_summary', cacheKey)
@@ -1406,10 +1411,12 @@ export async function getPracticalFinanceReport(params?: {
         period,
         branch_public_id: cleanBranch || undefined,
         reference_date: cleanRef || undefined,
+        date_from: cleanFrom || undefined,
+        date_to: cleanTo || undefined,
       })}`,
     )
     writeTenantLocalCache(null, 'cash_summary', cacheKey, res)
-    if (!cleanBranch && !cleanRef) {
+    if (!cleanBranch && !cleanRef && !cleanFrom && !cleanTo) {
       writeTenantLocalCache(null, 'cash_summary', `practical:${period}:latest`, res)
     }
     return { ...res, is_cached_offline: false, cached_at: Date.now() }
@@ -1426,17 +1433,22 @@ export async function exportPracticalFinancePdf(params?: {
   period?: PracticalPeriodType
   branch_public_id?: string
   reference_date?: string
+  date_from?: string
+  date_to?: string
 }): Promise<'android_bridge' | 'android_url' | 'browser_preview' | 'browser_download'> {
   if (isDeviceOffline()) {
     throw new Error(
       'Cetak / simpan PDF membutuhkan koneksi internet untuk mengambil laporan penuh dari server.',
     )
   }
-  const period: PracticalPeriodType = params?.period === 'month' ? 'month' : 'today'
+  const period: PracticalPeriodType =
+    params?.period === 'month' ? 'month' : params?.period === 'custom' ? 'custom' : 'today'
   const qs = buildQuery({
     period,
     branch_public_id: params?.branch_public_id?.trim() || undefined,
     reference_date: params?.reference_date?.trim() || undefined,
+    date_from: params?.date_from?.trim() || undefined,
+    date_to: params?.date_to?.trim() || undefined,
   })
   const { blob, filename, absoluteUrl } = await apiFetchBinaryBlob(
     `/v1/reports/practical/export-pdf${qs}`,

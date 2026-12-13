@@ -73,10 +73,33 @@ def _fmt_rp(val: Decimal) -> str:
     return f"{sign}Rp {whole_str}"
 
 
+MAX_CUSTOM_RANGE_DAYS = 366
+
+
 def resolve_practical_period_dates(
     period: Literal["today", "month"],
     reference_date: Optional[date] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
 ) -> Tuple[date, date, str]:
+    if date_from is not None and date_to is not None:
+        if date_to < date_from:
+            raise ValueError(
+                "Sampai Tanggal lebih awal daripada Dari Tanggal. "
+                "Periksa kembali rentang tanggalnya."
+            )
+        total_days = (date_to - date_from).days + 1
+        if total_days > MAX_CUSTOM_RANGE_DAYS:
+            raise ValueError(
+                "Rentang tanggal terlalu panjang (maksimal %d hari). "
+                "Persempit rentang tanggalnya." % MAX_CUSTOM_RANGE_DAYS
+            )
+        return (
+            date_from,
+            date_to,
+            "Rentang Pilihan (%s – %s)"
+            % (format_tanggal_id(date_from), format_tanggal_id(date_to)),
+        )
     ref_day = reference_date or _wib_today()
     if period == "today":
         return ref_day, ref_day, f"Hari Ini ({format_tanggal_id(ref_day)})"
@@ -100,13 +123,20 @@ def build_practical_finance_report(
     branch_name: Optional[str] = None,
     reference_date: Optional[date] = None,
     can_view_cost: bool = True,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
 ) -> PracticalFinanceReportResponse:
     """
-    Hitung Laporan Keuangan Praktis untuk petani/bos (Hari Ini / Bulan Ini) dengan Decimal(18,2),
-    alasan/keterangan ringkas per kartu, rincian klik-buka, grafik konsisten, & isolasi tenant_id.
+    Hitung Laporan Keuangan Praktis untuk petani/bos (Hari Ini / Bulan Ini / Rentang Pilihan)
+    dengan Decimal(18,2), alasan/keterangan ringkas per kartu, rincian klik-buka,
+    grafik konsisten, & isolasi tenant_id. Bila date_from & date_to diisi, rentang
+    pilihan menggantikan periode today/month (validasi di controller + ValueError di sini).
     """
     start_date, end_date, period_label = resolve_practical_period_dates(
-        period, reference_date=reference_date
+        period, reference_date=reference_date, date_from=date_from, date_to=date_to
+    )
+    effective_period: Literal["today", "month", "custom"] = (
+        "custom" if (date_from is not None and date_to is not None) else period
     )
     clean_branch = branch_public_id.strip() if branch_public_id and branch_public_id.strip() else None
     display_branch_name = (
@@ -1030,7 +1060,7 @@ def build_practical_finance_report(
     ]
 
     return PracticalFinanceReportResponse(
-        period=period,
+        period=effective_period,
         period_label=period_label,
         start_date=start_date,
         end_date=end_date,

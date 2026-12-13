@@ -35,7 +35,7 @@ class PracticalChartPoint(BaseModel):
 
 
 class PracticalFinanceReportResponse(BaseModel):
-    period: Literal["today", "month"]
+    period: Literal["today", "month", "custom"]
     period_label: str
     start_date: date
     end_date: date
