@@ -1,8 +1,9 @@
+import threading
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import event, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.core_operations import (
@@ -27,6 +28,86 @@ from app.services.security_utils import ensure_utc
 
 WIB_TZ = timezone(timedelta(hours=7))
 ID_SHORT_DAYS: Tuple[str, ...] = ("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+
+# Cache ringkasan owner per tenant (TASK_129): TTL singkat + invalidasi otomatis
+# saat ada mutasi data terkait yang ter-commit pada proses yang sama. Kunci selalu
+# menyertakan tenant_id (+ cabang, can_view_cost, tanggal patokan) agar tidak bocor.
+SUMMARY_CACHE_TTL_SECONDS = 20
+_SUMMARY_CACHE: Dict[str, Tuple[datetime, DashboardOwnerSummaryResponse]] = {}
+_SUMMARY_CACHE_LOCK = threading.Lock()
+_PENDING_INVALIDATION_KEY = "task129_pending_summary_invalidations"
+
+_TRACKED_SUMMARY_MODELS: Tuple[type, ...] = (
+    SalesTransaction,
+    OperationalIncome,
+    OperationalExpense,
+    ReceivablePayment,
+    TaxRecord,
+    CustomerInvoice,
+    CustomerInvoicePayment,
+    RecurringInvoice,
+    RecurringSchedule,
+)
+
+
+def _summary_cache_key(
+    tenant_id: str,
+    branch_public_id: Optional[str],
+    can_view_cost: bool,
+    reference_day: date,
+) -> str:
+    return "%s|%s|%s|%s" % (
+        tenant_id,
+        branch_public_id or "",
+        "1" if can_view_cost else "0",
+        reference_day.isoformat(),
+    )
+
+
+def invalidate_owner_summary_cache(tenant_id: str) -> None:
+    """Buang semua entri ringkasan milik satu tenant (semua cabang/parameter)."""
+    if not tenant_id:
+        return
+    prefix = "%s|" % tenant_id
+    with _SUMMARY_CACHE_LOCK:
+        stale_keys = [key for key in list(_SUMMARY_CACHE.keys()) if key.startswith(prefix)]
+        for key in stale_keys:
+            del _SUMMARY_CACHE[key]
+
+
+def _collect_summary_tenant_ids(session: Session) -> Set[str]:
+    found: Set[str] = set()
+    candidates = list(session.new) + list(session.dirty) + list(session.deleted)
+    for obj in candidates:
+        if isinstance(obj, _TRACKED_SUMMARY_MODELS):
+            tenant_value = getattr(obj, "tenant_id", None)
+            if tenant_value:
+                found.add(str(tenant_value))
+    return found
+
+
+@event.listens_for(Session, "after_flush")
+def _task129_collect_summary_invalidations(session: Session, flush_context) -> None:  # type: ignore[no-untyped-def]
+    collected = _collect_summary_tenant_ids(session)
+    if collected:
+        pending = session.info.get(_PENDING_INVALIDATION_KEY)
+        if pending is None:
+            session.info[_PENDING_INVALIDATION_KEY] = set(collected)
+        else:
+            pending.update(collected)
+
+
+@event.listens_for(Session, "after_commit")
+def _task129_invalidate_summary_after_commit(session: Session) -> None:
+    pending = session.info.pop(_PENDING_INVALIDATION_KEY, None)
+    if pending:
+        for tenant_value in list(pending):
+            invalidate_owner_summary_cache(str(tenant_value))
+
+
+@event.listens_for(Session, "after_rollback")
+def _task129_clear_summary_after_rollback(session: Session) -> None:
+    session.info.pop(_PENDING_INVALIDATION_KEY, None)
 
 
 def _wib_today() -> date:
@@ -94,7 +175,7 @@ def compute_monthly_fixed_obligation(
     return _quantize_money(total), len(schedules)
 
 
-def build_owner_dashboard_summary(
+def _build_owner_dashboard_summary_uncached(
     db: Session,
     tenant_id: str,
     *,
@@ -689,3 +770,40 @@ def build_owner_dashboard_summary(
         analytic_items_bucket=analytics_buckets.analytic_items_bucket,
         return_items_bucket=analytics_buckets.return_items_bucket,
     )
+
+
+def build_owner_dashboard_summary(
+    db: Session,
+    tenant_id: str,
+    *,
+    can_view_cost: bool = True,
+    branch_public_id: Optional[str] = None,
+    reference_date: Optional[date] = None,
+) -> DashboardOwnerSummaryResponse:
+    """Ringkasan owner dengan cache TTL singkat per tenant (TASK_129).
+
+    Entri diinvalidasi otomatis setelah commit mutasi data terkait pada proses
+    yang sama (event sesi di atas); TTL 20 detik menjadi penyangga antar-worker.
+    Kunci cache selalu menyertakan tenant_id, cabang, can_view_cost & tanggal.
+    """
+    reference_day = reference_date or _wib_today()
+    cache_key = _summary_cache_key(tenant_id, branch_public_id, can_view_cost, reference_day)
+    now_utc = datetime.now(timezone.utc)
+    with _SUMMARY_CACHE_LOCK:
+        cached = _SUMMARY_CACHE.get(cache_key)
+        if cached is not None:
+            cached_at, cached_value = cached
+            if (now_utc - cached_at).total_seconds() < SUMMARY_CACHE_TTL_SECONDS:
+                return cached_value
+            del _SUMMARY_CACHE[cache_key]
+
+    fresh_value = _build_owner_dashboard_summary_uncached(
+        db,
+        tenant_id,
+        can_view_cost=can_view_cost,
+        branch_public_id=branch_public_id,
+        reference_date=reference_date,
+    )
+    with _SUMMARY_CACHE_LOCK:
+        _SUMMARY_CACHE[cache_key] = (now_utc, fresh_value)
+    return fresh_value

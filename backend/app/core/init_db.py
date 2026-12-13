@@ -1315,7 +1315,21 @@ def run_migrations() -> None:
     _ensure_phase103_addon_order_verification_columns()
     _ensure_phase108_sales_return_bucket_columns()
     _ensure_phase116_disable_ai_for_basic_plan()
+    _ensure_phase129_audit_log_created_index()
     _ensure_all_tenants_coa()
+
+
+def _ensure_phase129_audit_log_created_index() -> None:
+    """Indeks audit_logs.created_at untuk filter waktu log aktivitas Super Admin (TASK_129)."""
+    inspector = inspect(engine)
+    if not inspector.has_table("audit_logs"):
+        return
+    idx_names = {idx["name"] for idx in inspector.get_indexes("audit_logs")}
+    if "ix_audit_logs_created_at" not in idx_names:
+        with engine.begin() as conn:
+            conn.execute(
+                text("CREATE INDEX ix_audit_logs_created_at ON audit_logs (created_at)")
+            )
 
 
 def _ensure_phase116_disable_ai_for_basic_plan() -> None:
