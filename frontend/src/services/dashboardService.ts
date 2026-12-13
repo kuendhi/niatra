@@ -36,6 +36,15 @@ export interface DashboardOwnerSummaryDto {
   all_time_cogs_total?: string
   all_time_gross_profit?: string
   all_time_gross_status?: 'profit' | 'loss' | 'breakeven'
+  today_customer_invoice_income?: string
+  today_customer_invoice_recurring_income?: string
+  today_customer_invoice_one_time_income?: string
+  today_customer_invoice_count?: number
+  today_customer_invoice_cash?: string
+  today_customer_invoice_cogs?: string
+  today_recurring_invoice_income?: string
+  today_recurring_invoice_expense?: string
+  invoice_receivables_total?: string
   total_receivables_debt: string
   receivable_customers_count: number
   overdue_customers_count: number

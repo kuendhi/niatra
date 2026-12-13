@@ -13,6 +13,7 @@ from app.models.core_operations import (
     SalesTransaction,
     TaxRecord,
 )
+from app.models.customer_invoice import CustomerInvoice, CustomerInvoicePayment
 from app.models.customer_recurring import RecurringInvoice, RecurringSchedule
 from app.schemas.dashboard_schema import (
     DashboardDailySeriesPoint,
@@ -223,6 +224,7 @@ def build_owner_dashboard_summary(
     rec_inv_rows = db.execute(rec_inv_stmt).scalars().all()
 
     today_rec_income = ZERO_MONEY
+    today_rec_expense = ZERO_MONEY
     for inv in rec_inv_rows:
         amt = to_decimal(inv.grand_total)
         if inv.invoice_type == "income" and inv.issue_date in daily_income:
@@ -231,6 +233,54 @@ def build_owner_dashboard_summary(
                 today_rec_income += amt
         elif inv.invoice_type == "expense" and inv.issue_date in daily_expense:
             daily_expense[inv.issue_date] += amt
+            if inv.issue_date == today_wib:
+                today_rec_expense += amt
+
+    # 4b. Tagihan Pelanggan (sekali bayar & rutin/bulanan) — pemasukan akrual saat terbit.
+    # Anti-double-count: CustomerInvoice TIDAK membuat OperationalIncome (jurnalnya
+    # akrual 4101/4103 saat terbit), dan berbeda dari RecurringInvoice keuangan di atas.
+    # Baris master rutin adalah tagihan pertama yang nyata; baris anak siklus berikutnya
+    # masing-masing adalah tagihan tersendiri, jadi semua baris non-cancelled dihitung.
+    cust_inv_stmt = select(CustomerInvoice).where(
+        CustomerInvoice.tenant_id == tenant_id,
+        CustomerInvoice.status != "cancelled",
+        CustomerInvoice.invoice_date >= start_7d,
+        CustomerInvoice.invoice_date <= today_wib,
+    )
+    if branch_public_id:
+        cust_inv_stmt = cust_inv_stmt.where(CustomerInvoice.branch_id == branch_public_id)
+    cust_inv_rows = db.execute(cust_inv_stmt).scalars().all()
+
+    today_cust_inv_income = ZERO_MONEY
+    today_cust_inv_recurring_income = ZERO_MONEY
+    today_cust_inv_one_time_income = ZERO_MONEY
+    today_cust_inv_count = 0
+    today_cust_inv_public_ids: List[str] = []
+    for cinv in cust_inv_rows:
+        amt = to_decimal(cinv.total_amount)
+        if cinv.invoice_date in daily_income:
+            daily_income[cinv.invoice_date] += amt
+        if cinv.invoice_date == today_wib:
+            today_cust_inv_income += amt
+            today_cust_inv_count += 1
+            today_cust_inv_public_ids.append(cinv.public_id)
+            if cinv.billing_mode == "recurring":
+                today_cust_inv_recurring_income += amt
+            else:
+                today_cust_inv_one_time_income += amt
+
+    # HPP barang tagihan pelanggan hari ini (sale_out berreferensi customer_invoice)
+    today_cust_inv_cogs = ZERO_MONEY
+    if today_cust_inv_public_ids:
+        cogs_cust_row = db.execute(
+            select(func.coalesce(func.sum(InventoryMovement.total_cost), 0)).where(
+                InventoryMovement.tenant_id == tenant_id,
+                InventoryMovement.reference_type == "customer_invoice",
+                InventoryMovement.movement_type == "sale_out",
+                InventoryMovement.reference_id.in_(today_cust_inv_public_ids),
+            )
+        ).scalar_one()
+        today_cust_inv_cogs = to_decimal(cogs_cust_row)
 
     # 5. Pembayaran Pajak dikonfirmasi pada jendela 7 hari
     tax_stmt = select(TaxRecord).where(
@@ -283,8 +333,31 @@ def build_owner_dashboard_summary(
         if paid_inv.paid_at is not None and _dt_to_wib_date(paid_inv.paid_at) == today_wib:
             today_rec_cash += to_decimal(paid_inv.grand_total)
 
+    # Uang diterima hari ini dari pembayaran tagihan pelanggan (termasuk bayar awal/DP
+    # saat tagihan dibuat, yang tercatat sebagai baris CustomerInvoicePayment).
+    cust_pay_stmt = (
+        select(CustomerInvoicePayment, CustomerInvoice.billing_mode)
+        .join(CustomerInvoice, CustomerInvoice.id == CustomerInvoicePayment.invoice_id)
+        .where(
+            CustomerInvoicePayment.tenant_id == tenant_id,
+            CustomerInvoice.tenant_id == tenant_id,
+            CustomerInvoicePayment.payment_date == today_wib,
+        )
+    )
+    if branch_public_id:
+        cust_pay_stmt = cust_pay_stmt.where(
+            CustomerInvoicePayment.branch_id == branch_public_id
+        )
+    today_cust_inv_cash = ZERO_MONEY
+    for pay_row, pay_billing_mode in db.execute(cust_pay_stmt).all():
+        today_cust_inv_cash += to_decimal(pay_row.amount_received)
+
     today_cash_inflow = _quantize_money(
-        today_sales_paid_total + today_recv_collected + today_other_income + today_rec_cash
+        today_sales_paid_total
+        + today_recv_collected
+        + today_other_income
+        + today_rec_cash
+        + today_cust_inv_cash
     )
 
     today_transactions_total = _quantize_money(today_transactions_total)
@@ -299,9 +372,11 @@ def build_owner_dashboard_summary(
 
     # Gross Profit / Rugi Kotor Hari Ini (Pendapatan/Penjualan Kotor - HPP Item Terjual)
     today_gross_revenue_total = _quantize_money(
-        today_sales_dpp_total + today_other_income + today_rec_income
+        today_sales_dpp_total + today_other_income + today_rec_income + today_cust_inv_income
     )
-    today_cogs_total = _quantize_money(today_sales_hpp_total + today_other_income_cogs)
+    today_cogs_total = _quantize_money(
+        today_sales_hpp_total + today_other_income_cogs + today_cust_inv_cogs
+    )
     today_gross_profit = _quantize_money(today_gross_revenue_total - today_cogs_total)
     today_gross_status = _classify_profit_status(today_gross_profit)
 
@@ -360,10 +435,55 @@ def build_owner_dashboard_summary(
         all_rec_stmt = all_rec_stmt.where(RecurringInvoice.branch_id == branch_public_id)
     all_rec_income = to_decimal(db.execute(all_rec_stmt).scalar_one())
 
-    all_time_revenue_total = _quantize_money(
-        all_sales_dpp + all_other_income + all_rec_income
+    all_cust_inv_stmt = select(
+        func.coalesce(func.sum(CustomerInvoice.total_amount), 0)
+    ).where(
+        CustomerInvoice.tenant_id == tenant_id,
+        CustomerInvoice.status != "cancelled",
     )
-    all_time_cogs_total = _quantize_money(all_sales_hpp + all_other_income_cogs)
+    if branch_public_id:
+        all_cust_inv_stmt = all_cust_inv_stmt.where(
+            CustomerInvoice.branch_id == branch_public_id
+        )
+    all_cust_inv_income = to_decimal(db.execute(all_cust_inv_stmt).scalar_one())
+
+    all_cust_cogs_stmt = select(
+        func.coalesce(func.sum(InventoryMovement.total_cost), 0)
+    ).where(
+        InventoryMovement.tenant_id == tenant_id,
+        InventoryMovement.reference_type == "customer_invoice",
+        InventoryMovement.movement_type == "sale_out",
+    )
+    if branch_public_id:
+        cust_inv_branch_ids = select(CustomerInvoice.public_id).where(
+            CustomerInvoice.tenant_id == tenant_id,
+            CustomerInvoice.branch_id == branch_public_id,
+        )
+        all_cust_cogs_stmt = all_cust_cogs_stmt.where(
+            InventoryMovement.reference_id.in_(cust_inv_branch_ids)
+        )
+    all_cust_inv_cogs = to_decimal(db.execute(all_cust_cogs_stmt).scalar_one())
+
+    # Sisa tagihan pelanggan belum dibayar (ditampilkan sebagai rincian kartu piutang,
+    # terpisah dari total piutang POS agar kontrak kartu lama tidak berubah).
+    inv_rem_stmt = select(
+        func.coalesce(func.sum(CustomerInvoice.remaining_amount), 0)
+    ).where(
+        CustomerInvoice.tenant_id == tenant_id,
+        CustomerInvoice.status != "cancelled",
+    )
+    if branch_public_id:
+        inv_rem_stmt = inv_rem_stmt.where(CustomerInvoice.branch_id == branch_public_id)
+    invoice_receivables_total = _quantize_money(
+        to_decimal(db.execute(inv_rem_stmt).scalar_one())
+    )
+
+    all_time_revenue_total = _quantize_money(
+        all_sales_dpp + all_other_income + all_rec_income + all_cust_inv_income
+    )
+    all_time_cogs_total = _quantize_money(
+        all_sales_hpp + all_other_income_cogs + all_cust_inv_cogs
+    )
     all_time_gross_profit = _quantize_money(all_time_revenue_total - all_time_cogs_total)
     all_time_gross_status = _classify_profit_status(all_time_gross_profit)
 
@@ -492,6 +612,19 @@ def build_owner_dashboard_summary(
         all_time_cogs_total=all_time_cogs_total,
         all_time_gross_profit=all_time_gross_profit,
         all_time_gross_status=all_time_gross_status,
+        today_customer_invoice_income=_quantize_money(today_cust_inv_income),
+        today_customer_invoice_recurring_income=_quantize_money(
+            today_cust_inv_recurring_income
+        ),
+        today_customer_invoice_one_time_income=_quantize_money(
+            today_cust_inv_one_time_income
+        ),
+        today_customer_invoice_count=today_cust_inv_count,
+        today_customer_invoice_cash=_quantize_money(today_cust_inv_cash),
+        today_customer_invoice_cogs=_quantize_money(today_cust_inv_cogs),
+        today_recurring_invoice_income=_quantize_money(today_rec_income),
+        today_recurring_invoice_expense=_quantize_money(today_rec_expense),
+        invoice_receivables_total=invoice_receivables_total,
         total_receivables_debt=total_receivables_debt,
         receivable_customers_count=receivable_customers_count,
         overdue_customers_count=overdue_customers_count,

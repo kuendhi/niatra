@@ -40,6 +40,15 @@ class DashboardOwnerSummaryResponse(BaseModel):
     all_time_cogs_total: Decimal = Decimal("0.00")
     all_time_gross_profit: Decimal = Decimal("0.00")
     all_time_gross_status: Literal["profit", "loss", "breakeven"] = "breakeven"
+    today_customer_invoice_income: Decimal = Decimal("0.00")
+    today_customer_invoice_recurring_income: Decimal = Decimal("0.00")
+    today_customer_invoice_one_time_income: Decimal = Decimal("0.00")
+    today_customer_invoice_count: int = 0
+    today_customer_invoice_cash: Decimal = Decimal("0.00")
+    today_customer_invoice_cogs: Decimal = Decimal("0.00")
+    today_recurring_invoice_income: Decimal = Decimal("0.00")
+    today_recurring_invoice_expense: Decimal = Decimal("0.00")
+    invoice_receivables_total: Decimal = Decimal("0.00")
     total_receivables_debt: Decimal
     receivable_customers_count: int
     overdue_customers_count: int

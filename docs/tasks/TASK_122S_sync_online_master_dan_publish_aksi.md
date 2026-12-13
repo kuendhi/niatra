@@ -1,4 +1,4 @@
-# TASK_122 — Sinkron Online↔Lokal Realtime (Master dari Online) & Publish via GitHub Actions
+# TASK_122S — Sinkron Online↔Lokal Realtime (Master dari Online) & Publish via GitHub Actions
 
 ## [Scope]
 - `backend/scripts/sync_online_db_restore.py` (baru): mekanisme resmi menimpa DB lokal dengan dump master online secara aman (validasi dump → backup lokal otomatis → drop semua tabel target → impor dump → ringkasan tabel/baris).

@@ -574,6 +574,12 @@ export function DashboardPage() {
                   <p className="pond-meta mt-0.5 font-bold text-[#0A6EBD]">
                     Nilai: {formatRupiah(summary?.today_transactions_total || '0')}
                   </p>
+                  {(summary?.today_customer_invoice_count ?? 0) > 0 && (
+                    <p className="pond-meta mt-0.5 font-semibold text-[#355E78]">
+                      + {summary?.today_customer_invoice_count} tagihan &bull;{' '}
+                      {formatRupiah(summary?.today_customer_invoice_income || '0')}
+                    </p>
+                  )}
                 </Link>
               )}
 
@@ -594,6 +600,12 @@ export function DashboardPage() {
                   <p className="pond-meta mt-0.5 text-[#5B7A8C]">
                     Uang masuk nyata (tanpa piutang)
                   </p>
+                  {Number(summary?.today_customer_invoice_cash || 0) > 0 && (
+                    <p className="pond-meta mt-0.5 font-semibold text-[#355E78]">
+                      termasuk bayar tagihan{' '}
+                      {formatRupiah(summary?.today_customer_invoice_cash || '0')}
+                    </p>
+                  )}
                 </Link>
               )}
 
@@ -611,7 +623,17 @@ export function DashboardPage() {
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
                     {formatRupiah(summary?.today_income_total || '0')}
                   </p>
-                  <p className="pond-meta mt-0.5 text-[#5B7A8C]">POS + pemasukan lain hari ini</p>
+                  <p className="pond-meta mt-0.5 text-[#5B7A8C]">
+                    POS + tagihan + pemasukan lain hari ini
+                  </p>
+                  {Number(summary?.today_customer_invoice_income || 0) > 0 && (
+                    <p className="pond-meta mt-0.5 font-semibold text-[#355E78]">
+                      dari tagihan:{' '}
+                      {formatRupiah(summary?.today_customer_invoice_income || '0')}
+                      {Number(summary?.today_customer_invoice_recurring_income || 0) > 0 &&
+                        ` (rutin ${formatRupiah(summary?.today_customer_invoice_recurring_income || '0')}, sekali bayar ${formatRupiah(summary?.today_customer_invoice_one_time_income || '0')})`}
+                    </p>
+                  )}
                 </Link>
               )}
 
@@ -630,6 +652,12 @@ export function DashboardPage() {
                     {formatRupiah(summary?.today_expense_total || '0')}
                   </p>
                   <p className="pond-meta mt-0.5 text-[#5B7A8C]">{modeLabels.expenseMetricHint}</p>
+                  {Number(summary?.today_recurring_invoice_expense || 0) > 0 && (
+                    <p className="pond-meta mt-0.5 font-semibold text-[#355E78]">
+                      dari tagihan rutin keluar:{' '}
+                      {formatRupiah(summary?.today_recurring_invoice_expense || '0')}
+                    </p>
+                  )}
                 </Link>
               )}
 
@@ -665,6 +693,12 @@ export function DashboardPage() {
                       </span>
                     )}
                   </p>
+                  {Number(summary?.invoice_receivables_total || 0) > 0 && (
+                    <p className="pond-meta mt-0.5 font-semibold text-[#355E78]">
+                      + tagihan belum dibayar{' '}
+                      {formatRupiah(summary?.invoice_receivables_total || '0')}
+                    </p>
+                  )}
                 </Link>
               )}
 
