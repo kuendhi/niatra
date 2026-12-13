@@ -776,140 +776,182 @@ export function getTenantLocalStorageSummary(tenantId?: string | null): TenantSt
 
 let warmCacheInFlight = false
 
-export async function warmTenantOfflineCache(profile: UserProfile): Promise<void> {
+export async function warmTenantOfflineCache(
+  profile: UserProfile,
+  options?: { deferUntilIdle?: boolean },
+): Promise<void> {
   if (warmCacheInFlight) return
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return
   if (profile.role === 'superadmin') return
 
   const tenantId = resolveCurrentTenantId(profile.tenant?.public_id || profile.tenant_id)
   warmCacheInFlight = true
-  try {
-    writeTenantLocalCache(tenantId, 'vendor_settings', 'tenant_profile', {
-      tenant: profile.tenant ?? null,
-      active_addons: profile.active_addons ?? [],
-      effective_permissions: profile.effective_permissions ?? {},
-    })
 
-    const jobs: Array<Promise<void>> = []
+  const executeWarmJobs = async (): Promise<void> => {
+    try {
+      writeTenantLocalCache(tenantId, 'vendor_settings', 'tenant_profile', {
+        tenant: profile.tenant ?? null,
+        active_addons: profile.active_addons ?? [],
+        effective_permissions: profile.effective_permissions ?? {},
+      })
 
-    if (checkCanAccess(profile, 'pos', 'view')) {
-      jobs.push(
-        apiRequest<Record<string, unknown>>('/v1/pos/bootstrap')
-          .then((boot) => {
-            writeTenantLocalCache(tenantId, 'pos_bootstrap', 'default', boot)
-            if (boot && typeof boot === 'object') {
-              writeTenantLocalCache(tenantId, 'vendor_settings', 'pos_settings', boot.settings ?? {})
-              const catalog = Array.isArray(boot.catalog_items) ? boot.catalog_items : []
-              writeTenantLocalCache(tenantId, 'smart_search_items', 'catalog', catalog)
-              writeTenantLocalCache(tenantId, 'inventory_stock', 'warehouses', boot.warehouses ?? [])
-            }
-          })
-          .catch(() => undefined),
-      )
-      jobs.push(
-        apiRequest<{ items?: unknown[] }>('/v1/customers/suggestions?limit=50')
-          .then((res) => {
-            const items = Array.isArray(res?.items) ? res.items : []
-            writeTenantLocalCache(tenantId, 'customers_kol', 'suggestions', items)
-          })
-          .catch(() => undefined),
-      )
+      const jobs: Array<() => Promise<void>> = []
+
+      if (checkCanAccess(profile, 'pos', 'view')) {
+        jobs.push(() =>
+          apiRequest<Record<string, unknown>>('/v1/pos/bootstrap')
+            .then((boot) => {
+              writeTenantLocalCache(tenantId, 'pos_bootstrap', 'default', boot)
+              if (boot && typeof boot === 'object') {
+                writeTenantLocalCache(tenantId, 'vendor_settings', 'pos_settings', boot.settings ?? {})
+                const catalog = Array.isArray(boot.catalog_items) ? boot.catalog_items : []
+                writeTenantLocalCache(tenantId, 'smart_search_items', 'catalog', catalog)
+                writeTenantLocalCache(tenantId, 'inventory_stock', 'warehouses', boot.warehouses ?? [])
+              }
+            })
+            .catch(() => undefined),
+        )
+        jobs.push(() =>
+          apiRequest<{ items?: unknown[] }>('/v1/customers/suggestions?limit=50')
+            .then((res) => {
+              const items = Array.isArray(res?.items) ? res.items : []
+              writeTenantLocalCache(tenantId, 'customers_kol', 'suggestions', items)
+            })
+            .catch(() => undefined),
+        )
+      }
+
+      if (checkCanAccess(profile, 'pos', 'view') || checkCanAccess(profile, 'finance_sak', 'view')) {
+        jobs.push(() =>
+          apiRequest<Record<string, unknown>>('/v1/customers?page_size=100')
+            .then((res) => {
+              if (res && typeof res === 'object') {
+                writeTenantLocalCache(tenantId, 'customers_kol', 'list_default', res)
+              }
+            })
+            .catch(() => undefined),
+        )
+        jobs.push(() =>
+          apiRequest<Record<string, unknown>>('/v1/customers/receivables?status=all')
+            .then((res) => {
+              if (res && typeof res === 'object') {
+                writeTenantLocalCache(tenantId, 'customers_kol', 'receivables_default', res)
+              }
+            })
+            .catch(() => undefined),
+        )
+      }
+
+      if (checkCanAccess(profile, 'inventory', 'view')) {
+        jobs.push(() =>
+          apiRequest<{ items?: unknown[] }>('/v1/inventory/stock-lookup?q=&limit=100')
+            .then((res) => {
+              const items = Array.isArray(res?.items) ? res.items : []
+              writeTenantLocalCache(tenantId, 'inventory_stock', 'stock_lookup', items)
+            })
+            .catch(() => undefined),
+        )
+        jobs.push(() =>
+          apiRequest<Record<string, unknown>>('/v1/stock-opname/sources')
+            .then((res) => {
+              if (res && typeof res === 'object') {
+                writeTenantLocalCache(tenantId, 'inventory_stock', 'opname_sources', res)
+              }
+            })
+            .catch(() => undefined),
+        )
+      }
+
+      if (checkCanAccess(profile, 'dashboard', 'view') || checkCanAccess(profile, 'finance_sak', 'view')) {
+        jobs.push(() =>
+          apiRequest<Record<string, unknown>>('/v1/dashboard/owner-summary')
+            .then((summary) => {
+              writeTenantLocalCache(tenantId, 'cash_summary', 'owner_summary', summary)
+            })
+            .catch(() => undefined),
+        )
+        jobs.push(() =>
+          apiRequest<Record<string, unknown>>('/v1/reports/cash-flow')
+            .then((cf) => {
+              if (cf && typeof cf === 'object') {
+                writeTenantLocalCache(tenantId, 'cash_summary', 'cash_flow:latest', cf)
+              }
+            })
+            .catch(() => undefined),
+        )
+        jobs.push(() =>
+          apiRequest<Record<string, unknown>>('/v1/finance/analytics-report?page=1&page_size=20')
+            .then((ar) => {
+              if (ar && typeof ar === 'object') {
+                writeTenantLocalCache(tenantId, 'cash_summary', 'analytics:latest', ar)
+              }
+            })
+            .catch(() => undefined),
+        )
+        jobs.push(() =>
+          apiRequest<Record<string, unknown>>('/v1/ai-recaps?limit=90')
+            .then((ai) => {
+              if (ai && typeof ai === 'object') {
+                writeTenantLocalCache(tenantId, 'cash_summary', 'ai_recaps_list:latest', ai)
+              }
+            })
+            .catch(() => undefined),
+        )
+      }
+
+      if (checkCanAccess(profile, 'tax_report', 'view')) {
+        jobs.push(() =>
+          apiRequest<Record<string, unknown>>('/v1/reports/tax-summary')
+            .then((tax) => {
+              if (tax && typeof tax === 'object') {
+                writeTenantLocalCache(tenantId, 'cash_summary', 'tax_summary:latest', tax)
+              }
+            })
+            .catch(() => undefined),
+        )
+      }
+
+      // Batasi konkurensi pre-warm (maks 2 request sekaligus) agar tidak
+      // menenggelamkan request utama yang sedang dilihat pengguna.
+      const limit = 2
+      let nextIndex = 0
+      const runners = Array.from({ length: Math.min(limit, jobs.length) }, async () => {
+        while (nextIndex < jobs.length) {
+          const job = jobs[nextIndex]
+          nextIndex += 1
+          try {
+            await job()
+          } catch {
+            // satu tugas gagal tidak menghentikan pre-warm lain
+          }
+        }
+      })
+      await Promise.all(runners)
+    } finally {
+      warmCacheInFlight = false
     }
-
-    if (checkCanAccess(profile, 'pos', 'view') || checkCanAccess(profile, 'finance_sak', 'view')) {
-      jobs.push(
-        apiRequest<Record<string, unknown>>('/v1/customers?page_size=100')
-          .then((res) => {
-            if (res && typeof res === 'object') {
-              writeTenantLocalCache(tenantId, 'customers_kol', 'list_default', res)
-            }
-          })
-          .catch(() => undefined),
-      )
-      jobs.push(
-        apiRequest<Record<string, unknown>>('/v1/customers/receivables?status=all')
-          .then((res) => {
-            if (res && typeof res === 'object') {
-              writeTenantLocalCache(tenantId, 'customers_kol', 'receivables_default', res)
-            }
-          })
-          .catch(() => undefined),
-      )
-    }
-
-    if (checkCanAccess(profile, 'inventory', 'view')) {
-      jobs.push(
-        apiRequest<{ items?: unknown[] }>('/v1/inventory/stock-lookup?q=&limit=100')
-          .then((res) => {
-            const items = Array.isArray(res?.items) ? res.items : []
-            writeTenantLocalCache(tenantId, 'inventory_stock', 'stock_lookup', items)
-          })
-          .catch(() => undefined),
-      )
-      jobs.push(
-        apiRequest<Record<string, unknown>>('/v1/stock-opname/sources')
-          .then((res) => {
-            if (res && typeof res === 'object') {
-              writeTenantLocalCache(tenantId, 'inventory_stock', 'opname_sources', res)
-            }
-          })
-          .catch(() => undefined),
-      )
-    }
-
-    if (checkCanAccess(profile, 'dashboard', 'view') || checkCanAccess(profile, 'finance_sak', 'view')) {
-      jobs.push(
-        apiRequest<Record<string, unknown>>('/v1/dashboard/owner-summary')
-          .then((summary) => {
-            writeTenantLocalCache(tenantId, 'cash_summary', 'owner_summary', summary)
-          })
-          .catch(() => undefined),
-      )
-      jobs.push(
-        apiRequest<Record<string, unknown>>('/v1/reports/cash-flow')
-          .then((cf) => {
-            if (cf && typeof cf === 'object') {
-              writeTenantLocalCache(tenantId, 'cash_summary', 'cash_flow:latest', cf)
-            }
-          })
-          .catch(() => undefined),
-      )
-      jobs.push(
-        apiRequest<Record<string, unknown>>('/v1/finance/analytics-report?page=1&page_size=20')
-          .then((ar) => {
-            if (ar && typeof ar === 'object') {
-              writeTenantLocalCache(tenantId, 'cash_summary', 'analytics:latest', ar)
-            }
-          })
-          .catch(() => undefined),
-      )
-      jobs.push(
-        apiRequest<Record<string, unknown>>('/v1/ai-recaps?limit=90')
-          .then((ai) => {
-            if (ai && typeof ai === 'object') {
-              writeTenantLocalCache(tenantId, 'cash_summary', 'ai_recaps_list:latest', ai)
-            }
-          })
-          .catch(() => undefined),
-      )
-    }
-
-    if (checkCanAccess(profile, 'tax_report', 'view')) {
-      jobs.push(
-        apiRequest<Record<string, unknown>>('/v1/reports/tax-summary')
-          .then((tax) => {
-            if (tax && typeof tax === 'object') {
-              writeTenantLocalCache(tenantId, 'cash_summary', 'tax_summary:latest', tax)
-            }
-          })
-          .catch(() => undefined),
-      )
-    }
-
-    await Promise.allSettled(jobs)
-  } finally {
-    warmCacheInFlight = false
   }
+
+  if (!options?.deferUntilIdle) {
+    return executeWarmJobs()
+  }
+  // Pasca-login: tunda pre-warm sampai browser idle (atau maks 3 detik) supaya
+  // request halaman yang sedang dibuka selalu menang lebih dulu.
+  return new Promise<void>((resolve) => {
+    const kick = () => {
+      void executeWarmJobs().then(resolve, resolve)
+    }
+    const ric = (
+      globalThis as {
+        requestIdleCallback?: (callback: () => void, opts?: { timeout: number }) => void
+      }
+    ).requestIdleCallback
+    if (ric) {
+      ric(kick, { timeout: 3000 })
+    } else {
+      setTimeout(kick, 2000)
+    }
+  })
 }
 
 export function searchOfflineStockLookupCache<T = Record<string, unknown>>(

@@ -50,18 +50,22 @@ export function CustomerReceivablesPage() {
   const [a4Row, setA4Row] = useState<CustomerReceivableDetailRowDto | null>(null)
   const [thermalRow, setThermalRow] = useState<CustomerReceivableDetailRowDto | null>(null)
 
-  const loadReceivables = useCallback(async () => {
-    if (!canView) return
-    setLoading(true)
-    setErrorMsg('')
-    try {
-      const res = await getCustomerReceivables({
-        status: statusFilter,
-        q: search.trim() || undefined,
-        branch_id: branchFilter || undefined,
-        page,
-        page_size: RECEIVABLES_PAGE_SIZE,
-      })
+  const loadReceivables = useCallback(
+    async (forceRefresh = false) => {
+      if (!canView) return
+      setLoading(true)
+      setErrorMsg('')
+      try {
+        const res = await getCustomerReceivables(
+          {
+            status: statusFilter,
+            q: search.trim() || undefined,
+            branch_id: branchFilter || undefined,
+            page,
+            page_size: RECEIVABLES_PAGE_SIZE,
+          },
+          { forceRefresh },
+        )
       setData(res)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat detail piutang.')
@@ -77,7 +81,7 @@ export function CustomerReceivablesPage() {
   useEffect(() => {
     if (!canView) return
     const handleReload = () => {
-      void loadReceivables()
+      void loadReceivables(true)
     }
     const handleNetwork = (ev: Event) => {
       const detail = (ev as CustomEvent<{ online?: boolean }>).detail
@@ -203,7 +207,7 @@ export function CustomerReceivablesPage() {
               </div>
               <button
                 type="button"
-                onClick={() => void loadReceivables()}
+                onClick={() => void loadReceivables(true)}
                 className="anim-bounce-btn inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] bg-[#0A6EBD] px-3.5 text-[12px] font-bold text-white hover:bg-[#063A5E]"
               >
                 Segarkan

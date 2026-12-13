@@ -72,7 +72,7 @@ export function OldestReceivablesCard() {
       }
       setErrorMsg('')
       try {
-        const res = await getCustomerReceivables({ status: 'all' })
+        const res = await getCustomerReceivables({ status: 'all' }, { forceRefresh: silent })
         setRows(res.items || [])
         setTotalDebtors((res.items || []).length)
       } catch (err) {

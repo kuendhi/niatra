@@ -75,7 +75,7 @@ export function DashboardPage() {
       setRefreshingStats(true)
       setErrorMsg('')
       try {
-        const res = await getDashboardOwnerSummary()
+        const res = await getDashboardOwnerSummary(undefined, { forceRefresh: silent })
         setSummary(res)
       } catch (err) {
         setErrorMsg(

@@ -157,7 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionNeedsReauth(false)
       setUser(profile)
       notifyAndroidOnlineSessionReady()
-      void warmTenantOfflineCache(profile)
+      void warmTenantOfflineCache(profile, { deferUntilIdle: true })
       void syncBiometricDeviceBinding(profile)
       return profile
     } catch (err) {
@@ -273,7 +273,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionNeedsReauth(false)
     setUser(profile)
     notifyAndroidOnlineSessionReady()
-    void warmTenantOfflineCache(profile)
+    void warmTenantOfflineCache(profile, { deferUntilIdle: true })
     void syncBiometricDeviceBinding(profile, identifier)
     return profile
   }, [syncBiometricDeviceBinding, updateOfflineSession])
@@ -303,7 +303,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionNeedsReauth(false)
       setUser(profile)
       notifyAndroidOnlineSessionReady()
-      void warmTenantOfflineCache(profile)
+      void warmTenantOfflineCache(profile, { deferUntilIdle: true })
       void syncBiometricDeviceBinding(profile, identifier)
       return profile
     },

@@ -90,8 +90,12 @@ export function readCachedDashboardOwnerSummary(
   )
 }
 
+const summaryInFlight = new Map<string, Promise<DashboardOwnerSummaryDto>>()
+const SUMMARY_FRESH_MS = 45_000
+
 export async function getDashboardOwnerSummary(
   branchPublicId?: string,
+  options?: { forceRefresh?: boolean },
 ): Promise<DashboardOwnerSummaryDto> {
   const key = summaryCacheKey(branchPublicId)
   if (isDeviceOffline()) {
@@ -104,6 +108,21 @@ export async function getDashboardOwnerSummary(
       }
     }
   }
+
+  if (!options?.forceRefresh) {
+    const pending = summaryInFlight.get(key)
+    if (pending) return pending
+    const freshCached = readTenantLocalCache<DashboardOwnerSummaryDto>(null, 'cash_summary', key)
+    if (freshCached?.data && Date.now() - (freshCached.updated_at || 0) < SUMMARY_FRESH_MS) {
+      return {
+        ...freshCached.data,
+        is_cached_offline: false,
+        cached_at: freshCached.updated_at || Date.now(),
+      }
+    }
+  }
+
+  const requestPromise = (async (): Promise<DashboardOwnerSummaryDto> => {
 
   const qs = branchPublicId ? `?branch_public_id=${encodeURIComponent(branchPublicId)}` : ''
   try {
@@ -126,5 +145,14 @@ export async function getDashboardOwnerSummary(
       }
     }
     throw err
+  }
+  })()
+  summaryInFlight.set(key, requestPromise)
+  try {
+    return await requestPromise
+  } finally {
+    if (summaryInFlight.get(key) === requestPromise) {
+      summaryInFlight.delete(key)
+    }
   }
 }

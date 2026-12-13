@@ -625,13 +625,19 @@ export async function getCustomerDetail(publicId: string): Promise<CustomerDetai
   }
 }
 
-export async function getCustomerReceivables(params?: {
-  status?: 'all' | 'overdue' | 'kol_1_2' | 'kol_3_5' | 'active_debt'
-  q?: string
-  branch_id?: string
-  page?: number
-  page_size?: number
-}): Promise<CustomerReceivablesResponseDto> {
+const receivablesInFlight = new Map<string, Promise<CustomerReceivablesResponseDto>>()
+const RECEIVABLES_FRESH_MS = 45_000
+
+export async function getCustomerReceivables(
+  params?: {
+    status?: 'all' | 'overdue' | 'kol_1_2' | 'kol_3_5' | 'active_debt'
+    q?: string
+    branch_id?: string
+    page?: number
+    page_size?: number
+  },
+  options?: { forceRefresh?: boolean },
+): Promise<CustomerReceivablesResponseDto> {
   const page = Math.max(1, params?.page || 1)
   const pageSize = Math.max(1, params?.page_size || 20)
 
@@ -679,7 +685,34 @@ export async function getCustomerReceivables(params?: {
     (!params?.status || params.status === 'all') &&
     page === 1 &&
     pageSize === 20
-  try {
+
+  const inflightKey = JSON.stringify({
+    status: params?.status || 'all',
+    q: params?.q || '',
+    branch_id: params?.branch_id || '',
+    page,
+    pageSize,
+  })
+  if (!options?.forceRefresh) {
+    const pending = receivablesInFlight.get(inflightKey)
+    if (pending) return pending
+    if (!params?.q && !params?.branch_id && page === 1) {
+      const cached = readCachedCustomerReceivables()
+      if (cached?.data && Date.now() - (cached.updated_at || 0) < RECEIVABLES_FRESH_MS) {
+        const fresh = filterCached()
+        if (fresh) {
+          return {
+            ...fresh,
+            is_cached_offline: false,
+            cached_at: cached.updated_at || Date.now(),
+          }
+        }
+      }
+    }
+  }
+
+  const requestPromise = (async (): Promise<CustomerReceivablesResponseDto> => {
+    try {
     const res = await apiRequest<CustomerReceivablesResponseDto>(
       `/v1/customers/receivables${buildQuery(params || {})}`,
     )
@@ -692,7 +725,16 @@ export async function getCustomerReceivables(params?: {
       const fallback = filterCached()
       if (fallback) return fallback
     }
-    throw err
+      throw err
+    }
+  })()
+  receivablesInFlight.set(inflightKey, requestPromise)
+  try {
+    return await requestPromise
+  } finally {
+    if (receivablesInFlight.get(inflightKey) === requestPromise) {
+      receivablesInFlight.delete(inflightKey)
+    }
   }
 }
 
