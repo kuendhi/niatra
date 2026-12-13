@@ -43,7 +43,7 @@ from app.services.inventory_service import (
     get_or_create_default_warehouse,
 )
 from app.services.master_item_import_service import normalize_item_name
-from app.services.security_utils import ensure_utc, utcnow
+from app.services.security_utils import ensure_utc, utcnow, wib_today
 
 UNRECORDED_HPP_NOTE = "Selisih keuntungan dan kerugian belum dicatat karena HPP belum diinput."
 
@@ -547,7 +547,7 @@ def create_stock_opname_session(
             return existing_session
 
     default_wh = get_or_create_default_warehouse(db, tenant_id, branch_id)
-    opname_day = payload.opname_date or utcnow().date()
+    opname_day = payload.opname_date or wib_today()
     het_by_koi, het_by_name = _load_latest_sales_het_map(db, tenant_id)
 
     session = StockOpnameSession(

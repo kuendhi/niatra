@@ -18,7 +18,7 @@ from app.services.accounting_service import ZERO_MONEY, post_tax_payment_journal
 from app.services.audit_service import log_audit
 from app.services.media_service import save_transaction_proof_base64
 from app.services.pos_finance_helpers import resolve_payment_account
-from app.services.security_utils import ensure_utc, utcnow
+from app.services.security_utils import ensure_utc, utcnow, wib_today
 
 
 def compute_tax_due_date(period_end: date, tax_type: str) -> date:
@@ -35,7 +35,7 @@ def serialize_tax_record(
     record: TaxRecord, today_date: Optional[date] = None
 ) -> TaxRecordItemResponse:
     """Serialisasi TaxRecord beserta flag jatuh tempo & hari keterlambatan."""
-    ref_day = today_date or utcnow().date()
+    ref_day = today_date or wib_today()
     due_amount = to_decimal(record.tax_due_amount)
     is_overdue = bool(
         (not record.is_paid) and due_amount > ZERO_MONEY and record.due_date < ref_day
@@ -201,7 +201,7 @@ def list_tenant_tax_records(
         if len(deduped) >= limit:
             break
 
-    ref_day = today_date or utcnow().date()
+    ref_day = today_date or wib_today()
     return [serialize_tax_record(row, ref_day) for row in deduped]
 
 

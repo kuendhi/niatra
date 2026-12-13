@@ -1,7 +1,7 @@
 import hashlib
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import jwt
@@ -25,6 +25,15 @@ def ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+WIB_TZ = timezone(timedelta(hours=7))
+
+
+def wib_today(now_utc: Optional[datetime] = None) -> date:
+    """Tanggal hari ini dalam zona WIB (Asia/Jakarta) untuk default tanggal bisnis."""
+    current = ensure_utc(now_utc) or utcnow()
+    return current.astimezone(WIB_TZ).date()
 
 
 def hash_password(password: str) -> str:

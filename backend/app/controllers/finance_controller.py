@@ -80,7 +80,7 @@ from app.services.pos_finance_helpers import (
     resolve_tenant_branch_optional,
     resolve_tenant_signer,
 )
-from app.services.security_utils import ensure_utc, utcnow
+from app.services.security_utils import ensure_utc, utcnow, wib_today
 
 router = APIRouter(prefix="/api/v1/finance", tags=["FinanceOperations"])
 
@@ -135,7 +135,7 @@ def list_receivables(
 ) -> ReceivableListResponse:
     """Daftar piutang/kasbon pelanggan beserta status jatuh tempo dan riwayat cicilan."""
     tenant_id = require_user_tenant_id(current_user)
-    today_date = utcnow().date()
+    today_date = wib_today()
 
     stmt = (
         select(SalesTransaction)
@@ -236,7 +236,7 @@ def pay_receivable(
 ) -> ReceivableItemResponse:
     """Catat pelunasan cicilan/kasbon piutang & buat Jurnal SAK otomatis."""
     tenant_id = require_user_tenant_id(current_user)
-    today_date = utcnow().date()
+    today_date = wib_today()
 
     sale = db.execute(
         select(SalesTransaction)
@@ -561,7 +561,7 @@ def create_operational_expense(
         payment_account_id=payload.payment_account_id,
     )
     amount = to_decimal(payload.amount)
-    exp_date = payload.expense_date or utcnow().date()
+    exp_date = payload.expense_date or wib_today()
     client_req_id = payload.client_request_id.strip() if payload.client_request_id else str(uuid.uuid4())
 
     expense = OperationalExpense(
@@ -770,7 +770,7 @@ def create_operational_income(
             detail="Nominal pemasukan harus lebih besar dari 0.",
         )
 
-    inc_date = payload.income_date or utcnow().date()
+    inc_date = payload.income_date or wib_today()
     client_req_id = payload.client_request_id.strip() if payload.client_request_id else str(uuid.uuid4())
 
     if payload.use_existing_stock and target_code == "3101":

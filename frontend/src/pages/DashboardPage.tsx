@@ -46,6 +46,7 @@ export function DashboardPage() {
   const tenant = user?.tenant
 
   const canViewFinance = canAccess('finance_sak', 'view')
+  const financeLocked = !canViewFinance
   const canCreateFinance = canAccess('finance_sak', 'create_edit')
   const canViewPos = canAccess('pos', 'view')
   const canViewInventory = canAccess('inventory', 'view')
@@ -570,7 +571,7 @@ export function DashboardPage() {
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Transaksi Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
-                    {`${summary?.today_transactions_count ?? 0} Nota`}
+                    {financeLocked ? 'Terkunci' : `${summary?.today_transactions_count ?? 0} Nota`}
                   </p>
                   <p className="pond-meta mt-0.5 font-bold text-[#0A6EBD]">
                     Nilai: {formatRupiah(summary?.today_transactions_total || '0')}
@@ -596,7 +597,7 @@ export function DashboardPage() {
                 >
                   <p className="pond-meta font-bold text-[#063A5E]">Pemasukan Cash Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#0A6EBD] lg:text-[19px]">
-                    {formatRupiah(summary?.today_cash_inflow || '0')}
+                    {financeLocked ? 'Terkunci' : formatRupiah(summary?.today_cash_inflow || '0')}
                   </p>
                   <p className="pond-meta mt-0.5 text-[#5B7A8C]">
                     Uang masuk nyata (tanpa piutang)
@@ -622,7 +623,7 @@ export function DashboardPage() {
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Pemasukan Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
-                    {formatRupiah(summary?.today_income_total || '0')}
+                    {financeLocked ? 'Terkunci' : formatRupiah(summary?.today_income_total || '0')}
                   </p>
                   <p className="pond-meta mt-0.5 text-[#5B7A8C]">
                     POS + tagihan + pemasukan lain hari ini
@@ -650,7 +651,7 @@ export function DashboardPage() {
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Pengeluaran Hari Ini</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#B45309] lg:text-[19px]">
-                    {formatRupiah(summary?.today_expense_total || '0')}
+                    {financeLocked ? 'Terkunci' : formatRupiah(summary?.today_expense_total || '0')}
                   </p>
                   <p className="pond-meta mt-0.5 text-[#5B7A8C]">{modeLabels.expenseMetricHint}</p>
                   {Number(summary?.today_recurring_invoice_expense || 0) > 0 && (
@@ -684,7 +685,9 @@ export function DashboardPage() {
                         : 'text-[#B45309]'
                     }`}
                   >
-                    {formatRupiah(summary?.total_receivables_debt || '0')}
+                    {financeLocked
+                      ? 'Terkunci'
+                      : formatRupiah(summary?.total_receivables_debt || '0')}
                   </p>
                   <p className="pond-meta mt-0.5 font-semibold text-[#0B2A3F]">
                     {`${summary?.receivable_customers_count ?? 0} org hutang`}
@@ -715,7 +718,9 @@ export function DashboardPage() {
                 >
                   <p className="pond-meta font-bold text-[#5B7A8C]">Tanggungan / Bulan</p>
                   <p className="mt-1 text-[16px] font-extrabold leading-tight text-[#063A5E] lg:text-[19px]">
-                    {formatRupiah(summary?.monthly_fixed_obligations_total || '0')}
+                    {financeLocked
+                      ? 'Terkunci'
+                      : formatRupiah(summary?.monthly_fixed_obligations_total || '0')}
                   </p>
                   <p className="pond-meta mt-0.5 text-[#5B7A8C]">
                     {(summary?.active_fixed_expense_count ?? 0) > 0
@@ -736,7 +741,12 @@ export function DashboardPage() {
             </section>
 
             {/* Rincian Per Sumber (POS, Wizard, Kuitansi/Tagihan) & Rekap Gabungan Hari/Minggu Ini */}
-            <DashboardSourceRecapPanel summary={summary} loading={loadingStats && !summary} />
+            <DashboardSourceRecapPanel
+              summary={summary}
+              loading={loadingStats && !summary}
+              pendingCount={pendingCount}
+              locked={financeLocked}
+            />
 
             {/* 5 Pelanggan Berpiutang Terlama dengan Tautan ke Detail & Halaman Pelanggan */}
             <OldestReceivablesCard />

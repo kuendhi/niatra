@@ -106,7 +106,7 @@ from app.services.pos_finance_helpers import (
     resolve_tenant_branch_optional,
     resolve_tenant_signer,
 )
-from app.services.security_utils import ensure_utc, utcnow
+from app.services.security_utils import ensure_utc, utcnow, wib_today
 
 router = APIRouter(prefix="/api/v1", tags=["POSAndInventory"])
 
@@ -2906,7 +2906,7 @@ def create_manual_stock_in(
                 db,
                 tenant_id=tenant_id,
                 branch_id=branch.public_id,
-                entry_date=utcnow().date(),
+                entry_date=wib_today(),
                 reference_type="manual_stock",
                 reference_id=movement.public_id,
                 description=f"Stok masuk manual: {item_name} ({payload.qty} unit)",

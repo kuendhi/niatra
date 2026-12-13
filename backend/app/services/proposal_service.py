@@ -39,7 +39,7 @@ from app.services.pos_finance_helpers import (
     resolve_tenant_branch_optional,
     resolve_tenant_signer,
 )
-from app.services.security_utils import ensure_utc, utcnow
+from app.services.security_utils import ensure_utc, utcnow, wib_today
 
 
 def _q2(value: Decimal) -> Decimal:
@@ -332,7 +332,7 @@ def list_proposals(
                 doc_type="proposal",
                 doc_public_id=row.public_id,
                 doc_number=row.proposal_no,
-                doc_date=row.proposal_date.isoformat() if row.proposal_date else utcnow().date().isoformat(),
+                doc_date=row.proposal_date.isoformat() if row.proposal_date else wib_today().isoformat(),
                 branch_id=row.branch_id,
                 branch_name=branch_map.get(row.branch_id or ""),
             ),
@@ -357,7 +357,7 @@ def create_proposal(
     ip_address: Optional[str] = None,
 ) -> ProposalResponse:
     branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_id)
-    prop_date = payload.proposal_date or utcnow().date()
+    prop_date = payload.proposal_date or wib_today()
     now_ts = utcnow()
     proposal_no = _next_proposal_no(db, tenant_id, prop_date)
     clean_reasons = _normalize_reasons(payload.acceptance_reasons)

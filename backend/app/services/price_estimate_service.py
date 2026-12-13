@@ -24,7 +24,7 @@ from app.services.pos_finance_helpers import (
     resolve_tenant_branch,
     resolve_tenant_signer,
 )
-from app.services.security_utils import ensure_utc, utcnow
+from app.services.security_utils import ensure_utc, utcnow, wib_today
 
 
 def _q2(value: Decimal) -> Decimal:
@@ -98,7 +98,7 @@ def create_price_estimate(
     PENTING: Tidak membuat pelanggan otomatis, tidak memotong stok, dan tidak mencatat jurnal SAK.
     """
     branch = resolve_tenant_branch(db, tenant_id, current_user, payload.branch_id)
-    est_date = payload.estimate_date or utcnow().date()
+    est_date = payload.estimate_date or wib_today()
     clean_recipient = (payload.recipient_name or "").strip()[:120] or None
     clean_wa = (payload.recipient_whatsapp or "").strip()[:30] or None
     clean_notes = (payload.notes or "").strip()[:1000] or None

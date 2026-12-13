@@ -7,6 +7,8 @@ import { CardLoadingSkeleton } from '../CardLoadingSkeleton'
 interface DashboardSourceRecapPanelProps {
   summary: DashboardOwnerSummaryDto | null
   loading?: boolean
+  pendingCount?: number
+  locked?: boolean
 }
 
 function SourceRows({
@@ -58,6 +60,8 @@ function SourceRows({
 export function DashboardSourceRecapPanel({
   summary,
   loading = false,
+  pendingCount = 0,
+  locked = false,
 }: DashboardSourceRecapPanelProps) {
   const [openToday, setOpenToday] = useState(false)
   const [openWeek, setOpenWeek] = useState(false)
@@ -65,6 +69,23 @@ export function DashboardSourceRecapPanel({
   if (loading && !summary) {
     return <CardLoadingSkeleton variant="detail" label="Menghitung rincian per sumber..." />
   }
+  if (locked) {
+    return (
+      <section
+        data-testid="dashboard-source-recap-locked"
+        aria-label="Rincian per Sumber Terkunci"
+        className="pond-card anim-panel-enter p-3 lg:p-4"
+      >
+        <p className="text-[13.5px] font-extrabold text-[#063A5E]">
+          Rincian per Sumber &amp; Rekap Gabungan
+        </p>
+        <p className="mt-1.5 inline-flex min-h-[44px] items-center rounded-[11px] bg-[#FEF3C7] px-3 text-[12px] font-extrabold text-[#92400E]">
+          Terkunci — peran Anda tidak membuka laporan keuangan. Hubungi owner untuk membuka aksesnya.
+        </p>
+      </section>
+    )
+  }
+
   if (!summary) {
     return null
   }
@@ -105,6 +126,15 @@ export function DashboardSourceRecapPanel({
             {formatRupiah(String(Math.abs(todayNet)))}
           </span>
         </p>
+        {pendingCount > 0 && (
+          <p
+            data-testid="dashboard-pending-offline-note"
+            className="mt-1.5 rounded-[10px] bg-[#FEF3C7] px-2.5 py-2 text-[12px] font-bold text-[#92400E]"
+          >
+            + {pendingCount} transaksi antrean offline menunggu disinkronkan (belum masuk angka
+            di atas).
+          </p>
+        )}
         <button
           type="button"
           onClick={() => setOpenToday((prev) => !prev)}

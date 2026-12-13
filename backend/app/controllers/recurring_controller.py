@@ -55,7 +55,7 @@ from app.services.recurring_service import (
     generate_due_recurring_invoices,
     generate_single_schedule_invoice_now,
 )
-from app.services.security_utils import ensure_utc, utcnow
+from app.services.security_utils import ensure_utc, utcnow, wib_today
 
 router = APIRouter(prefix="/api/v1/finance", tags=["RecurringFinance"])
 
@@ -283,7 +283,7 @@ def create_recurring_schedule(
                 detail="Nama vendor/penerima pengeluaran tetap wajib diisi.",
             )
 
-    start_dt = payload.start_date or utcnow().date()
+    start_dt = payload.start_date or wib_today()
     next_dt = payload.next_run_date or start_dt
 
     sched = RecurringSchedule(

@@ -16,7 +16,7 @@ from app.services.accounting_service import (
 )
 from app.services.date_utils import ID_MONTH_NAMES
 from app.services.pos_finance_helpers import get_or_create_tenant_setting
-from app.services.security_utils import utcnow
+from app.services.security_utils import utcnow, wib_today
 
 
 def compute_period_key_and_label(run_date: date, billing_cycle: str) -> Tuple[str, str]:
@@ -181,7 +181,7 @@ def generate_due_recurring_invoices(
     Auto-generate tagihan Pemasukan/Pengeluaran Tetap yang jatuh tempo terbit secara idempoten.
     Menggunakan lock MySQL terdedikasi + Session terisolasi agar 100% aman dari race condition.
     """
-    today = as_of_date or utcnow().date()
+    today = as_of_date or wib_today()
     lock_name = f"niatra_rec_{tenant_id[:20]}"
 
     with engine.connect() as lock_conn:
@@ -289,7 +289,7 @@ def generate_single_schedule_invoice_now(
     created_by: Optional[int] = None,
 ) -> RecurringInvoice:
     """Terbitkan tagihan periode saat ini secara manual (tetap anti-duplikasi)."""
-    today = utcnow().date()
+    today = wib_today()
     setting = get_or_create_tenant_setting(db, schedule.tenant_id)
     customer_name_map: Dict[int, str] = {}
     if schedule.customer_id is not None:

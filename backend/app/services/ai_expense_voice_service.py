@@ -34,7 +34,7 @@ from app.services.ai_sale_voice_service import (
 )
 from app.services.customer_service import GENERIC_BUYER_NAMES
 from app.services.pos_finance_helpers import require_user_tenant_id, resolve_tenant_branch
-from app.services.security_utils import utcnow
+from app.services.security_utils import utcnow, wib_today
 
 _EXPENSE_FIELD_LABELS_ID: Dict[VoiceExpenseFieldKey, str] = {
     "title": "keperluan pengeluaran",
@@ -141,7 +141,7 @@ def _parse_voice_expense_deterministic(utterance: str) -> Dict[str, Any]:
     extracted["category_account_code"] = _infer_expense_category_code(text)
 
     if re.search(r"\bkemarin\b", text, flags=re.IGNORECASE):
-        extracted["expense_date"] = utcnow().date() - timedelta(days=1)
+        extracted["expense_date"] = wib_today() - timedelta(days=1)
 
     rec_patterns = (
         r"\b(?:kepada|penerima|vendor|toko|supplier|sales|ke|untuk\s+(?:pak|bu|mas|mbak|cak|ning|toko|cv|pt))\s*(?:nya|adalah|:)?\s*([A-Za-z0-9' ._-]{2,60}?)(?=\s*(?:,|;|\bnominal\b|\bjumlah\b|\bsebesar\b|\bsebanyak\b|\bharga\b|\brp\b|\d|$))",

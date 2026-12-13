@@ -77,7 +77,7 @@ from app.services.pos_finance_helpers import (
     resolve_tenant_branch_optional,
     resolve_tenant_signer,
 )
-from app.services.security_utils import ensure_utc, utcnow
+from app.services.security_utils import ensure_utc, utcnow, wib_today
 
 router = APIRouter(prefix="/api/v1/reports", tags=["FinanceReports"])
 
@@ -109,7 +109,7 @@ PdfReportExportType = Literal[
 def _default_month_range(
     start_date: Optional[date], end_date: Optional[date]
 ) -> Tuple[date, date]:
-    today = utcnow().date()
+    today = wib_today()
     start = start_date or today.replace(day=1)
     end = end_date or today
     if start > end:
@@ -657,7 +657,7 @@ def _compute_tax_summary(
     _ = coa_map
     active_tax_type = "PPN" if setting.is_pkp else "UMKM"
     active_due_amount = total_ppn_keluaran if setting.is_pkp else estimated_umkm_final_tax
-    today_ref = utcnow().date()
+    today_ref = wib_today()
     active_obj = upsert_tax_record(
         db,
         tenant_id=tenant_id,
@@ -717,7 +717,7 @@ def get_balance_sheet_report(
     db: Session = Depends(get_db),
 ) -> BalanceSheetResponse:
     tenant_id = require_user_tenant_id(current_user)
-    target_date = as_of_date or utcnow().date()
+    target_date = as_of_date or wib_today()
     res = _compute_balance_sheet(db, tenant_id, target_date)
     db.commit()
     return res
@@ -828,7 +828,7 @@ def export_report_csv(
     """Ekspor laporan SAK & penjualan ke CSV UTF-8 BOM aman anti-Formula Injection."""
     tenant_id = require_user_tenant_id(current_user)
     s_date, e_date = _default_month_range(start_date, end_date)
-    target_date = as_of_date or utcnow().date()
+    target_date = as_of_date or wib_today()
     rows: List[List[Any]] = []
 
     if report_type == "profit_loss":
@@ -1203,7 +1203,7 @@ def export_report_pdf_a4(
         scoped_branch = resolve_tenant_branch_optional(db, tenant_id, current_user)
 
     s_date, e_date = _default_month_range(start_date, end_date)
-    target_date = as_of_date or utcnow().date()
+    target_date = as_of_date or wib_today()
     signer_info = resolve_tenant_signer(db, tenant_id, staff_user=current_user, tenant=tenant)
     pdf_bytes = b""
 
@@ -1413,7 +1413,7 @@ def export_report_pdf_a4(
             stmt_rec = stmt_rec.where(
                 SalesTransaction.remaining_debt > ZERO_MONEY,
                 SalesTransaction.due_date.is_not(None),
-                SalesTransaction.due_date < utcnow().date(),
+                SalesTransaction.due_date < wib_today(),
             )
         if q and q.strip():
             like_q = f"%{q.strip()}%"

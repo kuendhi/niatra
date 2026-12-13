@@ -65,7 +65,7 @@ from app.services.pos_finance_helpers import (
     resolve_tenant_branch,
     resolve_tenant_signer,
 )
-from app.services.security_utils import ensure_utc, utcnow
+from app.services.security_utils import ensure_utc, utcnow, wib_today
 
 _RECURRING_FREQUENCIES = frozenset(
     {"weekly", "monthly", "quarterly", "semi_annual", "annual", "custom"}
@@ -944,7 +944,7 @@ def create_customer_invoice(
         tenant_id,
         payment_account_public_id=payload.payment_account_id,
     )
-    issue_date = payload.invoice_date or utcnow().date()
+    issue_date = payload.invoice_date or wib_today()
 
     # Validasi total nominal tagihan dari items
     total_amount = ZERO_MONEY
@@ -1226,7 +1226,7 @@ def pay_customer_invoice(
         pay_note = f"[Bayar {pay_amount} via {method_desc}]: {' | '.join(note_parts)}"
         invoice.notes = f"{prev_notes}\n{pay_note}".strip() if prev_notes else pay_note
 
-    pay_date = payload.payment_date or utcnow().date()
+    pay_date = payload.payment_date or wib_today()
     pay_journal = _post_customer_invoice_payment_journal(
         db,
         invoice=invoice,
@@ -1760,7 +1760,7 @@ def process_due_recurring_invoices(
     Picu pembuatan tagihan rutin jatuh tempo (next_run_date <= today) tanpa cron job
     secara idempoten (anti-duplikat siklus) beserta stok gudang & jurnal SAK.
     """
-    cutoff = as_of_date or utcnow().date()
+    cutoff = as_of_date or wib_today()
     templates = db.execute(
         select(CustomerInvoice)
         .options(selectinload(CustomerInvoice.items))
