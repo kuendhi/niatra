@@ -1,80 +1,138 @@
+import { Component, Suspense, lazy, type ComponentType, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { CardLoadingSkeleton } from './components/CardLoadingSkeleton'
 import { DevicePermissionWaterfallPrompt } from './components/DevicePermissionWaterfallPrompt'
 import { ProtectedRoute } from './components/ProtectedRoute'
-import { AccountProfilePage } from './pages/AccountProfilePage'
-import { AiRecapLogPage } from './pages/AiRecapLogPage'
-import { BranchesPage } from './pages/BranchesPage'
-import { CustomerDetailPage } from './pages/customers/CustomerDetailPage'
-import { CustomerFormPage } from './pages/customers/CustomerFormPage'
-import { CustomerReceivablesPage } from './pages/customers/CustomerReceivablesPage'
-import { CustomersPage } from './pages/customers/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { HomePage } from './pages/HomePage'
-import { InventoryPage } from './pages/InventoryPage'
-import { MasterItemsPage } from './pages/MasterItemsPage'
-import { StockOpnamePage } from './pages/inventory/StockOpnamePage'
-import { KoiCatalogPage } from './pages/KoiCatalogPage'
-import { LegalDocumentPage } from './pages/LegalDocumentPage'
 import { LoginPage } from './pages/LoginPage'
-import { MarketplacePage } from './pages/MarketplacePage'
 import { NotFoundPage } from './pages/NotFoundPage'
-import { PondsPage } from './pages/PondsPage'
-import { PosCashierPage } from './pages/PosCashierPage'
-import { ProposalsPage } from './pages/proposals/ProposalsPage'
-import { PublicSignatureVerifyPage } from './pages/PublicSignatureVerifyPage'
-import { SuperAdminAddonOrdersPage } from './pages/SuperAdminAddonOrdersPage'
-import { SuperAdminDueMonitoringPage } from './pages/SuperAdminDueMonitoringPage'
-import { SuperAdminModeAddonsPage } from './pages/SuperAdminModeAddonsPage'
-import { SuperAdminPackagesPage } from './pages/SuperAdminPackagesPage'
-import { SuperAdminPage } from './pages/SuperAdminPage'
-import { SuperAdminVendorAiPage } from './pages/SuperAdminVendorAiPage'
-import { SyncQueuePage } from './pages/SyncQueuePage'
-import { SettingsAddonsPage } from './pages/settings/SettingsAddonsPage'
-import { SettingsBackupPage } from './pages/settings/SettingsBackupPage'
-import { SettingsBranchesPage } from './pages/settings/SettingsBranchesPage'
-import { SettingsHubPage } from './pages/settings/SettingsHubPage'
-import { SettingsPaymentPage } from './pages/settings/SettingsPaymentPage'
-import { SettingsPosTaxPage } from './pages/settings/SettingsPosTaxPage'
-import { SettingsProfilePage } from './pages/settings/SettingsProfilePage'
-import { SettingsRbacPage } from './pages/settings/SettingsRbacPage'
-import { SettingsShippingPackingPage } from './pages/settings/SettingsShippingPackingPage'
-import { SettingsTeamPage } from './pages/settings/SettingsTeamPage'
-import { SettingsTemplatesPage } from './pages/settings/SettingsTemplatesPage'
-import { IntegrationAiPage } from './pages/settings/integrations/IntegrationAiPage'
-import { IntegrationEmailPage } from './pages/settings/integrations/IntegrationEmailPage'
-import { IntegrationPaymentPage } from './pages/settings/integrations/IntegrationPaymentPage'
-import { IntegrationWhatsappPage } from './pages/settings/integrations/IntegrationWhatsappPage'
-import { AnalyticsReportPage } from './pages/finance/AnalyticsReportPage'
-import { BalanceSheetPage } from './pages/finance/BalanceSheetPage'
-import { CashFlowPage } from './pages/finance/CashFlowPage'
-import { CustomerInvoicesPage } from './pages/finance/CustomerInvoicesPage'
-import { ExpenseCreatePage } from './pages/finance/ExpenseCreatePage'
-import { ExpensesPage } from './pages/finance/ExpensesPage'
-import { FinanceHubPage } from './pages/finance/FinanceHubPage'
-import { GeneralLedgerPage } from './pages/finance/GeneralLedgerPage'
-import { IncomeCreatePage } from './pages/finance/IncomeCreatePage'
-import { IncomesPage } from './pages/finance/IncomesPage'
-import { InvoiceA4Page } from './pages/finance/InvoiceA4Page'
-import { PracticalFinancePage } from './pages/finance/PracticalFinancePage'
-import { ProfitLossPage } from './pages/finance/ProfitLossPage'
-import { ReceivablePayPage } from './pages/finance/ReceivablePayPage'
-import { ReceivablesPage } from './pages/finance/ReceivablesPage'
-import { RecurringExpensesPage } from './pages/finance/RecurringExpensesPage'
-import { RecurringIncomesPage } from './pages/finance/RecurringIncomesPage'
-import { RecurringInvoicePayPage } from './pages/finance/RecurringInvoicePayPage'
-import { RecurringScheduleFormPage } from './pages/finance/RecurringScheduleFormPage'
-import { TaxReportPage } from './pages/finance/TaxReportPage'
-import { ExpenseWizardPage } from './pages/wizard/ExpenseWizardPage'
-import { IncomeWizardPage } from './pages/wizard/IncomeWizardPage'
-import { SaleWizardPage } from './pages/wizard/SaleWizardPage'
 import { AuthProvider } from './stores/authStore'
 import { SyncProvider } from './stores/syncStore'
 
+type PageModule = Record<string, ComponentType>
+
+function lazyNamedPage<M extends PageModule>(
+  factory: () => Promise<M>,
+  pick: (mod: M) => ComponentType,
+) {
+  return lazy(() => factory().then((mod) => ({ default: pick(mod) })))
+}
+
+function RouteChunkFallback() {
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center bg-[#E6F4FB] p-3">
+      <div className="w-full max-w-[420px]">
+        <CardLoadingSkeleton variant="detail" label="Memuat halaman..." />
+      </div>
+    </div>
+  )
+}
+
+class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false }
+
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#E6F4FB] p-3">
+        <div className="pond-card w-full max-w-[420px] p-4 text-center">
+          <p className="text-[15px] font-extrabold text-[#063A5E]">Halaman belum bisa dimuat</p>
+          <p className="mt-1 text-[12.5px] font-medium text-[#5B7A8C]">
+            Biasanya karena aplikasi baru diperbarui. Tekan tombol di bawah untuk membuka lagi.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="anim-bounce-btn mt-3 inline-flex min-h-[48px] w-full items-center justify-center rounded-[12px] bg-[#0A6EBD] px-4 text-[13px] font-extrabold text-white hover:bg-[#063A5E]"
+          >
+            Muat Ulang Halaman
+          </button>
+        </div>
+      </div>
+    )
+  }
+}
+
+const AccountProfilePage = lazyNamedPage(() => import('./pages/AccountProfilePage'), (m) => m.AccountProfilePage)
+const AiRecapLogPage = lazyNamedPage(() => import('./pages/AiRecapLogPage'), (m) => m.AiRecapLogPage)
+const BranchesPage = lazyNamedPage(() => import('./pages/BranchesPage'), (m) => m.BranchesPage)
+const CustomerDetailPage = lazyNamedPage(() => import('./pages/customers/CustomerDetailPage'), (m) => m.CustomerDetailPage)
+const CustomerFormPage = lazyNamedPage(() => import('./pages/customers/CustomerFormPage'), (m) => m.CustomerFormPage)
+const CustomerReceivablesPage = lazyNamedPage(() => import('./pages/customers/CustomerReceivablesPage'), (m) => m.CustomerReceivablesPage)
+const CustomersPage = lazyNamedPage(() => import('./pages/customers/CustomersPage'), (m) => m.CustomersPage)
+const InventoryPage = lazyNamedPage(() => import('./pages/InventoryPage'), (m) => m.InventoryPage)
+const MasterItemsPage = lazyNamedPage(() => import('./pages/MasterItemsPage'), (m) => m.MasterItemsPage)
+const StockOpnamePage = lazyNamedPage(() => import('./pages/inventory/StockOpnamePage'), (m) => m.StockOpnamePage)
+const KoiCatalogPage = lazyNamedPage(() => import('./pages/KoiCatalogPage'), (m) => m.KoiCatalogPage)
+const LegalDocumentPage = lazy(() =>
+  import('./pages/LegalDocumentPage').then((m) => ({ default: m.LegalDocumentPage })),
+)
+const MarketplacePage = lazyNamedPage(() => import('./pages/MarketplacePage'), (m) => m.MarketplacePage)
+const PondsPage = lazyNamedPage(() => import('./pages/PondsPage'), (m) => m.PondsPage)
+const PosCashierPage = lazyNamedPage(() => import('./pages/PosCashierPage'), (m) => m.PosCashierPage)
+const ProposalsPage = lazyNamedPage(() => import('./pages/proposals/ProposalsPage'), (m) => m.ProposalsPage)
+const PublicSignatureVerifyPage = lazyNamedPage(() => import('./pages/PublicSignatureVerifyPage'), (m) => m.PublicSignatureVerifyPage)
+const SuperAdminAddonOrdersPage = lazyNamedPage(() => import('./pages/SuperAdminAddonOrdersPage'), (m) => m.SuperAdminAddonOrdersPage)
+const SuperAdminDueMonitoringPage = lazyNamedPage(() => import('./pages/SuperAdminDueMonitoringPage'), (m) => m.SuperAdminDueMonitoringPage)
+const SuperAdminModeAddonsPage = lazyNamedPage(() => import('./pages/SuperAdminModeAddonsPage'), (m) => m.SuperAdminModeAddonsPage)
+const SuperAdminPackagesPage = lazyNamedPage(() => import('./pages/SuperAdminPackagesPage'), (m) => m.SuperAdminPackagesPage)
+const SuperAdminPage = lazyNamedPage(() => import('./pages/SuperAdminPage'), (m) => m.SuperAdminPage)
+const SuperAdminVendorAiPage = lazyNamedPage(() => import('./pages/SuperAdminVendorAiPage'), (m) => m.SuperAdminVendorAiPage)
+const SyncQueuePage = lazyNamedPage(() => import('./pages/SyncQueuePage'), (m) => m.SyncQueuePage)
+const SettingsAddonsPage = lazyNamedPage(() => import('./pages/settings/SettingsAddonsPage'), (m) => m.SettingsAddonsPage)
+const SettingsBackupPage = lazyNamedPage(() => import('./pages/settings/SettingsBackupPage'), (m) => m.SettingsBackupPage)
+const SettingsBranchesPage = lazyNamedPage(() => import('./pages/settings/SettingsBranchesPage'), (m) => m.SettingsBranchesPage)
+const SettingsHubPage = lazyNamedPage(() => import('./pages/settings/SettingsHubPage'), (m) => m.SettingsHubPage)
+const SettingsPaymentPage = lazyNamedPage(() => import('./pages/settings/SettingsPaymentPage'), (m) => m.SettingsPaymentPage)
+const SettingsPosTaxPage = lazyNamedPage(() => import('./pages/settings/SettingsPosTaxPage'), (m) => m.SettingsPosTaxPage)
+const SettingsProfilePage = lazyNamedPage(() => import('./pages/settings/SettingsProfilePage'), (m) => m.SettingsProfilePage)
+const SettingsRbacPage = lazyNamedPage(() => import('./pages/settings/SettingsRbacPage'), (m) => m.SettingsRbacPage)
+const SettingsShippingPackingPage = lazyNamedPage(() => import('./pages/settings/SettingsShippingPackingPage'), (m) => m.SettingsShippingPackingPage)
+const SettingsTeamPage = lazyNamedPage(() => import('./pages/settings/SettingsTeamPage'), (m) => m.SettingsTeamPage)
+const SettingsTemplatesPage = lazyNamedPage(() => import('./pages/settings/SettingsTemplatesPage'), (m) => m.SettingsTemplatesPage)
+const IntegrationAiPage = lazyNamedPage(() => import('./pages/settings/integrations/IntegrationAiPage'), (m) => m.IntegrationAiPage)
+const IntegrationEmailPage = lazyNamedPage(() => import('./pages/settings/integrations/IntegrationEmailPage'), (m) => m.IntegrationEmailPage)
+const IntegrationPaymentPage = lazyNamedPage(() => import('./pages/settings/integrations/IntegrationPaymentPage'), (m) => m.IntegrationPaymentPage)
+const IntegrationWhatsappPage = lazyNamedPage(() => import('./pages/settings/integrations/IntegrationWhatsappPage'), (m) => m.IntegrationWhatsappPage)
+const AnalyticsReportPage = lazyNamedPage(() => import('./pages/finance/AnalyticsReportPage'), (m) => m.AnalyticsReportPage)
+const BalanceSheetPage = lazyNamedPage(() => import('./pages/finance/BalanceSheetPage'), (m) => m.BalanceSheetPage)
+const CashFlowPage = lazyNamedPage(() => import('./pages/finance/CashFlowPage'), (m) => m.CashFlowPage)
+const CustomerInvoicesPage = lazyNamedPage(() => import('./pages/finance/CustomerInvoicesPage'), (m) => m.CustomerInvoicesPage)
+const ExpenseCreatePage = lazyNamedPage(() => import('./pages/finance/ExpenseCreatePage'), (m) => m.ExpenseCreatePage)
+const ExpensesPage = lazyNamedPage(() => import('./pages/finance/ExpensesPage'), (m) => m.ExpensesPage)
+const FinanceHubPage = lazyNamedPage(() => import('./pages/finance/FinanceHubPage'), (m) => m.FinanceHubPage)
+const GeneralLedgerPage = lazyNamedPage(() => import('./pages/finance/GeneralLedgerPage'), (m) => m.GeneralLedgerPage)
+const IncomeCreatePage = lazyNamedPage(() => import('./pages/finance/IncomeCreatePage'), (m) => m.IncomeCreatePage)
+const IncomesPage = lazyNamedPage(() => import('./pages/finance/IncomesPage'), (m) => m.IncomesPage)
+const InvoiceA4Page = lazyNamedPage(() => import('./pages/finance/InvoiceA4Page'), (m) => m.InvoiceA4Page)
+const PracticalFinancePage = lazyNamedPage(() => import('./pages/finance/PracticalFinancePage'), (m) => m.PracticalFinancePage)
+const ProfitLossPage = lazyNamedPage(() => import('./pages/finance/ProfitLossPage'), (m) => m.ProfitLossPage)
+const ReceivablePayPage = lazyNamedPage(() => import('./pages/finance/ReceivablePayPage'), (m) => m.ReceivablePayPage)
+const ReceivablesPage = lazyNamedPage(() => import('./pages/finance/ReceivablesPage'), (m) => m.ReceivablesPage)
+const RecurringExpensesPage = lazyNamedPage(() => import('./pages/finance/RecurringExpensesPage'), (m) => m.RecurringExpensesPage)
+const RecurringIncomesPage = lazyNamedPage(() => import('./pages/finance/RecurringIncomesPage'), (m) => m.RecurringIncomesPage)
+const RecurringInvoicePayPage = lazyNamedPage(() => import('./pages/finance/RecurringInvoicePayPage'), (m) => m.RecurringInvoicePayPage)
+const RecurringScheduleFormPage = lazy(() =>
+  import('./pages/finance/RecurringScheduleFormPage').then((m) => ({
+    default: m.RecurringScheduleFormPage,
+  })),
+)
+const TaxReportPage = lazyNamedPage(() => import('./pages/finance/TaxReportPage'), (m) => m.TaxReportPage)
+const ExpenseWizardPage = lazyNamedPage(() => import('./pages/wizard/ExpenseWizardPage'), (m) => m.ExpenseWizardPage)
+const IncomeWizardPage = lazyNamedPage(() => import('./pages/wizard/IncomeWizardPage'), (m) => m.IncomeWizardPage)
+const SaleWizardPage = lazyNamedPage(() => import('./pages/wizard/SaleWizardPage'), (m) => m.SaleWizardPage)
 export function App() {
   return (
     <AuthProvider>
       <SyncProvider>
         <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <ChunkErrorBoundary>
+        <Suspense fallback={<RouteChunkFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
@@ -634,6 +692,8 @@ export function App() {
           />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        </Suspense>
+        </ChunkErrorBoundary>
         <DevicePermissionWaterfallPrompt />
       </BrowserRouter>
       </SyncProvider>

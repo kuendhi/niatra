@@ -50,6 +50,14 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-barcode': ['@zxing/browser', '@zxing/library', 'qrcode'],
+        },
+      },
+    },
     minify: 'terser',
     terserOptions: {
       compress: {
