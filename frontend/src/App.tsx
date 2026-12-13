@@ -1,8 +1,9 @@
-import { Component, Suspense, lazy, type ComponentType, type ReactNode } from 'react'
+import { Component, Suspense, lazy, useEffect, type ComponentType, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { CardLoadingSkeleton } from './components/CardLoadingSkeleton'
 import { DevicePermissionWaterfallPrompt } from './components/DevicePermissionWaterfallPrompt'
 import { ProtectedRoute } from './components/ProtectedRoute'
+import { useAuth } from './stores/authStore'
 import { DashboardPage } from './pages/DashboardPage'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
@@ -17,6 +18,49 @@ function lazyNamedPage<M extends PageModule>(
   pick: (mod: M) => ComponentType,
 ) {
   return lazy(() => factory().then((mod) => ({ default: pick(mod) })))
+}
+
+function CriticalChunkPrefetcher() {
+  const { user } = useAuth()
+
+  useEffect(() => {
+    if (!user || user.role === 'superadmin') return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    let cancelled = false
+    const kick = () => {
+      if (cancelled) return
+      const criticalChunks: Array<() => Promise<unknown>> = [
+        () => import('./pages/PosCashierPage'),
+        () => import('./pages/wizard/SaleWizardPage'),
+        () => import('./pages/wizard/IncomeWizardPage'),
+        () => import('./pages/wizard/ExpenseWizardPage'),
+        () => import('./pages/finance/CustomerInvoicesPage'),
+      ]
+      criticalChunks.forEach((loadChunk) => {
+        void loadChunk().catch(() => undefined)
+      })
+    }
+    const ric = (
+      globalThis as {
+        requestIdleCallback?: (callback: () => void, opts?: { timeout: number }) => number
+        cancelIdleCallback?: (handle: number) => void
+      }
+    ).requestIdleCallback
+    if (ric) {
+      const idleId = ric(kick, { timeout: 4000 })
+      return () => {
+        cancelled = true
+        globalThis.cancelIdleCallback?.(idleId)
+      }
+    }
+    const timer = setTimeout(kick, 2500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [user])
+
+  return null
 }
 
 function RouteChunkFallback() {
@@ -694,6 +738,7 @@ export function App() {
         </Routes>
         </Suspense>
         </ChunkErrorBoundary>
+        <CriticalChunkPrefetcher />
         <DevicePermissionWaterfallPrompt />
       </BrowserRouter>
       </SyncProvider>

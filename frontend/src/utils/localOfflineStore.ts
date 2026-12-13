@@ -789,6 +789,17 @@ export async function warmTenantOfflineCache(
 
   const executeWarmJobs = async (): Promise<void> => {
     try {
+      // Pengaman ganti akun cepat setelah pre-warm tertunda (idle): bila tenant
+      // aktif sudah bukan tenant yang dijadwalkan, batalkan agar data tenant
+      // lain tidak tertulis ke kunci cache tenant ini.
+      try {
+        const activeTenantNow = resolveCurrentTenantId()
+        if (tenantId !== 'default' && activeTenantNow !== 'default' && activeTenantNow !== tenantId) {
+          return
+        }
+      } catch {
+        // abaikan kegagalan baca storage; lanjut seperti biasa
+      }
       writeTenantLocalCache(tenantId, 'vendor_settings', 'tenant_profile', {
         tenant: profile.tenant ?? null,
         active_addons: profile.active_addons ?? [],
