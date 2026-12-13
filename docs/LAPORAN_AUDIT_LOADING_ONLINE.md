@@ -144,3 +144,22 @@ Secara umum **bukan biang utama**, dengan dua catatan interaksi:
 ---
 
 *Catatan penutup: laporan ini sengaja tidak mengubah kode apa pun. Setiap rekomendasi di atas perlu dibahas dan diprioritaskan dulu (mis. mulai dari pengukuran login nyata + log hosting), baru dibuatkan task perbaikan terpisah.*
+
+---
+
+## TASK_130 — Tindak Lanjut Cold-Start & Rate Limit (13 Desember 2026)
+
+Sudah dieksekusi pada TASK_127–129 dan TASK_130 (bukan lagi sekadar kandidat):
+
+- **Bundle frontend:** lazy-load per rute + manualChunks (TASK_127) — muatan awal terukur turun ±622 KB → ±245 KB gzip.
+- **Pre-warm & duplikasi:** pre-warm pasca-login ditunda ke waktu idle dan dibatasi 2 request paralel; `owner-summary`/receivables di-dedupe (in-flight + cache segar 45 dtk) (TASK_128).
+- **Cache & indeks & gzip:** cache ringkasan per tenant TTL 20 dtk dengan invalidasi otomatis pasca-commit, indeks `ix_audit_logs_created_at`, dan `GZipMiddleware` JSON (TASK_129) — semuanya terverifikasi live di produksi.
+- **Cold-start (TASK_130):** `run_safe_startup_migration()` kini memeriksa **sentinel kelengkapan skema** (12 tabel + 5 kolom + 2 indeks terakhir dari seluruh fase migrasi, hanya baca `information_schema`) sebelum jalur lama. Bila lengkap, migrasi penuh 36 fase dilewati dan hanya sinkron Super Admin yang berjalan; bila ada yang kurang, perilaku lama tetap berjalan persis (GET_LOCK MySQL → `init_db()` penuh → lepas lock). Setiap fase `_ensure_phase*` baru **wajib** menambahkan artefaknya ke daftar sentinel (`_SENTINEL_TABLES/_COLUMNS/_INDEXES` di `auto_migrate.py`), jika tidak fast-path dapat melewatkannya. Catatan: worker pertama sesudah deploy tetap membayar migrasi penuh bila skema memang berubah — fast-path menolong worker-worker berikutnya dan restart rutin tanpa perubahan skema.
+- **Rate limit (TASK_130):** batas umum dinaikkan `60/minute` → **`180/minute`** per IP (`RATE_LIMIT_DEFAULT` di `config.py` + `.env.example`). Limit ketat per endpoint **tidak berubah** (auth 15–60/menit sesuai endpoint, lockout brute-force 5× gagal/15 menit di lapisan auth, voice AI 30/menit, rekonsiliasi SAK 10/menit, health & marketplace publik tetap 60/menit per endpoint, anti-bot UA/path tetap aktif). Tujuan: burst normal pengguna sah (buka dashboard ±13 request, lanjut halaman POS/keuangan) tidak mudah menyentuh 429, sementara scraping/abuse massal tetap terhenti jauh sebelum volume berbahaya. **Penting:** bila `.env` server produksi mengeset `RATE_LIMIT_DEFAULT` sendiri, nilai server itulah yang berlaku (deploy tidak menimpa `.env`) — wajib dicek.
+
+### Yang masih perlu dilihat langsung di panel cPanel/LiteSpeed (belum bisa dari repo)
+1. **Worker Passenger:** jumlah proses, interval recycle, dan timestamp startup di log LiteSpeed — korelasikan dengan lonjakan ±0,98 dtk pada pengukuran audit awal.
+2. **Kuota CloudLinux:** batas entry-process, CPU, dan memori akun hosting; apakah CPU throttle aktif pada jam ramai.
+3. **MySQL:** `max_connections` terpakai vs batas, slow query log (targetkan `owner-summary`, analytics, activity-log), dan pastikan `SHOW INDEX FROM audit_logs` menampilkan `ix_audit_logs_created_at` di produksi.
+4. **Log 429:** hitung kemunculan HTTP 429 pada access log sebelum/sesudah TASK_130 untuk memastikan tidak ada lagi 429 palsu pada pengguna sah, dan tidak ada lonjakan abuse.
+5. **Env server:** nilai `RATE_LIMIT_DEFAULT` dan `AUTO_MIGRATE_ON_STARTUP` pada `.env` produksi cPanel (sesuaikan dengan default baru: 180/minute, auto-migrate tetap hidup agar fase baru terdeteksi sentinel-nya).

@@ -28,7 +28,10 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = (
         "https://nuhago.id,http://localhost:5173,http://127.0.0.1:5173,http://localhost"
     )
-    RATE_LIMIT_DEFAULT: str = "60/minute"
+    # Batas umum per IP untuk endpoint tanpa limit khusus. Dinaikkan dari
+    # 60/menit (TASK_130) agar burst normal pasca-login tidak mudah memicu 429;
+    # endpoint sensitif tetap dibatasi decorator yang lebih ketat per endpoint.
+    RATE_LIMIT_DEFAULT: str = "180/minute"
     SUPERADMIN_IDENTIFIER: Optional[str] = "superadmin@nuha.go.id"
     SUPERADMIN_PASSWORD: Optional[str] = None
     SUPERADMIN_PIN: Optional[str] = None
