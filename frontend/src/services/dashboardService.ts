@@ -45,6 +45,21 @@ export interface DashboardOwnerSummaryDto {
   today_recurring_invoice_income?: string
   today_recurring_invoice_expense?: string
   invoice_receivables_total?: string
+  today_income_pos?: string
+  today_income_wizard?: string
+  today_income_invoice?: string
+  today_expense_pos?: string
+  today_expense_wizard?: string
+  today_expense_invoice?: string
+  week_start_date?: string | null
+  week_income_pos?: string
+  week_income_wizard?: string
+  week_income_invoice?: string
+  week_income_total?: string
+  week_expense_pos?: string
+  week_expense_wizard?: string
+  week_expense_invoice?: string
+  week_expense_total?: string
   total_receivables_debt: string
   receivable_customers_count: number
   overdue_customers_count: number

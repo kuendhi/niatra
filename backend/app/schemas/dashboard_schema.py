@@ -49,6 +49,21 @@ class DashboardOwnerSummaryResponse(BaseModel):
     today_recurring_invoice_income: Decimal = Decimal("0.00")
     today_recurring_invoice_expense: Decimal = Decimal("0.00")
     invoice_receivables_total: Decimal = Decimal("0.00")
+    today_income_pos: Decimal = Decimal("0.00")
+    today_income_wizard: Decimal = Decimal("0.00")
+    today_income_invoice: Decimal = Decimal("0.00")
+    today_expense_pos: Decimal = Decimal("0.00")
+    today_expense_wizard: Decimal = Decimal("0.00")
+    today_expense_invoice: Decimal = Decimal("0.00")
+    week_start_date: Optional[date] = None
+    week_income_pos: Decimal = Decimal("0.00")
+    week_income_wizard: Decimal = Decimal("0.00")
+    week_income_invoice: Decimal = Decimal("0.00")
+    week_income_total: Decimal = Decimal("0.00")
+    week_expense_pos: Decimal = Decimal("0.00")
+    week_expense_wizard: Decimal = Decimal("0.00")
+    week_expense_invoice: Decimal = Decimal("0.00")
+    week_expense_total: Decimal = Decimal("0.00")
     total_receivables_debt: Decimal
     receivable_customers_count: int
     overdue_customers_count: int

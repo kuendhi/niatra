@@ -122,6 +122,18 @@ def build_owner_dashboard_summary(
     daily_income: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
     daily_expense: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
 
+    # Rincian per sumber (TASK_123). Pemisahan berdasarkan tabel sumber data karena
+    # data historis tidak memiliki kolom channel POS-vs-Wizard:
+    # - POS = SalesTransaction non-retur (mesin kasir yang sama untuk POS & Wizard Jual)
+    # - Wizard = OperationalIncome/OperationalExpense harian (+ pajak terkonfirmasi)
+    # - Invoice = CustomerInvoice (sekali bayar & rutin) + RecurringInvoice keuangan
+    daily_income_pos: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
+    daily_income_wizard: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
+    daily_income_invoice: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
+    daily_expense_pos: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
+    daily_expense_wizard: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
+    daily_expense_invoice: Dict[date, Decimal] = {d: ZERO_MONEY for d in days_list}
+
     # 1. Transaksi POS 7 hari terakhir (WIB, kecualikan retur agar tidak menggandakan omzet)
     sales_stmt = select(SalesTransaction).where(
         SalesTransaction.tenant_id == tenant_id,
@@ -149,6 +161,7 @@ def build_owner_dashboard_summary(
             continue
         grand = to_decimal(sale.grand_total)
         daily_income[wib_day] += grand
+        daily_income_pos[wib_day] += grand
         if wib_day == today_wib:
             today_transactions_count += 1
             today_transactions_total += grand
@@ -179,6 +192,7 @@ def build_owner_dashboard_summary(
         amt = to_decimal(inc.amount)
         if inc.income_date in daily_income:
             daily_income[inc.income_date] += amt
+            daily_income_wizard[inc.income_date] += amt
         if inc.income_date == today_wib:
             today_other_income += amt
             today_inc_public_ids.append(inc.public_id)
@@ -211,6 +225,7 @@ def build_owner_dashboard_summary(
         amt = to_decimal(exp.amount)
         if exp.expense_date in daily_expense:
             daily_expense[exp.expense_date] += amt
+            daily_expense_wizard[exp.expense_date] += amt
 
     # 4. Tagihan Tetap non-cancelled (pemasukan/pengeluaran terbit dalam 7 hari)
     rec_inv_stmt = select(RecurringInvoice).where(
@@ -229,10 +244,12 @@ def build_owner_dashboard_summary(
         amt = to_decimal(inv.grand_total)
         if inv.invoice_type == "income" and inv.issue_date in daily_income:
             daily_income[inv.issue_date] += amt
+            daily_income_invoice[inv.issue_date] += amt
             if inv.issue_date == today_wib:
                 today_rec_income += amt
         elif inv.invoice_type == "expense" and inv.issue_date in daily_expense:
             daily_expense[inv.issue_date] += amt
+            daily_expense_invoice[inv.issue_date] += amt
             if inv.issue_date == today_wib:
                 today_rec_expense += amt
 
@@ -260,6 +277,7 @@ def build_owner_dashboard_summary(
         amt = to_decimal(cinv.total_amount)
         if cinv.invoice_date in daily_income:
             daily_income[cinv.invoice_date] += amt
+            daily_income_invoice[cinv.invoice_date] += amt
         if cinv.invoice_date == today_wib:
             today_cust_inv_income += amt
             today_cust_inv_count += 1
@@ -301,6 +319,8 @@ def build_owner_dashboard_summary(
                 tax_rec.paid_amount if tax_rec.paid_amount is not None else tax_rec.tax_due_amount
             )
             daily_expense[paid_day] += tax_amt
+            # Pajak terkonfirmasi dibayar = pengeluaran operasional keuangan (bucket Wizard)
+            daily_expense_wizard[paid_day] += tax_amt
 
     # 6. Cash Inflow hari ini (yang benar-benar masuk tunai/rekening, bebas piutang belum dibayar)
     recv_pay_stmt = select(ReceivablePayment).where(
@@ -574,6 +594,22 @@ def build_owner_dashboard_summary(
             )
         )
 
+    # Rekap gabungan minggu berjalan (Senin WIB s.d. hari ini; selalu di dalam jendela 7 hari)
+    week_start_wib = today_wib - timedelta(days=today_wib.weekday())
+    week_days: List[date] = [d for d in days_list if d >= week_start_wib]
+
+    def _sum_week(source: Dict[date, Decimal]) -> Decimal:
+        return _quantize_money(sum((source[d] for d in week_days), ZERO_MONEY))
+
+    week_income_pos_total = _sum_week(daily_income_pos)
+    week_income_wizard_total = _sum_week(daily_income_wizard)
+    week_income_invoice_total = _sum_week(daily_income_invoice)
+    week_expense_pos_total = _sum_week(daily_expense_pos)
+    week_expense_wizard_total = _sum_week(daily_expense_wizard)
+    week_expense_invoice_total = _sum_week(daily_expense_invoice)
+    week_income_total = _sum_week(daily_income)
+    week_expense_total = _sum_week(daily_expense)
+
     receipt_payments = get_customer_invoice_summary(
         db,
         tenant_id=tenant_id,
@@ -625,6 +661,21 @@ def build_owner_dashboard_summary(
         today_recurring_invoice_income=_quantize_money(today_rec_income),
         today_recurring_invoice_expense=_quantize_money(today_rec_expense),
         invoice_receivables_total=invoice_receivables_total,
+        today_income_pos=_quantize_money(daily_income_pos[today_wib]),
+        today_income_wizard=_quantize_money(daily_income_wizard[today_wib]),
+        today_income_invoice=_quantize_money(daily_income_invoice[today_wib]),
+        today_expense_pos=_quantize_money(daily_expense_pos[today_wib]),
+        today_expense_wizard=_quantize_money(daily_expense_wizard[today_wib]),
+        today_expense_invoice=_quantize_money(daily_expense_invoice[today_wib]),
+        week_start_date=week_start_wib,
+        week_income_pos=week_income_pos_total,
+        week_income_wizard=week_income_wizard_total,
+        week_income_invoice=week_income_invoice_total,
+        week_income_total=week_income_total,
+        week_expense_pos=week_expense_pos_total,
+        week_expense_wizard=week_expense_wizard_total,
+        week_expense_invoice=week_expense_invoice_total,
+        week_expense_total=week_expense_total,
         total_receivables_debt=total_receivables_debt,
         receivable_customers_count=receivable_customers_count,
         overdue_customers_count=overdue_customers_count,

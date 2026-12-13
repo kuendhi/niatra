@@ -11,6 +11,7 @@ import {
   ReceiptPaymentWidgetCard,
 } from '../components/dashboard/DashboardInvoiceSection'
 import { OldestReceivablesCard } from '../components/dashboard/OldestReceivablesCard'
+import { DashboardSourceRecapPanel } from '../components/dashboard/DashboardSourceRecapPanel'
 import { type CustomerInvoiceSummaryDto } from '../services/invoiceService'
 import {
   SevenDayCashflowChart,
@@ -733,6 +734,9 @@ export function DashboardPage() {
                 />
               )}
             </section>
+
+            {/* Rincian Per Sumber (POS, Wizard, Kuitansi/Tagihan) & Rekap Gabungan Hari/Minggu Ini */}
+            <DashboardSourceRecapPanel summary={summary} loading={loadingStats && !summary} />
 
             {/* 5 Pelanggan Berpiutang Terlama dengan Tautan ke Detail & Halaman Pelanggan */}
             <OldestReceivablesCard />
